@@ -9,18 +9,25 @@
 
 #include "render/camera/Camera.h"
 #include "render/model/ModelHandle.h"
+#include "render/model/ModelManager.h"
 #include "render/model/ModelResource.h"
+#include "render/scene/RenderScene.h"
 #include "render/scene/Transform.h"
 #include "render/texture/TextureManager.h"
 
 namespace eld::render::opengl {
 
-class SimpleRenderer {
+class OpenGLRenderer {
 public:
+    enum class PolygonMode {
+        Fill,
+        Wireframe
+    };
+
     struct FrameStats {
         std::uint64_t objects = 0;
         std::uint64_t meshes = 0;
-        std::uint64_t sections = 0;
+        std::uint64_t sectionsDrawn = 0;
 
         std::uint64_t drawCalls = 0;
         std::uint64_t triangles = 0;
@@ -28,32 +35,42 @@ public:
         std::uint64_t uniqueModels = 0;
         std::uint64_t uniqueTextures = 0;
 
-        std::uint64_t textureBinds = 0;
-        std::uint64_t samplerUpdates = 0;
+        std::uint64_t drawTextureBinds = 0;
+        std::uint64_t samplerConfigurations = 0;
 
         std::uint64_t modelUploads = 0;
         std::uint64_t textureUploads = 0;
     };
 
-    explicit SimpleRenderer(
+    // The managers and the current OpenGL context must outlive the renderer.
+    OpenGLRenderer(
+        const ModelManager& models,
         const TextureManager& textures
     );
 
-    ~SimpleRenderer();
+    ~OpenGLRenderer();
 
-    SimpleRenderer(
-        const SimpleRenderer&
+    OpenGLRenderer(
+        const OpenGLRenderer&
     ) = delete;
 
-    SimpleRenderer& operator=(
-        const SimpleRenderer&
+    OpenGLRenderer& operator=(
+        const OpenGLRenderer&
     ) = delete;
 
-    void beginFrame(
-        const Camera& camera
+    // Draws into the bound framebuffer in the same context used at construction.
+    FrameStats render(
+        const RenderScene& scene,
+        PolygonMode polygonMode = PolygonMode::Fill
     );
 
-    void draw(
+private:
+    void beginFrame(
+        const Camera& camera,
+        PolygonMode polygonMode
+    );
+
+    void drawModel(
         ModelHandle handle,
         const ModelResource& model,
         const Transform& transform
@@ -61,13 +78,6 @@ public:
 
     void endFrame();
 
-    void toggleWireframe();
-
-    const FrameStats& stats() const {
-        return stats_;
-    }
-
-private:
     struct GpuMesh {
         GLuint vao = 0;
         GLuint vbo = 0;
@@ -101,6 +111,7 @@ private:
         TextureHandle handle
     );
 
+    const ModelManager& models_;
     const TextureManager& textures_;
 
     std::unordered_map<
@@ -123,8 +134,6 @@ private:
     GLint hasTextureLocation_ = -1;
     GLint alphaModeLocation_ = -1;
     GLint unlitLocation_ = -1;
-
-    bool wireframe_ = false;
 
     FrameStats stats_{};
 

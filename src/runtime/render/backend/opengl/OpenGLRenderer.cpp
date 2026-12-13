@@ -1,4 +1,4 @@
-#include "SimpleRenderer.h"
+#include "OpenGLRenderer.h"
 
 #include <SDL3/SDL.h>
 
@@ -75,9 +75,11 @@ namespace eld::render::opengl
 
     }
 
-    SimpleRenderer::SimpleRenderer(
+    OpenGLRenderer::OpenGLRenderer(
+        const ModelManager &models,
         const TextureManager &textures)
-        : textures_(textures)
+        : models_(models),
+          textures_(textures)
     {
         const int version =
             gladLoadGL(
@@ -347,7 +349,7 @@ namespace eld::render::opengl
             GL_ONE_MINUS_SRC_ALPHA);
     }
 
-    SimpleRenderer::~SimpleRenderer()
+    OpenGLRenderer::~OpenGLRenderer()
     {
         for (
             auto &[key, model] :
@@ -381,7 +383,7 @@ namespace eld::render::opengl
     }
 
     std::uint64_t
-    SimpleRenderer::modelKey(
+    OpenGLRenderer::modelKey(
         ModelHandle handle)
     {
         return (
@@ -393,7 +395,7 @@ namespace eld::render::opengl
     }
 
     std::uint64_t
-    SimpleRenderer::textureKey(
+    OpenGLRenderer::textureKey(
         TextureHandle handle)
     {
         return (
@@ -404,7 +406,7 @@ namespace eld::render::opengl
                    handle.index);
     }
 
-    void SimpleRenderer::destroyGpuModel(
+    void OpenGLRenderer::destroyGpuModel(
         GpuModel &model)
     {
         for (
@@ -434,8 +436,8 @@ namespace eld::render::opengl
         }
     }
 
-    const SimpleRenderer::GpuModel &
-    SimpleRenderer::ensureModel(
+    const OpenGLRenderer::GpuModel &
+    OpenGLRenderer::ensureModel(
         ModelHandle handle,
         const ModelResource &model)
     {
@@ -627,7 +629,7 @@ namespace eld::render::opengl
         return it->second;
     }
 
-    GLuint SimpleRenderer::ensureTexture(
+    GLuint OpenGLRenderer::ensureTexture(
         TextureHandle handle)
     {
         const std::uint64_t key =
@@ -728,19 +730,39 @@ namespace eld::render::opengl
         return texture;
     }
 
-    void SimpleRenderer::beginFrame(
-        const Camera &camera)
+    OpenGLRenderer::FrameStats OpenGLRenderer::render(
+        const RenderScene &scene,
+        PolygonMode polygonMode)
     {
         stats_ = {};
         frameModels_.clear();
         frameTextures_.clear();
-        if (
-            camera.viewportWidth == 0 ||
-            camera.viewportHeight == 0)
+
+        if (scene.camera.viewportWidth == 0 || scene.camera.viewportHeight == 0)
         {
-            return;
+            return stats_;
         }
 
+        beginFrame(scene.camera, polygonMode);
+
+        for (const RenderObject &object : scene.objects)
+        {
+            if (!object.visible || !models_.isValid(object.model))
+            {
+                continue;
+            }
+
+            drawModel(object.model, models_.get(object.model), object.transform);
+        }
+
+        endFrame();
+        return stats_;
+    }
+
+    void OpenGLRenderer::beginFrame(
+        const Camera &camera,
+        PolygonMode polygonMode)
+    {
         glViewport(
             0,
             0,
@@ -762,9 +784,7 @@ namespace eld::render::opengl
         // --------------------------------------------------------
         // VIEW
         //
-        // Preserve the camera convention from the original
-        // SimpleRenderer:
-        //
+        // Client camera convention:
         // yaw = 0, pitch = 0
         //     -> look toward negative Z.
         // --------------------------------------------------------
@@ -915,12 +935,12 @@ namespace eld::render::opengl
 
         glPolygonMode(
             GL_FRONT_AND_BACK,
-            wireframe_
+            polygonMode == PolygonMode::Wireframe
                 ? GL_LINE
                 : GL_FILL);
     }
 
-    void SimpleRenderer::draw(
+    void OpenGLRenderer::drawModel(
         ModelHandle handle,
         const ModelResource &model,
         const Transform &transform)
@@ -1000,7 +1020,7 @@ namespace eld::render::opengl
                         gpuMesh.indexCount
                     ) / 3u;
 
-                ++stats_.textureBinds;
+                ++stats_.drawTextureBinds;
 
                 glDrawElements(
                     GL_TRIANGLES,
@@ -1016,8 +1036,6 @@ namespace eld::render::opengl
                     section :
                 mesh.sections)
             {
-                ++stats_.sections;
-
                 if (
                     section.firstIndex >
                         mesh.indices.size() ||
@@ -1050,18 +1068,18 @@ namespace eld::render::opengl
                             ensureTexture(
                                 *material->texture);
 
-                        frameTextures_.insert(
-                            textureKey(
-                                *material->texture
-                            )
-                        );
+                        if (texture != 0)
+                        {
+                            frameTextures_.insert(
+                                textureKey(*material->texture));
 
-                        stats_.uniqueTextures =
-                            frameTextures_.size();
+                            stats_.uniqueTextures =
+                                frameTextures_.size();
+                        }
                     }
                 }
 
-                ++stats_.textureBinds;
+                ++stats_.drawTextureBinds;
 
                 glBindTexture(
                     GL_TEXTURE_2D,
@@ -1105,7 +1123,7 @@ namespace eld::render::opengl
 
                     if (texture != 0)
                     {
-                        ++stats_.samplerUpdates;
+                        ++stats_.samplerConfigurations;
 
                         const GLint filter =
                             material->sampler.filter ==
@@ -1166,6 +1184,7 @@ namespace eld::render::opengl
                         sizeof(
                             std::uint32_t);
 
+                ++stats_.sectionsDrawn;
                 ++stats_.drawCalls;
 
                 stats_.triangles +=
@@ -1185,7 +1204,7 @@ namespace eld::render::opengl
         }
     }
 
-    void SimpleRenderer::endFrame()
+    void OpenGLRenderer::endFrame()
     {
         glBindTexture(
             GL_TEXTURE_2D,
@@ -1200,12 +1219,6 @@ namespace eld::render::opengl
         glPolygonMode(
             GL_FRONT_AND_BACK,
             GL_FILL);
-    }
-
-    void SimpleRenderer::toggleWireframe()
-    {
-        wireframe_ =
-            !wireframe_;
     }
 
 }

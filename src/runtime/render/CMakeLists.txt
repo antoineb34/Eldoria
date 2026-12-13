@@ -1,6 +1,5 @@
 add_library(eldoria_render STATIC
     RenderPipeline.cpp
-    Renderer3D.cpp
     backend/software/SoftwareRenderBackend.cpp
     backend/opengl/OpenGLRenderBackend.cpp
     model/ModelManager.cpp
@@ -19,7 +18,7 @@ add_library(eldoria_render STATIC
     scene/Transform.cpp
     texture/TextureManager.cpp
 
-    backend/opengl/SimpleRenderer.cpp
+    backend/opengl/OpenGLRenderer.cpp
 )
 
 add_library(Eldoria::Render ALIAS eldoria_render)

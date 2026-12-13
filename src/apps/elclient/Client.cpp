@@ -31,7 +31,6 @@
 
 #include "host/sdl/SdlOpenGLContext.h"
 
-#include "Renderer3D.h"
 #include "render/model/ModelManager.h"
 #include "render/model/ModelResource.h"
 #include "render/scene/RenderScene.h"
@@ -576,7 +575,7 @@ void Client::processEvents(
             event.key.scancode ==
                 SDL_SCANCODE_F
         ) {
-            renderer_.toggleWireframe();
+            wireframe_ = !wireframe_;
         }
 
 
@@ -793,15 +792,21 @@ void Client::processEvents(
     }
 }
 
-void Client::render()
+eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
 {
-    renderer_.render(scene_);
+    using PolygonMode = eld::render::opengl::OpenGLRenderer::PolygonMode;
+    const auto stats = renderer_.render(
+        scene_,
+        wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill
+    );
 
     drawClickCross();
 
     SDL_GL_SwapWindow(
         sdl_.window()
     );
+
+    return stats;
 }
 
 
@@ -3813,7 +3818,7 @@ int Client::run()
 
         updateMouseSelection();
 
-        render();
+        const auto stats = render();
 
         ++fpsFrameCount;
 
@@ -3832,9 +3837,6 @@ int Client::run()
                 ) /
                 fpsElapsed;
 
-            const auto& stats =
-                renderer_.stats();
-
             std::ostringstream titleStream;
 
             titleStream
@@ -3845,7 +3847,7 @@ int Client::run()
                 << std::setprecision(2)
                 << (1000.0f / fps)
                 << " ms"
-                << " | obj "
+                << " | objects submitted "
                 << stats.objects
                 << " | draws "
                 << stats.drawCalls
@@ -3855,20 +3857,16 @@ int Client::run()
                 << stats.uniqueModels
                 << " | tex "
                 << stats.uniqueTextures
-                << " | sections "
-                << stats.sections
-                << " | binds "
-                << stats.textureBinds
-                << " | sampler "
-                << stats.samplerUpdates
+                << " | sections drawn "
+                << stats.sectionsDrawn
+                << " | draw texture binds "
+                << stats.drawTextureBinds
+                << " | sampler configs "
+                << stats.samplerConfigurations
                 << " | upload M/T "
                 << stats.modelUploads
                 << "/"
-                << stats.textureUploads
-                << " | terrain draws "
-                << renderer_.terrainDrawCalls()
-                << " | location draws "
-                << renderer_.locationDrawCalls();
+                << stats.textureUploads;
 
             const std::string title =
                 titleStream.str();
