@@ -132,6 +132,8 @@ eldoria_add_app(elserver src/apps/elserver)
 
 add_subdirectory(tools/dataset_builder)
 
+option(BUILD_TESTING "Build Eldoria tests" OFF)
 if(BUILD_TESTING)
+    enable_testing()
     add_subdirectory(tests)
 endif()

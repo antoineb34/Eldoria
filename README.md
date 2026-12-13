@@ -63,13 +63,39 @@ inside production `src/`; the production decoders are now the source of truth.
 
 ## Build
 
-```bash
-cmake -B build
-cmake --build build -j"$(nproc)"
+Install Git, CMake 3.20 or newer, a C and C++20 toolchain, and a build tool
+such as Make or Ninja. Install the development packages for SDL3, OpenGL, zlib,
+and bzip2, plus Python 3 with Jinja2 for GLAD code generation. For MIDI
+playback, install FluidSynth development files and pkg-config. At runtime,
+install a system `.sf2` SoundFont or set `ELDORIA_SOUNDFONT` to its path.
 
+The first configure needs GitHub access for the pinned Asio, GLAD, and
+midifile revisions, plus Catch2 when tests are enabled. Git supplies the
+pinned ImGui revision through the submodule.
+
+From the root of a clean checkout, initialize dependencies, build, and run the
+cache smoke test with CTest.
+
+```bash
+git submodule update --init --recursive
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Tests are opt-in. The cache smoke test needs no game data. To run the
+applications or dataset builder, place `main_file_cache.dat` and
+`main_file_cache.idx0` through `main_file_cache.idx4` under `cache/` and launch
+from the repository root. The GUI applications need a display, and ElClient
+uses OpenGL 3.3. For ElForge Debug builds, install JetBrains Mono at
+`/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-Regular.otf`. For a
+connected session, start ElServer before ElClient in separate terminals.
+
+```bash
 ./build/bin/elforge
-./build/bin/elclient
 ./build/bin/elserver
+./build/bin/elclient
+./build/bin/eldoria_dataset_builder
 ```
 
 Individual targets:
@@ -78,6 +104,7 @@ Individual targets:
 cmake --build build --target elforge
 cmake --build build --target elclient
 cmake --build build --target elserver
+cmake --build build --target eldoria_dataset_builder
 ```
 
 ## Development direction
