@@ -221,12 +221,14 @@ void MapViewSurface::shutdown() {
 
 bool MapViewSurface::ensureOpenGLContext(
     int width,
-    int height
+    int height,
+    const eld::render::ModelManager& models,
+    const eld::render::TextureManager& textures
 ) {
     if (
         gpuWindow_ != nullptr &&
         gpuContext_ != nullptr &&
-        backend_ != nullptr
+        mapRenderer_ != nullptr
     ) {
         if (
             width != width_ ||
@@ -308,18 +310,12 @@ bool MapViewSurface::ensureOpenGLContext(
     SDL_GL_SetSwapInterval(0);
 
     try {
-        backend_ =
-            std::make_unique<
-                eld::render::OpenGLRenderBackend
-            >(gpuWindow_);
-
-        backend_->setPresentEnabled(false);
-        backend_->setClearColor({
-            0.055f,
-            0.063f,
-            0.071f,
-            1.0f
-        });
+        using eld::render::opengl::OpenGLRenderer;
+        mapRenderer_ = std::make_unique<OpenGLRenderer>(
+            models,
+            textures,
+            OpenGLRenderer::Style::UnlitPreview
+        );
     }
     catch (const std::exception& exception) {
         error_ = exception.what();
@@ -405,8 +401,8 @@ bool MapViewSurface::makeMapContextCurrent() {
 bool MapViewSurface::prepare(
     SDL_Renderer* renderer,
     CacheExplorerState& state,
-    eld::render::ModelManager& models,
-    eld::render::TextureManager& textures
+    const eld::render::ModelManager& models,
+    const eld::render::TextureManager& textures
 ) {
     if (!state.activeMap.has_value()) {
         return false;
@@ -442,7 +438,7 @@ bool MapViewSurface::prepare(
     const CurrentGlContext previous =
         captureCurrentGlContext();
 
-    if (!ensureOpenGLContext(width, height)) {
+    if (!ensureOpenGLContext(width, height, models, textures)) {
         restoreGlContext(previous);
         return false;
     }
@@ -480,18 +476,14 @@ bool MapViewSurface::prepare(
     );
 
     try {
-        pipeline_.render(
+        mapRenderer_->render(
             viewState.scene,
-            models,
-            textures,
-            *backend_
+            {.clearColor = {0.055f, 0.063f, 0.071f, 1.0f}}
         );
 
-        backend_->readColorBufferRgba(
-            static_cast<std::uint32_t>(width),
-            static_cast<std::uint32_t>(height),
-            pixels_
-        );
+        pixels_.resize(static_cast<std::size_t>(width) * height * 4u);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels_.data());
     }
     catch (const std::exception& exception) {
         error_ = exception.what();
@@ -620,7 +612,7 @@ void MapViewSurface::flipReadbackRows(
 
 void MapViewSurface::destroyOpenGLContext() {
     if (
-        backend_ != nullptr &&
+        mapRenderer_ != nullptr &&
         gpuWindow_ != nullptr &&
         gpuContext_ != nullptr
     ) {
@@ -629,10 +621,10 @@ void MapViewSurface::destroyOpenGLContext() {
             gpuContext_
         );
 
-        backend_.reset();
+        mapRenderer_.reset();
     }
     else {
-        backend_.reset();
+        mapRenderer_.reset();
     }
 
     if (gpuContext_ != nullptr) {

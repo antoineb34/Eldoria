@@ -2,9 +2,11 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -18,6 +20,68 @@ namespace eld::render::opengl
 
     namespace
     {
+
+        constexpr const char* PreviewVertexSource = R"GLSL(
+#version 330 core
+
+layout(location = 0) in vec3 aPosition;
+layout(location = 3) in vec2 aUv;
+layout(location = 1) in vec4 aColor;
+
+uniform mat4 uMvp;
+uniform float uDepthBias;
+
+out vec2 vUv;
+out vec4 vColor;
+
+void main() {
+    gl_Position = uMvp * vec4(aPosition, 1.0);
+    gl_Position.z += uDepthBias * gl_Position.w;
+
+    vUv = aUv;
+    vColor = aColor;
+}
+)GLSL";
+
+        constexpr const char* PreviewFragmentSource = R"GLSL(
+#version 330 core
+
+in vec2 vUv;
+in vec4 vColor;
+
+uniform vec4 uBaseColor;
+uniform sampler2D uTexture;
+uniform int uHasTexture;
+uniform int uAlphaMode;
+
+out vec4 fragColor;
+
+void main() {
+    vec4 sampled = vec4(1.0);
+
+    if (uHasTexture != 0) {
+        sampled = texture(uTexture, vUv);
+    }
+
+    vec4 color = vColor * uBaseColor * sampled;
+
+    if (uAlphaMode == 1) {
+        if (color.a < 0.5) {
+            discard;
+        }
+        color.a = 1.0;
+    }
+    else if (uAlphaMode == 0) {
+        color.a = 1.0;
+    }
+
+    if (color.a <= 0.0) {
+        discard;
+    }
+
+    fragColor = color;
+}
+)GLSL";
 
         GLuint compileShader(
             GLenum type,
@@ -77,9 +141,11 @@ namespace eld::render::opengl
 
     OpenGLRenderer::OpenGLRenderer(
         const ModelManager &models,
-        const TextureManager &textures)
+        const TextureManager &textures,
+        Style style)
         : models_(models),
-          textures_(textures)
+          textures_(textures),
+          style_(style)
     {
         const int version =
             gladLoadGL(
@@ -92,7 +158,7 @@ namespace eld::render::opengl
                 "Failed to load OpenGL functions");
         }
 
-        const char *vertexSource = R"(
+        const char *litVertexSource = R"(
         #version 330 core
 
         layout(location = 0) in vec3 aPosition;
@@ -127,7 +193,7 @@ namespace eld::render::opengl
         }
     )";
 
-        const char *fragmentSource = R"(
+        const char *litFragmentSource = R"(
         #version 330 core
 
         in vec4 vColor;
@@ -212,10 +278,9 @@ namespace eld::render::opengl
         }
     )";
 
-        const GLuint vertexShader =
-            compileShader(
-                GL_VERTEX_SHADER,
-                vertexSource);
+        const bool preview = style_ == Style::UnlitPreview;
+        const GLuint vertexShader = compileShader(
+            GL_VERTEX_SHADER, preview ? PreviewVertexSource : litVertexSource);
 
         GLuint fragmentShader = 0;
 
@@ -224,7 +289,7 @@ namespace eld::render::opengl
             fragmentShader =
                 compileShader(
                     GL_FRAGMENT_SHADER,
-                    fragmentSource);
+                    preview ? PreviewFragmentSource : litFragmentSource);
         }
         catch (...)
         {
@@ -284,65 +349,46 @@ namespace eld::render::opengl
                     log.data());
             }
 
+            glDeleteProgram(program_);
             throw std::runtime_error(
                 "Shader program linking failed:\n" +
                 log);
         }
 
-        modelLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uModel");
+        transformLocation_ = glGetUniformLocation(program_, preview ? "uMvp" : "uModel");
+        textureLocation_ = glGetUniformLocation(program_, "uTexture");
+        hasTextureLocation_ = glGetUniformLocation(program_, "uHasTexture");
+        alphaModeLocation_ = glGetUniformLocation(program_, "uAlphaMode");
 
-        viewLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uView");
-
-        projectionLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uProjection");
-
-        textureLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uTexture");
-
-        hasTextureLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uHasTexture");
-
-        alphaModeLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uAlphaMode");
-
-        unlitLocation_ =
-            glGetUniformLocation(
-                program_,
-                "uUnlit");
-
-        if (
-            modelLocation_ == -1 ||
-            viewLocation_ == -1 ||
-            projectionLocation_ == -1 ||
-            textureLocation_ == -1 ||
-            hasTextureLocation_ == -1 ||
-            alphaModeLocation_ == -1 ||
-            unlitLocation_ == -1)
+        bool styleUniformsFound = false;
+        if (preview)
         {
-            throw std::runtime_error(
-                "Could not find renderer "
-                "matrix uniforms");
+            baseColorLocation_ = glGetUniformLocation(program_, "uBaseColor");
+            depthBiasLocation_ = glGetUniformLocation(program_, "uDepthBias");
+            styleUniformsFound = baseColorLocation_ >= 0 && depthBiasLocation_ >= 0;
+        }
+        else
+        {
+            viewLocation_ = glGetUniformLocation(program_, "uView");
+            projectionLocation_ = glGetUniformLocation(program_, "uProjection");
+            unlitLocation_ = glGetUniformLocation(program_, "uUnlit");
+            styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 && unlitLocation_ >= 0;
         }
 
-        glEnable(
-            GL_DEPTH_TEST);
+        if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
+            hasTextureLocation_ < 0 || alphaModeLocation_ < 0)
+        {
+            glDeleteProgram(program_);
+            throw std::runtime_error("OpenGL renderer shader uniforms are incomplete");
+        }
 
-        glDepthFunc(
-            GL_LESS);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(preview ? GL_LEQUAL : GL_LESS);
+        if (preview)
+        {
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CCW);
+        }
 
         glBlendFunc(
             GL_SRC_ALPHA,
@@ -452,6 +498,16 @@ namespace eld::render::opengl
             modelCache_.end())
         {
             return existing->second;
+        }
+
+        constexpr auto maxDrawCount =
+            static_cast<std::size_t>(std::numeric_limits<GLsizei>::max());
+        if (std::any_of(model.meshes.begin(), model.meshes.end(), [maxDrawCount](const RenderMesh &mesh)
+        {
+            return mesh.vertices.size() > maxDrawCount || mesh.indices.size() > maxDrawCount;
+        }))
+        {
+            throw std::overflow_error("Render mesh is too large for OpenGL draw counts");
         }
 
         ++stats_.modelUploads;
@@ -648,10 +704,9 @@ namespace eld::render::opengl
         const TextureResource &resource =
             textures_.get(handle);
 
-        if (
-            resource.width == 0 ||
-            resource.height == 0 ||
-            resource.rgba.empty())
+        const bool empty =
+            resource.width == 0 || resource.height == 0 || resource.rgba.empty();
+        if (empty && style_ == Style::LitWorld)
         {
             return 0;
         }
@@ -664,9 +719,7 @@ namespace eld::render::opengl
                     resource.height) *
                 4u;
 
-        if (
-            resource.rgba.size() !=
-            expectedBytes)
+        if (empty || resource.rgba.size() != expectedBytes)
         {
             throw std::runtime_error(
                 "Texture RGBA byte count "
@@ -732,7 +785,7 @@ namespace eld::render::opengl
 
     OpenGLRenderer::FrameStats OpenGLRenderer::render(
         const RenderScene &scene,
-        PolygonMode polygonMode)
+        const FrameOptions &options)
     {
         stats_ = {};
         frameModels_.clear();
@@ -743,11 +796,12 @@ namespace eld::render::opengl
             return stats_;
         }
 
-        beginFrame(scene.camera, polygonMode);
+        beginFrame(scene.camera, options);
 
         for (const RenderObject &object : scene.objects)
         {
-            if (!object.visible || !models_.isValid(object.model))
+            if (!object.visible ||
+                (style_ == Style::LitWorld && !models_.isValid(object.model)))
             {
                 continue;
             }
@@ -761,7 +815,7 @@ namespace eld::render::opengl
 
     void OpenGLRenderer::beginFrame(
         const Camera &camera,
-        PolygonMode polygonMode)
+        const FrameOptions &options)
     {
         glViewport(
             0,
@@ -771,16 +825,36 @@ namespace eld::render::opengl
             static_cast<GLsizei>(
                 camera.viewportHeight));
 
-        glClearColor(
-            0.1f,
-            0.2f,
-            0.3f,
-            1.0f);
+        const auto &color = options.clearColor;
+        glClearColor(color.x, color.y, color.z, color.w);
+        if (style_ == Style::UnlitPreview)
+        {
+            glEnable(GL_DEPTH_TEST);
+            glDepthMask(GL_TRUE);
+        }
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glClear(
-            GL_COLOR_BUFFER_BIT |
-            GL_DEPTH_BUFFER_BIT);
+        glUseProgram(program_);
+        if (style_ == Style::UnlitPreview)
+        {
+            previewView_ = buildViewMatrix(camera);
+            previewProjection_ = buildProjectionMatrix(camera);
+            previewDepthRange_ = std::max(camera.farPlane - camera.nearPlane, 1.0f);
+        }
+        else
+        {
+            setLitWorldCamera(camera);
+        }
 
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(textureLocation_, 0);
+        glPolygonMode(
+            GL_FRONT_AND_BACK,
+            options.polygonMode == PolygonMode::Wireframe ? GL_LINE : GL_FILL);
+    }
+
+    void OpenGLRenderer::setLitWorldCamera(const Camera &camera)
+    {
         // --------------------------------------------------------
         // VIEW
         //
@@ -911,9 +985,6 @@ namespace eld::render::opengl
                  farPlane),
             0.0f};
 
-        glUseProgram(
-            program_);
-
         glUniformMatrix4fv(
             viewLocation_,
             1,
@@ -925,19 +996,6 @@ namespace eld::render::opengl
             1,
             GL_FALSE,
             projection);
-
-        glActiveTexture(
-            GL_TEXTURE0);
-
-        glUniform1i(
-            textureLocation_,
-            0);
-
-        glPolygonMode(
-            GL_FRONT_AND_BACK,
-            polygonMode == PolygonMode::Wireframe
-                ? GL_LINE
-                : GL_FILL);
     }
 
     void OpenGLRenderer::drawModel(
@@ -959,20 +1017,17 @@ namespace eld::render::opengl
                 handle,
                 model);
 
-        const eld::math::Mat4
-            modelMatrix =
-                buildModelMatrix(
-                    transform);
+        const bool preview = style_ == Style::UnlitPreview;
+        const auto modelMatrix = buildModelMatrix(transform);
+        const auto transformMatrix = preview
+            ? modelMatrix * previewView_ * previewProjection_
+            : modelMatrix;
+        glUniformMatrix4fv(transformLocation_, 1, GL_FALSE, &transformMatrix.m[0][0]);
 
-        glUniformMatrix4fv(
-            modelLocation_,
-            1,
-            GL_FALSE,
-            &modelMatrix.m[0][0]);
-
-        glUniform1i(
-            unlitLocation_,
-            GL_FALSE);
+        if (!preview)
+        {
+            glUniform1i(unlitLocation_, GL_FALSE);
+        }
 
         for (
             std::size_t meshIndex = 0;
@@ -993,9 +1048,13 @@ namespace eld::render::opengl
             glBindVertexArray(
                 gpuMesh.vao);
 
-            if (
-                mesh.sections.empty())
+            if (mesh.sections.empty())
             {
+                if (preview)
+                {
+                    continue;
+                }
+
                 glBindTexture(
                     GL_TEXTURE_2D,
                     0);
@@ -1059,10 +1118,8 @@ namespace eld::render::opengl
                         &model.materials.at(
                             section.materialIndex);
 
-                    if (
-                        material->texture.has_value() &&
-                        textures_.isValid(
-                            *material->texture))
+                    if (material->texture.has_value() &&
+                        (preview || textures_.isValid(*material->texture)))
                     {
                         texture =
                             ensureTexture(
@@ -1076,6 +1133,26 @@ namespace eld::render::opengl
                             stats_.uniqueTextures =
                                 frameTextures_.size();
                         }
+                    }
+                }
+
+                if (preview)
+                {
+                    if (material == nullptr)
+                    {
+                        continue;
+                    }
+
+                    const auto &color = material->baseColor;
+                    glUniform4f(baseColorLocation_, color.x, color.y, color.z, color.w);
+                    glUniform1f(depthBiasLocation_, section.depthBias / previewDepthRange_);
+                    if (material->doubleSided)
+                    {
+                        glDisable(GL_CULL_FACE);
+                    }
+                    else
+                    {
+                        glEnable(GL_CULL_FACE);
                     }
                 }
 
@@ -1169,12 +1246,10 @@ namespace eld::render::opengl
                     alphaModeLocation_,
                     alphaMode);
 
-                glUniform1i(
-                    unlitLocation_,
-                    material != nullptr &&
-                            material->unlit
-                        ? GL_TRUE
-                        : GL_FALSE);
+                if (!preview)
+                {
+                    glUniform1i(unlitLocation_, material != nullptr && material->unlit);
+                }
 
                 const std::uintptr_t
                     byteOffset =

@@ -8,14 +8,14 @@ rendering backends.
 
 Source/cache decoding belongs in `src/assets`, not here.
 
-## ElClient OpenGL rendering
+## OpenGL scene rendering
 
 ElClient owns the SDL window, its OpenGL context, the render scene, and the
 model and texture managers. The managers own the CPU resources. A scene
 references those resources by handle and supplies the frame camera.
 
-`opengl::OpenGLRenderer::render` takes the scene and the polygon mode for
-this frame. It resolves visible objects against the bound managers and
+`opengl::OpenGLRenderer::render` takes the scene, clear color, and polygon
+mode for this frame. It resolves visible objects against the bound managers and
 renders to the caller's bound framebuffer. ElClient draws the click cross
 and presents the frame after the renderer returns.
 
@@ -34,11 +34,19 @@ count the binds in the draw path. Sampler configurations count textured
 draws that set sampler parameters. Sprite overlays and presentation are
 outside these totals.
 
-## ElForge migration boundary
+## ElForge map preview
 
-ElForge's `OpenGLRenderBackend` and `RenderPipeline` still serve its map
-preview during the client migration. They preserve the editor's existing
-material behavior and hidden-context readback. Replace the editor OpenGL
-backend once the shared renderer can reproduce that preview. The software
-renderer remains the independent rasterizer for model and interface
-previews and still uses `RenderPipeline` for scene traversal.
+ElForge's `MapViewSurface` owns the hidden OpenGL context and its renderer.
+It updates the camera and scene for the selected plane, renders when the
+map image is dirty, and reads the pixels before restoring the SDL context.
+Row flipping, texture upload, composition, picking, and selection overlays
+belong to ElForge.
+
+Each OpenGL renderer selects a style at construction. The lit world and
+unlit preview share scene submission and GPU resources. The preview keeps
+its positive-depth camera projection, base color, material sidedness,
+section depth bias, and less-or-equal depth testing. These style differences
+preserve both views while camera and material conventions are reviewed.
+
+The separate software renderer still serves model and interface previews
+through `RenderPipeline`.

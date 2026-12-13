@@ -7,6 +7,9 @@
 
 #include <glad/gl.h>
 
+#include "math/Mat4.h"
+#include "math/Vec4.h"
+
 #include "render/camera/Camera.h"
 #include "render/model/ModelHandle.h"
 #include "render/model/ModelManager.h"
@@ -19,9 +22,19 @@ namespace eld::render::opengl {
 
 class OpenGLRenderer {
 public:
+    enum class Style {
+        LitWorld,
+        UnlitPreview
+    };
+
     enum class PolygonMode {
         Fill,
         Wireframe
+    };
+
+    struct FrameOptions {
+        PolygonMode polygonMode = PolygonMode::Fill;
+        eld::math::Vec4 clearColor;
     };
 
     struct FrameStats {
@@ -45,7 +58,8 @@ public:
     // The managers and the current OpenGL context must outlive the renderer.
     OpenGLRenderer(
         const ModelManager& models,
-        const TextureManager& textures
+        const TextureManager& textures,
+        Style style
     );
 
     ~OpenGLRenderer();
@@ -61,14 +75,16 @@ public:
     // Draws into the bound framebuffer in the same context used at construction.
     FrameStats render(
         const RenderScene& scene,
-        PolygonMode polygonMode = PolygonMode::Fill
+        const FrameOptions& options
     );
 
 private:
     void beginFrame(
         const Camera& camera,
-        PolygonMode polygonMode
+        const FrameOptions& options
     );
+
+    void setLitWorldCamera(const Camera& camera);
 
     void drawModel(
         ModelHandle handle,
@@ -113,6 +129,7 @@ private:
 
     const ModelManager& models_;
     const TextureManager& textures_;
+    const Style style_;
 
     std::unordered_map<
         std::uint64_t,
@@ -126,7 +143,7 @@ private:
 
     GLuint program_ = 0;
 
-    GLint modelLocation_ = -1;
+    GLint transformLocation_ = -1;
     GLint viewLocation_ = -1;
     GLint projectionLocation_ = -1;
 
@@ -134,6 +151,12 @@ private:
     GLint hasTextureLocation_ = -1;
     GLint alphaModeLocation_ = -1;
     GLint unlitLocation_ = -1;
+    GLint baseColorLocation_ = -1;
+    GLint depthBiasLocation_ = -1;
+
+    eld::math::Mat4 previewView_{};
+    eld::math::Mat4 previewProjection_{};
+    float previewDepthRange_ = 1.0f;
 
     FrameStats stats_{};
 

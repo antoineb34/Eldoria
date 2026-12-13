@@ -413,7 +413,8 @@ Client::Client(ClientSession& server)
       ),
       renderer_(
           modelManager_,
-          textureManager_
+          textureManager_,
+          eld::render::opengl::OpenGLRenderer::Style::LitWorld
       )
 {
 }
@@ -797,7 +798,10 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     using PolygonMode = eld::render::opengl::OpenGLRenderer::PolygonMode;
     const auto stats = renderer_.render(
         scene_,
-        wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill
+        {
+            .polygonMode = wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill,
+            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f}
+        }
     );
 
     drawClickCross();

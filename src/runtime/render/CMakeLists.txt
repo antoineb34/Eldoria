@@ -1,7 +1,6 @@
 add_library(eldoria_render STATIC
     RenderPipeline.cpp
     backend/software/SoftwareRenderBackend.cpp
-    backend/opengl/OpenGLRenderBackend.cpp
     model/ModelManager.cpp
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
@@ -13,7 +12,6 @@ add_library(eldoria_render STATIC
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp
-    backend/opengl/OpenGLApi.cpp
     camera/Projection.cpp
     scene/Transform.cpp
     texture/TextureManager.cpp
