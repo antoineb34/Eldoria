@@ -1,0 +1,50 @@
+# Eldoria engineering guide
+
+## Engineering principles
+
+- Prefer clarity over cleverness. Use concrete types that represent domain
+  concepts, descriptive names, and small public interfaces.
+- Make data flow and ownership explicit. Readers should be able to follow how
+  data enters the system, where it changes, and who owns the result.
+- Get explicit approval before implementing significant changes to module
+  responsibilities, ownership, public interfaces, or dependency direction.
+- Inspect the relevant implementation and callers first. Reuse existing systems
+  before adding new ones. Keep changes small and reviewable, and avoid
+  speculative abstractions and unrelated refactoring.
+- Keep experiments, format probes, and prototypes separate from production code.
+- Document each temporary implementation's purpose, limitations, and intended
+  replacement or removal. Make the decision explicit before promoting an
+  experiment into production architecture.
+
+## Reference implementations
+
+- **Cache storage.** `Cache` opens a `Store` for an index. `Store` exposes file
+  operations. A `File` owns its `Payload`, which owns the ordered `Sector`s.
+  Updates preserve the logical file ID while replacing the sector chain.
+  [Cache source](src/storage/cache/)
+- **Data–Decoder–Loader assets.** `Data` represents the decoded source format.
+  A `Decoder` turns bytes into that data and validates the format. A `Loader`
+  locates and retrieves source bytes, calls the decoder, and manages lookup and
+  caching as needed. See how `ModelData`, `ModelDecoder`, and `ModelLoader`
+  express these responsibilities. [Model asset source](src/assets/model/)
+
+## Conventions
+
+- Prefer established project conventions. If a convention is inadequate,
+  explain why before departing from it.
+- Use C++20 and follow the surrounding code. The reference implementations use
+  `#pragma once`, `PascalCase` types, `camelCase` functions and variables, and a
+  trailing underscore on private data members.
+- Use the shared `ByteReader` for sequential binary parsing. Report malformed
+  input with enough context to identify the format or asset that failed.
+- Document significant subsystems. Record their purpose, ownership, key data
+  flows, architectural decisions, and known limitations. Read the source and
+  tests for implementation details. Update affected documentation alongside
+  implementation changes.
+
+## Verification
+
+- Build the affected CMake targets and run relevant tests. For visual changes,
+  compare against a known-good render or reference with the same inputs, camera,
+  and settings where applicable.
+- Report what you verified and any checks you were unable to run.
