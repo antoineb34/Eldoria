@@ -1,4 +1,4 @@
-# Eldoria protocol v2
+# Eldoria protocol v3
 
 TCP frames contain a big-endian u16 payload size, a u8 opcode, and up to
 4,096 payload bytes. Client and server opcodes are separate enums. Packet
@@ -25,10 +25,20 @@ and phase validation.
 
 ## Woodcutting gameplay packet set
 
-The gameplay codec keeps the existing frame, walk command, and roster
-layouts. The proposed v3 handshake and active application entry points are
-tracked in the woodcutting integration review. This section specifies the
-packet codecs.
+The gameplay protocol keeps the existing frame, walk command, and roster
+layouts. A peer sends ClientHello with version 3 and then ContentHello.
+The server accepts matching semantic gameplay content before assigning a
+player ID. A version mismatch receives an unsuccessful ServerHello with
+the supported version. A matching-version refusal receives JoinRefusal.
+Current reason values are incompatible content (0) and unavailable world
+(1). The content ID identifies an authored gameplay catalog and fixture.
+Client cache revisions and visual bindings are independent.
+
+The client waits for ServerHello, WorldJoined and its first complete tick
+before it can submit a command. A reconnect starts a fresh connection,
+player ID and command sequence and receives a fresh authoritative view.
+The stand-alone movement fixture uses its own compatibility ID while
+the authored Oakwatch gameplay catalog is prepared for integration.
 
 | Direction | Opcode | Payload fields in order |
 | --- | --- | --- |
@@ -37,6 +47,7 @@ packet codecs.
 | Client | 0x05 | TakeRequest (sequence u32, pile ID u32) |
 | Client | 0x06 | DropRequest (sequence u32, slot u8, inventory revision u64, quantity u32) |
 | Client | 0x07 | CancelActionRequest (sequence u32, initiating action sequence u32) |
+| Server | 0x02 | JoinRefusal (reason u8) |
 | Server | 0x05 | OwnerState (tick u32, recipient ID u32, inventory revision u64, 28 slots, Woodcutting XP in tenths u32, level u8, action kind u8, phase u8, initiating sequence u32) |
 | Server | 0x06 | ActorPoses (tick u32, count u16, actor records) |
 | Server | 0x07 | VisibleObjects (visibility page header, object records) |
@@ -74,6 +85,6 @@ the same complete view, populated from the current authoritative state.
 The gameplay ingress queue preserves network callback order across players.
 All five requests share one contiguous sequence starting at one. A
 repeated sequence produces a duplicate receipt without executing gameplay
-rules. Gaps and exhausted queue capacity are surfaced to the session.
+rules. A gap or exhausted queue capacity closes the offending connection.
 The temporary bounds are eight requests per player and 128 total between
 drains. A disconnect discards pending requests for that player.

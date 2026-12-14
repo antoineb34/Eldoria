@@ -3,9 +3,10 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
 
-#include "game/Player.h"
-#include "WorldPackets.h"
+#include "GameplayTick.h"
+#include "HelloPackets.h"
 
 namespace eld::network
 {
@@ -14,39 +15,39 @@ namespace eld::network
 
 namespace eld::elserver
 {
+    class GameplayIngress;
+
     class Session
     {
     public:
-        static std::shared_ptr<Session> attach(std::shared_ptr<eld::network::TcpSession> transport);
+        static std::shared_ptr<Session> attach(
+            std::shared_ptr<eld::network::TcpSession> transport,
+            GameplayIngress& ingress, std::uint32_t compatibilityId);
 
         bool awaitingAdmission() const noexcept { return state_ == State::JoinPending; }
         bool active() const noexcept { return state_ == State::Active; }
         bool closed() const noexcept { return state_ == State::Closed; }
-        std::optional<PlayerId> playerId() const noexcept { return playerId_; }
+        std::optional<std::uint32_t> playerId() const noexcept { return playerId_; }
 
         void checkHandshakeDeadline(std::chrono::steady_clock::time_point now);
-        void admit(PlayerId id, std::uint16_t tickMilliseconds);
-        void refuse(const char* reason);
+        void admit(std::uint32_t id, std::uint16_t tickMilliseconds);
+        void refuse(eld::protocol::JoinRefusal reason);
         void close(const char* reason);
-
-        std::optional<WalkCommand> takeWalk();
-        void sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const Player& player);
+        bool sendGameplayTick(const eld::protocol::GameplayTick& tick);
 
     private:
-        enum class State
-        {
-            AwaitHello, JoinPending, Active, Closing, Closed
-        };
+        enum class State { AwaitHello, AwaitContent, JoinPending, Active, Closing, Closed };
 
-        explicit Session(std::shared_ptr<eld::network::TcpSession> transport);
+        Session(std::shared_ptr<eld::network::TcpSession> transport,
+                GameplayIngress& ingress, std::uint32_t compatibilityId);
         void handlePacket(const eld::protocol::Packet& packet);
         void disconnected(const std::string& reason);
 
         std::shared_ptr<eld::network::TcpSession> transport_;
+        GameplayIngress& ingress_;
+        std::uint32_t compatibilityId_;
         std::chrono::steady_clock::time_point handshakeDeadline_;
         State state_ = State::AwaitHello;
-        std::optional<PlayerId> playerId_;
-        std::optional<WalkCommand> pendingWalk_;
-        std::uint32_t lastReceivedSequence_ = 0;
+        std::optional<std::uint32_t> playerId_;
     };
 }

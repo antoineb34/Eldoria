@@ -1,3 +1,5 @@
+#include <array>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "OnlineMovement.h"
@@ -15,21 +17,21 @@ TEST_CASE("Online movement reconciles repeated tiles by request sequence and ste
     const TilePosition east{9, 8, 0};
     const TilePosition west{7, 8, 0};
 
-    CHECK_FALSE(movement.request({east}));
+    CHECK_FALSE(movement.request(std::array{east}));
     CHECK(movement.apply(WorldSnapshot{1}, start) == None);
-    const auto command = movement.request({east, start, west});
+    const auto command = movement.request(std::array{east, start, west});
     REQUIRE(command);
-    CHECK(command->sequence == 1);
+    movement.predict(4, {east, start, west});
     CHECK(movement.nextStep() == east);
-    CHECK_FALSE(movement.request({west}));
+    CHECK_FALSE(movement.request(std::array{west}));
     CHECK(movement.apply(WorldSnapshot{2}, start) == None);
     CHECK(movement.awaitingReply());
-    CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Accepted, 1}, east) == None);
+    CHECK(movement.apply(WorldSnapshot{3, 4, WalkOutcome::Accepted, 1}, east) == None);
     CHECK_FALSE(movement.awaitingReply());
     CHECK(movement.nextStep() == start);
-    CHECK(movement.apply(WorldSnapshot{4, 1, WalkOutcome::Accepted, 2}, start) == None);
+    CHECK(movement.apply(WorldSnapshot{4, 4, WalkOutcome::Accepted, 2}, start) == None);
     CHECK(movement.nextStep() == west);
-    CHECK(movement.apply(WorldSnapshot{5, 1, WalkOutcome::Accepted, 3}, west) == None);
+    CHECK(movement.apply(WorldSnapshot{5, 4, WalkOutcome::Accepted, 3}, west) == None);
     CHECK_FALSE(movement.nextStep());
 }
 
@@ -42,7 +44,8 @@ TEST_CASE("Online movement stops prediction once when a route is rejected or int
     const TilePosition further{10, 8, 0};
     const TilePosition west{7, 8, 0};
     movement.apply(WorldSnapshot{1}, start);
-    REQUIRE(movement.request({east, further}));
+    REQUIRE(movement.request(std::array{east, further}));
+    movement.predict(1, {east, further});
 
     SECTION("Rejection on the same position still corrects speculation") {
         CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Rejected, 0}, start) == Rejected);

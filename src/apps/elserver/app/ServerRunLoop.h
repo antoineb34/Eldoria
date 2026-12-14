@@ -7,6 +7,8 @@
 
 #include <asio.hpp>
 
+#include "session/GameplayIngress.h"
+
 namespace eld::network
 {
     class TcpSession;
@@ -38,6 +40,7 @@ namespace eld::elserver
         asio::steady_timer timer_;
         std::chrono::milliseconds tickInterval_;
         Clock::time_point nextTick_;
+        GameplayIngress ingress_;
         std::vector<std::shared_ptr<Session>> sessions_;
         std::uint32_t tickNumber_ = 0;
     };

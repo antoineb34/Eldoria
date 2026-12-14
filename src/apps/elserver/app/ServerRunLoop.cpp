@@ -3,15 +3,45 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <utility>
 
 #include "game/ServerWorld.h"
+#include "ProtocolVersion.h"
 #include "session/Session.h"
 #include "TcpSession.h"
 
 namespace eld::elserver
 {
+    namespace
+    {
+        WalkCommand toWorldWalk(const protocol::WalkRequest& request)
+        {
+            WalkCommand command{request.sequence,
+                {request.source.x, request.source.y, request.source.plane}, {}};
+            command.route.reserve(request.steps.size());
+            auto tile = command.source;
+            for (const auto& step : request.steps) {
+                tile.x += step.dx;
+                tile.y += step.dy;
+                command.route.push_back(tile);
+            }
+            return command;
+        }
+
+        protocol::WalkOutcome toWire(WalkOutcome outcome)
+        {
+            switch (outcome) {
+                case WalkOutcome::None: return protocol::WalkOutcome::None;
+                case WalkOutcome::Accepted: return protocol::WalkOutcome::Accepted;
+                case WalkOutcome::Rejected: return protocol::WalkOutcome::Rejected;
+                case WalkOutcome::Interrupted: return protocol::WalkOutcome::Interrupted;
+            }
+            throw std::logic_error("Invalid server movement outcome");
+        }
+    }
+
     ServerRunLoop::ServerRunLoop(asio::io_context& context, ServerWorld& world,
                                  std::chrono::milliseconds tickInterval)
         : world_(world), timer_(context), tickInterval_(tickInterval)
@@ -29,7 +59,8 @@ namespace eld::elserver
             transport->close("connection limit");
             return;
         }
-        sessions_.push_back(Session::attach(std::move(transport)));
+        sessions_.push_back(Session::attach(
+            std::move(transport), ingress_, protocol::MovementDemoCompatibilityId));
     }
 
     void ServerRunLoop::start()
@@ -94,37 +125,60 @@ namespace eld::elserver
             if (const auto player = world_.join()) {
                 session->admit(*player, static_cast<std::uint16_t>(tickInterval_.count()));
             } else {
-                session->refuse("world has no free spawn");
+                session->refuse(protocol::JoinRefusal::WorldUnavailable);
             }
         }
 
-        for (const auto& session : sessions_) {
-            if (auto command = session->takeWalk()) {
-                const auto id = *session->playerId();
-                const auto sequence = command->sequence;
-                world_.applyWalk(id, std::move(*command));
-                if (world_.players().at(id).outcome == WalkOutcome::Rejected) {
-                    std::cout << "walk rejected | player=" << id
-                              << " | sequence=" << sequence << std::endl;
+        // This checkout still runs the movement-only fixture. The reviewed
+        // Gameplay gateway replaces this adapter together with ServerWorld.
+        std::map<std::uint32_t, std::vector<protocol::GameplayEvent>> events;
+        for (const auto& command : ingress_.take()) {
+            if (const auto* duplicate = std::get_if<DuplicateCommand>(&command.value)) {
+                events[command.playerId].push_back(protocol::CommandReceipt{
+                    tickNumber_, duplicate->sequence, protocol::OutcomeCode::Duplicate});
+                continue;
+            }
+            const auto& request = std::get<protocol::GameplayRequest>(command.value);
+            auto outcome = protocol::OutcomeCode::TargetUnavailable;
+            if (const auto* walk = std::get_if<protocol::WalkRequest>(&request)) {
+                world_.applyWalk(command.playerId, toWorldWalk(*walk));
+                outcome = protocol::OutcomeCode::Accepted;
+                if (world_.players().at(command.playerId).outcome == WalkOutcome::Rejected) {
+                    outcome = protocol::OutcomeCode::InvalidWalk;
+                    std::cout << "walk rejected | player=" << command.playerId
+                              << " | sequence=" << walk->sequence << std::endl;
                 }
             }
+            events[command.playerId].push_back(protocol::CommandReceipt{
+                tickNumber_, protocol::commandSequence(request), outcome});
         }
         world_.advanceMovement();
 
-        eld::protocol::WorldSnapshot snapshot;
-        snapshot.tick = tickNumber_;
-        snapshot.players.reserve(world_.players().size());
+        protocol::GameplayTick view;
+        view.world.tick = view.owner.tick = view.actors.tick = tickNumber_;
+        view.world.players.reserve(world_.players().size());
+        view.actors.entries.reserve(world_.players().size());
         for (const auto& [id, player] : world_.players()) {
             const auto& tile = player.position;
-            snapshot.players.push_back({
+            view.world.players.push_back({
                 id,
                 {static_cast<std::uint16_t>(tile.x), static_cast<std::uint16_t>(tile.y),
                  static_cast<std::uint8_t>(tile.plane)},
-                static_cast<eld::protocol::Facing>(player.facing)});
+                static_cast<protocol::Facing>(player.facing)});
+            const auto pose = player.stepsTaken < player.route.size() ?
+                protocol::ActorPoseKind::Walk : protocol::ActorPoseKind::Idle;
+            view.actors.entries.push_back({id, pose, std::nullopt});
         }
         for (const auto& session : sessions_) {
             if (session->active()) {
-                session->sendSnapshot(snapshot, world_.players().at(*session->playerId()));
+                const auto id = *session->playerId();
+                const auto& player = world_.players().at(id);
+                view.owner.playerId = id;
+                view.world.lastWalkSequence = player.lastWalkSequence;
+                view.world.walkOutcome = toWire(player.outcome);
+                view.world.stepsTaken = static_cast<std::uint16_t>(player.stepsTaken);
+                view.events = std::move(events[id]);
+                session->sendGameplayTick(view);
             }
         }
     }

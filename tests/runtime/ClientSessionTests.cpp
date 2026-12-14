@@ -28,15 +28,21 @@ TEST_CASE("Idle snapshots collapse while client startup preserves join and roste
 
     append(ServerHello{true, ProtocolVersion});
     append(WorldJoined{1, 600});
-    WorldSnapshot snapshot;
-    snapshot.players.push_back({1, {3232, 3232, 0}, Facing::South});
+    GameplayTick snapshot;
+    snapshot.world.players.push_back({1, {3232, 3232, 0}, Facing::South});
+    snapshot.actors.entries.push_back({1, ActorPoseKind::Idle, {}});
+    snapshot.owner.playerId = 1;
+    const auto appendTick = [&] (std::uint32_t tick) {
+        snapshot.world.tick = snapshot.owner.tick = snapshot.actors.tick = tick;
+        const auto frame = encodeGameplayTick(snapshot);
+        bytes.insert(bytes.end(), frame.begin(), frame.end());
+    };
     for (std::uint32_t tick = 1; tick <= 100; ++tick) {
-        snapshot.tick = tick;
-        append(snapshot);
+        appendTick(tick);
     }
-    snapshot.tick = 101;
-    snapshot.players.push_back({2, {3231, 3232, 0}, Facing::North});
-    append(snapshot);
+    snapshot.world.players.push_back({2, {3231, 3232, 0}, Facing::North});
+    snapshot.actors.entries.push_back({2, ActorPoseKind::Idle, {}});
+    appendTick(101);
 
     asio::write(peer, asio::buffer(bytes));
     peer.shutdown(tcp::socket::shutdown_send);
@@ -60,8 +66,8 @@ TEST_CASE("Idle snapshots collapse while client startup preserves join and roste
     const auto messages = client.takeMessages();
     REQUIRE(messages.size() == 4);
     CHECK(std::get<WorldJoined>(messages[0]).selfId == 1);
-    CHECK(std::get<WorldSnapshot>(messages[1]).tick == 100);
-    CHECK(std::get<WorldSnapshot>(messages[1]).players.size() == 1);
-    CHECK(std::get<WorldSnapshot>(messages[2]).players == snapshot.players);
+    CHECK(std::get<GameplayTick>(messages[1]).world.tick == 100);
+    CHECK(std::get<GameplayTick>(messages[1]).world.players.size() == 1);
+    CHECK(std::get<GameplayTick>(messages[2]).world.players == snapshot.world.players);
     CHECK(std::holds_alternative<eld::client::Disconnected>(messages[3]));
 }

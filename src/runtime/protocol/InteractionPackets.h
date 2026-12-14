@@ -78,11 +78,10 @@ namespace eld::protocol
         InventoryFull = 15,
         Cancelled = 16,
         Replaced = 17,
-        InvalidTarget = 18,
-        StaleInventory = 19,
-        InvalidSlot = 20,
-        InvalidQuantity = 21,
-        GroundCapacity = 22
+        StaleInventory = 18,
+        InvalidSlot = 19,
+        InvalidQuantity = 20,
+        GroundCapacity = 21
     };
 
     struct CommandReceipt

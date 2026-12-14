@@ -28,8 +28,8 @@ namespace eld::client
         for (const auto& message : server_.takeMessages()) {
             if (const auto* join = std::get_if<eld::protocol::WorldJoined>(&message)) {
                 joined_ = *join;
-            } else if (const auto* snapshot = std::get_if<eld::protocol::WorldSnapshot>(&message)) {
-                applySnapshot(*snapshot);
+            } else if (const auto* tick = std::get_if<eld::protocol::GameplayTick>(&message)) {
+                applySnapshot(tick->world);
             } else {
                 endOnlineSession(std::get<Disconnected>(message).reason);
                 return;
@@ -129,11 +129,13 @@ namespace eld::client
             route = std::move(path.tiles);
         }
 
-        if (const auto request = onlineMovement_.request(std::move(route))) {
-            if (!server_.sendWalk(*request)) {
+        if (auto request = onlineMovement_.request(route)) {
+            const auto sequence = server_.sendGameplay(std::move(*request));
+            if (!sequence) {
                 endOnlineSession("could not send movement");
                 return;
             }
+            onlineMovement_.predict(*sequence, std::move(route));
             startOnlineStep();
         }
     }
