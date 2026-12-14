@@ -145,8 +145,14 @@ void main() {
         Style style)
         : models_(models),
           textures_(textures),
-          style_(style)
+          style_(style),
+          context_(SDL_GL_GetCurrentContext())
     {
+        if (context_ == nullptr)
+        {
+            throw std::runtime_error("OpenGLRenderer requires a current OpenGL context");
+        }
+
         const int version =
             gladLoadGL(
                 reinterpret_cast<GLADloadfunc>(
@@ -397,6 +403,13 @@ void main() {
 
     OpenGLRenderer::~OpenGLRenderer()
     {
+        if (SDL_GL_GetCurrentContext() != context_)
+        {
+            // The context owns these names and releases them when it is destroyed.
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "OpenGL renderer destroyed without its context current");
+            return;
+        }
+
         for (
             auto &[key, model] :
             modelCache_)
@@ -413,12 +426,7 @@ void main() {
         {
             (void)key;
 
-            if (texture != 0)
-            {
-                glDeleteTextures(
-                    1,
-                    &texture);
-            }
+            glDeleteTextures(1, &texture.id);
         }
 
         if (program_ != 0)
@@ -426,6 +434,42 @@ void main() {
             glDeleteProgram(
                 program_);
         }
+    }
+
+    void OpenGLRenderer::collectRetiredResources()
+    {
+        for (auto it = modelCache_.begin(); it != modelCache_.end();)
+        {
+            if (models_.isValid(it->second.handle))
+            {
+                stats_.residentMeshBytes += it->second.bytes;
+                ++it;
+            }
+            else
+            {
+                destroyGpuModel(it->second);
+                it = modelCache_.erase(it);
+                ++stats_.modelReleases;
+            }
+        }
+
+        for (auto it = textureCache_.begin(); it != textureCache_.end();)
+        {
+            if (textures_.isValid(it->second.handle))
+            {
+                stats_.residentTextureBytes += it->second.bytes;
+                ++it;
+            }
+            else
+            {
+                glDeleteTextures(1, &it->second.id);
+                it = textureCache_.erase(it);
+                ++stats_.textureReleases;
+            }
+        }
+
+        stats_.residentModels = modelCache_.size();
+        stats_.residentTextures = textureCache_.size();
     }
 
     std::uint64_t
@@ -510,286 +554,143 @@ void main() {
             throw std::overflow_error("Render mesh is too large for OpenGL draw counts");
         }
 
-        ++stats_.modelUploads;
+        auto entry = modelCache_.try_emplace(key).first;
+        auto &gpuModel = entry->second;
+        gpuModel.handle = handle;
 
-        GpuModel gpuModel;
-
-        gpuModel.meshes.reserve(
-            model.meshes.size());
-
-        for (
-            const RenderMesh &mesh :
-            model.meshes)
+        try
         {
-            GpuMesh gpuMesh;
-
-            std::vector<float>
-                vertices;
-
-            vertices.reserve(
-                mesh.vertices.size() *
-                12);
-
-            for (
-                const RenderVertex &vertex :
-                mesh.vertices)
+            gpuModel.meshes.reserve(model.meshes.size());
+            for (const auto &mesh : model.meshes)
             {
-                vertices.push_back(
-                    vertex.position.x);
+                constexpr GLsizei stride = 12 * sizeof(float);
+                std::vector<float> vertices;
+                vertices.reserve(mesh.vertices.size() * 12);
+                for (const auto &vertex : mesh.vertices)
+                {
+                    vertices.insert(vertices.end(), {
+                        vertex.position.x, vertex.position.y, vertex.position.z,
+                        vertex.color.x, vertex.color.y, vertex.color.z, vertex.color.w,
+                        vertex.normal.x, vertex.normal.y, vertex.normal.z,
+                        vertex.uv.x, vertex.uv.y
+                    });
+                }
 
-                vertices.push_back(
-                    vertex.position.y);
+                auto &gpuMesh = gpuModel.meshes.emplace_back();
+                gpuMesh.indexCount = static_cast<GLsizei>(mesh.indices.size());
 
-                vertices.push_back(
-                    vertex.position.z);
+                glGenVertexArrays(1, &gpuMesh.vao);
+                glBindVertexArray(gpuMesh.vao);
+                glGenBuffers(1, &gpuMesh.vbo);
+                glBindBuffer(GL_ARRAY_BUFFER, gpuMesh.vbo);
+                glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
+                             vertices.data(), GL_STATIC_DRAW);
+                glGenBuffers(1, &gpuMesh.ebo);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gpuMesh.ebo);
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(std::uint32_t),
+                             mesh.indices.data(), GL_STATIC_DRAW);
 
-                vertices.push_back(
-                    vertex.color.x);
+                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+                glEnableVertexAttribArray(0);
+                glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride,
+                                      reinterpret_cast<const void *>(3 * sizeof(float)));
+                glEnableVertexAttribArray(1);
+                glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride,
+                                      reinterpret_cast<const void *>(7 * sizeof(float)));
+                glEnableVertexAttribArray(2);
+                glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride,
+                                      reinterpret_cast<const void *>(10 * sizeof(float)));
+                glEnableVertexAttribArray(3);
 
-                vertices.push_back(
-                    vertex.color.y);
+                glBindVertexArray(0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-                vertices.push_back(
-                    vertex.color.z);
+                if (const auto error = glGetError(); error != GL_NO_ERROR)
+                {
+                    throw std::runtime_error(
+                        "OpenGL error " + std::to_string(error) +
+                        " uploading model handle " + std::to_string(handle.index) +
+                        " generation " + std::to_string(handle.generation) +
+                        " mesh " + std::to_string(gpuModel.meshes.size() - 1));
+                }
 
-                vertices.push_back(
-                    vertex.color.w);
-
-                vertices.push_back(
-                    vertex.normal.x);
-
-                vertices.push_back(
-                    vertex.normal.y);
-
-                vertices.push_back(
-                    vertex.normal.z);
-
-                vertices.push_back(
-                    vertex.uv.x);
-
-                vertices.push_back(
-                    vertex.uv.y);
+                gpuModel.bytes += vertices.size() * sizeof(float) +
+                    mesh.indices.size() * sizeof(std::uint32_t);
             }
-
-            glGenVertexArrays(
-                1,
-                &gpuMesh.vao);
-
-            glBindVertexArray(
-                gpuMesh.vao);
-
-            glGenBuffers(
-                1,
-                &gpuMesh.vbo);
-
-            glBindBuffer(
-                GL_ARRAY_BUFFER,
-                gpuMesh.vbo);
-
-            glBufferData(
-                GL_ARRAY_BUFFER,
-                vertices.size() *
-                    sizeof(float),
-                vertices.data(),
-                GL_STATIC_DRAW);
-
-            glGenBuffers(
-                1,
-                &gpuMesh.ebo);
-
-            glBindBuffer(
-                GL_ELEMENT_ARRAY_BUFFER,
-                gpuMesh.ebo);
-
-            glBufferData(
-                GL_ELEMENT_ARRAY_BUFFER,
-                mesh.indices.size() *
-                    sizeof(std::uint32_t),
-                mesh.indices.data(),
-                GL_STATIC_DRAW);
-
-            constexpr GLsizei stride =
-                12 * sizeof(float);
-
-            glVertexAttribPointer(
-                0,
-                3,
-                GL_FLOAT,
-                GL_FALSE,
-                stride,
-                nullptr);
-
-            glEnableVertexAttribArray(
-                0);
-
-            glVertexAttribPointer(
-                1,
-                4,
-                GL_FLOAT,
-                GL_FALSE,
-                stride,
-                reinterpret_cast<
-                    const void *>(
-                    3 * sizeof(float)));
-
-            glEnableVertexAttribArray(
-                1);
-
-            glVertexAttribPointer(
-                2,
-                3,
-                GL_FLOAT,
-                GL_FALSE,
-                stride,
-                reinterpret_cast<
-                    const void *>(
-                    7 * sizeof(float)));
-
-            glEnableVertexAttribArray(
-                2);
-
-            glVertexAttribPointer(
-                3,
-                2,
-                GL_FLOAT,
-                GL_FALSE,
-                stride,
-                reinterpret_cast<
-                    const void *>(
-                    10 * sizeof(float)));
-
-            glEnableVertexAttribArray(
-                3);
-
-            gpuMesh.indexCount =
-                static_cast<GLsizei>(
-                    mesh.indices.size());
-
-            glBindVertexArray(0);
-
-            glBindBuffer(
-                GL_ARRAY_BUFFER,
-                0);
-
-            gpuModel.meshes.push_back(
-                std::move(gpuMesh));
+        }
+        catch (...)
+        {
+            destroyGpuModel(gpuModel);
+            modelCache_.erase(entry);
+            throw;
         }
 
-        auto [it, inserted] =
-            modelCache_.emplace(
-                key,
-                std::move(gpuModel));
-
-        (void)inserted;
-
-        return it->second;
+        ++stats_.modelUploads;
+        ++stats_.residentModels;
+        stats_.residentMeshBytes += gpuModel.bytes;
+        return gpuModel;
     }
 
-    GLuint OpenGLRenderer::ensureTexture(
-        TextureHandle handle)
+    GLuint OpenGLRenderer::ensureTexture(TextureHandle handle)
     {
-        const std::uint64_t key =
-            textureKey(handle);
-
-        const auto existing =
-            textureCache_.find(key);
-
-        if (
-            existing !=
-            textureCache_.end())
+        const auto key = textureKey(handle);
+        if (const auto existing = textureCache_.find(key); existing != textureCache_.end())
         {
-            return existing->second;
+            return existing->second.id;
         }
 
-        const TextureResource &resource =
-            textures_.get(handle);
-
-        const bool empty =
-            resource.width == 0 || resource.height == 0 || resource.rgba.empty();
-        if (empty && style_ == Style::LitWorld)
+        const auto &resource = textures_.get(handle);
+        if (resource.width > std::numeric_limits<GLsizei>::max() ||
+            resource.height > std::numeric_limits<GLsizei>::max())
         {
-            return 0;
+            throw std::overflow_error("Texture dimensions are too large for OpenGL");
         }
 
-        const std::size_t
-            expectedBytes =
-                static_cast<std::size_t>(
-                    resource.width) *
-                static_cast<std::size_t>(
-                    resource.height) *
-                4u;
+        const auto entry =
+            textureCache_.try_emplace(key, GpuTexture{handle, 0, resource.rgba.size()}).first;
+        auto &texture = entry->second;
 
-        if (empty || resource.rgba.size() != expectedBytes)
+        glGenTextures(1, &texture.id);
+        glBindTexture(GL_TEXTURE_2D, texture.id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8,
+                     static_cast<GLsizei>(resource.width),
+                     static_cast<GLsizei>(resource.height),
+                     0, GL_RGBA, GL_UNSIGNED_BYTE, resource.rgba.data());
+
+        if (const auto error = glGetError(); error != GL_NO_ERROR)
         {
+            glDeleteTextures(1, &texture.id);
+            textureCache_.erase(entry);
             throw std::runtime_error(
-                "Texture RGBA byte count "
-                "does not match texture "
-                "dimensions");
+                "OpenGL error " + std::to_string(error) +
+                " uploading texture handle " + std::to_string(handle.index) +
+                " generation " + std::to_string(handle.generation));
         }
-
-        GLuint texture = 0;
-
-        glGenTextures(
-            1,
-            &texture);
-
-        glBindTexture(
-            GL_TEXTURE_2D,
-            texture);
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_MIN_FILTER,
-            GL_NEAREST);
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_MAG_FILTER,
-            GL_NEAREST);
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_WRAP_S,
-            GL_REPEAT);
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_WRAP_T,
-            GL_REPEAT);
-
-        glPixelStorei(
-            GL_UNPACK_ALIGNMENT,
-            1);
 
         ++stats_.textureUploads;
-
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_RGBA8,
-            static_cast<GLsizei>(
-                resource.width),
-            static_cast<GLsizei>(
-                resource.height),
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            resource.rgba.data());
-
-        textureCache_.emplace(
-            key,
-            texture);
-
-        return texture;
+        ++stats_.residentTextures;
+        stats_.residentTextureBytes += texture.bytes;
+        return texture.id;
     }
 
     OpenGLRenderer::FrameStats OpenGLRenderer::render(
         const RenderScene &scene,
         const FrameOptions &options)
     {
+        if (SDL_GL_GetCurrentContext() != context_)
+        {
+            throw std::runtime_error("OpenGLRenderer called without its context current");
+        }
+
         stats_ = {};
         frameModels_.clear();
         frameTextures_.clear();
+        collectRetiredResources();
 
         if (scene.camera.viewportWidth == 0 || scene.camera.viewportHeight == 0)
         {
@@ -798,15 +699,29 @@ void main() {
 
         beginFrame(scene.camera, options);
 
-        for (const RenderObject &object : scene.objects)
+        try
         {
-            if (!object.visible ||
-                (style_ == Style::LitWorld && !models_.isValid(object.model)))
+            for (const RenderObject &object : scene.objects)
             {
-                continue;
-            }
+                if (!object.visible)
+                {
+                    continue;
+                }
 
-            drawModel(object.model, models_.get(object.model), object.transform);
+                if (const auto *model = models_.find(object.model))
+                {
+                    drawModel(object.model, *model, object.transform);
+                }
+                else
+                {
+                    ++stats_.staleModels;
+                }
+            }
+        }
+        catch (...)
+        {
+            endFrame();
+            throw;
         }
 
         endFrame();
@@ -1095,58 +1010,29 @@ void main() {
                     section :
                 mesh.sections)
             {
-                if (
-                    section.firstIndex >
-                        mesh.indices.size() ||
-                    section.indexCount >
-                        mesh.indices.size() -
-                            section.firstIndex)
-                {
-                    continue;
-                }
-
                 GLuint texture = 0;
+                const auto &material = model.materials[section.materialIndex];
 
-                const RenderMaterial *material =
-                    nullptr;
-
-                if (
-                    section.materialIndex <
-                    model.materials.size())
+                if (material.texture)
                 {
-                    material =
-                        &model.materials.at(
-                            section.materialIndex);
-
-                    if (material->texture.has_value() &&
-                        (preview || textures_.isValid(*material->texture)))
+                    if (textures_.isValid(*material.texture))
                     {
-                        texture =
-                            ensureTexture(
-                                *material->texture);
-
-                        if (texture != 0)
-                        {
-                            frameTextures_.insert(
-                                textureKey(*material->texture));
-
-                            stats_.uniqueTextures =
-                                frameTextures_.size();
-                        }
+                        texture = ensureTexture(*material.texture);
+                        frameTextures_.insert(textureKey(*material.texture));
+                        stats_.uniqueTextures = frameTextures_.size();
+                    }
+                    else
+                    {
+                        ++stats_.staleTextures;
                     }
                 }
 
                 if (preview)
                 {
-                    if (material == nullptr)
-                    {
-                        continue;
-                    }
-
-                    const auto &color = material->baseColor;
+                    const auto &color = material.baseColor;
                     glUniform4f(baseColorLocation_, color.x, color.y, color.z, color.w);
                     glUniform1f(depthBiasLocation_, section.depthBias / previewDepthRange_);
-                    if (material->doubleSided)
+                    if (material.doubleSided)
                     {
                         glDisable(GL_CULL_FACE);
                     }
@@ -1176,70 +1062,67 @@ void main() {
                 glDepthMask(
                     GL_TRUE);
 
-                if (material != nullptr)
+                switch (material.alphaMode)
                 {
-                    switch (material->alphaMode)
-                    {
-                    case AlphaMode::Masked:
-                        alphaMode = 1;
-                        break;
+                case AlphaMode::Masked:
+                    alphaMode = 1;
+                    break;
 
-                    case AlphaMode::Blended:
-                        alphaMode = 2;
+                case AlphaMode::Blended:
+                    alphaMode = 2;
 
-                        glEnable(
-                            GL_BLEND);
+                    glEnable(
+                        GL_BLEND);
 
-                        break;
+                    break;
 
-                    case AlphaMode::Opaque:
-                    default:
-                        alphaMode = 0;
-                        break;
-                    }
+                case AlphaMode::Opaque:
+                default:
+                    alphaMode = 0;
+                    break;
+                }
 
-                    if (texture != 0)
-                    {
-                        ++stats_.samplerConfigurations;
+                if (texture != 0)
+                {
+                    ++stats_.samplerConfigurations;
 
-                        const GLint filter =
-                            material->sampler.filter ==
-                                    TextureFilter::Linear
-                                ? GL_LINEAR
-                                : GL_NEAREST;
+                    const GLint filter =
+                        material.sampler.filter ==
+                                TextureFilter::Linear
+                            ? GL_LINEAR
+                            : GL_NEAREST;
 
-                        const GLint wrapU =
-                            material->sampler.addressU ==
-                                    TextureAddressMode::Clamp
-                                ? GL_CLAMP_TO_EDGE
-                                : GL_REPEAT;
+                    const GLint wrapU =
+                        material.sampler.addressU ==
+                                TextureAddressMode::Clamp
+                            ? GL_CLAMP_TO_EDGE
+                            : GL_REPEAT;
 
-                        const GLint wrapV =
-                            material->sampler.addressV ==
-                                    TextureAddressMode::Clamp
-                                ? GL_CLAMP_TO_EDGE
-                                : GL_REPEAT;
+                    const GLint wrapV =
+                        material.sampler.addressV ==
+                                TextureAddressMode::Clamp
+                            ? GL_CLAMP_TO_EDGE
+                            : GL_REPEAT;
 
-                        glTexParameteri(
-                            GL_TEXTURE_2D,
-                            GL_TEXTURE_MIN_FILTER,
-                            filter);
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_MIN_FILTER,
+                        filter);
 
-                        glTexParameteri(
-                            GL_TEXTURE_2D,
-                            GL_TEXTURE_MAG_FILTER,
-                            filter);
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_MAG_FILTER,
+                        filter);
 
-                        glTexParameteri(
-                            GL_TEXTURE_2D,
-                            GL_TEXTURE_WRAP_S,
-                            wrapU);
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_WRAP_S,
+                        wrapU);
 
-                        glTexParameteri(
-                            GL_TEXTURE_2D,
-                            GL_TEXTURE_WRAP_T,
-                            wrapV);
-                    }
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_WRAP_T,
+                        wrapV);
                 }
 
                 glUniform1i(
@@ -1248,7 +1131,7 @@ void main() {
 
                 if (!preview)
                 {
-                    glUniform1i(unlitLocation_, material != nullptr && material->unlit);
+                    glUniform1i(unlitLocation_, material.unlit);
                 }
 
                 const std::uintptr_t

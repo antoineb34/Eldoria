@@ -56,4 +56,11 @@ eld::render::ModelHandle ModelSystem::create(
     );
 }
 
+eld::render::ModelHandle ModelSystem::create(
+    const eld::model::ModelData& source,
+    eld::render::OwnedModels& owner
+) {
+    return owner.create(builder_.build(source));
+}
+
 }

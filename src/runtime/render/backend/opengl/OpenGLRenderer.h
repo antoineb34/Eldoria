@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include <glad/gl.h>
+#include <SDL3/SDL_video.h>
 
 #include "math/Mat4.h"
 #include "math/Vec4.h"
@@ -53,6 +55,16 @@ public:
 
         std::uint64_t modelUploads = 0;
         std::uint64_t textureUploads = 0;
+        std::uint64_t modelReleases = 0;
+        std::uint64_t textureReleases = 0;
+
+        std::uint64_t staleModels = 0;
+        std::uint64_t staleTextures = 0;
+
+        std::size_t residentModels = 0;
+        std::size_t residentTextures = 0;
+        std::size_t residentMeshBytes = 0;
+        std::size_t residentTextureBytes = 0;
     };
 
     // The managers and the current OpenGL context must outlive the renderer.
@@ -103,7 +115,15 @@ private:
     };
 
     struct GpuModel {
+        ModelHandle handle;
         std::vector<GpuMesh> meshes;
+        std::size_t bytes = 0;
+    };
+
+    struct GpuTexture {
+        TextureHandle handle;
+        GLuint id = 0;
+        std::size_t bytes = 0;
     };
 
     const GpuModel& ensureModel(
@@ -114,6 +134,8 @@ private:
     GLuint ensureTexture(
         TextureHandle handle
     );
+
+    void collectRetiredResources();
 
     void destroyGpuModel(
         GpuModel& model
@@ -130,6 +152,7 @@ private:
     const ModelManager& models_;
     const TextureManager& textures_;
     const Style style_;
+    const SDL_GLContext context_;
 
     std::unordered_map<
         std::uint64_t,
@@ -138,7 +161,7 @@ private:
 
     std::unordered_map<
         std::uint64_t,
-        GLuint
+        GpuTexture
     > textureCache_;
 
     GLuint program_ = 0;

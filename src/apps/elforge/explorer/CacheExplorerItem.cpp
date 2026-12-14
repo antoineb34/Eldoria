@@ -74,9 +74,11 @@ void CacheExplorer::showItemInventoryView() {
     return;
   }
 
+  eld::render::OwnedModels replacement(modelManager_);
+  const auto handle = modelSystem_.create(*model, replacement);
   resetAnimationView();
-
-  state_.activeModelHandle = modelSystem_.create(*model);
+  previewModels_ = std::move(replacement);
+  state_.activeModelHandle = handle;
   state_.activeModel = std::move(*model);
   itemViewMode_ = ItemViewMode::Inventory;
 }
@@ -94,9 +96,11 @@ void CacheExplorer::showItemEquippedView(ItemViewGender gender) {
     return;
   }
 
+  eld::render::OwnedModels replacement(modelManager_);
+  const auto handle = modelSystem_.create(*model, replacement);
   resetAnimationView();
-
-  state_.activeModelHandle = modelSystem_.create(*model);
+  previewModels_ = std::move(replacement);
+  state_.activeModelHandle = handle;
   state_.activeModel = std::move(*model);
 
   animationSource_ = *state_.activeModel;

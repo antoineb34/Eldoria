@@ -17,7 +17,8 @@ class LocationModelBuilder {
 public:
     LocationModelBuilder(
         eld::model::ModelLoader& models,
-        ModelSystem& modelSystem
+        ModelSystem& modelSystem,
+        eld::render::OwnedModels& modelsOwner
     );
 
     std::optional<eld::render::ModelHandle> build(
@@ -49,6 +50,7 @@ private:
 
     eld::model::ModelLoader& models_;
     ModelSystem& modelSystem_;
+    eld::render::OwnedModels& modelsOwner_;
 
     std::unordered_map<
         VariantKey,

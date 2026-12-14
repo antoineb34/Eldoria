@@ -3064,6 +3064,7 @@ void ViewportPanel::prepareViewport(
     eld::render::ModelManager &models,
     eld::render::TextureManager &textures) {
   if (!state.activeMap.has_value()) {
+    mapViewSurface_.shutdown();
     return;
   }
 

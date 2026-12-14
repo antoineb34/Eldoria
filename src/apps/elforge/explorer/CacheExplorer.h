@@ -228,6 +228,7 @@ private:
   eld::graphics::TextureSystem textureSystem_;
 
   eld::render::ModelManager modelManager_;
+  eld::render::OwnedModels previewModels_;
   eld::graphics::ModelSystem modelSystem_;
 
   CacheExplorerState state_;

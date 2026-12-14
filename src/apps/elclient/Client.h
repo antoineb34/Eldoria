@@ -112,6 +112,8 @@ private:
     eld::render::ModelManager
         modelManager_;
 
+    eld::render::OwnedModels playerModels_;
+
     eld::graphics::TextureSystem
         textureSystem_;
 
@@ -156,6 +158,8 @@ private:
 
     std::vector<eld::render::ModelHandle>
         playerAnimationModels_;
+
+    std::vector<eld::render::ModelHandle> crystalSwordAttackModels_;
 
     std::vector<float>
         playerAnimationGroundOffsets_;

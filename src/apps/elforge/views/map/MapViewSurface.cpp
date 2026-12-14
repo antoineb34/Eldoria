@@ -476,10 +476,16 @@ bool MapViewSurface::prepare(
     );
 
     try {
-        mapRenderer_->render(
+        const auto stats = mapRenderer_->render(
             viewState.scene,
             {.clearColor = {0.055f, 0.063f, 0.071f, 1.0f}}
         );
+        if (stats.staleModels != 0 || stats.staleTextures != 0) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER,
+                "Map preview skipped %llu stale models and drew %llu sections with stale textures",
+                static_cast<unsigned long long>(stats.staleModels),
+                static_cast<unsigned long long>(stats.staleTextures));
+        }
 
         pixels_.resize(static_cast<std::size_t>(width) * height * 4u);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -611,27 +617,25 @@ void MapViewSurface::flipReadbackRows(
 }
 
 void MapViewSurface::destroyOpenGLContext() {
-    if (
-        mapRenderer_ != nullptr &&
-        gpuWindow_ != nullptr &&
-        gpuContext_ != nullptr
-    ) {
-        SDL_GL_MakeCurrent(
-            gpuWindow_,
-            gpuContext_
-        );
+    if (gpuWindow_ == nullptr && gpuContext_ == nullptr) {
+        return;
+    }
 
-        mapRenderer_.reset();
+    const auto previous = captureCurrentGlContext();
+    const auto destroyedContext = gpuContext_;
+
+    if (mapRenderer_ && gpuContext_ != nullptr) {
+        makeMapContextCurrent();
     }
-    else {
-        mapRenderer_.reset();
-    }
+    mapRenderer_.reset();
 
     if (gpuContext_ != nullptr) {
-        SDL_GL_DestroyContext(
-            gpuContext_
-        );
+        SDL_GL_DestroyContext(gpuContext_);
         gpuContext_ = nullptr;
+    }
+
+    if (previous.context != destroyedContext) {
+        restoreGlContext(previous);
     }
 
     if (gpuWindow_ != nullptr) {

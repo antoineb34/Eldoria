@@ -43,7 +43,8 @@ public:
 
         const eld::location::LocationLoader& definitions,
         eld::model::ModelLoader& models,
-        eld::graphics::ModelSystem& modelSystem
+        eld::graphics::ModelSystem& modelSystem,
+        eld::render::OwnedModels& modelsOwner
     ) const;
 };
 

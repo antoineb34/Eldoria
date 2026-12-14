@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -11,19 +12,16 @@ namespace eld::render {
 
 class ModelManager {
 public:
+    ModelManager() = default;
+    ModelManager(const ModelManager&) = delete;
+    ModelManager& operator=(const ModelManager&) = delete;
+
     ModelHandle create(ModelResource resource);
-
-    const ModelResource& get(
-        ModelHandle handle
-    ) const;
-
-    bool isValid(
-        ModelHandle handle
-    ) const;
-
-    void destroy(
-        ModelHandle handle
-    );
+    const ModelResource* find(ModelHandle handle) const noexcept;
+    const ModelResource& get(ModelHandle handle) const;
+    bool isValid(ModelHandle handle) const noexcept;
+    void destroy(ModelHandle handle);
+    std::size_t size() const noexcept { return size_; }
 
 private:
     struct Slot {
@@ -32,6 +30,7 @@ private:
     };
 
     std::vector<Slot> slots_;
+    std::size_t size_ = 0;
 };
 
 }
