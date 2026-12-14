@@ -17,7 +17,6 @@ namespace eld::runtime::map {
 
 using EditGeneration = std::uint64_t;
 using NativeTerrainPayloads = std::map<std::uint16_t, std::vector<std::uint8_t>>;
-using TerrainSource = std::function<const eld::map::TerrainData&(std::uint16_t)>;
 
 enum class TerrainBrushOperation { Raise, Lower, Flatten, Smooth, Paint, SetSolid };
 enum class TerrainFalloff { Constant, Linear, Smooth };

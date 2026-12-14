@@ -18,6 +18,9 @@ using eld::math::Vec4;
 using eld::render::AlphaMode;
 using eld::render::RenderMesh;
 using eld::runtime::map::PlacementEditor;
+using eld::runtime::map::TerrainBrushOperation;
+using eld::runtime::map::TerrainFalloff;
+using eld::runtime::map::TerrainFinding;
 using eld::world::CollisionBuilder;
 using eld::world::TilePosition;
 
@@ -38,6 +41,13 @@ void quad(RenderMesh& mesh, const std::array<Vec3, 4>& corners, Vec4 color)
     mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + 2, start, start + 2, start + 3});
 }
 
+Vec4 floorColor(const eld::floor::FloorData& floor, float alpha)
+{
+    const auto rgb = floor.rgb.value_or(0x808080u);
+    return {float((rgb >> 16) & 255u) / 255.0f, float((rgb >> 8) & 255u) / 255.0f,
+            float(rgb & 255u) / 255.0f, alpha};
+}
+
 bool supportsEditorShape(unsigned shape)
 {
     return shape <= 22 && shape != 8;
@@ -49,11 +59,13 @@ SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
                              eld::runtime::map::PlacementRevisions workspace,
                              const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
                              eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
-                             eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin)
-    : window_(window), workspace_(std::move(workspace)),
+                             eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
+                             const eld::floor::FloorLoader& floors,
+                             std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring)
+    : window_(window), workspace_(std::move(workspace)), terrainAuthoring_(std::move(terrainAuthoring)),
       placements_(maps, definitions, workspace_.identities(), workspace_.nextId(),
-                  workspace_.groups(), workspace_.nextGroupId()),
-      definitions_(definitions), world_(world), worldScene_(worldScene), scene_(scene),
+                  workspace_.groups(), workspace_.nextGroupId(), terrainAuthoring_.get()),
+      floors_(floors), definitions_(definitions), world_(world), worldScene_(worldScene), scene_(scene),
       origin_(origin), overlayModels_(models), revision_(workspace_.revision())
 {
     for (const auto id : definitions.listIds()) {
@@ -130,12 +142,19 @@ void SceneryEditor::toggle()
     if (!active_) {
         worldScene_.setPlane(protectedTiles_.front().plane, world_, origin_, scene_);
     }
-    status_ = active_ ? "Select scenery in the world view." : "";
+    status_ = "";
+    if (active_) {
+        status_ = terrainMode_ ? "Drag on terrain to make a stroke." : "Select scenery in the world view.";
+    }
 }
 
 void SceneryEditor::cancel()
 {
     pending_.reset();
+    terrainGesture_.cancel();
+    terrainPreview_.reset();
+    terrainPreviewDirty_ = false;
+    pointerChanged_ = false;
     candidate_.reset();
     candidateTarget_.reset();
     candidateStatus_.clear();
@@ -375,6 +394,14 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
     }
     if (event.type == SDL_EVENT_MOUSE_MOTION) {
         pointer_ = worldPixel(canvas, layout, event.motion.x, event.motion.y);
+        if (terrainMode_ && terrainGesture_.stroke()) {
+            if (!pointer_ || ImGui::GetIO().WantCaptureMouse) {
+                terrainGesture_.suspend();
+                pointer_.reset();
+            }
+            pointerChanged_ = true;
+            return true;
+        }
         pointerChanged_ = pending_.has_value();
         return pending_.has_value() || ImGui::GetIO().WantCaptureMouse;
     }
@@ -383,6 +410,14 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
             return ImGui::GetIO().WantCaptureMouse && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
         }
         pointer_ = worldPixel(canvas, layout, event.button.x, event.button.y);
+        if (terrainMode_) {
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+                releaseTerrain(ImGui::GetIO().WantCaptureMouse ? std::nullopt : pointer_);
+            } else if (pointer_ && !ImGui::GetIO().WantCaptureMouse) {
+                pressTerrain(*pointer_);
+            }
+            return true;
+        }
         if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && pending_ && pending_->dragStart) {
             updateCandidate(pointer_);
             if (pointer_ && candidateValid_) {
@@ -432,7 +467,7 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
         return false;
     }
     const auto key = event.key.scancode;
-    if (key == SDL_SCANCODE_ESCAPE && pending_) {
+    if (key == SDL_SCANCODE_ESCAPE && (pending_ || terrainGesture_.stroke())) {
         cancel();
         return true;
     }
@@ -441,6 +476,18 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
     }
     if (event.key.repeat) {
         return false;
+    }
+    if (terrainMode_) {
+        if (event.key.mod & SDL_KMOD_CTRL) {
+            if (key == SDL_SCANCODE_S) {
+                save();
+            }
+            if (key == SDL_SCANCODE_Z) {
+                undo(bool(event.key.mod & SDL_KMOD_SHIFT));
+            }
+        }
+        return key != SDL_SCANCODE_F6 && key != SDL_SCANCODE_F7 && key != SDL_SCANCODE_F8 &&
+            key != SDL_SCANCODE_C;
     }
     if (event.key.mod & SDL_KMOD_CTRL) {
         switch (key) {
@@ -466,6 +513,269 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
     case SDL_SCANCODE_I: case SDL_SCANCODE_J: case SDL_SCANCODE_K: case SDL_SCANCODE_L: return true;
     default: return false;
     }
+}
+
+void SceneryEditor::pressTerrain(InterfacePoint point)
+{
+    const auto hit = worldScene_.pickPlacementTerrain(scene_, origin_, point.x, point.y);
+    if (!hit || (sourceLayer_ >= 0 && hit->sourcePlane != sourceLayer_)) {
+        status_ = "Pick terrain on the active source layer.";
+        return;
+    }
+    auto settings = brush_;
+    if (settings.operation == TerrainBrushOperation::Flatten) {
+        const auto* region = world_.regionAt(hit->tile);
+        if (!region) {
+            return;
+        }
+        const auto corners = region->terrain.cornerHeights({hit->tile.x, hit->tile.y, hit->sourcePlane});
+        settings.flattenTicks = static_cast<int>(std::lround(corners.southwest * 16.0f));
+    }
+    terrainGesture_.begin(placements_.generation(), hit->sourcePlane, settings,
+                         {hit->worldPosition.x, hit->worldPosition.y});
+    terrainPreviewDirty_ = true;
+}
+
+void SceneryEditor::moveTerrain(std::optional<InterfacePoint> point)
+{
+    const auto& stroke = terrainGesture_.stroke();
+    if (!stroke) {
+        return;
+    }
+    const auto hit = point ? worldScene_.pickPlacementTerrain(scene_, origin_, point->x, point->y) : std::nullopt;
+    if (!hit || hit->sourcePlane != stroke->sourcePlane) {
+        terrainGesture_.suspend();
+        return;
+    }
+    const auto count = stroke->dabs.size();
+    terrainGesture_.move({hit->worldPosition.x, hit->worldPosition.y});
+    terrainPreviewDirty_ = terrainPreviewDirty_ || count != stroke->dabs.size();
+}
+
+void SceneryEditor::previewTerrain()
+{
+    if (!terrainGesture_.stroke()) {
+        return;
+    }
+    try {
+        terrainPreview_ = placements_.previewTerrain(*terrainGesture_.stroke(), world_, protectedTiles_);
+        status_ = "Release to apply the stroke.";
+        const auto blocker = std::ranges::find_if(terrainPreview_->findings, [](const TerrainFinding& finding) {
+            return finding.kind == TerrainFinding::Kind::Error;
+        });
+        if (blocker != terrainPreview_->findings.end()) {
+            status_ = blocker->message;
+        } else if (!terrainPreview_->findings.empty()) {
+            status_ = terrainPreview_->findings.front().message;
+        }
+    } catch (const std::exception& error) {
+        terrainPreview_.reset();
+        status_ = error.what();
+    }
+    terrainPreviewDirty_ = false;
+    overlayDirty_ = true;
+}
+
+void SceneryEditor::releaseTerrain(std::optional<InterfacePoint> point)
+{
+    if (!terrainGesture_.stroke()) {
+        return;
+    }
+    if (!point) {
+        cancel();
+        status_ = "Terrain stroke cancelled.";
+        return;
+    }
+    moveTerrain(point);
+    if (terrainPreviewDirty_) {
+        previewTerrain();
+    }
+    if (terrainPreview_) {
+        try {
+            const bool changed = !terrainPreview_->edit.empty();
+            placements_.applyTerrain(std::move(*terrainPreview_), world_, protectedTiles_,
+                                     [this](auto regions) { publish(std::move(regions)); });
+            status_ = changed ? "Terrain stroke applied." : "Stroke made no changes.";
+        } catch (const std::exception& error) {
+            status_ = error.what();
+        }
+    }
+    cancel();
+}
+
+void SceneryEditor::appendTerrainPreview()
+{
+    if (!terrainPreview_) {
+        return;
+    }
+    eld::render::ModelResource resource;
+    auto& mesh = resource.meshes.emplace_back();
+    constexpr Vec4 raise{0.36f, 0.92f, 0.66f, 0.78f};
+    constexpr Vec4 lower{0.33f, 0.69f, 1, 0.78f};
+    constexpr Vec4 cell{0.60f, 0.75f, 0.90f, 0.48f};
+    constexpr Vec4 steep{1, 0.75f, 0.24f, 0.62f};
+    constexpr Vec4 danger{1, 0.30f, 0.15f, 0.78f};
+    const auto visible = [&](LayerPosition layer) {
+        const auto* region = world_.regionAt({layer.x, layer.y, 0});
+        return region && region->terrain.contains(layer)
+            && region->terrain.tile(layer).scenePlane == worldScene_.plane();
+    };
+    for (const auto& corner : terrainPreview_->edit.corners) {
+        const auto& p = corner.position;
+        if (!visible(p) && !visible({p.x - 1, p.y, p.sourcePlane}) &&
+            !visible({p.x, p.y - 1, p.sourcePlane}) && !visible({p.x - 1, p.y - 1, p.sourcePlane})) {
+            continue;
+        }
+        const float y = std::max(corner.afterTicks, corner.beforeTicks) / 16.0f + 0.065f;
+        const Vec3 center{float(p.x - origin_.x), y, float(origin_.y - p.y)};
+        constexpr float r = 0.18f;
+        quad(mesh, {center + Vec3{-r, 0, -r}, center + Vec3{r, 0, -r},
+                    center + Vec3{r, 0, r}, center + Vec3{-r, 0, r}},
+             corner.afterTicks > corner.beforeTicks ? raise : lower);
+    }
+    const auto markTile = [&](LayerPosition p, Vec4 color) {
+        if (!visible(p)) {
+            return;
+        }
+        quad(mesh, {surfacePoint(p.x, p.y, p.sourcePlane, 0.08f, 0.08f),
+                    surfacePoint(p.x, p.y, p.sourcePlane, 0.92f, 0.08f),
+                    surfacePoint(p.x, p.y, p.sourcePlane, 0.92f, 0.92f),
+                    surfacePoint(p.x, p.y, p.sourcePlane, 0.08f, 0.92f)}, color);
+    };
+    for (const auto& change : terrainPreview_->edit.cells) {
+        const auto materialChanged = change.before.underlay != change.after.underlay
+            || change.before.overlay != change.after.overlay || change.before.shape != change.after.shape
+            || change.before.turn != change.after.turn;
+        const auto rawId = change.after.overlay ? change.after.overlay : change.after.underlay;
+        markTile(change.position, materialChanged && rawId && floors_.contains(rawId - 1)
+            ? floorColor(floors_.data(rawId - 1), 0.55f) : cell);
+    }
+    for (const auto& grade : terrainPreview_->steep) {
+        markTile(grade.position, steep);
+    }
+    for (const auto& finding : terrainPreview_->findings) {
+        if (finding.kind == TerrainFinding::Kind::Error) {
+            markTile(finding.position, danger);
+        }
+    }
+    if (showCollision_ && terrainGesture_.stroke()) {
+        const auto collisionSurface = [&](TilePosition tile) -> std::optional<LayerPosition> {
+            const auto* region = world_.regionAt(tile);
+            if (!region || tile.plane != worldScene_.plane()) {
+                return std::nullopt;
+            }
+            const auto& terrain = region->terrain;
+            for (int plane = static_cast<int>(terrain.sourcePlaneCount()) - 1; plane >= 0; --plane) {
+                const LayerPosition layer{tile.x, tile.y, plane};
+                if (terrain.tile(layer).scenePlane == tile.plane) {
+                    return layer;
+                }
+            }
+            return std::nullopt;
+        };
+        for (const auto& tile : terrainPreview_->blocked) {
+            if (const auto surface = collisionSurface(tile)) {
+                markTile(*surface, danger);
+            }
+        }
+        for (const auto& edge : terrainPreview_->blockedEdges) {
+            const auto a = collisionSurface(edge.from);
+            const auto b = collisionSurface(edge.to);
+            if (!a || !b) {
+                continue;
+            }
+            const auto from = surfacePoint(a->x, a->y, a->sourcePlane, 0.5f, 0.5f);
+            const auto to = surfacePoint(b->x, b->y, b->sourcePlane, 0.5f, 0.5f);
+            const auto axis = to - from;
+            const auto center = (from + to) * 0.5f;
+            const Vec3 across{axis.z * 0.42f, 0, -axis.x * 0.42f};
+            const Vec3 thickness{axis.x * 0.05f, 0, axis.z * 0.05f};
+            quad(mesh, {center - across - thickness, center + across - thickness,
+                        center + across + thickness, center - across + thickness}, danger);
+        }
+    }
+    if (!mesh.indices.empty()) {
+        resource.materials.push_back({.alphaMode = AlphaMode::Blended, .doubleSided = true, .unlit = true});
+        mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
+        overlays_.push_back({.model = overlayModels_.create(std::move(resource)), .transform = {}, .overlay = true});
+    }
+}
+
+void SceneryEditor::paintSwatch(const char* label, std::optional<std::uint8_t>& floor, unsigned limit)
+{
+    const std::string value = floor ? std::to_string(*floor) : "Keep";
+    ImGui::SetNextItemWidth(110);
+    if (!ImGui::BeginCombo(label, value.c_str())) {
+        return;
+    }
+    if (ImGui::Selectable("Keep existing", !floor)) { floor.reset(); }
+    if (ImGui::Selectable("Clear", floor == 0)) { floor = 0; }
+    for (const auto id : floors_.listIds()) {
+        if (unsigned{id} >= limit) {
+            continue;
+        }
+        const auto& definition = floors_.data(id);
+        const auto color = floorColor(definition, 1);
+        ImGui::PushID(static_cast<int>(id));
+        ImGui::ColorButton("##swatch", {color.x, color.y, color.z, color.w}, ImGuiColorEditFlags_NoTooltip, {14, 14});
+        ImGui::SameLine();
+        const auto caption = std::to_string(id + 1) + " " + definition.name;
+        if (ImGui::Selectable(caption.c_str(), floor == id + 1)) {
+            floor = static_cast<std::uint8_t>(id + 1);
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndCombo();
+}
+
+void SceneryEditor::drawTerrainControls()
+{
+    auto operation = static_cast<int>(brush_.operation);
+    ImGui::SetNextItemWidth(110);
+    if (ImGui::Combo("Brush", &operation, "Raise\0Lower\0Flatten\0Smooth\0Paint\0Collision\0")) {
+        cancel();
+        brush_.operation = static_cast<TerrainBrushOperation>(operation);
+    }
+    ImGui::SetNextItemWidth(110);
+    float radius = static_cast<float>(brush_.radius);
+    if (ImGui::SliderFloat("Radius", &radius, 0.5f, 12.0f, "%.1f")) { brush_.radius = radius; }
+    if (brush_.operation == TerrainBrushOperation::Paint) {
+        paintSwatch("Underlay", brush_.paint.underlay, 174);
+        paintSwatch("Overlay", brush_.paint.overlay, 255);
+        int shape = brush_.paint.shape ? int{*brush_.paint.shape} + 1 : 0;
+        ImGui::SetNextItemWidth(110);
+        if (ImGui::Combo("Shape", &shape, "Keep\0" "0\0" "1\0" "2\0" "3\0" "4\0" "5\0"
+                                         "6\0" "7\0" "8\0" "9\0" "10\0" "11\0")) {
+            brush_.paint.shape = shape ? std::optional{static_cast<std::uint8_t>(shape - 1)} : std::nullopt;
+        }
+        int turn = brush_.paint.turn ? static_cast<int>(*brush_.paint.turn) + 1 : 0;
+        ImGui::SetNextItemWidth(110);
+        if (ImGui::Combo("Turn", &turn, "Keep\0" "0\0" "1\0" "2\0" "3\0")) {
+            brush_.paint.turn = turn ? std::optional{static_cast<eld::world::QuarterTurn>(turn - 1)} : std::nullopt;
+        }
+    } else if (brush_.operation == TerrainBrushOperation::SetSolid) {
+        ImGui::Checkbox("Block walking", &brush_.solid);
+    } else {
+        float strength = static_cast<float>(brush_.strength);
+        ImGui::SetNextItemWidth(110);
+        if (ImGui::SliderFloat("Strength", &strength, 0.0625f, 1.0f, "%.3f")) { brush_.strength = strength; }
+        int falloff = static_cast<int>(brush_.falloff);
+        ImGui::SetNextItemWidth(110);
+        if (ImGui::Combo("Falloff", &falloff, "Constant\0Linear\0Smooth\0")) {
+            brush_.falloff = static_cast<TerrainFalloff>(falloff);
+        }
+    }
+    if (terrainPreview_) {
+        ImGui::Text("%zu corners, %zu tiles", terrainPreview_->edit.corners.size(), terrainPreview_->edit.cells.size());
+        if (!terrainPreview_->edit.corners.empty()) {
+            const auto& corner = terrainPreview_->edit.corners.front();
+            ImGui::Text("Z %d to %d (1/16)", corner.beforeTicks, corner.afterTicks);
+        }
+        if (!terrainPreview_->steep.empty()) {
+            ImGui::TextColored({1, 0.75f, 0.24f, 1}, "%zu steep tiles", terrainPreview_->steep.size());
+        }
+    }
+    ImGui::TextWrapped("%s", status_.c_str());
 }
 
 bool SceneryEditor::validateCandidate(const PlacementEdit& edit)
@@ -645,6 +955,10 @@ void SceneryEditor::rebuildOverlays()
     if (!active_) {
         return;
     }
+    if (terrainMode_) {
+        appendTerrainPreview();
+        return;
+    }
     const bool ghost = candidate_ && !candidate_->placements.empty();
     const auto highlight = ghost
         ? (candidateValid_ ? Vec4{0.32f, 1, 0.68f, 0.72f} : Vec4{1, 0.25f, 0.2f, 0.72f})
@@ -686,7 +1000,14 @@ void SceneryEditor::update()
 {
     if (pointerChanged_) {
         pointerChanged_ = false;
-        updateCandidate(pointer_);
+        if (terrainMode_) {
+            moveTerrain(pointer_);
+        } else {
+            updateCandidate(pointer_);
+        }
+    }
+    if (terrainPreviewDirty_) {
+        previewTerrain();
     }
     if (overlayDirty_) {
         overlayDirty_ = false;
@@ -717,48 +1038,63 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
         if (ImGui::Button("Save")) { save(); }
         ImGui::TextUnformatted(revision_.empty() ? "Base workspace" : revision_.c_str());
         ImGui::Separator();
-        if (!placements_.groups().empty()) {
-            ImGui::SetNextItemWidth(-1);
-            const auto* activeGroup = selectedGroup();
-            if (ImGui::BeginCombo("##groups", activeGroup ? activeGroup->name.c_str() : "Saved groups")) {
-                for (const auto& [id, group] : placements_.groups()) {
-                    ImGui::PushID(static_cast<int>(static_cast<std::uint64_t>(id)));
-                    const auto label = group.name + " #" + std::to_string(static_cast<std::uint64_t>(id));
-                    if (ImGui::Selectable(label.c_str(), activeGroup && activeGroup->id == id)) {
-                        cancel();
-                        selection_ = group.members;
-                    }
-                    ImGui::PopID();
-                }
-                ImGui::EndCombo();
+        if (placements_.canEditTerrain()) {
+            if (ImGui::RadioButton("Scenery", !terrainMode_)) {
+                cancel();
+                terrainMode_ = false;
+                status_ = "Select scenery in the world view.";
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Terrain", terrainMode_)) {
+                cancel();
+                terrainMode_ = true;
+                status_ = "Drag on terrain to make a stroke.";
             }
         }
-        if (const auto placement = selected()) {
-            const auto anchor = PlacementEditor::anchor(*placement);
-            const auto definition = definitions_.find(placement->spawn.id);
-            if (const auto* group = selectedGroup()) {
-                ImGui::Text("%zu members", group->members.size());
-                ImGui::Text("Pivot %d, %d  L%d", group->pivot.x, group->pivot.y, group->pivot.sourcePlane);
-                if (ImGui::Button("Set pivot")) { choosePivot(); }
-                ImGui::SameLine();
-                if (ImGui::Button("Ungroup")) { ungroup(); }
-            } else if (selectedIds().size() > 1) {
-                ImGui::Text("%zu placements", selectedIds().size());
-                if (ImGui::Button("Group selected")) { makeGroup(); }
-            } else {
-                ImGui::TextWrapped("%s #%u", definition ? definition->name.c_str() : "Scenery", placement->spawn.id);
-                ImGui::Text("Tile %d, %d   Layer %d", anchor.x, anchor.y, anchor.sourcePlane);
-                ImGui::Text("Shape %u   Turn %u", placement->spawn.type, placement->spawn.rotation);
+        if (!terrainMode_) {
+            if (!placements_.groups().empty()) {
+                ImGui::SetNextItemWidth(-1);
+                const auto* activeGroup = selectedGroup();
+                if (ImGui::BeginCombo("##groups", activeGroup ? activeGroup->name.c_str() : "Saved groups")) {
+                    for (const auto& [id, group] : placements_.groups()) {
+                        ImGui::PushID(static_cast<int>(static_cast<std::uint64_t>(id)));
+                        const auto label = group.name + " #" + std::to_string(static_cast<std::uint64_t>(id));
+                        if (ImGui::Selectable(label.c_str(), activeGroup && activeGroup->id == id)) {
+                            cancel();
+                            selection_ = group.members;
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::EndCombo();
+                }
             }
-            if (ImGui::Button("Move")) { startMove(); }
-            ImGui::SameLine();
-            if (ImGui::Button("Duplicate")) { duplicate(); }
-            if (ImGui::Button("Turn left")) { rotate(-1); }
-            ImGui::SameLine();
-            if (ImGui::Button("Turn right")) { rotate(1); }
-            if (ImGui::Button("Delete")) { eraseSelection(); }
-        } else {
-            ImGui::TextUnformatted("Click scenery to select it.");
+            if (const auto placement = selected()) {
+                const auto anchor = PlacementEditor::anchor(*placement);
+                const auto definition = definitions_.find(placement->spawn.id);
+                if (const auto* group = selectedGroup()) {
+                    ImGui::Text("%zu members", group->members.size());
+                    ImGui::Text("Pivot %d, %d  L%d", group->pivot.x, group->pivot.y, group->pivot.sourcePlane);
+                    if (ImGui::Button("Set pivot")) { choosePivot(); }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Ungroup")) { ungroup(); }
+                } else if (selectedIds().size() > 1) {
+                    ImGui::Text("%zu placements", selectedIds().size());
+                    if (ImGui::Button("Group selected")) { makeGroup(); }
+                } else {
+                    ImGui::TextWrapped("%s #%u", definition ? definition->name.c_str() : "Scenery", placement->spawn.id);
+                    ImGui::Text("Tile %d, %d   Layer %d", anchor.x, anchor.y, anchor.sourcePlane);
+                    ImGui::Text("Shape %u   Turn %u", placement->spawn.type, placement->spawn.rotation);
+                }
+                if (ImGui::Button("Move")) { startMove(); }
+                ImGui::SameLine();
+                if (ImGui::Button("Duplicate")) { duplicate(); }
+                if (ImGui::Button("Turn left")) { rotate(-1); }
+                ImGui::SameLine();
+                if (ImGui::Button("Turn right")) { rotate(1); }
+                if (ImGui::Button("Delete")) { eraseSelection(); }
+            } else {
+                ImGui::TextUnformatted("Click scenery to select it.");
+            }
         }
         ImGui::BeginDisabled(!placements_.canUndo());
         if (ImGui::Button("Undo")) { undo(false); }
@@ -778,40 +1114,48 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
         ImGui::SetNextItemWidth(90);
         if (ImGui::Combo("Source layer", &source, "Auto\0" "0\0" "1\0" "2\0" "3\0")) {
             sourceLayer_ = source - 1;
-            candidateTarget_.reset();
-            updateCandidate(pointer_);
-        }
-        ImGui::Separator();
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputTextWithHint("##assets", "Search name or ID", search_.data(), search_.size())) {
-            const auto query = lower(search_.data());
-            filteredCatalog_.clear();
-            for (const auto& entry : catalog_) {
-                if (entry.search.find(query) != std::string::npos) {
-                    filteredCatalog_.push_back(&entry);
-                }
+            if (terrainMode_) {
+                cancel();
+            } else {
+                candidateTarget_.reset();
+                updateCandidate(pointer_);
             }
         }
-        ImGui::TextWrapped("%s", candidateStatus_.empty() ? status_.c_str() : candidateStatus_.c_str());
-        if (ImGui::BeginChild("Scenery assets", {0, 0}, ImGuiChildFlags_Borders)) {
-            ImGuiListClipper clipper;
-            clipper.Begin(static_cast<int>(filteredCatalog_.size()));
-            while (clipper.Step()) {
-                for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index) {
-                    const auto& entry = *filteredCatalog_[index];
-                    if (ImGui::Selectable(entry.label.c_str())) {
-                        const auto anchor = protectedTiles_.front();
-                        cancel();
-                        pending_ = PendingPlacement{.action = PendingPlacement::Action::Asset,
-                            .asset = placements_.create(entry.definition, entry.shape,
-                                {anchor.x, anchor.y, sourceLayer_ >= 0 ? sourceLayer_ : worldScene_.plane()})};
-                        updateCandidate(pointer_);
-                        status_ = "Click a terrain tile to place the asset.";
+        ImGui::Separator();
+        if (terrainMode_) {
+            drawTerrainControls();
+        } else {
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputTextWithHint("##assets", "Search name or ID", search_.data(), search_.size())) {
+                const auto query = lower(search_.data());
+                filteredCatalog_.clear();
+                for (const auto& entry : catalog_) {
+                    if (entry.search.find(query) != std::string::npos) {
+                        filteredCatalog_.push_back(&entry);
                     }
                 }
             }
+            ImGui::TextWrapped("%s", candidateStatus_.empty() ? status_.c_str() : candidateStatus_.c_str());
+            if (ImGui::BeginChild("Scenery assets", {0, 0}, ImGuiChildFlags_Borders)) {
+                ImGuiListClipper clipper;
+                clipper.Begin(static_cast<int>(filteredCatalog_.size()));
+                while (clipper.Step()) {
+                    for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index) {
+                        const auto& entry = *filteredCatalog_[index];
+                        if (ImGui::Selectable(entry.label.c_str())) {
+                            const auto anchor = protectedTiles_.front();
+                            cancel();
+                            pending_ = PendingPlacement{.action = PendingPlacement::Action::Asset,
+                                .asset = placements_.create(entry.definition, entry.shape,
+                                    {anchor.x, anchor.y, sourceLayer_ >= 0 ? sourceLayer_ : worldScene_.plane()})};
+                            updateCandidate(pointer_);
+                            status_ = "Click a terrain tile to place the asset.";
+                        }
+                    }
+                }
+            }
+            ImGui::EndChild();
         }
-        ImGui::EndChild();
     }
     ImGui::End();
     ImGui::Render();

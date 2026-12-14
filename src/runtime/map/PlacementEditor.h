@@ -5,8 +5,9 @@
 #include <set>
 #include <span>
 #include <string>
+#include <variant>
 
-#include "RegionBuilder.h"
+#include "TerrainAuthoring.h"
 #include "world/World.h"
 
 namespace eld::runtime::map {
@@ -49,10 +50,7 @@ struct PlacementEdit {
     std::vector<PlacementGroupChange> groups;
 };
 
-struct PlacementUpdate {
-    std::vector<eld::world::Region> regions;
-    std::set<std::uint16_t> scenery;
-};
+using PlacementUpdate = AuthoringRegionUpdate;
 
 class PlacementEditor {
 public:
@@ -60,7 +58,8 @@ public:
 
     PlacementEditor(const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
                     PlacementIdentities identities = {}, std::uint64_t nextId = FirstNewId,
-                    PlacementGroups groups = {}, std::uint64_t nextGroupId = 1);
+                    PlacementGroups groups = {}, std::uint64_t nextGroupId = 1,
+                    TerrainAuthoring* terrainAuthoring = nullptr);
 
     const eld::map::MapLocationData& spawns(std::uint16_t region) const;
     std::optional<Placement> placementAt(std::uint16_t region, std::size_t index) const;
@@ -88,6 +87,15 @@ public:
     void redo(const eld::world::World& world, std::span<const eld::world::TilePosition> protectedTiles,
               const Publish& publish);
 
+    bool canEditTerrain() const { return terrainAuthoring_ != nullptr; }
+    EditGeneration generation() const { return generation_; }
+    TerrainPreview previewTerrain(const TerrainStroke& stroke, const eld::world::World& world,
+                                  std::span<const eld::world::TilePosition> protectedTiles) const;
+    void applyTerrain(TerrainPreview candidate, const eld::world::World& world,
+                      std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
+    const eld::map::TerrainData& terrain(std::uint16_t region) const;
+    NativeTerrainPayloads terrainPayloads() const;
+
     bool canUndo() const { return cursor_ > 0; }
     bool canRedo() const { return cursor_ < history_.size(); }
     bool dirty() const { return !changed_.empty(); }
@@ -102,6 +110,12 @@ private:
     void transact(const PlacementEdit& edit, const eld::world::World& world,
                   std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
 
+    SpawnSource spawnSource() const;
+    eld::world::Region buildRegion(std::uint16_t region, const SpawnSource& spawns,
+                                  const eld::world::Terrain* loadedTerrain = nullptr) const;
+    void replay(const std::variant<PlacementEdit, TerrainEdit>& entry, bool reverse,
+                const eld::world::World& world, std::span<const eld::world::TilePosition> protectedTiles,
+                const Publish& publish);
     const eld::map::MapLoader& maps_;
     const eld::location::LocationLoader& definitions_;
     PlacementIdentities identities_;
@@ -109,7 +123,9 @@ private:
     std::set<std::uint16_t> changed_;
     PlacementGroups groups_;
     std::uint64_t nextGroupId_;
-    std::vector<PlacementEdit> history_;
+    std::vector<std::variant<PlacementEdit, TerrainEdit>> history_;
+    TerrainAuthoring* terrainAuthoring_;
+    EditGeneration generation_ = 0;
     std::size_t cursor_ = 0;
     std::uint64_t nextId_;
     RegionBuilder builder_;

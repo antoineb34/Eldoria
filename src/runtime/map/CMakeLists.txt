@@ -4,6 +4,7 @@ add_library(eldoria_runtime_map STATIC
     PlacementEditor.cpp
     PlacementRevisions.cpp
     TerrainAuthoring.cpp
+    TerrainStrokeGesture.cpp
     RegionBuilder.cpp
     RegionProvider.cpp
     WorldStreamer.cpp
@@ -29,3 +30,5 @@ target_link_libraries(
         OpenSSL::Crypto
         ZLIB::ZLIB
 )
+
+target_compile_definitions(eldoria_runtime_map PUBLIC ELDORIA_HAS_TERRAIN_AUTHORING)

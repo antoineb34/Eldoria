@@ -10,6 +10,7 @@
 #include "WorldScene.h"
 #include "interface/ClassicLayout.h"
 #include "map/PlacementRevisions.h"
+#include "map/TerrainStrokeGesture.h"
 
 namespace eld::client {
 
@@ -18,12 +19,15 @@ public:
     SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::runtime::map::PlacementRevisions workspace,
                   const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
                   eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
-                  eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin);
+                  eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
+                  const eld::floor::FloorLoader& floors,
+                  std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring = {});
     ~SceneryEditor();
 
     bool active() const { return active_; }
     bool capturesKeyboard() const;
     const eld::map::MapLocationData& spawns(std::uint16_t region) const { return placements_.spawns(region); }
+    const eld::map::TerrainData& terrain(std::uint16_t region) const { return placements_.terrain(region); }
     void setPlaytestTiles(eld::world::TilePosition player, eld::world::TilePosition spawn);
     bool input(const SDL_Event& event, const CanvasTransform& canvas, const ClassicLayout& layout);
     void update();
@@ -55,6 +59,14 @@ private:
         std::optional<InterfacePoint> dragStart;
     };
 
+    void drawTerrainControls();
+    void paintSwatch(const char* label, std::optional<std::uint8_t>& floor, unsigned limit);
+    void pressTerrain(InterfacePoint point);
+    void moveTerrain(std::optional<InterfacePoint> point);
+    void releaseTerrain(std::optional<InterfacePoint> point);
+    void previewTerrain();
+    void appendTerrainPreview();
+
     void toggle();
     void startMove();
     void duplicate();
@@ -85,7 +97,9 @@ private:
 
     SDL_Window* window_;
     eld::runtime::map::PlacementRevisions workspace_;
+    std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring_;
     eld::runtime::map::PlacementEditor placements_;
+    const eld::floor::FloorLoader& floors_;
     const eld::location::LocationLoader& definitions_;
     eld::world::World& world_;
     WorldScene& worldScene_;
@@ -94,6 +108,11 @@ private:
     eld::render::OwnedModels overlayModels_;
 
     bool active_ = false;
+    bool terrainMode_ = false;
+    bool terrainPreviewDirty_ = false;
+    eld::runtime::map::TerrainBrush brush_;
+    eld::runtime::map::TerrainStrokeGesture terrainGesture_;
+    std::optional<eld::runtime::map::TerrainPreview> terrainPreview_;
     bool overlayDirty_ = true;
     int sourceLayer_ = -1;
     std::vector<PlacementId> selection_;

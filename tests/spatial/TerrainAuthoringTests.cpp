@@ -10,6 +10,7 @@
 #include "archive/ArchiveHashes.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
+#include "map/PlacementEditor.h"
 #include "map/PlacementRevisions.h"
 #include "map/TerrainAuthoring.h"
 #include "map/WorldStreamer.h"
@@ -412,4 +413,56 @@ TEST_CASE("Steep terrain diagnostics remain separate from native walkability")
     }));
     session.apply(preview.edit);
     CHECK_FALSE(session.world.region(SE)->collision.blocked({Seam, Seam - 8, 0}));
+}
+
+TEST_CASE("Real terrain and scenery commands share history and publish one native revision")
+{
+    Session session;
+    PlacementRevisions revisions(session.fixture.directory / "workspace", session.fixture.directory / "base");
+    PlacementEditor editor(session.maps, session.locations, revisions.identities(), revisions.nextId(),
+                           revisions.groups(), revisions.nextGroupId(), session.authoring.get());
+    const auto publish = [&](AuthoringRegionUpdate update) {
+        for (auto& region : update.regions) session.world.insertRegion(std::move(region));
+    };
+    const TilePosition spawn{Seam + 2, Seam + 3, 0};
+    const std::array protectedTiles{spawn};
+    auto raise = stroke(TerrainBrushOperation::Raise, Seam, Seam);
+    raise.generation = editor.generation();
+    const auto candidate = editor.previewTerrain(raise, session.world, protectedTiles);
+    REQUIRE_FALSE(error(candidate));
+    editor.applyTerrain(candidate, session.world, protectedTiles, publish);
+
+    auto clip = stroke(TerrainBrushOperation::SetSolid, Seam + .5, Seam + 2.5);
+    clip.generation = editor.generation();
+    editor.applyTerrain(editor.previewTerrain(clip, session.world, protectedTiles),
+                        session.world, protectedTiles, publish);
+    const auto placement = editor.placementAt(SW, 0);
+    REQUIRE(placement);
+    const auto moved = editor.at(*placement, {Seam + 2, Seam + 1, 0});
+    editor.apply({*placement, moved}, session.world, protectedTiles, publish);
+    CHECK_THROWS(editor.applyTerrain(candidate, session.world, protectedTiles, publish));
+    editor.undo(session.world, protectedTiles, publish);
+    CHECK(editor.find(placement->id) == placement);
+    editor.undo(session.world, protectedTiles, publish);
+    CHECK_FALSE(session.world.region(NE)->collision.blocked({Seam, Seam + 2, 0}));
+    editor.redo(session.world, protectedTiles, publish);
+    editor.redo(session.world, protectedTiles, publish);
+
+    const auto saved = revisions.save(editor, session.world, spawn);
+    const PlacementRevisions reopened(session.fixture.directory / "workspace",
+                                     session.fixture.directory / "base", saved);
+    const eld::cache::Cache cache(reopened.cache());
+    const eld::map::MapLoader maps(cache);
+    const eld::location::LocationLoader definitions(cache);
+    const RegionProvider provider(maps, definitions);
+    const auto wetSide = provider.load(NE);
+    const auto westSide = provider.load(SW);
+    CHECK(wetSide.terrain.cornerHeights(SeamCorner).southwest == 2.125f);
+    CHECK(westSide.terrain.cornerHeights({Seam - 1, Seam - 1, 0}).northeast == 2.125f);
+    CHECK(wetSide.collision == session.world.region(NE)->collision);
+    CHECK(wetSide.collision.blocked({Seam, Seam + 2, 0}));
+    CHECK(maps.terrainPayload(NW) == session.maps.terrainPayload(NW));
+    CHECK(session.maps.terrainPayload(NE) == nativeTerrain(NE));
+    PlacementEditor recovered(maps, definitions, reopened.identities(), reopened.nextId());
+    CHECK(recovered.find(placement->id) == moved);
 }
