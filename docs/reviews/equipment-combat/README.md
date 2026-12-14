@@ -1,5 +1,7 @@
 # Equipment and combat UI first increment
 
+[Live Oakwatch equipment and melee demonstration](../live-melee/README.md)
+
 The first Interface increment uses native Equipment and Skills widgets to
 display a confirmed-view fixture. It starts from the minimap checkpoint
 `36f7852` on the separate `interface/equipment-combat-ui` branch.
