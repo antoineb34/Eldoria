@@ -1,4 +1,4 @@
-# Eldoria protocol v3
+# Eldoria protocol v4
 
 TCP frames contain a big-endian u16 payload size, a u8 opcode, and up to
 4,096 payload bytes. Client and server opcodes are separate enums. Packet
@@ -26,7 +26,7 @@ and phase validation.
 ## Woodcutting gameplay packet set
 
 The gameplay protocol keeps the existing frame, walk command, and roster
-layouts. A peer sends ClientHello with version 3 and then ContentHello.
+layouts. A peer sends ClientHello with version 4 and then ContentHello.
 The server accepts matching semantic gameplay content before assigning a
 player ID. A version mismatch receives an unsuccessful ServerHello with
 the supported version. A matching-version refusal receives JoinRefusal.
@@ -74,8 +74,10 @@ An empty list uses one empty page. Tiles use absolute east x, north y,
 and the effective gameplay plane described by the coordinate-system guide.
 
 A complete tick contains WorldSnapshot, OwnerState for the joined
-recipient, ActorPoses, all object pages, all pile pages, the recipient's
-ordered gameplay events, and TickComplete. Senders assemble the entire
+recipient, ActorPoses, all object pages, all pile pages, and the combat owner frame. An enabled
+combat view then carries the player and NPC pages. Ordered owner events
+follow the views. An enabled combat view closes its ordered combat event
+pages before TickComplete. Senders assemble the entire
 bundle before queuing it. Receivers apply it upon TickComplete. A bundle
 may contain at most 32 frames, eight pages per visibility list, and
 12 KiB including frame headers. Only adjacent complete ticks with equal
@@ -83,8 +85,54 @@ observable state and empty event lists can be coalesced. A late join uses
 the same complete view, populated from the current authoritative state.
 
 The gameplay ingress queue preserves network callback order across players.
-All five requests share one contiguous sequence starting at one. A
+All gameplay requests share one contiguous sequence starting at one. A
 repeated sequence produces a duplicate receipt without executing gameplay
 rules. A gap or exhausted queue capacity closes the offending connection.
 The temporary bounds are eight requests per player and 128 total between
 drains. A disconnect discards pending requests for that player.
+
+## Melee gameplay
+
+The equipment, AttackNpc and combat view fields are added in v4. Woodcutting
+commands, inventory and piles keep their existing meanings. The authored
+combat world supplies its own semantic compatibility ID. The woodcutting
+checkout can run without a melee profile and sends an empty combat view.
+
+| Direction | Opcode | Payload |
+| --- | --- | --- |
+| Client | 0x08 | Equip (sequence u32, inventory slot u8, inventory revision u64, equipment revision u64) |
+| Client | 0x09 | Unequip (sequence u32, equipment slot u8, inventory revision u64, equipment revision u64) |
+| Client | 0x0a | AttackNpc (sequence u32, NPC ID u32, life generation u32) |
+| Server | 0x0c | CombatOwnerState (tick u32, present u8, optional owner state) |
+| Server | 0x0d | VisibleCombatPlayers (visibility page header, records) |
+| Server | 0x0e | VisibleNpcs (visibility page header, records) |
+| Server | 0x0f | CombatEvents (visibility page header, ordered event records) |
+
+The owner record contains the player ID u32, equipment revision u64, the
+eleven equipment slots, current and maximum HP as u16, and four skill
+records in Attack, Strength, Defence and Hitpoints order. Equipment slots
+use the same item and quantity pairs as inventory. Skills contain XP in
+tenths u32 and level u8. Slot order is Head, Cape, Neck, Weapon, Torso,
+Shield, Legs, Hands, Feet, Ring and Ammunition. Attack uses the existing
+owner action status and command correlation.
+
+Public player records contain player ID, generation, equipped weapon
+item ID, health and life phase. A weapon ID of zero denotes an empty
+slot. NPC records contain ID and life generation, semantic definition ID,
+tile, facing, square footprint size, health and life phase. The IDs,
+generations and definitions are u32, size, facing and life phase are u8,
+and health uses the same u16 pair as the owner record. Life phases are
+alive, dying and waiting for respawn. The same NPC ID can have a new
+generation when it respawns. Only a living, matching generation is a
+valid target in the simulation.
+
+Each event begins with a u8 tag. A resolved swing (0) contains a world
+swing serial u64, attacker and target life references, weapon item ID
+u32, accuracy u8, applied damage u16, and target HP afterward u16.
+A life change (1) contains an actor life reference, life phase u8, and
+tile. An actor reference contains kind u8 (player or NPC), ID u32, and
+generation u32. The page supplies the event tick. Ordered swing and life
+events survive coalescing along with the separate ordered stream of
+receipts and terminal outcomes. A missed attack and an accurate zero
+remain distinct. A join uses a fresh view with current generations,
+and receives no event history from ticks before admission.

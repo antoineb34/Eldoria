@@ -66,6 +66,8 @@ enum class GameplayOutcome {
     InvalidWalk, StaleTarget, TargetUnavailable, WrongPlane, NoRoute, InterruptedRoute,
     TreeLevelRequired, AxeRequired, AxeLevelRequired, InventoryFull, StaleInventory,
     InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced,
+    StaleEquipment, NotEquippable, EquipmentLevelRequired, WeaponRequired, ActorDead,
+    InterruptedByCombat,
 };
 
 struct ConfirmedGameplayUpdate {

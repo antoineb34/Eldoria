@@ -23,7 +23,7 @@ namespace eld::protocol
         bool operator==(const ItemStackState&) const = default;
     };
 
-    enum class ActionKind : std::uint8_t { None, Chop, Take };
+    enum class ActionKind : std::uint8_t { None, Chop, Take, Attack };
     enum class ActionPhase : std::uint8_t { Idle, Approaching, Working };
 
     struct ActionStatus

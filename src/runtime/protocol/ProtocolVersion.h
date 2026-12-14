@@ -4,7 +4,7 @@
 
 namespace eld::protocol
 {
-    inline constexpr std::uint16_t ProtocolVersion = 3;
+    inline constexpr std::uint16_t ProtocolVersion = 4;
 
     // The movement-only branch fixture has no gameplay catalog.
     // The authored world selects its own compatibility ID during integration.

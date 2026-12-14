@@ -1,6 +1,7 @@
 add_executable(eldoria_gameplay_network_tests
     GameplayIngressTests.cpp
     GameplayPacketTests.cpp
+    CombatPacketTests.cpp
     GameplaySessionTests.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/network/ClientSession.cpp
 )

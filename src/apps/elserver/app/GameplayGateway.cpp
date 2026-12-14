@@ -8,6 +8,13 @@ namespace eld::elserver
 {
     namespace
     {
+        bool isMeleeRequest(const protocol::GameplayRequest& request)
+        {
+            return std::holds_alternative<protocol::EquipRequest>(request) ||
+                std::holds_alternative<protocol::UnequipRequest>(request) ||
+                std::holds_alternative<protocol::AttackNpcRequest>(request);
+        }
+
         game::PlayerCommand toGame(game::PlayerId actor, const protocol::GameplayRequest& request)
         {
             game::PlayerCommand command;
@@ -35,9 +42,10 @@ namespace eld::elserver
                 } else if constexpr (std::is_same_v<Intent, protocol::TakeRequest>) {
                     command.intent = game::TakeCommand{
                         intent.sequence, static_cast<game::GroundItemId>(intent.groundItemId)};
-                } else {
-                    static_assert(std::is_same_v<Intent, protocol::CancelActionRequest>);
+                } else if constexpr (std::is_same_v<Intent, protocol::CancelActionRequest>) {
                     command.intent = game::CancelCommand{intent.sequence, intent.actionSequence};
+                } else {
+                    throw std::logic_error("Non-woodcutting request reached the woodcutting gateway");
                 }
             }, request);
             return command;
@@ -142,7 +150,8 @@ namespace eld::elserver
         std::vector<game::PlayerCommand> commands;
         commands.reserve(received.size());
         for (const auto& command : received) {
-            if (const auto* request = std::get_if<protocol::GameplayRequest>(&command.value)) {
+            if (const auto* request = std::get_if<protocol::GameplayRequest>(&command.value);
+                request && !isMeleeRequest(*request)) {
                 commands.push_back(toGame(command.playerId, *request));
             }
         }
@@ -158,11 +167,17 @@ namespace eld::elserver
                     tick, duplicate->sequence, protocol::OutcomeCode::Duplicate}});
                 continue;
             }
+            const auto& request = std::get<protocol::GameplayRequest>(command.value);
+            const auto sequence = protocol::commandSequence(request);
+            // The published woodcutting catalog has no melee profile.
+            if (isMeleeRequest(request)) {
+                events.push_back({command.playerId, protocol::CommandReceipt{
+                    tick, sequence, protocol::OutcomeCode::TargetUnavailable}});
+                continue;
+            }
             while (next != outcomes.end() && next->phase == game::OutcomePhase::Terminal) {
                 events.push_back(toWire(tick, *next++));
             }
-            const auto sequence = protocol::commandSequence(
-                std::get<protocol::GameplayRequest>(command.value));
             if (next == outcomes.end() || next->player != command.playerId ||
                 next->sequence != sequence) {
                 throw std::logic_error("Gameplay receipt does not match ingress order");
