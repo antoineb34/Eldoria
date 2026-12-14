@@ -2,6 +2,8 @@
 
 Stages an author-supplied static prop against a known Eldoria cache and verifies it with the stock asset loaders and ElClient. It accepts a triangulated OBJ/MTL package or an indexed triangle export with explicit texture bases. Both paths accept externally produced files. The tool finds the inputs from a manifest, preserves their bytes, allocates native records and uses a data-only placement. The original authoring program can remain offline during staging.
 
+Use the [Eldoria asset production workflow](../../docs/systems/asset-production.md) for milestone intake, artistic review, release identity and handoff into a development world.
+
 ## Run from the repository root
 
 Use a CMake build of dev baseline `719d76a8e260148235e3a8e070d7e70837fe25cd`. The standalone bridge links the existing cache, asset and runtime libraries. Requirements are a C++20 compiler, Python 3.10 or later with Pillow, SDL3 development headers, OpenGL and a software-capable graphics driver.
