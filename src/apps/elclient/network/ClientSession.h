@@ -1,38 +1,24 @@
 #pragma once
 
 #include <atomic>
-#include <cstdint>
 #include <deque>
 #include <mutex>
-#include <optional>
 #include <string>
-#include <vector>
+#include <variant>
 
 #include "TcpClient.h"
-#include "world/Position.h"
-
+#include "WalkPackets.h"
+#include "WorldPackets.h"
 
 namespace eld::client
 {
-
-    enum class PositionUpdateKind
+    struct Disconnected
     {
-        Confirmation,
-        Correction
+        std::string reason;
     };
 
-
-    struct AuthoritativePositionUpdate
-    {
-        eld::world::TilePosition
-            position{};
-
-
-        PositionUpdateKind
-            kind =
-                PositionUpdateKind::Confirmation;
-    };
-
+    using ServerMessage = std::variant<
+        eld::protocol::WorldJoined, eld::protocol::WorldSnapshot, Disconnected>;
 
     class ClientSession
     {
@@ -40,84 +26,24 @@ namespace eld::client
         ClientSession();
         ~ClientSession();
 
-
-        void connect(
-            const std::string& host,
-            std::uint16_t port
-        );
-
-
-        void sendWalkRequest(
-            const eld::world::TilePosition& source,
-            const std::vector<
-                eld::world::TilePosition
-            >& path,
-            bool running
-        );
-
-
-        std::vector<
-            AuthoritativePositionUpdate
-        >
-        takePositionUpdates();
-
-
-        bool connected() const noexcept;
-
-
-        bool handshakeAccepted() const noexcept;
-
+        void connect(const std::string& host, std::uint16_t port);
+        void stop();
+        bool sendWalk(const eld::protocol::WalkRequest& request);
+        std::deque<ServerMessage> takeMessages();
 
     private:
-        void handlePacket(
-            const eld::protocol::Packet& packet
-        );
+        enum class State { AwaitHello, AwaitJoin, AwaitSnapshot, Active };
 
+        void handlePacket(const eld::protocol::Packet& packet);
+        void enqueue(ServerMessage message);
 
-        void recordPrediction(
-            const eld::world::TilePosition& source,
-            const std::vector<
-                eld::world::TilePosition
-            >& path
-        );
-
-
-        void recordAuthoritativePosition(
-            const eld::world::TilePosition& position
-        );
-
-
-        std::uint32_t nextWalkSequence_ = 1;
-
-        eld::network::TcpClient
-            transport_;
-
-
-        std::atomic_bool
-            handshakeAccepted_ =
-                false;
-
-
-        mutable std::mutex
-            stateMutex_;
-
-
-        std::optional<
-            eld::world::TilePosition
-        >
-            authoritativePosition_;
-
-
-        std::deque<
-            eld::world::TilePosition
-        >
-            predictedPositions_;
-
-
-        std::deque<
-            AuthoritativePositionUpdate
-        >
-            positionUpdates_;
+        eld::network::TcpClient transport_;
+        std::mutex mutex_;
+        std::deque<ServerMessage> messages_;
+        std::atomic<std::uint32_t> lastSentSequence_ = 0;
+        State state_ = State::AwaitHello;
+        std::uint32_t selfId_ = 0;
+        std::uint32_t lastTick_ = 0;
+        std::uint32_t lastWalkSequence_ = 0;
     };
-
 }

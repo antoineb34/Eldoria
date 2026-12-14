@@ -341,56 +341,13 @@ namespace eld::client
         int dy
     )
     {
-        if (
-            dx > 0 &&
-            dy > 0
-        ) {
-            player_.facing =
-                FacingDirection::NorthEast;
-        }
-        else if (
-            dx > 0 &&
-            dy < 0
-        ) {
-            player_.facing =
-                FacingDirection::SouthEast;
-        }
-        else if (
-            dx < 0 &&
-            dy > 0
-        ) {
-            player_.facing =
-                FacingDirection::NorthWest;
-        }
-        else if (
-            dx < 0 &&
-            dy < 0
-        ) {
-            player_.facing =
-                FacingDirection::SouthWest;
-        }
-        else if (dx > 0) {
-            player_.facing =
-                FacingDirection::East;
-        }
-        else if (dx < 0) {
-            player_.facing =
-                FacingDirection::West;
-        }
-        else if (dy > 0) {
-            player_.facing =
-                FacingDirection::North;
-        }
-        else {
-            player_.facing =
-                FacingDirection::South;
-        }
+        player_.facing = eld::world::facingForStep(dx, dy);
     }
 
 
     PlayerMovementUpdate
     PlayerController::update(
-        float dt
+        float dt, float walkDuration
     )
     {
         PlayerMovementUpdate
@@ -405,7 +362,7 @@ namespace eld::client
         const float moveDuration =
             running_
                 ? 0.30f
-                : 0.60f;
+                : walkDuration;
 
 
         elapsed_ +=

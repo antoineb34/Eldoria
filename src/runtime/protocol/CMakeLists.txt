@@ -5,7 +5,6 @@ add_library(
     PacketFraming.cpp
     HelloPackets.cpp
     WalkPackets.cpp
-    PlayerPackets.cpp
     WorldPackets.cpp
 )
 

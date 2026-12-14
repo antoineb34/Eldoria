@@ -1,604 +1,117 @@
 #include "network/ClientSession.h"
 
 #include <algorithm>
-#include <iostream>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 
 #include "HelloPackets.h"
 #include "Opcodes.h"
-#include "PlayerPackets.h"
 #include "ProtocolVersion.h"
-#include "WalkPackets.h"
-
 
 namespace eld::client
 {
-
     ClientSession::ClientSession()
     {
-        transport_.setPacketHandler(
-            [this](
-                const eld::protocol::Packet& packet
-            )
-            {
-                handlePacket(
-                    packet
-                );
-            }
-        );
+        transport_.setPacketHandler([this](const auto& packet) { handlePacket(packet); });
+        transport_.setCloseHandler([this](const auto& reason) {
+            const std::scoped_lock lock(mutex_);
+            messages_.push_back(Disconnected{reason});
+        });
     }
 
-
     ClientSession::~ClientSession()
+    {
+        stop();
+    }
+
+    void ClientSession::connect(const std::string& host, std::uint16_t port)
+    {
+        transport_.connect(host, port);
+        if (!transport_.send(eld::protocol::encode(
+                eld::protocol::ClientHello{eld::protocol::ProtocolVersion}))) {
+            throw std::runtime_error("could not send ClientHello");
+        }
+    }
+
+    void ClientSession::stop()
     {
         transport_.stop();
     }
 
-
-    void ClientSession::connect(
-        const std::string& host,
-        std::uint16_t port
-    )
+    bool ClientSession::sendWalk(const eld::protocol::WalkRequest& request)
     {
-        transport_.connect(
-            host,
-            port
-        );
-
-
-        const eld::protocol::ClientHello hello{
-            .protocolVersion =
-                eld::protocol::ProtocolVersion
-        };
-
-
-        std::cout
-            << "protocol | send ClientHello"
-            << " | version="
-            << hello.protocolVersion
-            << "\n";
-
-
-        transport_.send(
-            eld::protocol::encode(
-                hello
-            )
-        );
+        auto frame = eld::protocol::encode(request);
+        lastSentSequence_ = request.sequence;
+        return transport_.send(std::move(frame));
     }
 
-
-    bool ClientSession::connected() const noexcept
+    std::deque<ServerMessage> ClientSession::takeMessages()
     {
-        return
-            transport_.connected();
+        const std::scoped_lock lock(mutex_);
+        return std::exchange(messages_, {});
     }
 
-
-    bool ClientSession::handshakeAccepted() const noexcept
+    void ClientSession::enqueue(ServerMessage message)
     {
-        return
-            handshakeAccepted_.load();
-    }
-
-
-    void ClientSession::recordPrediction(
-        const eld::world::TilePosition& source,
-        const std::vector<
-            eld::world::TilePosition
-        >& path
-    )
-    {
-        std::scoped_lock lock(
-            stateMutex_
-        );
-
-
-        // First movement request:
-        //
-        // Until the server has explicitly reported a position,
-        // the walk source is our known shared starting point.
-        if (
-            !authoritativePosition_.has_value()
-        ) {
-            authoritativePosition_ =
-                source;
-        }
-
-
-        // ----------------------------------------------------
-        // New path beginning at current authority:
-        //
-        // Replace all previous predicted movement.
-        // ----------------------------------------------------
-
-        if (
-            *authoritativePosition_ ==
-            source
-        ) {
-            predictedPositions_.clear();
-        }
-        else {
-            // ------------------------------------------------
-            // New click while another route is pending.
-            //
-            // Client PlayerController paths from its current
-            // predicted destination.
-            //
-            // Server preserves its queue through that source
-            // and replaces everything after it.
-            //
-            // Mirror that exact operation here.
-            // ------------------------------------------------
-
-            const auto sourceIterator =
-                std::find(
-                    predictedPositions_.begin(),
-                    predictedPositions_.end(),
-                    source
-                );
-
-
-            if (
-                sourceIterator !=
-                predictedPositions_.end()
-            ) {
-                predictedPositions_.erase(
-                    std::next(
-                        sourceIterator
-                    ),
-                    predictedPositions_.end()
-                );
-            }
-            else {
-                // We no longer understand how our prediction
-                // relates to server authority.
-                //
-                // Keep the newly requested route, but the next
-                // authoritative packet will become a correction
-                // unless it matches.
-                predictedPositions_.clear();
+        constexpr std::size_t MaxPendingMessages = 64;
+        const std::scoped_lock lock(mutex_);
+        if (!messages_.empty()) {
+            auto* previous = std::get_if<eld::protocol::WorldSnapshot>(&messages_.back());
+            const auto* next = std::get_if<eld::protocol::WorldSnapshot>(&message);
+            // Slow world or renderer startup can accumulate idle ticks. Changes in
+            // roster, positions, and movement outcomes keep their place in the queue.
+            if (previous && next && previous->players == next->players &&
+                previous->lastWalkSequence == next->lastWalkSequence &&
+                previous->walkOutcome == next->walkOutcome &&
+                previous->stepsTaken == next->stepsTaken) {
+                previous->tick = next->tick;
+                return;
             }
         }
-
-
-        for (
-            const auto& tile :
-            path
-        ) {
-            predictedPositions_.push_back(
-                tile
-            );
+        if (messages_.size() == MaxPendingMessages) {
+            throw std::runtime_error("client receive queue limit");
         }
+        messages_.push_back(std::move(message));
     }
 
-
-    void ClientSession::recordAuthoritativePosition(
-        const eld::world::TilePosition& position
-    )
+    void ClientSession::handlePacket(const eld::protocol::Packet& packet)
     {
-        std::scoped_lock lock(
-            stateMutex_
-        );
-
-
-        PositionUpdateKind kind =
-            PositionUpdateKind::Correction;
-
-
-        // ----------------------------------------------------
-        // Server may advance by one tile per tick now, or more
-        // than one later when running.
-        //
-        // Therefore don't require the authoritative tile to be
-        // exactly predictedPositions_.front().
-        //
-        // If it exists anywhere in the expected route, every
-        // tile through it is now confirmed.
-        // ----------------------------------------------------
-
-        const auto confirmed =
-            std::find(
-                predictedPositions_.begin(),
-                predictedPositions_.end(),
-                position
-            );
-
-
-        if (
-            confirmed !=
-            predictedPositions_.end()
-        ) {
-            predictedPositions_.erase(
-                predictedPositions_.begin(),
-                std::next(
-                    confirmed
-                )
-            );
-
-
-            kind =
-                PositionUpdateKind::Confirmation;
-        }
-        else if (
-            predictedPositions_.empty() &&
-            authoritativePosition_.has_value() &&
-            *authoritativePosition_ ==
-                position
-        ) {
-            // Repeated authoritative state while nothing is
-            // predicted is harmless.
-            kind =
-                PositionUpdateKind::Confirmation;
-        }
-        else if (
-            predictedPositions_.empty() &&
-            !authoritativePosition_.has_value()
-        ) {
-            // Initial authoritative state.
-            kind =
-                PositionUpdateKind::Confirmation;
-        }
-        else {
-            // Server reported something outside the route we
-            // predicted.
-            //
-            // Our local prediction can no longer be trusted.
-            predictedPositions_.clear();
-        }
-
-
-        authoritativePosition_ =
-            position;
-
-
-        positionUpdates_.push_back({
-            .position =
-                position,
-
-            .kind =
-                kind
-        });
-    }
-
-
-    std::vector<
-        AuthoritativePositionUpdate
-    >
-    ClientSession::takePositionUpdates()
-    {
-        std::scoped_lock lock(
-            stateMutex_
-        );
-
-
-        std::vector<
-            AuthoritativePositionUpdate
-        >
-            result;
-
-
-        result.reserve(
-            positionUpdates_.size()
-        );
-
-
-        while (
-            !positionUpdates_.empty()
-        ) {
-            result.push_back(
-                std::move(
-                    positionUpdates_.front()
-                )
-            );
-
-
-            positionUpdates_.pop_front();
-        }
-
-
-        return result;
-    }
-
-
-    void ClientSession::handlePacket(
-        const eld::protocol::Packet& packet
-    )
-    {
-        using eld::protocol::ServerOpcode;
-
-
-        switch (
-            static_cast<ServerOpcode>(
-                packet.opcode
-            )
-        ) {
-            case ServerOpcode::Hello:
-            {
-                const auto hello =
-                    eld::protocol::decodeServerHello(
-                        packet
-                    );
-
-
-                handshakeAccepted_.store(
-                    hello.accepted
-                );
-
-
-                std::cout
-                    << "protocol | recv ServerHello"
-                    << " | accepted="
-                    << (
-                        hello.accepted
-                            ? "true"
-                            : "false"
-                    )
-                    << " | version="
-                    << hello.protocolVersion
-                    << "\n";
-
-
-                break;
+        using namespace eld::protocol;
+        const auto opcode = static_cast<ServerOpcode>(packet.opcode);
+        if (state_ == State::AwaitHello && opcode == ServerOpcode::Hello) {
+            const auto reply = decodeServerHello(packet);
+            if (reply.protocolVersion != ProtocolVersion) {
+                throw std::runtime_error("incompatible protocol version");
             }
-
-
-            case ServerOpcode::PlayerPosition:
-            {
-                const auto packetPosition =
-                    eld::protocol::decodePlayerPosition(
-                        packet
-                    );
-
-
-                const eld::world::TilePosition
-                    position{
-                        static_cast<int>(
-                            packetPosition.x
-                        ),
-
-                        static_cast<int>(
-                            packetPosition.y
-                        ),
-
-                        static_cast<int>(
-                            packetPosition.plane
-                        )
-                    };
-
-
-                recordAuthoritativePosition(
-                    position
-                );
-
-
-                std::cout
-                    << "protocol | recv PlayerPosition"
-                    << " | "
-                    << position.x
-                    << ","
-                    << position.y
-                    << ","
-                    << position.plane
-                    << "\n";
-
-
-                break;
+            if (!reply.accepted) {
+                throw std::runtime_error("server declined admission");
             }
-
-
-            default:
-                std::cout
-                    << "protocol | unknown server opcode | "
-                    << static_cast<unsigned>(
-                        packet.opcode
-                    )
-                    << "\n";
-
-                break;
-        }
-    }
-
-
-    void ClientSession::sendWalkRequest(
-        const eld::world::TilePosition& source,
-        const std::vector<
-            eld::world::TilePosition
-        >& path,
-        bool running
-    )
-    {
-        std::cout
-            << "protocol | enter WalkRequest"
-            << " | connected="
-            << (
-                connected()
-                    ? "true"
-                    : "false"
-            )
-            << " | handshake="
-            << (
-                handshakeAccepted()
-                    ? "true"
-                    : "false"
-            )
-            << " | path="
-            << path.size()
-            << "\n";
-
-
-        if (
-            !handshakeAccepted()
-        ) {
-            std::cout
-                << "protocol | WalkRequest skipped"
-                << " | handshake not accepted"
-                << "\n";
-
+            state_ = State::AwaitJoin;
             return;
         }
-
-
-        if (
-            path.empty()
-        ) {
+        if (state_ == State::AwaitJoin && opcode == ServerOpcode::WorldJoined) {
+            const auto join = decodeWorldJoined(packet);
+            selfId_ = join.selfId;
+            state_ = State::AwaitSnapshot;
+            enqueue(join);
             return;
         }
-
-
-        constexpr int U16Max =
-            std::numeric_limits<
-                std::uint16_t
-            >::max();
-
-
-        if (
-            source.x < 0 ||
-            source.x > U16Max ||
-            source.y < 0 ||
-            source.y > U16Max ||
-            source.plane < 0 ||
-            source.plane > 255
-        ) {
-            throw std::runtime_error(
-                "WalkRequest source lies outside protocol range"
-            );
+        if ((state_ == State::AwaitSnapshot || state_ == State::Active) &&
+            opcode == ServerOpcode::WorldSnapshot) {
+            auto snapshot = decodeWorldSnapshot(packet);
+            if (snapshot.tick <= lastTick_ ||
+                snapshot.lastWalkSequence < lastWalkSequence_ ||
+                snapshot.lastWalkSequence > lastSentSequence_.load() ||
+                std::ranges::find(snapshot.players, selfId_, &PlayerState::playerId) ==
+                    snapshot.players.end()) {
+                throw std::runtime_error("WorldSnapshot has invalid tick, acknowledgment, or self ID");
+            }
+            state_ = State::Active;
+            lastTick_ = snapshot.tick;
+            lastWalkSequence_ = snapshot.lastWalkSequence;
+            enqueue(std::move(snapshot));
+            return;
         }
-
-
-        eld::protocol::WalkRequest request{
-            .sequence = nextWalkSequence_++,
-            .source = {
-                static_cast<std::uint16_t>(source.x),
-                static_cast<std::uint16_t>(source.y),
-                static_cast<std::uint8_t>(source.plane)
-            }
-        };
-
-        request.steps.reserve(
-            path.size()
-        );
-
-
-        auto previous =
-            source;
-
-
-        for (
-            const auto& tile :
-            path
-        ) {
-            if (
-                tile.plane !=
-                previous.plane
-            ) {
-                throw std::runtime_error(
-                    "WalkRequest changes plane inside path"
-                );
-            }
-
-
-            const int dx =
-                tile.x -
-                previous.x;
-
-
-            const int dy =
-                tile.y -
-                previous.y;
-
-
-            if (
-                dx < -1 ||
-                dx > 1 ||
-                dy < -1 ||
-                dy > 1 ||
-                (
-                    dx == 0 &&
-                    dy == 0
-                )
-            ) {
-                throw std::runtime_error(
-                    "WalkRequest path contains non-adjacent step"
-                );
-            }
-
-
-            request.steps.push_back({
-                .dx =
-                    static_cast<std::int8_t>(
-                        dx
-                    ),
-
-                .dy =
-                    static_cast<std::int8_t>(
-                        dy
-                    )
-            });
-
-
-            previous =
-                tile;
-        }
-
-
-        // Record what we expect the authoritative server to
-        // report BEFORE putting the request onto the network.
-        //
-        // That guarantees a very fast response cannot race
-        // ahead of our prediction bookkeeping.
-        recordPrediction(
-            source,
-            path
-        );
-
-
-        std::cout
-            << "protocol | send WalkRequest"
-            << " | source="
-            << request.source.x
-            << ","
-            << request.source.y
-            << ","
-            << static_cast<unsigned>(
-                request.source.plane
-            )
-            << " | destination="
-            << previous.x
-            << ","
-            << previous.y
-            << ","
-            << previous.plane
-            << " | steps="
-            << request.steps.size()
-            << " | running="
-            << (
-                running
-                    ? "true"
-                    : "false"
-            )
-            << "\n";
-
-
-        auto frame =
-            eld::protocol::encode(
-                request
-            );
-
-
-        std::cout
-            << "protocol | dispatch WalkRequest"
-            << " | bytes="
-            << frame.size()
-            << "\n";
-
-
-        transport_.send(
-            std::move(
-                frame
-            )
-        );
+        throw std::runtime_error("unexpected server opcode " + std::to_string(packet.opcode));
     }
-
 }

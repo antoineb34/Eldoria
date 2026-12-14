@@ -52,7 +52,7 @@ namespace eld::client
 
 
         PlayerMovementUpdate update(
-            float dt
+            float dt, float walkDuration = 0.60f
         );
 
 
@@ -67,6 +67,7 @@ namespace eld::client
         bool moving() const noexcept;
 
         bool running() const noexcept;
+        const eld::world::TilePosition& destinationTile() const noexcept { return destinationTile_; }
 
         void setRunning(
             bool running

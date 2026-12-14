@@ -18,7 +18,6 @@ namespace eld::protocol
         std::uint8_t
     {
         Hello = 0x01,
-        PlayerPosition = 0x02,
         WorldJoined = 0x03,
         WorldSnapshot = 0x04
     };
