@@ -40,40 +40,6 @@ std::uint8_t modelTypeForShape(
 }
 
 
-eld::render::Transform baseTransform(
-    const eld::world::Region& region,
-    const eld::world::Location& location
-) {
-    const auto origin =
-        region.terrain.origin();
-
-
-    eld::render::Transform transform;
-
-
-    transform.position = {
-        location.position.x -
-            origin.x,
-
-        location.position.y,
-
-        -(
-            location.position.z -
-            origin.y)
-    };
-
-
-    transform.scale = {
-        ModelScale,
-        ModelScale,
-        -ModelScale
-    };
-
-
-    return transform;
-}
-
-
 eld::render::RenderObject objectFor(
     eld::render::ModelHandle model,
     eld::render::Transform transform
@@ -120,6 +86,43 @@ void applySceneOffset(
         128.0f;
 }
 
+}
+
+
+eld::render::Transform locationRenderTransform(
+    const eld::world::Region& region,
+    const eld::world::Location& location
+) {
+    const auto origin =
+        region.terrain.origin();
+
+
+    eld::render::Transform transform;
+
+
+    transform.position = {
+        location.position.x -
+            origin.x,
+
+        location.position.y,
+
+        -(
+            location.position.z -
+            origin.y)
+    };
+
+
+    transform.scale = {
+        ModelScale,
+        ModelScale,
+        -ModelScale
+    };
+
+    if (location.shape == 11) {
+        applyYaw(transform, EighthTurnRadians);
+    }
+
+    return transform;
 }
 
 
@@ -207,7 +210,7 @@ LocationBuildResult LocationBuilder::build(
                 addObject(
                     objectFor(
                         *first,
-                        baseTransform(
+                        locationRenderTransform(
                             region,
                             location
                         )
@@ -229,7 +232,7 @@ LocationBuildResult LocationBuilder::build(
                 addObject(
                     objectFor(
                         *second,
-                        baseTransform(
+                        locationRenderTransform(
                             region,
                             location
                         )
@@ -270,7 +273,7 @@ LocationBuildResult LocationBuilder::build(
                 shape == 5
             ) {
                 auto transform =
-                    baseTransform(
+                    locationRenderTransform(
                         region,
                         location
                     );
@@ -319,7 +322,7 @@ LocationBuildResult LocationBuilder::build(
 
 
             auto inset =
-                baseTransform(
+                locationRenderTransform(
                     region,
                     location
                 );
@@ -341,7 +344,7 @@ LocationBuildResult LocationBuilder::build(
 
 
             auto outset =
-                baseTransform(
+                locationRenderTransform(
                     region,
                     location
                 );
@@ -433,28 +436,7 @@ LocationBuildResult LocationBuilder::build(
         }
 
 
-        auto transform =
-            baseTransform(
-                region,
-                location
-            );
-
-
-        // Classic shape 11 gets an additional 45 degree yaw.
-        if (shape == 11) {
-            applyYaw(
-                transform,
-                EighthTurnRadians
-            );
-        }
-
-
-        addObject(
-            objectFor(
-                *variant,
-                transform
-            )
-        );
+        addObject(objectFor(*variant, locationRenderTransform(region, location)));
     }
 
 

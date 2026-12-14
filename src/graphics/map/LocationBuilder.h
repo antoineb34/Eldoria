@@ -14,6 +14,8 @@
 
 namespace eld::graphics {
 
+eld::render::Transform locationRenderTransform(const eld::world::Region& region, const eld::world::Location& location);
+
 struct CameraDependentLocation {
     std::uint8_t scenePlane = 0;
     std::size_t locationIndex = 0;
