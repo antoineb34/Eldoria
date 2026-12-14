@@ -1,6 +1,7 @@
 add_library(eldoria_server STATIC
     app/ServerRunLoop.cpp
     session/Session.cpp
+    session/GameplayIngress.cpp
     game/ServerWorld.cpp
 )
 

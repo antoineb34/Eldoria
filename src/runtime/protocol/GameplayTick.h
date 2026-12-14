@@ -1,0 +1,46 @@
+#pragma once
+
+#include <optional>
+#include <vector>
+
+#include "GameplayStatePackets.h"
+
+namespace eld::protocol
+{
+    inline constexpr std::size_t MaxGameplayTickBytes = 12 * 1024;
+    inline constexpr std::size_t MaxGameplayTickFrames = 32;
+
+    struct GameplayTick
+    {
+        WorldSnapshot world;
+        OwnerState owner;
+        ActorPoses actors;
+        std::vector<WorldObjectState> objects;
+        std::vector<GroundItemState> groundItems;
+        std::vector<GameplayEvent> events;
+    };
+
+    // A complete bundle carries one recipient's view. Queue only after all frames encode.
+    std::vector<std::uint8_t> encodeGameplayTick(const GameplayTick& tick);
+    bool sameGameplayState(const GameplayTick& earlier, const GameplayTick& later);
+
+    class GameplayTickDecoder
+    {
+    public:
+        std::optional<GameplayTick> accept(const Packet& packet);
+
+    private:
+        enum class Next { World, Owner, Actors, Objects, Ground, Events };
+
+        void requireTick(std::uint32_t tick) const;
+        bool acceptPage(std::uint32_t tick, std::uint16_t index, std::uint16_t count);
+
+        GameplayTick current_;
+        Next next_ = Next::World;
+        std::uint32_t lastTick_ = 0;
+        std::uint16_t nextPage_ = 0;
+        std::uint16_t pageCount_ = 0;
+        std::size_t bytes_ = 0;
+        std::size_t frames_ = 0;
+    };
+}

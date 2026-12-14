@@ -18,3 +18,4 @@ add_subdirectory(storage/cache)
 add_subdirectory(render)
 
 add_subdirectory(spatial)
+add_subdirectory(gameplay-network)

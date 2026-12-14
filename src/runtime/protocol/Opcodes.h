@@ -10,7 +10,12 @@ namespace eld::protocol
         std::uint8_t
     {
         Hello = 0x01,
-        Walk = 0x02
+        Walk = 0x02,
+        ContentHello = 0x03,
+        Chop = 0x04,
+        Take = 0x05,
+        Drop = 0x06,
+        CancelAction = 0x07
     };
 
 
@@ -19,7 +24,14 @@ namespace eld::protocol
     {
         Hello = 0x01,
         WorldJoined = 0x03,
-        WorldSnapshot = 0x04
+        WorldSnapshot = 0x04,
+        OwnerState = 0x05,
+        ActorPoses = 0x06,
+        VisibleObjects = 0x07,
+        VisibleGroundItems = 0x08,
+        CommandReceipt = 0x09,
+        ActionOutcome = 0x0a,
+        TickComplete = 0x0b
     };
 
 }
