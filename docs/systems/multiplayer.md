@@ -71,14 +71,14 @@ With ElClient and ElServer built and the Oakwatch cache in the checkout,
 run the launcher from a terminal in your Fedora desktop session.
 
 ```bash
-./tools/run-multiplayer-demo.sh --woodcutting
+./tools/run-multiplayer-demo.sh --woodcutting --software-gl
 ```
 
 The launcher starts a private loopback server and two named client windows.
-The woodcutting launcher uses Mesa llvmpipe on Fedora after i915 reported
-GPU hangs and reset both client contexts during desktop testing. This
-keeps the retest off the hardware rendering path. Software rendering can
-be slow with two open clients, especially in Enhanced Classic.
+Choose `--software-gl` for the Mesa llvmpipe diagnostic fallback or
+`--hardware-gl` for system OpenGL. The affected Intel setup has a dedicated
+diagnostic run and an incident record. [Intel graphics compatibility](intel-graphics-compatibility.md)
+
 Each player starts with a Bronze axe. Click the oak east of spawn to walk
 into range and chop. The Inventory and Skills tabs show the awarded log and
 Woodcutting XP. Right-click the log to Drop it, then click the rendered pile
