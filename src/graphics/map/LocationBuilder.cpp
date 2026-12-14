@@ -344,7 +344,7 @@ LocationBuildResult LocationBuilder::build(
 
             auto inset =
                 locationRenderTransform(
-                    region,
+                    origin,
                     location
                 );
 
@@ -366,7 +366,7 @@ LocationBuildResult LocationBuilder::build(
 
             auto outset =
                 locationRenderTransform(
-                    region,
+                    origin,
                     location
                 );
 
