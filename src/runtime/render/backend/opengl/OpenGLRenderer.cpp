@@ -808,6 +808,7 @@ void main() {
         }
 
         stats_ = {};
+        stats_.shadowMapBytes = shadowMapBytes();
         frameModels_.clear();
         frameTextures_.clear();
         collectRetiredResources();

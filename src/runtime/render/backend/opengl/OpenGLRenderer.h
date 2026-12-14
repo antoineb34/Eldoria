@@ -160,6 +160,7 @@ private:
     void initializeShadowMap();
     void renderShadowMap(const RenderScene& scene);
     void destroyShadowMap();
+    std::size_t shadowMapBytes() const;
 
     GLuint shadowProgram_ = 0;
     GLuint shadowFramebuffer_ = 0;

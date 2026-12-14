@@ -837,7 +837,10 @@ void Client::showGraphicsPreset() const
 
 eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
 {
-    using PolygonMode = eld::render::opengl::OpenGLRenderer::PolygonMode;
+    using Renderer = eld::render::opengl::OpenGLRenderer;
+    using PolygonMode = Renderer::PolygonMode;
+    const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic
+        ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
     const auto stats = renderer_.render(
         scene_,
         {
@@ -845,7 +848,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
             .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
             .worldPreset = worldPreset_,
             .worldTextureFilter = worldTextureFilter_,
-            .waterTimeSeconds = static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f,
+            .waterTimeSeconds = waterTime,
             .shadows = worldShadows_
         }
     );

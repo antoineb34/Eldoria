@@ -106,12 +106,22 @@ void OpenGLRenderer::initializeShadowMap() {
 }
 
 void OpenGLRenderer::destroyShadowMap() {
-    if (shadowFramebuffer_) glDeleteFramebuffers(1, &shadowFramebuffer_);
-    if (shadowTexture_) glDeleteTextures(1, &shadowTexture_);
-    if (shadowProgram_) glDeleteProgram(shadowProgram_);
+    if (shadowFramebuffer_) {
+        glDeleteFramebuffers(1, &shadowFramebuffer_);
+    }
+    if (shadowTexture_) {
+        glDeleteTextures(1, &shadowTexture_);
+    }
+    if (shadowProgram_) {
+        glDeleteProgram(shadowProgram_);
+    }
     shadowFramebuffer_ = 0;
     shadowTexture_ = 0;
     shadowProgram_ = 0;
+}
+
+std::size_t OpenGLRenderer::shadowMapBytes() const {
+    return shadowTexture_ ? static_cast<std::size_t>(ShadowSize) * ShadowSize * 3 : 0;
 }
 
 void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
@@ -195,7 +205,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
         throw;
     }
     restore();
-    stats_.shadowMapBytes = static_cast<std::size_t>(ShadowSize) * ShadowSize * 3;
+    stats_.shadowMapBytes = shadowMapBytes();
 }
 
 }

@@ -61,6 +61,43 @@ remaining GL objects. Frame statistics count submitted geometry before GPU
 clipping and report the payload bytes of resident uploads. Draw-path texture
 binds include texture zero. Upload bytes exclude driver overhead and CPU heap.
 
+## ElClient world presets
+
+Classic is the startup preset. F6 switches to the experimental Enhanced
+Classic preset in the current scene. F7 changes between original filtering
+and pixel mipmaps in Enhanced Classic. F8 toggles its directional shadows.
+ElClient supplies the selection and a repeating phase for water each frame.
+ElForge selects its existing preview style when it constructs its renderer.
+
+Enhanced Classic uses warm directional sunlight and cool ambient fill on model
+normals. It lightly tints baked terrain and blends distant fragments toward a
+muted horizon color. Decoded floor textures for water, gungywater and fountains
+tag the existing terrain materials. The water shader adds small world-space
+ripples and a view-angle tint to the original texture sample.
+
+The shadow pass uses the same mesh buffers as the main pass. A 1024-square
+depth map covers a bounded area around the camera and fades at the edge.
+Opaque props and characters cast shadows. Terrain receives shadows and keeps
+its baked relief. Alpha-masked and blended materials do not cast shadows.
+Wireframe suspends the shadow pass. Separate counters describe its draw calls,
+triangle submissions and nominal 24-bit depth payload. The depth map is
+allocated on first use and retained until renderer teardown.
+
+Pixel mipmaps retain nearest magnification and blend between nearest mip
+samples in the distance on opaque nearest-filtered materials. Alpha edges
+and materials with an authored filter keep their existing sampling. The
+renderer generates and owns the extra levels and includes their bytes in
+texture residency. Preset changes reuse the scene, CPU handles and GL uploads.
+
+The preset is an opt-in experiment for visual and performance review.
+It adds a second geometry pass with shadows enabled. It uses a single local
+shadow map and opaque water with no reflections or refraction. Keep Classic
+as the compatibility path during the experiment. The renderer implements
+the effects locally. The references informed the visual direction and the
+choice to keep effects configurable.
+[117 HD settings](https://github.com/117HD/RLHD/blob/master/src/main/java/rs117/hd/HdPluginConfig.java)
+[HDOS comparisons](https://hdos.dev/)
+
 ## Software scenes
 
 `SoftwareRenderer::render` borrows the scene and managers for the call. It
