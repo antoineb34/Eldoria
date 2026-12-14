@@ -186,7 +186,7 @@ MapViewState MapView::build(std::uint16_t regionId) const {
     throw std::runtime_error("selected map region has no terrain");
   }
 
-  MapViewState viewState;
+  MapViewState viewState(modelManager_);
   viewState.indexEntry = *indexEntry;
   viewState.centerTerrain = *centerTerrain;
   viewState.centerLocationCount =
@@ -217,13 +217,14 @@ MapViewState MapView::build(std::uint16_t regionId) const {
   const eld::render::map::SceneLocationModelBuildResult locModels =
       locModelBuilder.build(sceneLocs, locations_, models_);
 
+  eld::render::OwnedModels variants(modelManager_);
   std::vector<eld::render::ModelHandle> variantHandles;
 
   variantHandles.reserve(locModels.variants.size());
 
   for (const eld::render::map::SceneLocationModelVariant &variant :
        locModels.variants) {
-    variantHandles.push_back(modelSystem_.create(variant.mesh));
+    variantHandles.push_back(modelSystem_.create(variant.mesh, variants));
   }
 
   eld::render::map::SceneMapRenderModelBuilder renderModelBuilder;
@@ -243,6 +244,7 @@ MapViewState MapView::build(std::uint16_t regionId) const {
   eld::render::map::SceneLocationRenderBuildResult locRender =
       renderModelBuilder.buildLocs(
 locModels, variantHandles, modelManager_);
+  variants.clear();
 
   viewState.scene.camera.verticalFov = 0.96f;
   viewState.scene.camera.nearPlane = 0.5f;
@@ -252,10 +254,10 @@ locModels, variantHandles, modelManager_);
 
   for (std::size_t plane = 0; plane < eld::map::PlaneCount; ++plane) {
     const eld::render::ModelHandle terrainHandle =
-        modelManager_.create(std::move(terrainBuilds[plane].model));
+        viewState.models.create(std::move(terrainBuilds[plane].model));
 
     const eld::render::ModelHandle locHandle =
-        modelManager_.create(std::move(locRender.staticPlaneModels[plane]));
+        viewState.models.create(std::move(locRender.staticPlaneModels[plane]));
 
     viewState.terrainObjectIndices[plane] = viewState.scene.objects.size();
 
@@ -274,10 +276,10 @@ locModels, variantHandles, modelManager_);
   for (eld::render::map::SceneLocationCameraRenderVariant &variant :
        locRender.cameraVariants) {
     const eld::render::ModelHandle insetHandle =
-        modelManager_.create(std::move(variant.insetModel));
+        viewState.models.create(std::move(variant.insetModel));
 
     const eld::render::ModelHandle outsetHandle =
-        modelManager_.create(std::move(variant.outsetModel));
+        viewState.models.create(std::move(variant.outsetModel));
 
     const std::size_t insetObject = viewState.scene.objects.size();
 

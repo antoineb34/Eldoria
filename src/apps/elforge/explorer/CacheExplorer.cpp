@@ -34,6 +34,7 @@ CacheExplorer::CacheExplorer()
       textureManager_(),
       textureSystem_(textureLoader_, textureManager_),
       modelManager_(),
+      previewModels_(modelManager_),
       modelSystem_(modelLoader_, textureSystem_, modelManager_) {}
 
 void CacheExplorer::shutdown() {

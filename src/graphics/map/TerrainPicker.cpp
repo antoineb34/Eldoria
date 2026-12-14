@@ -68,7 +68,7 @@ namespace
 
 
         // ----------------------------------------------------
-        // Match SimpleRenderer's camera basis exactly.
+        // Match the client OpenGL renderer's camera basis exactly.
         //
         // yaw = 0, pitch = 0:
         //     forward = (0, 0, -1)

@@ -7,6 +7,7 @@
 #include "model/ModelLoader.h"
 #include "render/model/ModelHandle.h"
 #include "render/model/ModelManager.h"
+#include "render/model/OwnedModels.h"
 
 #include "ModelBuilder.h"
 
@@ -27,6 +28,10 @@ public:
     // associating it with a source model ID.
     eld::render::ModelHandle create(
         const eld::model::ModelData& source);
+
+    eld::render::ModelHandle create(
+        const eld::model::ModelData& source,
+        eld::render::OwnedModels& owner);
 
 private:
     const eld::model::ModelLoader& loader_;

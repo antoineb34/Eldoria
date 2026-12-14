@@ -55,44 +55,8 @@ namespace eld::client
     }
 
 
-    void WorldScene::destroyOwnedModels(
-        RenderedRegion& rendered
-    )
-    {
-        for (
-            const auto handle :
-            rendered.ownedModels
-        ) {
-            if (
-                modelManager_.isValid(
-                    handle
-                )
-            ) {
-                modelManager_.destroy(
-                    handle
-                );
-            }
-        }
-
-
-        rendered.ownedModels.clear();
-    }
-
-
     void WorldScene::reset()
     {
-        for (
-            auto& [regionId, rendered] :
-            renderedRegions_
-        ) {
-            (void)regionId;
-
-            destroyOwnedModels(
-                rendered
-            );
-        }
-
-
         renderedRegions_.clear();
         freeObjectSlots_.clear();
     }
@@ -164,7 +128,8 @@ namespace eld::client
         }
 
 
-        RenderedRegion rendered;
+        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_)};
+        std::vector<eld::render::RenderObject> objects;
 
 
         const auto& origin =
@@ -205,16 +170,7 @@ namespace eld::client
 
 
         const auto terrainHandle =
-            modelManager_.create(
-                std::move(
-                    terrainModel
-                )
-            );
-
-
-        rendered.ownedModels.push_back(
-            terrainHandle
-        );
+            rendered.models.create(std::move(terrainModel));
 
 
         eld::render::RenderObject
@@ -236,14 +192,7 @@ namespace eld::client
             true;
 
 
-        rendered.objectSlots.push_back(
-            placeObject(
-                std::move(
-                    terrainObject
-                ),
-                scene
-            )
-        );
+        objects.push_back(std::move(terrainObject));
 
 
         // ----------------------------------------------------
@@ -252,6 +201,7 @@ namespace eld::client
 
         eld::graphics::LocationBuilder
             locationBuilder;
+        eld::render::OwnedModels variants(modelManager_);
 
 
         auto locationBuild =
@@ -260,7 +210,8 @@ namespace eld::client
                 0,
                 locations_,
                 models_,
-                modelSystem_
+                modelSystem_,
+                variants
             );
 
 
@@ -282,16 +233,7 @@ namespace eld::client
             locationBatchBuild.batches
         ) {
             const auto handle =
-                modelManager_.create(
-                    std::move(
-                        batch
-                    )
-                );
-
-
-            rendered.ownedModels.push_back(
-                handle
-            );
+                rendered.models.create(std::move(batch));
 
 
             eld::render::RenderObject
@@ -313,25 +255,18 @@ namespace eld::client
                 true;
 
 
-            rendered.objectSlots.push_back(
-                placeObject(
-                    std::move(
-                        object
-                    ),
-                    scene
-                )
-            );
+            objects.push_back(std::move(object));
         }
 
 
-        // Passthrough objects use handles supplied by
-        // ModelSystem. Those models may be shared by multiple
-        // Regions, so WorldScene must not destroy them.
+        // Preserve the variants drawn directly. Batches own their copied geometry.
         for (
             auto object :
             locationBatchBuild
                 .passthroughObjects
         ) {
+            variants.transfer(object.model, rendered.models);
+
             object.transform.position.x +=
                 sceneOffsetX;
 
@@ -339,23 +274,19 @@ namespace eld::client
                 sceneOffsetZ;
 
 
-            rendered.objectSlots.push_back(
-                placeObject(
-                    std::move(
-                        object
-                    ),
-                    scene
-                )
-            );
+            objects.push_back(std::move(object));
         }
 
 
-        renderedRegions_.emplace(
-            region.id,
-            std::move(
-                rendered
-            )
-        );
+        variants.clear();
+
+        // Prepare all allocations before publishing objects to the scene.
+        rendered.objectSlots.reserve(objects.size());
+        scene.objects.reserve(scene.objects.size() + objects.size());
+        auto entry = renderedRegions_.emplace(region.id, std::move(rendered)).first;
+        for (auto& object : objects) {
+            entry->second.objectSlots.push_back(placeObject(std::move(object), scene));
+        }
     }
 
 
@@ -380,6 +311,7 @@ namespace eld::client
 
         auto& rendered =
             it->second;
+        freeObjectSlots_.reserve(freeObjectSlots_.size() + rendered.objectSlots.size());
 
 
         // ----------------------------------------------------
@@ -403,19 +335,14 @@ namespace eld::client
 
             scene.objects[
                 slot
-            ].visible =
-                false;
+            ] = {};
+            scene.objects[slot].visible = false;
 
 
             freeObjectSlots_.push_back(
                 slot
             );
         }
-
-
-        destroyOwnedModels(
-            rendered
-        );
 
 
         renderedRegions_.erase(

@@ -1,0 +1,1182 @@
+#include "OpenGLRenderer.h"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "camera/Projection.h"
+#include "scene/Transform.h"
+
+namespace eld::render::opengl
+{
+
+    namespace
+    {
+
+        constexpr const char* PreviewVertexSource = R"GLSL(
+#version 330 core
+
+layout(location = 0) in vec3 aPosition;
+layout(location = 3) in vec2 aUv;
+layout(location = 1) in vec4 aColor;
+
+uniform mat4 uMvp;
+uniform float uDepthBias;
+
+out vec2 vUv;
+out vec4 vColor;
+
+void main() {
+    gl_Position = uMvp * vec4(aPosition, 1.0);
+    gl_Position.z += uDepthBias * gl_Position.w;
+
+    vUv = aUv;
+    vColor = aColor;
+}
+)GLSL";
+
+        constexpr const char* PreviewFragmentSource = R"GLSL(
+#version 330 core
+
+in vec2 vUv;
+in vec4 vColor;
+
+uniform vec4 uBaseColor;
+uniform sampler2D uTexture;
+uniform int uHasTexture;
+uniform int uAlphaMode;
+
+out vec4 fragColor;
+
+void main() {
+    vec4 sampled = vec4(1.0);
+
+    if (uHasTexture != 0) {
+        sampled = texture(uTexture, vUv);
+    }
+
+    vec4 color = vColor * uBaseColor * sampled;
+
+    if (uAlphaMode == 1) {
+        if (color.a < 0.5) {
+            discard;
+        }
+        color.a = 1.0;
+    }
+    else if (uAlphaMode == 0) {
+        color.a = 1.0;
+    }
+
+    if (color.a <= 0.0) {
+        discard;
+    }
+
+    fragColor = color;
+}
+)GLSL";
+
+        GLuint compileShader(
+            GLenum type,
+            const char *source)
+        {
+            const GLuint shader =
+                glCreateShader(type);
+
+            glShaderSource(
+                shader,
+                1,
+                &source,
+                nullptr);
+
+            glCompileShader(shader);
+
+            GLint success = GL_FALSE;
+
+            glGetShaderiv(
+                shader,
+                GL_COMPILE_STATUS,
+                &success);
+
+            if (success == GL_TRUE)
+            {
+                return shader;
+            }
+
+            GLint length = 0;
+
+            glGetShaderiv(
+                shader,
+                GL_INFO_LOG_LENGTH,
+                &length);
+
+            std::string log(
+                static_cast<std::size_t>(length),
+                '\0');
+
+            if (length > 0)
+            {
+                glGetShaderInfoLog(
+                    shader,
+                    length,
+                    nullptr,
+                    log.data());
+            }
+
+            glDeleteShader(shader);
+
+            throw std::runtime_error(
+                "Shader compilation failed:\n" +
+                log);
+        }
+
+    }
+
+    OpenGLRenderer::OpenGLRenderer(
+        const ModelManager &models,
+        const TextureManager &textures,
+        Style style)
+        : models_(models),
+          textures_(textures),
+          style_(style),
+          context_(SDL_GL_GetCurrentContext())
+    {
+        if (context_ == nullptr)
+        {
+            throw std::runtime_error("OpenGLRenderer requires a current OpenGL context");
+        }
+
+        const int version =
+            gladLoadGL(
+                reinterpret_cast<GLADloadfunc>(
+                    SDL_GL_GetProcAddress));
+
+        if (version == 0)
+        {
+            throw std::runtime_error(
+                "Failed to load OpenGL functions");
+        }
+
+        const char *litVertexSource = R"(
+        #version 330 core
+
+        layout(location = 0) in vec3 aPosition;
+        layout(location = 1) in vec4 aColor;
+        layout(location = 2) in vec3 aNormal;
+        layout(location = 3) in vec2 aUV;
+
+        out vec4 vColor;
+        out vec3 vNormal;
+        out vec2 vUV;
+
+        uniform mat4 uModel;
+        uniform mat4 uView;
+        uniform mat4 uProjection;
+
+        void main() {
+            vColor = aColor;
+            vNormal =
+                mat3(uModel) *
+                aNormal;
+
+            vUV = aUV;
+
+            gl_Position =
+                uProjection *
+                uView *
+                uModel *
+                vec4(
+                    aPosition,
+                    1.0
+                );
+        }
+    )";
+
+        const char *litFragmentSource = R"(
+        #version 330 core
+
+        in vec4 vColor;
+        in vec3 vNormal;
+        in vec2 vUV;
+
+        out vec4 FragColor;
+
+        uniform sampler2D uTexture;
+        uniform bool uHasTexture;
+        uniform bool uUnlit;
+        uniform int uAlphaMode;
+
+        void main() {
+            float brightness =
+                1.0;
+
+            if (!uUnlit)
+            {
+                vec3 lightDirection =
+                    normalize(
+                        vec3(
+                            0.5,
+                            1.0,
+                            0.4
+                        )
+                    );
+
+                vec3 normal =
+                    normalize(vNormal);
+
+                float diffuse =
+                    max(
+                        dot(
+                            normal,
+                            lightDirection
+                        ),
+                        0.0
+                    );
+
+                brightness =
+                    0.60 +
+                    diffuse * 0.50f;
+            }
+
+            vec4 sampled =
+                uHasTexture
+                    ? texture(
+                          uTexture,
+                          vUV
+                      )
+                    : vec4(1.0);
+
+            vec4 surfaceColor =
+                vColor * sampled;
+
+            if (uAlphaMode == 1)
+            {
+                if (surfaceColor.a < 0.5)
+                {
+                    discard;
+                }
+
+                surfaceColor.a = 1.0;
+            }
+            else if (uAlphaMode == 0)
+            {
+                surfaceColor.a = 1.0;
+            }
+
+            if (surfaceColor.a <= 0.0)
+            {
+                discard;
+            }
+
+            FragColor =
+                vec4(
+                    surfaceColor.rgb *
+                        brightness,
+                    surfaceColor.a
+                );
+        }
+    )";
+
+        const bool preview = style_ == Style::UnlitPreview;
+        const GLuint vertexShader = compileShader(
+            GL_VERTEX_SHADER, preview ? PreviewVertexSource : litVertexSource);
+
+        GLuint fragmentShader = 0;
+
+        try
+        {
+            fragmentShader =
+                compileShader(
+                    GL_FRAGMENT_SHADER,
+                    preview ? PreviewFragmentSource : litFragmentSource);
+        }
+        catch (...)
+        {
+            glDeleteShader(
+                vertexShader);
+
+            throw;
+        }
+
+        program_ =
+            glCreateProgram();
+
+        glAttachShader(
+            program_,
+            vertexShader);
+
+        glAttachShader(
+            program_,
+            fragmentShader);
+
+        glLinkProgram(
+            program_);
+
+        glDeleteShader(
+            vertexShader);
+
+        glDeleteShader(
+            fragmentShader);
+
+        GLint success = GL_FALSE;
+
+        glGetProgramiv(
+            program_,
+            GL_LINK_STATUS,
+            &success);
+
+        if (success != GL_TRUE)
+        {
+            GLint length = 0;
+
+            glGetProgramiv(
+                program_,
+                GL_INFO_LOG_LENGTH,
+                &length);
+
+            std::string log(
+                static_cast<std::size_t>(
+                    length),
+                '\0');
+
+            if (length > 0)
+            {
+                glGetProgramInfoLog(
+                    program_,
+                    length,
+                    nullptr,
+                    log.data());
+            }
+
+            glDeleteProgram(program_);
+            throw std::runtime_error(
+                "Shader program linking failed:\n" +
+                log);
+        }
+
+        transformLocation_ = glGetUniformLocation(program_, preview ? "uMvp" : "uModel");
+        textureLocation_ = glGetUniformLocation(program_, "uTexture");
+        hasTextureLocation_ = glGetUniformLocation(program_, "uHasTexture");
+        alphaModeLocation_ = glGetUniformLocation(program_, "uAlphaMode");
+
+        bool styleUniformsFound = false;
+        if (preview)
+        {
+            baseColorLocation_ = glGetUniformLocation(program_, "uBaseColor");
+            depthBiasLocation_ = glGetUniformLocation(program_, "uDepthBias");
+            styleUniformsFound = baseColorLocation_ >= 0 && depthBiasLocation_ >= 0;
+        }
+        else
+        {
+            viewLocation_ = glGetUniformLocation(program_, "uView");
+            projectionLocation_ = glGetUniformLocation(program_, "uProjection");
+            unlitLocation_ = glGetUniformLocation(program_, "uUnlit");
+            styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 && unlitLocation_ >= 0;
+        }
+
+        if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
+            hasTextureLocation_ < 0 || alphaModeLocation_ < 0)
+        {
+            glDeleteProgram(program_);
+            throw std::runtime_error("OpenGL renderer shader uniforms are incomplete");
+        }
+
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(preview ? GL_LEQUAL : GL_LESS);
+        if (preview)
+        {
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CCW);
+        }
+
+        glBlendFunc(
+            GL_SRC_ALPHA,
+            GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    OpenGLRenderer::~OpenGLRenderer()
+    {
+        if (SDL_GL_GetCurrentContext() != context_)
+        {
+            // The context owns these names and releases them when it is destroyed.
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "OpenGL renderer destroyed without its context current");
+            return;
+        }
+
+        for (
+            auto &[key, model] :
+            modelCache_)
+        {
+            (void)key;
+
+            destroyGpuModel(
+                model);
+        }
+
+        for (
+            auto &[key, texture] :
+            textureCache_)
+        {
+            (void)key;
+
+            glDeleteTextures(1, &texture.id);
+        }
+
+        if (program_ != 0)
+        {
+            glDeleteProgram(
+                program_);
+        }
+    }
+
+    void OpenGLRenderer::collectRetiredResources()
+    {
+        for (auto it = modelCache_.begin(); it != modelCache_.end();)
+        {
+            if (models_.isValid(it->second.handle))
+            {
+                stats_.residentMeshBytes += it->second.bytes;
+                ++it;
+            }
+            else
+            {
+                destroyGpuModel(it->second);
+                it = modelCache_.erase(it);
+                ++stats_.modelReleases;
+            }
+        }
+
+        for (auto it = textureCache_.begin(); it != textureCache_.end();)
+        {
+            if (textures_.isValid(it->second.handle))
+            {
+                stats_.residentTextureBytes += it->second.bytes;
+                ++it;
+            }
+            else
+            {
+                glDeleteTextures(1, &it->second.id);
+                it = textureCache_.erase(it);
+                ++stats_.textureReleases;
+            }
+        }
+
+        stats_.residentModels = modelCache_.size();
+        stats_.residentTextures = textureCache_.size();
+    }
+
+    std::uint64_t
+    OpenGLRenderer::modelKey(
+        ModelHandle handle)
+    {
+        return (
+                   static_cast<std::uint64_t>(
+                       handle.generation)
+                   << 32u) |
+               static_cast<std::uint64_t>(
+                   handle.index);
+    }
+
+    std::uint64_t
+    OpenGLRenderer::textureKey(
+        TextureHandle handle)
+    {
+        return (
+                   static_cast<std::uint64_t>(
+                       handle.generation)
+                   << 32u) |
+               static_cast<std::uint64_t>(
+                   handle.index);
+    }
+
+    void OpenGLRenderer::destroyGpuModel(
+        GpuModel &model)
+    {
+        for (
+            GpuMesh &mesh :
+            model.meshes)
+        {
+            if (mesh.ebo != 0)
+            {
+                glDeleteBuffers(
+                    1,
+                    &mesh.ebo);
+            }
+
+            if (mesh.vbo != 0)
+            {
+                glDeleteBuffers(
+                    1,
+                    &mesh.vbo);
+            }
+
+            if (mesh.vao != 0)
+            {
+                glDeleteVertexArrays(
+                    1,
+                    &mesh.vao);
+            }
+        }
+    }
+
+    const OpenGLRenderer::GpuModel &
+    OpenGLRenderer::ensureModel(
+        ModelHandle handle,
+        const ModelResource &model)
+    {
+        const std::uint64_t key =
+            modelKey(handle);
+
+        const auto existing =
+            modelCache_.find(key);
+
+        if (
+            existing !=
+            modelCache_.end())
+        {
+            return existing->second;
+        }
+
+        constexpr auto maxDrawCount =
+            static_cast<std::size_t>(std::numeric_limits<GLsizei>::max());
+        if (std::any_of(model.meshes.begin(), model.meshes.end(), [maxDrawCount](const RenderMesh &mesh)
+        {
+            return mesh.vertices.size() > maxDrawCount || mesh.indices.size() > maxDrawCount;
+        }))
+        {
+            throw std::overflow_error("Render mesh is too large for OpenGL draw counts");
+        }
+
+        auto entry = modelCache_.try_emplace(key).first;
+        auto &gpuModel = entry->second;
+        gpuModel.handle = handle;
+
+        try
+        {
+            gpuModel.meshes.reserve(model.meshes.size());
+            for (const auto &mesh : model.meshes)
+            {
+                constexpr GLsizei stride = 12 * sizeof(float);
+                std::vector<float> vertices;
+                vertices.reserve(mesh.vertices.size() * 12);
+                for (const auto &vertex : mesh.vertices)
+                {
+                    vertices.insert(vertices.end(), {
+                        vertex.position.x, vertex.position.y, vertex.position.z,
+                        vertex.color.x, vertex.color.y, vertex.color.z, vertex.color.w,
+                        vertex.normal.x, vertex.normal.y, vertex.normal.z,
+                        vertex.uv.x, vertex.uv.y
+                    });
+                }
+
+                auto &gpuMesh = gpuModel.meshes.emplace_back();
+                gpuMesh.indexCount = static_cast<GLsizei>(mesh.indices.size());
+
+                glGenVertexArrays(1, &gpuMesh.vao);
+                glBindVertexArray(gpuMesh.vao);
+                glGenBuffers(1, &gpuMesh.vbo);
+                glBindBuffer(GL_ARRAY_BUFFER, gpuMesh.vbo);
+                glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
+                             vertices.data(), GL_STATIC_DRAW);
+                glGenBuffers(1, &gpuMesh.ebo);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gpuMesh.ebo);
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(std::uint32_t),
+                             mesh.indices.data(), GL_STATIC_DRAW);
+
+                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+                glEnableVertexAttribArray(0);
+                glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride,
+                                      reinterpret_cast<const void *>(3 * sizeof(float)));
+                glEnableVertexAttribArray(1);
+                glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride,
+                                      reinterpret_cast<const void *>(7 * sizeof(float)));
+                glEnableVertexAttribArray(2);
+                glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride,
+                                      reinterpret_cast<const void *>(10 * sizeof(float)));
+                glEnableVertexAttribArray(3);
+
+                glBindVertexArray(0);
+                glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+                if (const auto error = glGetError(); error != GL_NO_ERROR)
+                {
+                    throw std::runtime_error(
+                        "OpenGL error " + std::to_string(error) +
+                        " uploading model handle " + std::to_string(handle.index) +
+                        " generation " + std::to_string(handle.generation) +
+                        " mesh " + std::to_string(gpuModel.meshes.size() - 1));
+                }
+
+                gpuModel.bytes += vertices.size() * sizeof(float) +
+                    mesh.indices.size() * sizeof(std::uint32_t);
+            }
+        }
+        catch (...)
+        {
+            destroyGpuModel(gpuModel);
+            modelCache_.erase(entry);
+            throw;
+        }
+
+        ++stats_.modelUploads;
+        ++stats_.residentModels;
+        stats_.residentMeshBytes += gpuModel.bytes;
+        return gpuModel;
+    }
+
+    GLuint OpenGLRenderer::ensureTexture(TextureHandle handle)
+    {
+        const auto key = textureKey(handle);
+        if (const auto existing = textureCache_.find(key); existing != textureCache_.end())
+        {
+            return existing->second.id;
+        }
+
+        const auto &resource = textures_.get(handle);
+        if (resource.width > std::numeric_limits<GLsizei>::max() ||
+            resource.height > std::numeric_limits<GLsizei>::max())
+        {
+            throw std::overflow_error("Texture dimensions are too large for OpenGL");
+        }
+
+        const auto entry =
+            textureCache_.try_emplace(key, GpuTexture{handle, 0, resource.rgba.size()}).first;
+        auto &texture = entry->second;
+
+        glGenTextures(1, &texture.id);
+        glBindTexture(GL_TEXTURE_2D, texture.id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8,
+                     static_cast<GLsizei>(resource.width),
+                     static_cast<GLsizei>(resource.height),
+                     0, GL_RGBA, GL_UNSIGNED_BYTE, resource.rgba.data());
+
+        if (const auto error = glGetError(); error != GL_NO_ERROR)
+        {
+            glDeleteTextures(1, &texture.id);
+            textureCache_.erase(entry);
+            throw std::runtime_error(
+                "OpenGL error " + std::to_string(error) +
+                " uploading texture handle " + std::to_string(handle.index) +
+                " generation " + std::to_string(handle.generation));
+        }
+
+        ++stats_.textureUploads;
+        ++stats_.residentTextures;
+        stats_.residentTextureBytes += texture.bytes;
+        return texture.id;
+    }
+
+    OpenGLRenderer::FrameStats OpenGLRenderer::render(
+        const RenderScene &scene,
+        const FrameOptions &options)
+    {
+        if (SDL_GL_GetCurrentContext() != context_)
+        {
+            throw std::runtime_error("OpenGLRenderer called without its context current");
+        }
+
+        stats_ = {};
+        frameModels_.clear();
+        frameTextures_.clear();
+        collectRetiredResources();
+
+        if (scene.camera.viewportWidth == 0 || scene.camera.viewportHeight == 0)
+        {
+            return stats_;
+        }
+
+        beginFrame(scene.camera, options);
+
+        try
+        {
+            for (const RenderObject &object : scene.objects)
+            {
+                if (!object.visible)
+                {
+                    continue;
+                }
+
+                if (const auto *model = models_.find(object.model))
+                {
+                    drawModel(object.model, *model, object.transform);
+                }
+                else
+                {
+                    ++stats_.staleModels;
+                }
+            }
+        }
+        catch (...)
+        {
+            endFrame();
+            throw;
+        }
+
+        endFrame();
+        return stats_;
+    }
+
+    void OpenGLRenderer::beginFrame(
+        const Camera &camera,
+        const FrameOptions &options)
+    {
+        glViewport(
+            0,
+            0,
+            static_cast<GLsizei>(
+                camera.viewportWidth),
+            static_cast<GLsizei>(
+                camera.viewportHeight));
+
+        const auto &color = options.clearColor;
+        glClearColor(color.x, color.y, color.z, color.w);
+        if (style_ == Style::UnlitPreview)
+        {
+            glEnable(GL_DEPTH_TEST);
+            glDepthMask(GL_TRUE);
+        }
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        glUseProgram(program_);
+        if (style_ == Style::UnlitPreview)
+        {
+            previewView_ = buildViewMatrix(camera);
+            previewProjection_ = buildProjectionMatrix(camera);
+            previewDepthRange_ = std::max(camera.farPlane - camera.nearPlane, 1.0f);
+        }
+        else
+        {
+            setLitWorldCamera(camera);
+        }
+
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(textureLocation_, 0);
+        glPolygonMode(
+            GL_FRONT_AND_BACK,
+            options.polygonMode == PolygonMode::Wireframe ? GL_LINE : GL_FILL);
+    }
+
+    void OpenGLRenderer::setLitWorldCamera(const Camera &camera)
+    {
+        // --------------------------------------------------------
+        // VIEW
+        //
+        // Client camera convention:
+        // yaw = 0, pitch = 0
+        //     -> look toward negative Z.
+        // --------------------------------------------------------
+
+        const float yaw =
+            camera.rotation.y;
+
+        const float pitch =
+            camera.rotation.x;
+
+        const float cyaw =
+            std::cos(yaw);
+
+        const float syaw =
+            std::sin(yaw);
+
+        const float cpitch =
+            std::cos(pitch);
+
+        const float spitch =
+            std::sin(pitch);
+
+        const float fx =
+            -syaw * cpitch;
+
+        const float fy =
+            spitch;
+
+        const float fz =
+            -cyaw * cpitch;
+
+        const float rx =
+            cyaw;
+
+        const float ry =
+            0.0f;
+
+        const float rz =
+            -syaw;
+
+        const float ux =
+            syaw * spitch;
+
+        const float uy =
+            cpitch;
+
+        const float uz =
+            cyaw * spitch;
+
+        // OpenGL column-major view matrix.
+        const float view[] = {
+            rx, ux, -fx, 0.0f,
+            ry, uy, -fy, 0.0f,
+            rz, uz, -fz, 0.0f,
+
+            -(
+                rx * camera.position.x +
+                ry * camera.position.y +
+                rz * camera.position.z),
+
+            -(
+                ux * camera.position.x +
+                uy * camera.position.y +
+                uz * camera.position.z),
+
+            fx * camera.position.x +
+                fy * camera.position.y +
+                fz * camera.position.z,
+
+            1.0f};
+
+        // --------------------------------------------------------
+        // PROJECTION
+        //
+        // Standard OpenGL perspective projection.
+        // OpenGL camera space looks toward negative Z.
+        // --------------------------------------------------------
+
+        const float aspect =
+            static_cast<float>(
+                camera.viewportWidth) /
+            static_cast<float>(
+                camera.viewportHeight);
+
+        const float f =
+            1.0f /
+            std::tan(
+                camera.verticalFov *
+                0.5f);
+
+        const float nearPlane =
+            camera.nearPlane;
+
+        const float farPlane =
+            camera.farPlane;
+
+        const float projection[] = {
+            f / aspect,
+            0.0f,
+            0.0f,
+            0.0f,
+
+            0.0f,
+            f,
+            0.0f,
+            0.0f,
+
+            0.0f,
+            0.0f,
+            (
+                farPlane +
+                nearPlane) /
+                (nearPlane -
+                 farPlane),
+            -1.0f,
+
+            0.0f,
+            0.0f,
+            (
+                2.0f *
+                farPlane *
+                nearPlane) /
+                (nearPlane -
+                 farPlane),
+            0.0f};
+
+        glUniformMatrix4fv(
+            viewLocation_,
+            1,
+            GL_FALSE,
+            view);
+
+        glUniformMatrix4fv(
+            projectionLocation_,
+            1,
+            GL_FALSE,
+            projection);
+    }
+
+    void OpenGLRenderer::drawModel(
+        ModelHandle handle,
+        const ModelResource &model,
+        const Transform &transform)
+    {
+        ++stats_.objects;
+
+        frameModels_.insert(
+            modelKey(handle)
+        );
+
+        stats_.uniqueModels =
+            frameModels_.size();
+
+        const GpuModel &gpuModel =
+            ensureModel(
+                handle,
+                model);
+
+        const bool preview = style_ == Style::UnlitPreview;
+        const auto modelMatrix = buildModelMatrix(transform);
+        const auto transformMatrix = preview
+            ? modelMatrix * previewView_ * previewProjection_
+            : modelMatrix;
+        glUniformMatrix4fv(transformLocation_, 1, GL_FALSE, &transformMatrix.m[0][0]);
+
+        if (!preview)
+        {
+            glUniform1i(unlitLocation_, GL_FALSE);
+        }
+
+        for (
+            std::size_t meshIndex = 0;
+            meshIndex <
+            model.meshes.size();
+            ++meshIndex)
+        {
+            ++stats_.meshes;
+
+            const RenderMesh &mesh =
+                model.meshes.at(
+                    meshIndex);
+
+            const GpuMesh &gpuMesh =
+                gpuModel.meshes.at(
+                    meshIndex);
+
+            glBindVertexArray(
+                gpuMesh.vao);
+
+            if (mesh.sections.empty())
+            {
+                if (preview)
+                {
+                    continue;
+                }
+
+                glBindTexture(
+                    GL_TEXTURE_2D,
+                    0);
+
+                glUniform1i(
+                    hasTextureLocation_,
+                    GL_FALSE);
+
+                glUniform1i(
+                    alphaModeLocation_,
+                    0);
+
+                glDisable(
+                    GL_BLEND);
+
+                glDepthMask(
+                    GL_TRUE);
+
+                ++stats_.drawCalls;
+                stats_.triangles +=
+                    static_cast<std::uint64_t>(
+                        gpuMesh.indexCount
+                    ) / 3u;
+
+                ++stats_.drawTextureBinds;
+
+                glDrawElements(
+                    GL_TRIANGLES,
+                    gpuMesh.indexCount,
+                    GL_UNSIGNED_INT,
+                    nullptr);
+
+                continue;
+            }
+
+            for (
+                const RenderMeshSection &
+                    section :
+                mesh.sections)
+            {
+                GLuint texture = 0;
+                const auto &material = model.materials[section.materialIndex];
+
+                if (material.texture)
+                {
+                    if (textures_.isValid(*material.texture))
+                    {
+                        texture = ensureTexture(*material.texture);
+                        frameTextures_.insert(textureKey(*material.texture));
+                        stats_.uniqueTextures = frameTextures_.size();
+                    }
+                    else
+                    {
+                        ++stats_.staleTextures;
+                    }
+                }
+
+                if (preview)
+                {
+                    const auto &color = material.baseColor;
+                    glUniform4f(baseColorLocation_, color.x, color.y, color.z, color.w);
+                    glUniform1f(depthBiasLocation_, section.depthBias / previewDepthRange_);
+                    if (material.doubleSided)
+                    {
+                        glDisable(GL_CULL_FACE);
+                    }
+                    else
+                    {
+                        glEnable(GL_CULL_FACE);
+                    }
+                }
+
+                ++stats_.drawTextureBinds;
+
+                glBindTexture(
+                    GL_TEXTURE_2D,
+                    texture);
+
+                glUniform1i(
+                    hasTextureLocation_,
+                    texture != 0
+                        ? GL_TRUE
+                        : GL_FALSE);
+
+                int alphaMode = 0;
+
+                glDisable(
+                    GL_BLEND);
+
+                glDepthMask(
+                    GL_TRUE);
+
+                switch (material.alphaMode)
+                {
+                case AlphaMode::Masked:
+                    alphaMode = 1;
+                    break;
+
+                case AlphaMode::Blended:
+                    alphaMode = 2;
+
+                    glEnable(
+                        GL_BLEND);
+
+                    break;
+
+                case AlphaMode::Opaque:
+                default:
+                    alphaMode = 0;
+                    break;
+                }
+
+                if (texture != 0)
+                {
+                    ++stats_.samplerConfigurations;
+
+                    const GLint filter =
+                        material.sampler.filter ==
+                                TextureFilter::Linear
+                            ? GL_LINEAR
+                            : GL_NEAREST;
+
+                    const GLint wrapU =
+                        material.sampler.addressU ==
+                                TextureAddressMode::Clamp
+                            ? GL_CLAMP_TO_EDGE
+                            : GL_REPEAT;
+
+                    const GLint wrapV =
+                        material.sampler.addressV ==
+                                TextureAddressMode::Clamp
+                            ? GL_CLAMP_TO_EDGE
+                            : GL_REPEAT;
+
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_MIN_FILTER,
+                        filter);
+
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_MAG_FILTER,
+                        filter);
+
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_WRAP_S,
+                        wrapU);
+
+                    glTexParameteri(
+                        GL_TEXTURE_2D,
+                        GL_TEXTURE_WRAP_T,
+                        wrapV);
+                }
+
+                glUniform1i(
+                    alphaModeLocation_,
+                    alphaMode);
+
+                if (!preview)
+                {
+                    glUniform1i(unlitLocation_, material.unlit);
+                }
+
+                const std::uintptr_t
+                    byteOffset =
+                        static_cast<
+                            std::uintptr_t>(
+                            section.firstIndex) *
+                        sizeof(
+                            std::uint32_t);
+
+                ++stats_.sectionsDrawn;
+                ++stats_.drawCalls;
+
+                stats_.triangles +=
+                    static_cast<std::uint64_t>(
+                        section.indexCount
+                    ) / 3u;
+
+                glDrawElements(
+                    GL_TRIANGLES,
+                    static_cast<GLsizei>(
+                        section.indexCount),
+                    GL_UNSIGNED_INT,
+                    reinterpret_cast<
+                        const void *>(
+                        byteOffset));
+            }
+        }
+    }
+
+    void OpenGLRenderer::endFrame()
+    {
+        glBindTexture(
+            GL_TEXTURE_2D,
+            0);
+
+        glBindVertexArray(
+            0);
+
+        glUseProgram(
+            0);
+
+        glPolygonMode(
+            GL_FRONT_AND_BACK,
+            GL_FILL);
+    }
+
+}

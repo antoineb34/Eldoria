@@ -11,6 +11,7 @@
 #include "model/ModelLoader.h"
 #include "model/ModelSystem.h"
 #include "render/model/ModelManager.h"
+#include "render/model/OwnedModels.h"
 #include "render/scene/RenderScene.h"
 #include "texture/TextureSystem.h"
 #include "world/Region.h"
@@ -63,13 +64,7 @@ namespace eld::client
             std::vector<std::size_t>
                 objectSlots;
 
-            // Terrain and location batches are created
-            // specifically for this rendered Region.
-            //
-            // Passthrough location models come from ModelSystem
-            // and are shared, so they are NOT owned here.
-            std::vector<eld::render::ModelHandle>
-                ownedModels;
+            eld::render::OwnedModels models;
         };
 
 
@@ -89,11 +84,6 @@ namespace eld::client
         void unloadRegion(
             std::uint16_t regionId,
             eld::render::RenderScene& scene
-        );
-
-
-        void destroyOwnedModels(
-            RenderedRegion& rendered
         );
 
 

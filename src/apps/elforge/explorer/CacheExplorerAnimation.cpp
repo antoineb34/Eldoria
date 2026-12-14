@@ -46,6 +46,8 @@ void CacheExplorer::resetAnimationView() {
 
   animationSource_.reset();
   animationHandles_.clear();
+  state_.activeModelHandle.reset();
+  previewModels_.clear();
 }
 
 void CacheExplorer::rebuildAnimationPreviewUses() {
@@ -229,7 +231,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   }
 
   state_.activeModelHandle =
-      modelSystem_.create(*state_.activeModel);
+      modelSystem_.create(*state_.activeModel, previewModels_);
 
   startAnimationView(use.sequenceId);
 
@@ -313,7 +315,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   }
 
   const eld::render::ModelHandle handle =
-      modelSystem_.create(displayMesh);
+      modelSystem_.create(displayMesh, previewModels_);
 
   animationHandles_.emplace(key, handle);
 
@@ -321,6 +323,11 @@ void CacheExplorer::rebuildAnimationFrame() {
 }
 
 void CacheExplorer::clearNpcActionView() {
+  for (const auto& effect : npcActionEffects_) {
+    if (effect.modelHandle) {
+      previewModels_.retire(*effect.modelHandle);
+    }
+  }
   npcActionEffects_.clear();
   activeNpcAction_.reset();
   activeItemAction_.reset();
@@ -531,7 +538,11 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
   const SpotAnimationView view;
   view.prepareAnimatedMesh(effect.definition, displayMesh);
 
-  effect.modelHandle = modelSystem_.create(displayMesh);
+  const auto replacement = modelSystem_.create(displayMesh, previewModels_);
+  if (effect.modelHandle) {
+    previewModels_.retire(*effect.modelHandle);
+  }
+  effect.modelHandle = replacement;
 }
 
 void CacheExplorer::faceNpcTowardActionTarget() {
@@ -646,8 +657,16 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
     // SpotAnims have no sequence to signal completion, so use the authored
     // binding duration as their lifetime instead of leaving them attached
     // to the NPC forever.
+    const auto retireEffect = [&] {
+      if (effect.modelHandle) {
+        previewModels_.retire(*effect.modelHandle);
+        effect.modelHandle.reset();
+      }
+    };
+
     if (effect.binding.projectile &&
         activeMilliseconds > effect.binding.durationMilliseconds) {
+      retireEffect();
       continue;
     }
 
@@ -656,12 +675,9 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
     }
 
     if (!effect.binding.projectile) {
-      if (effect.player && !effect.player->isPlaying()) {
-        continue;
-      }
-
-      if (!effect.player &&
-          activeMilliseconds > effect.binding.durationMilliseconds) {
+      if ((effect.player && !effect.player->isPlaying()) ||
+          (!effect.player && activeMilliseconds > effect.binding.durationMilliseconds)) {
+        retireEffect();
         continue;
       }
     }

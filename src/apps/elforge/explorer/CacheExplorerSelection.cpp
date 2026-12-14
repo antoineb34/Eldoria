@@ -340,7 +340,7 @@ void CacheExplorer::handleSelectionChanged() {
           view.build(*definition, modelLoader_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model);
+        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
 
         state_.activeModel = std::move(*model);
 
@@ -413,7 +413,7 @@ void CacheExplorer::handleSelectionChanged() {
           view.build(*definition, modelLoader_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model);
+        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
 
         state_.activeModel = std::move(*model);
 
@@ -452,7 +452,7 @@ void CacheExplorer::handleSelectionChanged() {
           view.build(*definition, modelLoader_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model);
+        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
 
         state_.activeModel = std::move(*model);
 
@@ -490,7 +490,7 @@ void CacheExplorer::handleSelectionChanged() {
           view.build(*definition, modelLoader_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model);
+        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
 
         state_.activeModel = std::move(*model);
       }

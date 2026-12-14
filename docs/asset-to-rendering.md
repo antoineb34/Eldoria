@@ -450,7 +450,7 @@ RenderMaterial
 TextureHandle
         |
         v
-SimpleRenderer
+OpenGLRenderer
         |
         v
 TextureManager.get(handle)

@@ -23,7 +23,7 @@
 #include "model/ModelSystem.h"
 #include "texture/TextureSystem.h"
 
-#include "Renderer3D.h"
+#include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/animation/AnimationPlayer.h"
 #include "render/model/ModelManager.h"
 #include "render/scene/RenderScene.h"
@@ -91,7 +91,7 @@ private:
     void reconcileServerPositions();
     void processEvents(bool& running);
     void update(float dt);
-    void render();
+    eld::render::opengl::OpenGLRenderer::FrameStats render();
 
     ClientSession&
         server_;
@@ -111,6 +111,8 @@ private:
 
     eld::render::ModelManager
         modelManager_;
+
+    eld::render::OwnedModels playerModels_;
 
     eld::graphics::TextureSystem
         textureSystem_;
@@ -156,6 +158,8 @@ private:
 
     std::vector<eld::render::ModelHandle>
         playerAnimationModels_;
+
+    std::vector<eld::render::ModelHandle> crystalSwordAttackModels_;
 
     std::vector<float>
         playerAnimationGroundOffsets_;
@@ -213,8 +217,9 @@ private:
     eld::render::RenderScene
         scene_;
 
-    eld::render::Renderer3D
-        renderer_;
+    bool wireframe_ = false;
+
+    eld::render::opengl::OpenGLRenderer renderer_;
 };
 
 }

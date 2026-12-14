@@ -1,0 +1,193 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <glad/gl.h>
+#include <SDL3/SDL_video.h>
+
+#include "math/Mat4.h"
+#include "math/Vec4.h"
+
+#include "render/camera/Camera.h"
+#include "render/model/ModelHandle.h"
+#include "render/model/ModelManager.h"
+#include "render/model/ModelResource.h"
+#include "render/scene/RenderScene.h"
+#include "render/scene/Transform.h"
+#include "render/texture/TextureManager.h"
+
+namespace eld::render::opengl {
+
+class OpenGLRenderer {
+public:
+    enum class Style {
+        LitWorld,
+        UnlitPreview
+    };
+
+    enum class PolygonMode {
+        Fill,
+        Wireframe
+    };
+
+    struct FrameOptions {
+        PolygonMode polygonMode = PolygonMode::Fill;
+        eld::math::Vec4 clearColor;
+    };
+
+    struct FrameStats {
+        std::uint64_t objects = 0;
+        std::uint64_t meshes = 0;
+        std::uint64_t sectionsDrawn = 0;
+
+        std::uint64_t drawCalls = 0;
+        std::uint64_t triangles = 0;
+
+        std::uint64_t uniqueModels = 0;
+        std::uint64_t uniqueTextures = 0;
+
+        std::uint64_t drawTextureBinds = 0;
+        std::uint64_t samplerConfigurations = 0;
+
+        std::uint64_t modelUploads = 0;
+        std::uint64_t textureUploads = 0;
+        std::uint64_t modelReleases = 0;
+        std::uint64_t textureReleases = 0;
+
+        std::uint64_t staleModels = 0;
+        std::uint64_t staleTextures = 0;
+
+        std::size_t residentModels = 0;
+        std::size_t residentTextures = 0;
+        std::size_t residentMeshBytes = 0;
+        std::size_t residentTextureBytes = 0;
+    };
+
+    // The managers and the current OpenGL context must outlive the renderer.
+    OpenGLRenderer(
+        const ModelManager& models,
+        const TextureManager& textures,
+        Style style
+    );
+
+    ~OpenGLRenderer();
+
+    OpenGLRenderer(
+        const OpenGLRenderer&
+    ) = delete;
+
+    OpenGLRenderer& operator=(
+        const OpenGLRenderer&
+    ) = delete;
+
+    // Draws into the bound framebuffer in the same context used at construction.
+    FrameStats render(
+        const RenderScene& scene,
+        const FrameOptions& options
+    );
+
+private:
+    void beginFrame(
+        const Camera& camera,
+        const FrameOptions& options
+    );
+
+    void setLitWorldCamera(const Camera& camera);
+
+    void drawModel(
+        ModelHandle handle,
+        const ModelResource& model,
+        const Transform& transform
+    );
+
+    void endFrame();
+
+    struct GpuMesh {
+        GLuint vao = 0;
+        GLuint vbo = 0;
+        GLuint ebo = 0;
+
+        GLsizei indexCount = 0;
+    };
+
+    struct GpuModel {
+        ModelHandle handle;
+        std::vector<GpuMesh> meshes;
+        std::size_t bytes = 0;
+    };
+
+    struct GpuTexture {
+        TextureHandle handle;
+        GLuint id = 0;
+        std::size_t bytes = 0;
+    };
+
+    const GpuModel& ensureModel(
+        ModelHandle handle,
+        const ModelResource& model
+    );
+
+    GLuint ensureTexture(
+        TextureHandle handle
+    );
+
+    void collectRetiredResources();
+
+    void destroyGpuModel(
+        GpuModel& model
+    );
+
+    static std::uint64_t modelKey(
+        ModelHandle handle
+    );
+
+    static std::uint64_t textureKey(
+        TextureHandle handle
+    );
+
+    const ModelManager& models_;
+    const TextureManager& textures_;
+    const Style style_;
+    const SDL_GLContext context_;
+
+    std::unordered_map<
+        std::uint64_t,
+        GpuModel
+    > modelCache_;
+
+    std::unordered_map<
+        std::uint64_t,
+        GpuTexture
+    > textureCache_;
+
+    GLuint program_ = 0;
+
+    GLint transformLocation_ = -1;
+    GLint viewLocation_ = -1;
+    GLint projectionLocation_ = -1;
+
+    GLint textureLocation_ = -1;
+    GLint hasTextureLocation_ = -1;
+    GLint alphaModeLocation_ = -1;
+    GLint unlitLocation_ = -1;
+    GLint baseColorLocation_ = -1;
+    GLint depthBiasLocation_ = -1;
+
+    eld::math::Mat4 previewView_{};
+    eld::math::Mat4 previewProjection_{};
+    float previewDepthRange_ = 1.0f;
+
+    FrameStats stats_{};
+
+    std::unordered_set<std::uint64_t>
+        frameModels_;
+
+    std::unordered_set<std::uint64_t>
+        frameTextures_;
+};
+
+}

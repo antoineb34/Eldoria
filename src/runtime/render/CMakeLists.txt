@@ -1,9 +1,7 @@
 add_library(eldoria_render STATIC
-    RenderPipeline.cpp
-    Renderer3D.cpp
-    backend/software/SoftwareRenderBackend.cpp
-    backend/opengl/OpenGLRenderBackend.cpp
+    backend/software/SoftwareRenderer.cpp
     model/ModelManager.cpp
+    model/OwnedModels.cpp
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
     animation/ModelAnimator.cpp
@@ -14,12 +12,11 @@ add_library(eldoria_render STATIC
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp
-    backend/opengl/OpenGLApi.cpp
     camera/Projection.cpp
     scene/Transform.cpp
     texture/TextureManager.cpp
 
-    backend/opengl/SimpleRenderer.cpp
+    backend/opengl/OpenGLRenderer.cpp
 )
 
 add_library(Eldoria::Render ALIAS eldoria_render)

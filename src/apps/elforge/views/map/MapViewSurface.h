@@ -9,8 +9,7 @@
 
 #include "render/model/ModelManager.h"
 #include "render/texture/TextureManager.h"
-#include "render/RenderPipeline.h"
-#include "render/backend/opengl/OpenGLRenderBackend.h"
+#include "render/backend/opengl/OpenGLRenderer.h"
 
 #include "views/map/MapViewState.h"
 
@@ -36,8 +35,8 @@ public:
     bool prepare(
         SDL_Renderer* renderer,
         CacheExplorerState& state,
-        eld::render::ModelManager& models,
-        eld::render::TextureManager& textures
+        const eld::render::ModelManager& models,
+        const eld::render::TextureManager& textures
     );
 
     void draw(
@@ -50,7 +49,9 @@ public:
 private:
     bool ensureOpenGLContext(
         int width,
-        int height
+        int height,
+        const eld::render::ModelManager& models,
+        const eld::render::TextureManager& textures
     );
 
     bool ensureOutputTexture(
@@ -71,10 +72,7 @@ private:
     SDL_Window* gpuWindow_ = nullptr;
     SDL_GLContext gpuContext_ = nullptr;
 
-    std::unique_ptr<eld::render::OpenGLRenderBackend>
-        backend_;
-
-    eld::render::RenderPipeline pipeline_;
+    std::unique_ptr<eld::render::opengl::OpenGLRenderer> mapRenderer_;
 
     SDL_Texture* outputTexture_ = nullptr;
     SDL_Renderer* outputRenderer_ = nullptr;

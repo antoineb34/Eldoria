@@ -8,6 +8,7 @@
 #include "map/MapIndexData.h"
 #include "map/TerrainData.h"
 #include "render/map/SceneLocationBuilder.h"
+#include "render/model/OwnedModels.h"
 #include "render/scene/RenderScene.h"
 
 namespace eld::elforge {
@@ -36,6 +37,9 @@ struct MapViewStats {
 };
 
 struct MapViewState {
+  explicit MapViewState(eld::render::ModelManager& manager) : models(manager) {}
+
+  eld::render::OwnedModels models;
   eld::map::MapIndexEntry indexEntry;
   eld::map::TerrainData centerTerrain;
   std::size_t centerLocationCount = 0;

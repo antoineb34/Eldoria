@@ -31,7 +31,6 @@
 
 #include "host/sdl/SdlOpenGLContext.h"
 
-#include "Renderer3D.h"
 #include "render/model/ModelManager.h"
 #include "render/model/ModelResource.h"
 #include "render/scene/RenderScene.h"
@@ -162,9 +161,6 @@ constexpr float PlayerModelScale =
 //
 // Temporary client-side test state.
 // Sequence 390 = scimitar slash.
-std::vector<eld::render::ModelHandle>
-    crystalSwordAttackModels;
-
 std::vector<float>
     crystalSwordAttackGroundOffsets;
 
@@ -389,6 +385,7 @@ Client::Client(ClientSession& server)
           assets_.textures,
           textureManager_
       ),
+      playerModels_(modelManager_),
       modelSystem_(
           assets_.models,
           textureSystem_,
@@ -414,7 +411,8 @@ Client::Client(ClientSession& server)
       ),
       renderer_(
           modelManager_,
-          textureManager_
+          textureManager_,
+          eld::render::opengl::OpenGLRenderer::Style::LitWorld
       )
 {
 }
@@ -576,7 +574,7 @@ void Client::processEvents(
             event.key.scancode ==
                 SDL_SCANCODE_F
         ) {
-            renderer_.toggleWireframe();
+            wireframe_ = !wireframe_;
         }
 
 
@@ -651,13 +649,12 @@ void Client::processEvents(
                 if (
                     playerObjectIndex_.has_value() &&
                     *playerObjectIndex_ <
-                        scene_.objects.size() &&
-                    !playerAnimationModels_.empty()
+                        scene_.objects.size()
                 ) {
-                    scene_.objects[
-                        *playerObjectIndex_
-                    ].model =
-                        playerAnimationModels_.front();
+                    scene_.objects[*playerObjectIndex_].model =
+                        playerAnimationModels_.empty()
+                            ? modelSystem_.create(selectedAppearance, playerModels_)
+                            : playerAnimationModels_.front();
 
 
                     if (
@@ -699,7 +696,7 @@ void Client::processEvents(
                         390;
 
                 if (
-                    crystalSwordAttackModels.empty() ||
+                    crystalSwordAttackModels_.empty() ||
                     crystalSwordAttackGroundOffsets.empty() ||
                     !assets_.sequences.contains(
                         attackSequenceId
@@ -741,7 +738,7 @@ void Client::processEvents(
                     scene_.objects[
                         *playerObjectIndex_
                     ].model =
-                        crystalSwordAttackModels.front();
+                        crystalSwordAttackModels_.front();
 
                     playerGroundOffset_ =
                         crystalSwordAttackGroundOffsets.front();
@@ -793,15 +790,24 @@ void Client::processEvents(
     }
 }
 
-void Client::render()
+eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
 {
-    renderer_.render(scene_);
+    using PolygonMode = eld::render::opengl::OpenGLRenderer::PolygonMode;
+    const auto stats = renderer_.render(
+        scene_,
+        {
+            .polygonMode = wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill,
+            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f}
+        }
+    );
 
     drawClickCross();
 
     SDL_GL_SwapWindow(
         sdl_.window()
     );
+
+    return stats;
 }
 
 
@@ -812,6 +818,7 @@ void Client::buildPlayerIdleAnimation(
 {
     playerAnimation_.clear();
 
+    eld::render::OwnedModels replacement(modelManager_);
     playerAnimationModels_.clear();
     playerAnimationGroundOffsets_.clear();
 
@@ -821,7 +828,7 @@ void Client::buildPlayerIdleAnimation(
     playerRunAnimationModels_.clear();
 
     // === CLEAR CRYSTAL ATTACK ===
-    crystalSwordAttackModels.clear();
+    crystalSwordAttackModels_.clear();
     crystalSwordAttackGroundOffsets.clear();
     crystalSwordAttackActive = false;
     playerRunAnimationGroundOffsets_.clear();
@@ -912,7 +919,7 @@ void Client::buildPlayerIdleAnimation(
 
             models.push_back(
                 modelSystem_.create(
-                    animated.mesh
+                    animated.mesh, replacement
                 )
             );
         }
@@ -975,12 +982,13 @@ void Client::buildPlayerIdleAnimation(
 
     buildSequence(
         crystalSwordAttackSequenceId,
-        crystalSwordAttackModels,
+        crystalSwordAttackModels_,
         crystalSwordAttackGroundOffsets,
         "crystal attack"
     );
 
 
+    playerModels_ = std::move(replacement);
     playerWalking_ = false;
     playerRunningAnimationActive_ = false;
 
@@ -1014,7 +1022,7 @@ void Client::updatePlayerAnimation(
 
     const auto& models =
         crystalSwordAttackActive
-            ? crystalSwordAttackModels
+            ? crystalSwordAttackModels_
             : !playerWalking_
                 ? playerAnimationModels_
                 : playerRunning_
@@ -3559,9 +3567,7 @@ void Client::spawnPlayer()
         }
         else {
             playerModel =
-                modelSystem_.create(
-                    *appearance
-                );
+                modelSystem_.create(*appearance, playerModels_);
         }
     } else {
         usingDebugMarker =
@@ -3571,7 +3577,7 @@ void Client::spawnPlayer()
             0.0f;
 
         playerModel =
-            modelManager_.create(
+            playerModels_.create(
                 buildPlayerMarkerModel()
             );
     }
@@ -3813,7 +3819,7 @@ int Client::run()
 
         updateMouseSelection();
 
-        render();
+        const auto stats = render();
 
         ++fpsFrameCount;
 
@@ -3832,9 +3838,6 @@ int Client::run()
                 ) /
                 fpsElapsed;
 
-            const auto& stats =
-                renderer_.stats();
-
             std::ostringstream titleStream;
 
             titleStream
@@ -3845,7 +3848,7 @@ int Client::run()
                 << std::setprecision(2)
                 << (1000.0f / fps)
                 << " ms"
-                << " | obj "
+                << " | objects submitted "
                 << stats.objects
                 << " | draws "
                 << stats.drawCalls
@@ -3855,20 +3858,26 @@ int Client::run()
                 << stats.uniqueModels
                 << " | tex "
                 << stats.uniqueTextures
-                << " | sections "
-                << stats.sections
-                << " | binds "
-                << stats.textureBinds
-                << " | sampler "
-                << stats.samplerUpdates
+                << " | sections drawn "
+                << stats.sectionsDrawn
+                << " | draw texture binds "
+                << stats.drawTextureBinds
+                << " | sampler configs "
+                << stats.samplerConfigurations
                 << " | upload M/T "
                 << stats.modelUploads
                 << "/"
                 << stats.textureUploads
-                << " | terrain draws "
-                << renderer_.terrainDrawCalls()
-                << " | location draws "
-                << renderer_.locationDrawCalls();
+                << " | release M/T "
+                << stats.modelReleases << "/" << stats.textureReleases
+                << " | CPU M/T "
+                << modelManager_.size() << "/" << textureManager_.size()
+                << " | GPU M/T "
+                << stats.residentModels << "/" << stats.residentTextures
+                << " | GPU payload bytes "
+                << stats.residentMeshBytes + stats.residentTextureBytes
+                << " | stale M/T "
+                << stats.staleModels << "/" << stats.staleTextures;
 
             const std::string title =
                 titleStream.str();

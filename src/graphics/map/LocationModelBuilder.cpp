@@ -484,10 +484,12 @@ LocationModelBuilder::VariantKeyHash::operator()(
 
 LocationModelBuilder::LocationModelBuilder(
     eld::model::ModelLoader& models,
-    ModelSystem& modelSystem
+    ModelSystem& modelSystem,
+    eld::render::OwnedModels& modelsOwner
 )
     : models_(models),
-      modelSystem_(modelSystem) {
+      modelSystem_(modelSystem),
+      modelsOwner_(modelsOwner) {
 }
 
 
@@ -578,9 +580,7 @@ LocationModelBuilder::build(
 
 
     const auto handle =
-        modelSystem_.create(
-            mesh
-        );
+        modelSystem_.create(mesh, modelsOwner_);
 
 
     if (!definition.contouredGround) {
