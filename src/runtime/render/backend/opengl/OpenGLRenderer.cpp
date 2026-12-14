@@ -21,8 +21,6 @@ namespace eld::render::opengl
     namespace
     {
 
-        // Use the current world-space light convention for Enhanced Classic.
-        const eld::math::Vec3 SunDirection = eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized();
         constexpr eld::math::Vec3 AmbientLight{0.69f, 0.73f, 0.77f};
         constexpr eld::math::Vec3 SunlightColor{0.43f, 0.37f, 0.30f};
 
@@ -147,6 +145,9 @@ void main() {
 
     }
 
+    const eld::math::Vec3 OpenGLRenderer::SunDirection =
+        eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized();
+
     OpenGLRenderer::OpenGLRenderer(
         const ModelManager &models,
         const TextureManager &textures,
@@ -183,6 +184,9 @@ void main() {
         out vec4 vColor;
         out vec3 vNormal;
         out vec3 vWorldPosition;
+        out vec4 vShadowPosition;
+        uniform bool uShadowsEnabled;
+        uniform mat4 uShadowMatrix;
         out vec2 vUV;
 
         uniform mat4 uModel;
@@ -197,6 +201,9 @@ void main() {
 
             vUV = aUV;
             vWorldPosition = (uModel * vec4(aPosition, 1.0)).xyz;
+            if (uShadowsEnabled) {
+                vShadowPosition = uShadowMatrix * vec4(vWorldPosition, 1.0);
+            }
 
             gl_Position =
                 uProjection *
@@ -215,6 +222,7 @@ void main() {
         in vec4 vColor;
         in vec3 vNormal;
         in vec3 vWorldPosition;
+        in vec4 vShadowPosition;
         in vec2 vUV;
 
         out vec4 FragColor;
@@ -230,6 +238,19 @@ void main() {
         uniform vec3 uFogColor;
         uniform bool uWater;
         uniform float uWaterTime;
+        uniform bool uShadowsEnabled;
+        uniform sampler2DShadow uShadowMap;
+
+        float sunlightVisibility(float diffuse) {
+            vec3 shadow = vShadowPosition.xyz * 0.5 + 0.5;
+            float edge = max(abs(vShadowPosition.x), abs(vShadowPosition.y));
+            if (edge >= 1.0 || shadow.z <= 0.0 || shadow.z >= 1.0) {
+                return 1.0;
+            }
+            float bias = mix(0.00135, 0.00035, diffuse);
+            float lit = texture(uShadowMap, vec3(shadow.xy, shadow.z - bias));
+            return mix(lit, 1.0, smoothstep(0.79, 1.0, edge));
+        }
         uniform int uAlphaMode;
 
         void main() {
@@ -296,10 +317,16 @@ void main() {
 
             if (uEnhanced) {
                 float diffuse = max(dot(normalize(vNormal), uSunDirection), 0.0);
-                vec3 lighting = uAmbientLight + uSunlightColor * diffuse;
+                vec3 sunlight = uSunlightColor * diffuse;
+                vec3 lighting = uAmbientLight + sunlight;
                 if (uUnlit) {
                     // Keep the existing terrain bake and gently tint its light.
                     lighting = mix(vec3(1.0), lighting, 0.25);
+                }
+                if (uShadowsEnabled) {
+                    // Preserve some sky fill, even at full shadow coverage.
+                    float shade = 1.0 - sunlightVisibility(diffuse);
+                    lighting = max(lighting - shade * sunlight * (uUnlit ? 0.68 : 0.78), vec3(0.0));
                 }
                 float fog = 0.66 * smoothstep(21.0, 105.0, distance(vWorldPosition, uCameraPosition));
                 vec3 color = surfaceColor.rgb * lighting;
@@ -321,81 +348,9 @@ void main() {
     )";
 
         const bool preview = style_ == Style::UnlitPreview;
-        const GLuint vertexShader = compileShader(
-            GL_VERTEX_SHADER, preview ? PreviewVertexSource : litVertexSource);
+        program_ = createProgram(preview ? PreviewVertexSource : litVertexSource,
+                                 preview ? PreviewFragmentSource : litFragmentSource);
 
-        GLuint fragmentShader = 0;
-
-        try
-        {
-            fragmentShader =
-                compileShader(
-                    GL_FRAGMENT_SHADER,
-                    preview ? PreviewFragmentSource : litFragmentSource);
-        }
-        catch (...)
-        {
-            glDeleteShader(
-                vertexShader);
-
-            throw;
-        }
-
-        program_ =
-            glCreateProgram();
-
-        glAttachShader(
-            program_,
-            vertexShader);
-
-        glAttachShader(
-            program_,
-            fragmentShader);
-
-        glLinkProgram(
-            program_);
-
-        glDeleteShader(
-            vertexShader);
-
-        glDeleteShader(
-            fragmentShader);
-
-        GLint success = GL_FALSE;
-
-        glGetProgramiv(
-            program_,
-            GL_LINK_STATUS,
-            &success);
-
-        if (success != GL_TRUE)
-        {
-            GLint length = 0;
-
-            glGetProgramiv(
-                program_,
-                GL_INFO_LOG_LENGTH,
-                &length);
-
-            std::string log(
-                static_cast<std::size_t>(
-                    length),
-                '\0');
-
-            if (length > 0)
-            {
-                glGetProgramInfoLog(
-                    program_,
-                    length,
-                    nullptr,
-                    log.data());
-            }
-
-            glDeleteProgram(program_);
-            throw std::runtime_error(
-                "Shader program linking failed:\n" +
-                log);
-        }
 
         transformLocation_ = glGetUniformLocation(program_, preview ? "uMvp" : "uModel");
         textureLocation_ = glGetUniformLocation(program_, "uTexture");
@@ -422,11 +377,15 @@ void main() {
             fogColorLocation_ = glGetUniformLocation(program_, "uFogColor");
             waterLocation_ = glGetUniformLocation(program_, "uWater");
             waterTimeLocation_ = glGetUniformLocation(program_, "uWaterTime");
+            shadowsEnabledLocation_ = glGetUniformLocation(program_, "uShadowsEnabled");
+            shadowMatrixLocation_ = glGetUniformLocation(program_, "uShadowMatrix");
+            shadowSamplerLocation_ = glGetUniformLocation(program_, "uShadowMap");
             styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 &&
                 unlitLocation_ >= 0 && enhancedLocation_ >= 0 && sunlightLocation_ >= 0 &&
                 ambientLightLocation_ >= 0 && sunlightColorLocation_ >= 0 &&
                 cameraPositionLocation_ >= 0 && fogColorLocation_ >= 0 &&
-                waterLocation_ >= 0 && waterTimeLocation_ >= 0;
+                waterLocation_ >= 0 && waterTimeLocation_ >= 0 && shadowsEnabledLocation_ >= 0 &&
+                shadowMatrixLocation_ >= 0 && shadowSamplerLocation_ >= 0;
         }
 
         if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
@@ -447,6 +406,84 @@ void main() {
         glBlendFunc(
             GL_SRC_ALPHA,
             GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    GLuint OpenGLRenderer::createProgram(const char* vertexSource, const char* fragmentSource)
+    {
+        const GLuint vertexShader = compileShader(GL_VERTEX_SHADER, vertexSource);
+        GLuint fragmentShader = 0;
+
+        try
+        {
+            fragmentShader =
+                compileShader(
+                    GL_FRAGMENT_SHADER,
+                    fragmentSource);
+        }
+        catch (...)
+        {
+            glDeleteShader(
+                vertexShader);
+
+            throw;
+        }
+
+        const GLuint program = glCreateProgram();
+
+        glAttachShader(
+            program,
+            vertexShader);
+
+        glAttachShader(
+            program,
+            fragmentShader);
+
+        glLinkProgram(
+            program);
+
+        glDeleteShader(
+            vertexShader);
+
+        glDeleteShader(
+            fragmentShader);
+
+        GLint success = GL_FALSE;
+
+        glGetProgramiv(
+            program,
+            GL_LINK_STATUS,
+            &success);
+
+        if (success != GL_TRUE)
+        {
+            GLint length = 0;
+
+            glGetProgramiv(
+                program,
+                GL_INFO_LOG_LENGTH,
+                &length);
+
+            std::string log(
+                static_cast<std::size_t>(
+                    length),
+                '\0');
+
+            if (length > 0)
+            {
+                glGetProgramInfoLog(
+                    program,
+                    length,
+                    nullptr,
+                    log.data());
+            }
+
+            glDeleteProgram(program);
+            throw std::runtime_error(
+                "Shader program linking failed:\n" +
+                log);
+        }
+
+        return program;
     }
 
     OpenGLRenderer::~OpenGLRenderer()
@@ -477,6 +514,7 @@ void main() {
             glDeleteTextures(1, &texture.id);
         }
 
+        destroyShadowMap();
         if (program_ != 0)
         {
             glDeleteProgram(
@@ -626,6 +664,10 @@ void main() {
 
                 auto &gpuMesh = gpuModel.meshes.emplace_back();
                 gpuMesh.indexCount = static_cast<GLsizei>(mesh.indices.size());
+                if (style_ == Style::LitWorld)
+                {
+                    prepareShadowMesh(gpuMesh, mesh, model);
+                }
 
                 glGenVertexArrays(1, &gpuMesh.vao);
                 glBindVertexArray(gpuMesh.vao);
@@ -775,6 +817,13 @@ void main() {
             return stats_;
         }
 
+        enhanced_ = style_ == Style::LitWorld && options.worldPreset == WorldPreset::EnhancedClassic;
+        shadowsEnabled_ = enhanced_ && options.shadows && options.polygonMode == PolygonMode::Fill;
+        if (shadowsEnabled_)
+        {
+            renderShadowMap(scene);
+        }
+
         beginFrame(scene.camera, options);
 
         try
@@ -818,7 +867,6 @@ void main() {
             static_cast<GLsizei>(
                 camera.viewportHeight));
 
-        enhanced_ = style_ == Style::LitWorld && options.worldPreset == WorldPreset::EnhancedClassic;
         pixelMipmaps_ = enhanced_ && options.worldTextureFilter == WorldTextureFilter::PixelMipmaps;
         const auto color = enhanced_
             ? eld::math::Vec4{FogColor.x, FogColor.y, FogColor.z, options.clearColor.w}
@@ -842,6 +890,14 @@ void main() {
         {
             setLitWorldCamera(camera);
             glUniform1i(enhancedLocation_, enhanced_);
+            glUniform1i(shadowsEnabledLocation_, shadowsEnabled_);
+            glUniform1i(shadowSamplerLocation_, 1);
+            if (shadowsEnabled_)
+            {
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, shadowTexture_);
+                glUniformMatrix4fv(shadowMatrixLocation_, 1, GL_FALSE, &shadowViewProjection_.m[0][0]);
+            }
             if (enhanced_)
             {
                 glUniform3f(sunlightLocation_, SunDirection.x, SunDirection.y, SunDirection.z);
@@ -1272,6 +1328,12 @@ void main() {
 
     void OpenGLRenderer::endFrame()
     {
+        if (shadowsEnabled_)
+        {
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glActiveTexture(GL_TEXTURE0);
+        }
         glBindTexture(
             GL_TEXTURE_2D,
             0);

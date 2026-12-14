@@ -608,6 +608,14 @@ void Client::processEvents(
                 break;
             }
 
+            case SDL_SCANCODE_F8:
+                if (worldPreset_ == eld::render::opengl::OpenGLRenderer::WorldPreset::EnhancedClassic)
+                {
+                    worldShadows_ = !worldShadows_;
+                    showGraphicsPreset();
+                }
+                break;
+
             case SDL_SCANCODE_I:
                 movePlayer(
                     0,
@@ -815,14 +823,15 @@ void Client::processEvents(
 void Client::showGraphicsPreset() const
 {
     using Renderer = eld::render::opengl::OpenGLRenderer;
-    const char* title = "Eldoria - Classic";
+    std::string title = "Eldoria - Classic";
     if (worldPreset_ == Renderer::WorldPreset::EnhancedClassic)
     {
         title = worldTextureFilter_ == Renderer::WorldTextureFilter::PixelMipmaps
-            ? "Eldoria - Enhanced Classic (pixel mipmaps)"
-            : "Eldoria - Enhanced Classic (original filtering)";
+            ? "Eldoria - Enhanced Classic | pixel mipmaps"
+            : "Eldoria - Enhanced Classic | original filtering";
+        title += worldShadows_ ? " | shadows on" : " | shadows off";
     }
-    SDL_SetWindowTitle(sdl_.window(), title);
+    SDL_SetWindowTitle(sdl_.window(), title.c_str());
     std::cout << title << '\n';
 }
 
@@ -836,7 +845,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
             .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
             .worldPreset = worldPreset_,
             .worldTextureFilter = worldTextureFilter_,
-            .waterTimeSeconds = static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f
+            .waterTimeSeconds = static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f,
+            .shadows = worldShadows_
         }
     );
 
@@ -3915,6 +3925,8 @@ int Client::run()
                 << stats.residentModels << "/" << stats.residentTextures
                 << " | GPU payload bytes "
                 << stats.residentMeshBytes + stats.residentTextureBytes
+                << " | shadow draws/tris " << stats.shadowDrawCalls << "/" << stats.shadowTriangles
+                << " | shadow map bytes " << stats.shadowMapBytes
                 << " | stale M/T "
                 << stats.staleModels << "/" << stats.staleTextures;
 

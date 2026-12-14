@@ -50,6 +50,7 @@ public:
         WorldPreset worldPreset = WorldPreset::Classic;
         WorldTextureFilter worldTextureFilter = WorldTextureFilter::PixelMipmaps;
         float waterTimeSeconds = 0.0f;
+        bool shadows = true;
     };
 
     struct FrameStats {
@@ -59,6 +60,8 @@ public:
 
         std::uint64_t drawCalls = 0;
         std::uint64_t triangles = 0;
+        std::uint64_t shadowDrawCalls = 0;
+        std::uint64_t shadowTriangles = 0;
 
         std::uint64_t uniqueModels = 0;
         std::uint64_t uniqueTextures = 0;
@@ -78,6 +81,7 @@ public:
         std::size_t residentTextures = 0;
         std::size_t residentMeshBytes = 0;
         std::size_t residentTextureBytes = 0;
+        std::size_t shadowMapBytes = 0;
     };
 
     // The managers and the current OpenGL context must outlive the renderer.
@@ -119,12 +123,20 @@ private:
 
     void endFrame();
 
+    struct ShadowRange {
+        std::uint32_t firstIndex;
+        std::uint32_t indexCount;
+    };
+
     struct GpuMesh {
         GLuint vao = 0;
         GLuint vbo = 0;
         GLuint ebo = 0;
 
         GLsizei indexCount = 0;
+        eld::math::Vec3 shadowCenter;
+        float shadowRadius = 0.0f;
+        std::vector<ShadowRange> shadowRanges;
     };
 
     struct GpuModel {
@@ -141,6 +153,24 @@ private:
         GLsizei height = 0;
         bool hasMipmaps = false;
     };
+
+    static const eld::math::Vec3 SunDirection;
+    static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
+    static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const ModelResource& model);
+    void initializeShadowMap();
+    void renderShadowMap(const RenderScene& scene);
+    void destroyShadowMap();
+
+    GLuint shadowProgram_ = 0;
+    GLuint shadowFramebuffer_ = 0;
+    GLuint shadowTexture_ = 0;
+    GLint shadowMvpLocation_ = -1;
+
+    eld::math::Mat4 shadowViewProjection_;
+    GLint shadowsEnabledLocation_ = -1;
+    GLint shadowMatrixLocation_ = -1;
+    GLint shadowSamplerLocation_ = -1;
+    bool shadowsEnabled_ = false;
 
     const GpuModel& ensureModel(
         ModelHandle handle,

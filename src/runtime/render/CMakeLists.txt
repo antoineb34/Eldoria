@@ -17,6 +17,7 @@ add_library(eldoria_render STATIC
     texture/TextureManager.cpp
 
     backend/opengl/OpenGLRenderer.cpp
+    backend/opengl/OpenGLShadows.cpp
 )
 
 add_library(Eldoria::Render ALIAS eldoria_render)

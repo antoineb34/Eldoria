@@ -224,6 +224,8 @@ private:
     eld::render::opengl::OpenGLRenderer::WorldTextureFilter worldTextureFilter_ =
         eld::render::opengl::OpenGLRenderer::WorldTextureFilter::PixelMipmaps;
 
+    bool worldShadows_ = true;
+
     void showGraphicsPreset() const;
     eld::render::opengl::OpenGLRenderer renderer_;
 };
