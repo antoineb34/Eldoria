@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <variant>
@@ -14,12 +15,33 @@ struct InventoryStack {
     std::uint32_t quantity;
 };
 
+enum class EquipmentSlot : std::uint8_t {
+    Head, Cape, Neck, Weapon, Torso, Shield, Legs, Hands, Feet, Ring, Ammunition, Count
+};
+
+struct ConfirmedSkillView {
+    std::uint8_t level = 1;
+    std::uint32_t xpTenths = 0;
+};
+
+struct ConfirmedCombatView {
+    std::uint64_t equipmentRevision = 0;
+    std::array<std::optional<InventoryStack>, static_cast<std::size_t>(EquipmentSlot::Count)> equipment;
+    std::uint16_t currentHealth = 0;
+    std::uint16_t maximumHealth = 0;
+    ConfirmedSkillView attack;
+    ConfirmedSkillView strength;
+    ConfirmedSkillView defence;
+    ConfirmedSkillView hitpoints;
+};
+
 struct ConfirmedPlayerView {
     std::uint64_t inventoryRevision = 0;
     std::array<std::optional<InventoryStack>, 28> inventory;
     std::uint8_t woodcuttingLevel = 1;
     std::uint32_t woodcuttingXpTenths = 0;
     std::optional<std::uint32_t> activeInteraction;
+    std::optional<ConfirmedCombatView> combat;
 };
 
 struct ObjectRef {

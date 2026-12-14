@@ -93,7 +93,7 @@ void NativeCanvasAssets::text(CanvasRenderer& canvas, NativeFace face, int x, in
 }
 
 void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
-                                std::uint16_t frame, int x, int y, std::uint32_t color) {
+                                std::uint16_t frame, int x, int y, std::uint32_t color, bool mirror) {
     auto key = std::pair{std::string(group), frame};
     auto found = spriteTextures_.find(key);
     if (found == spriteTextures_.end()) {
@@ -104,7 +104,8 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
         found = spriteTextures_.emplace(std::move(key), sprite).first;
     }
     const auto& sprite = found->second;
-    canvas.draw({x, y, sprite.width, sprite.height}, sprite.texture, {}, color);
+    const auto region = mirror ? TextureRegion{1.0f, 0.0f, 0.0f, 1.0f} : TextureRegion{};
+    canvas.draw({x, y, sprite.width, sprite.height}, sprite.texture, region, color);
 }
 
 void NativeCanvasAssets::widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y) {
