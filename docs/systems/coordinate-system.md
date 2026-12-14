@@ -1,12 +1,8 @@
 # Eldoria coordinate system
 
-The tile and compass convention below matches the cache, pathfinder, collision
-map and network packets. The continuous world convention and boundary cleanup
-are proposed for approval. The coordinate probe uses the existing ray picker
-in an isolated test build from the Engineering baseline `402f673`. Graphics
-checkpoint `99540cf` retains the legacy click picker. Networking checkpoint
-`3cd466e` uses the ray picker for online clicks and retains the legacy picker
-for offline clicks.
+These conventions apply to Eldoria spatial code. The world and compass
+axes follow the native cache. Convert at each subsystem boundary and keep
+legacy data layouts explicit while their callers migrate.
 
 ## What sent the player in the wrong direction
 
@@ -18,7 +14,7 @@ the near plane and ranked them using the absolute value of the mean depth.
 That let an invalid, nearly zero-depth triangle win over the visible terrain.
 [Legacy picker](../../src/apps/elclient/Client.cpp) ·
 [Software projection](../../src/runtime/render/camera/Projection.cpp) ·
-[OpenGL camera](../../src/runtime/render/backend/opengl/SimpleRenderer.cpp)
+[OpenGL camera](../../src/runtime/render/camera/LitWorldCamera.h)
 
 In the reproduced Oakwatch session, both the north and east clicks selected
 `(3260,3217,0)`. The winning triangle's signed camera depths were approximately
@@ -30,11 +26,12 @@ The destination was already wrong before route search or packet encoding.
 [Ray picker](../../src/graphics/map/TerrainPicker.cpp) ·
 [Pathfinder](../../src/runtime/world/Pathfinder.cpp)
 
-For the OpenGL view, retain the window-to-drawable pixel conversion and
-reuse `Client::terrainPicker_` at the click boundary. Review the existing
-Networking change with Graphics before extending that mapping to the
-offline path. Keep ElForge's projection paired with its own viewport.
-Migrating the shared continuous position type requires separate approval.
+Both online and offline clicks now use the OpenGL ray picker. The
+client converts logical to drawable pixels once. The picker uses the
+renderer’s LitWorld camera basis and intersects the terrain meshes held by
+`WorldScene`. ElForge’s preview has its own viewport and projection.
+[Click boundary](../../src/apps/elclient/Client.cpp) ·
+[Scene ownership](../../src/apps/elclient/WorldScene.cpp)
 
 ## World and compass
 
@@ -56,7 +53,7 @@ west (-x)   ←       ←   (x,y,plane)   →       →   east (+x)
 | --- | --- |
 | Absolute tile | Integer `x` increases east, `y` increases north. West and south decrease them. `plane` is the effective movement layer. |
 | Region local | Same axes, with both indices from 0 through 63. `(0,0)` is the southwest tile of the region. The source plane is the original cache layer. |
-| Continuous world, proposed | `(x,y,z) = (east,north,height)` in world units. `+z` is up and `-z` is down. This basis is right-handed, with east × north = up. One horizontal unit is one tile. |
+| Continuous world | `(x,y,z) = (east,north,height)` in world units. `+z` is up and `-z` is down. This basis is right-handed, with east × north = up. One horizontal unit is one tile. |
 | Render scene | Relative to an explicit tile origin. `+X` is east, `+Y` is up, and `+Z` is south. North is `-Z`. This basis is right-handed, with east × up = south. |
 | Screen | The drawable origin is upper left. Positive pixel X is right and positive pixel Y is down. Screen angles and compass headings describe separate spaces. |
 
@@ -160,10 +157,18 @@ flowchart LR
 The baseline I/J/K/L debug steps move the client locally. Use clicks to check
 authoritative movement on that version. Networking's reviewed protocol-v2
 checkpoint sends both input paths through the online walk flow. The existing
-ray picker intersects source layer zero and returns the hit tile's effective
-plane. It accepts any positive intersection distance. Clip selection against
-the camera's near and far depths and verify upper layers and bridges before
-treating it as a general visible-surface picker.
+ray picker uses only submitted terrain meshes. Its unnormalized ray
+parameter measures forward view depth, so the near and far clip bounds also
+apply away from the viewport center. The closest terrain hit uses the mesh's
+effective plane. At an exact shared edge, the mesh must contain the
+half-open tile owning the hit. Scenery and actors are outside this terrain
+query.
+
+ElClient currently submits effective plane zero. This includes raised bridge
+decks and other source layers that the terrain builder maps to plane zero.
+The picker handles meshes labeled with other effective planes when submitted.
+The game still needs a separate scene policy to display or navigate upper
+effective planes. [Terrain builder](../../src/graphics/map/TerrainBuilder.cpp)
 
 ## Transform boundary rules
 
@@ -206,8 +211,9 @@ resolve native turns before the model's scene transform.
 - Run `cmake --build build --target eldoria_spatial_tests eldoria_cache_tests`
   and `ctest --test-dir build --output-on-failure --no-tests=error`.
   The spatial suite covers all terrain compass steps, wall orientation,
-  diagonal and seam clipping, region and wire round trips, native decode,
-  model yaw and mouse picking before and after camera rotation.
+  diagonal and seam collision, region and wire round trips, native decode,
+  model yaw, and mouse picking across camera rotations, clip bounds,
+  bridge decks, upper meshes and rendered region seams.
 - The in-game acceptance check uses the preserved Oakwatch cache. Start at
   `(3232,3232,0)`, click the eight adjacent targets and compare the picked
   tile with the authoritative server position. Orbit about a quarter turn

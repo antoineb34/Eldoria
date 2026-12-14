@@ -1,4 +1,5 @@
 #include "OpenGLRenderer.h"
+#include "render/camera/LitWorldCamera.h"
 
 #include <SDL3/SDL.h>
 
@@ -778,50 +779,10 @@ void main() {
         //     -> look toward negative Z.
         // --------------------------------------------------------
 
-        const float yaw =
-            camera.rotation.y;
-
-        const float pitch =
-            camera.rotation.x;
-
-        const float cyaw =
-            std::cos(yaw);
-
-        const float syaw =
-            std::sin(yaw);
-
-        const float cpitch =
-            std::cos(pitch);
-
-        const float spitch =
-            std::sin(pitch);
-
-        const float fx =
-            -syaw * cpitch;
-
-        const float fy =
-            spitch;
-
-        const float fz =
-            -cyaw * cpitch;
-
-        const float rx =
-            cyaw;
-
-        const float ry =
-            0.0f;
-
-        const float rz =
-            -syaw;
-
-        const float ux =
-            syaw * spitch;
-
-        const float uy =
-            cpitch;
-
-        const float uz =
-            cyaw * spitch;
+        const auto [right, up, forward, horizontalScale, verticalScale] = buildLitWorldCamera(camera);
+        const auto [rx, ry, rz] = right;
+        const auto [ux, uy, uz] = up;
+        const auto [fx, fy, fz] = forward;
 
         // OpenGL column-major view matrix.
         const float view[] = {
@@ -852,18 +813,6 @@ void main() {
         // OpenGL camera space looks toward negative Z.
         // --------------------------------------------------------
 
-        const float aspect =
-            static_cast<float>(
-                camera.viewportWidth) /
-            static_cast<float>(
-                camera.viewportHeight);
-
-        const float f =
-            1.0f /
-            std::tan(
-                camera.verticalFov *
-                0.5f);
-
         const float nearPlane =
             camera.nearPlane;
 
@@ -871,13 +820,13 @@ void main() {
             camera.farPlane;
 
         const float projection[] = {
-            f / aspect,
+            horizontalScale,
             0.0f,
             0.0f,
             0.0f,
 
             0.0f,
-            f,
+            verticalScale,
             0.0f,
             0.0f,
 

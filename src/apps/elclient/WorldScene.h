@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -55,6 +56,13 @@ namespace eld::client
         );
 
 
+        std::optional<eld::world::TilePosition> pickTerrainTile(
+            const eld::render::RenderScene& scene,
+            const eld::world::TerrainOrigin& sceneOrigin,
+            float mouseX,
+            float mouseY
+        ) const;
+
         std::size_t renderedRegionCount() const noexcept;
 
 
@@ -65,6 +73,7 @@ namespace eld::client
                 objectSlots;
 
             eld::render::OwnedModels models;
+            std::size_t terrainSlot;
         };
 
 

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <numbers>
+#include <span>
 #include <vector>
 
 #include "PacketDecoder.h"
@@ -57,6 +58,31 @@ void addFlatRegion(World& world, const RegionCoord& region) {
 
 TilePosition offset(TilePosition tile, const Direction& direction) {
     return {tile.x + direction.dx, tile.y + direction.dy, tile.plane};
+}
+
+void addTerrainTile(eld::render::ModelResource& model, int x, int y, float height) {
+    if (model.meshes.empty()) {
+        model.meshes.emplace_back();
+    }
+    auto& mesh = model.meshes.front();
+    const float west = static_cast<float>(x);
+    const float south = -static_cast<float>(y);
+    const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
+    mesh.vertices.insert(mesh.vertices.end(), {
+        {.position = {west, height, south}},
+        {.position = {west + 1.0f, height, south}},
+        {.position = {west + 1.0f, height, south - 1.0f}},
+        {.position = {west, height, south - 1.0f}},
+    });
+    mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+}
+
+eld::render::Camera topDownCamera(float x, float height, float z) {
+    eld::render::Camera camera;
+    camera.position = {x, height, z};
+    camera.rotation.x = -std::numbers::pi_v<float> / 2.0f;
+    camera.verticalFov = std::numbers::pi_v<float> / 2.0f;
+    return camera;
 }
 
 } // namespace
@@ -254,18 +280,16 @@ TEST_CASE("Render-space facing turns a south-facing model to the expected axis")
 }
 
 TEST_CASE("OpenGL terrain picking keeps world directions when the camera rotates") {
-    World world;
-    addFlatRegion(world, {50, 50});
     const TilePosition center{3232, 3232, 0};
     const TerrainOrigin origin{3200, 3200};
     const eld::graphics::TerrainPicker picker;
 
-    eld::render::Camera camera;
-    camera.position = {32.5f, 10.0f, -32.5f};
-    camera.rotation.x = -std::numbers::pi_v<float> / 2.0f;
-    camera.verticalFov = std::numbers::pi_v<float> / 2.0f;
-    camera.viewportWidth = 800;
-    camera.viewportHeight = 600;
+    eld::render::ModelResource terrain;
+    for (const auto& direction : Directions) {
+        addTerrainTile(terrain, 32 + direction.dx, 32 + direction.dy, 0.0f);
+    }
+    const std::array surfaces{eld::graphics::TerrainPickSurface{terrain, {}, 0}};
+    auto camera = topDownCamera(32.5f, 10.0f, -32.5f);
 
     // At height 10 over flat ground, a 90-degree vertical FOV gives 30 pixels per tile.
     const auto checkDirections = [&](bool rotated) {
@@ -273,7 +297,7 @@ TEST_CASE("OpenGL terrain picking keeps world directions when the camera rotates
             CAPTURE(direction.name, rotated);
             const int screenX = rotated ? direction.dy : direction.dx;
             const int screenY = rotated ? direction.dx : -direction.dy;
-            const auto picked = picker.pick(world, camera, origin,
+            const auto picked = picker.pick(surfaces, camera, origin,
                 400.0f + 30.0f * screenX, 300.0f + 30.0f * screenY);
             REQUIRE(picked.has_value());
             CHECK(*picked == offset(center, direction));
@@ -283,4 +307,71 @@ TEST_CASE("OpenGL terrain picking keeps world directions when the camera rotates
     checkDirections(false);
     camera.rotation.y = std::numbers::pi_v<float> / 2.0f;
     checkDirections(true);
+}
+
+TEST_CASE("Terrain picking clips intersections by camera forward depth") {
+    const eld::graphics::TerrainPicker picker;
+    auto camera = topDownCamera(0.5f, 10.0f, -0.5f);
+    eld::render::ModelResource ground;
+    eld::render::ModelResource clipped;
+    addTerrainTile(ground, 0, 0, 0.0f);
+    addTerrainTile(ground, 10, 0, 0.0f);
+    addTerrainTile(clipped, 0, 0, 9.5f);
+    addTerrainTile(clipped, 0, 0, 11.0f);
+    const std::array surfaces{
+        eld::graphics::TerrainPickSurface{clipped, {}, 1},
+        eld::graphics::TerrainPickSurface{ground, {}, 0},
+    };
+
+    // A closer tile lies inside the near clip plane, and another is behind the eye.
+    CHECK(picker.pick(surfaces, camera, {}, 400, 300) == TilePosition{0, 0, 0});
+    CHECK_FALSE(picker.pick(std::span(surfaces).first(1), camera, {}, 400, 300));
+
+    // The off-axis hit has forward depth 10 and ray length greater than 14.
+    camera.farPlane = 10.5f;
+    CHECK(picker.pick(surfaces, camera, {}, 700, 300) == TilePosition{10, 0, 0});
+    camera.farPlane = 9.5f;
+    CHECK_FALSE(picker.pick(surfaces, camera, {}, 700, 300));
+    CHECK_FALSE(picker.pick(surfaces, camera, {}, 800, 300));
+}
+
+TEST_CASE("Terrain picking uses visible bridge decks and effective planes") {
+    const eld::graphics::TerrainPicker picker;
+    eld::render::Camera camera;
+    camera.position = {0.5f, 3.0f, 0.5f};
+    camera.rotation.x = -std::numbers::pi_v<float> / 4.0f;
+
+    eld::render::ModelResource groundWithBridge;
+    addTerrainTile(groundWithBridge, 0, 2, 0.0f);
+    addTerrainTile(groundWithBridge, 0, 1, 1.0f);
+    eld::render::ModelResource upperPlane;
+    addTerrainTile(upperPlane, 0, 0, 2.0f);
+    const std::array surfaces{
+        eld::graphics::TerrainPickSurface{groundWithBridge, {}, 0},
+        eld::graphics::TerrainPickSurface{upperPlane, {}, 2},
+    };
+
+    // The raised bridge deck shares the ground mesh's effective plane.
+    CHECK(picker.pick(std::span(surfaces).first(1), camera, {}, 400, 300) == TilePosition{0, 1, 0});
+    // When submitted, the nearer upper surface takes precedence.
+    CHECK(picker.pick(surfaces, camera, {}, 400, 300) == TilePosition{0, 0, 2});
+}
+
+TEST_CASE("Terrain picking keeps half-open ownership across a rendered region seam") {
+    const eld::graphics::TerrainPicker picker;
+    eld::render::ModelResource west;
+    eld::render::ModelResource east;
+    addTerrainTile(west, 63, 13, 0.0f);
+    addTerrainTile(east, 0, 13, 0.0f);
+    const std::array surfaces{
+        eld::graphics::TerrainPickSurface{west, {-64.0f, 0.0f, 0.0f}, 0},
+        eld::graphics::TerrainPickSurface{east, {}, 0},
+    };
+    const TerrainOrigin origin{3264, 3200};
+    const auto camera = topDownCamera(0.0f, 10.0f, -13.5f);
+
+    CHECK(picker.pick(surfaces, camera, origin, 385, 300) == TilePosition{3263, 3213, 0});
+    CHECK(picker.pick(surfaces, camera, origin, 415, 300) == TilePosition{3264, 3213, 0});
+    CHECK(picker.pick(surfaces, camera, origin, 400, 300) == TilePosition{3264, 3213, 0});
+    CHECK_FALSE(picker.pick(std::span(surfaces).first(1), camera, origin, 400, 300));
 }
