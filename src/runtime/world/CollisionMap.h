@@ -29,6 +29,7 @@ namespace eld::world
     {
     public:
         CollisionMap() = default;
+        bool operator==(const CollisionMap&) const = default;
 
 
         CollisionMap(

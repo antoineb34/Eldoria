@@ -65,7 +65,7 @@ inside production `src/`; the production decoders are now the source of truth.
 
 Install Git, CMake 3.20 or newer, a C and C++20 toolchain, and a build tool
 such as Make or Ninja. Install the development packages for SDL3, OpenGL, zlib,
-and bzip2, plus Python 3 with Jinja2 for GLAD code generation. For MIDI
+bzip2, and OpenSSL, plus Python 3 with Jinja2 for GLAD code generation. For MIDI
 playback, install FluidSynth development files and pkg-config. At runtime,
 install a system `.sf2` SoundFont or set `ELDORIA_SOUNDFONT` to its path.
 
@@ -106,6 +106,7 @@ ElServer listens on loopback by default. ElClient starts in Classic. Press
 **F6** to switch to Enhanced Classic. To start a local server and two clients
 using the same cache, run `./tools/run-multiplayer-demo.sh`.
 [Multiplayer walkthrough](docs/systems/multiplayer.md) ·
+[Scenery editor](docs/systems/scenery-editor.md) ·
 [Coordinate system](docs/systems/coordinate-system.md)
 
 Individual targets:

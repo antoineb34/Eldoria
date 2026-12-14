@@ -201,7 +201,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
     };
     try {
         for (const auto& object : scene.objects) {
-            if (!object.visible) {
+            if (!object.visible || object.overlay) {
                 continue;
             }
             const auto* model = models_.find(object.model);

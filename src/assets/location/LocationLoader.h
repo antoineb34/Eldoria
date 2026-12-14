@@ -44,7 +44,10 @@ namespace eld::location
     eld::archive::Archive archive_;
     LocationDecoder decoder_;
 
-    mutable std::unordered_map<std::uint16_t, LocationData> dataCache_;
+    // The first two data bytes are the definition count. The offsets grow on
+  // demand, so enumerating scenery reads each native index entry once.
+  mutable std::vector<std::size_t> offsets_{2};
+  mutable std::unordered_map<std::uint16_t, LocationData> dataCache_;
   };
 
 } // namespace eld::location

@@ -3,8 +3,8 @@
 namespace eld::asset {
 
 
-AssetManager::AssetManager()
-    : cache_("cache"),
+AssetManager::AssetManager(const std::filesystem::path& cachePath)
+    : cache_(cachePath),
       animations(cache_),
       animationFrames(animations),
       floors(cache_),

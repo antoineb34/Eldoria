@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "map/MapTile.h"
+#include "world/World.h"
 
 namespace eld::runtime::map {
 
@@ -376,317 +377,137 @@ eld::world::Terrain buildTerrain(
 }
 
 
-std::vector<eld::world::Location>
-buildLocations(
-    std::uint16_t regionId,
-    const eld::map::MapLoader& maps,
-    const eld::location::LocationLoader& definitions,
-    const eld::world::Terrain& terrain
-) {
-    constexpr std::size_t Size =
-        eld::map::RegionSize;
+using eld::map::MapLocationSpawn;
+using eld::world::Location;
+using eld::world::World;
 
-    constexpr std::size_t PlaneStride =
-        Size * Size;
-
-
-    const auto origin =
-        regionOrigin(regionId);
-
-    const auto& sourceTerrain =
-        maps.terrain(regionId);
-
-    const auto& spawns =
-        maps.locations(regionId);
-
-
-    std::vector<eld::world::Location> result;
-    result.reserve(spawns.size());
-
-
-    // Wall decoration type 5 depends on the displacement
-    // of walls encountered earlier in the spawn stream.
-    std::array<
-        std::uint8_t,
-        eld::map::PlaneCount * PlaneStride
-    > wallOffsets{};
-
-    wallOffsets.fill(16);
-
-
-    const auto wallOffsetIndex = [](
-        std::size_t plane,
-        std::size_t x,
-        std::size_t y
-    ) {
-        return
-            plane * PlaneStride +
-            x * Size +
-            y;
-    };
-
-
-    for (const auto& spawn : spawns) {
-        if (
-            spawn.plane >= eld::map::PlaneCount ||
-            spawn.x >= Size ||
-            spawn.y >= Size ||
-            spawn.rotation > 3
-        ) {
-            continue;
-        }
-
-
-        const auto definition =
-            definitions.find(spawn.id);
-
-        const auto levelOneSettings =
-            sourceTerrain.tile(
-                1,
-                spawn.x,
-                spawn.y
-            ).settings;
-
-
-        // ----------------------------------------------------
-        // Footprint
-        // ----------------------------------------------------
-
-        int width = 1;
-        int length = 1;
-
-
-        if (
-            definition &&
-            (
-                spawn.type == 10 ||
-                spawn.type == 11
-            )
-        ) {
-            width =
-                static_cast<int>(
-                    definition->width
-                );
-
-            length =
-                static_cast<int>(
-                    definition->length
-                );
-
-
-            if (
-                spawn.rotation == 1 ||
-                spawn.rotation == 3
-            ) {
-                std::swap(
-                    width,
-                    length
-                );
+Location resolveClipping(std::uint16_t regionId, const MapLocationSpawn& spawn,
+                         const eld::map::TerrainData& sourceTerrain,
+                         const std::optional<eld::location::LocationData>& definition)
+{
+    const auto origin = regionOrigin(regionId);
+    Location location{};
+    location.id = spawn.id;
+    location.shape = spawn.type;
+    location.rotation = rotation(spawn.rotation);
+    location.tile = {origin.x + spawn.x, origin.y + spawn.y,
+                     scenePlane(spawn.plane, sourceTerrain.tile(1, spawn.x, spawn.y).settings)};
+    if (definition) {
+        location.solid = definition->solid && !definition->hollow;
+        location.interactable = std::ranges::any_of(definition->actions, [](const auto& action) {
+            return !action.empty();
+        });
+        if (spawn.type == 10 || spawn.type == 11) {
+            location.footprintWidth = definition->width;
+            location.footprintLength = definition->length;
+            if (spawn.rotation % 2 != 0) {
+                std::swap(location.footprintWidth, location.footprintLength);
             }
         }
+    }
+    return location;
+}
 
+Location resolveLocation(std::uint16_t regionId, const MapLocationSpawn& spawn,
+                         const eld::map::TerrainData& sourceTerrain,
+                         const std::optional<eld::location::LocationData>& definition,
+                         const eld::world::Terrain& terrain, int displacement)
+{
+    auto location = resolveClipping(regionId, spawn, sourceTerrain, definition);
+    const auto ground = terrain.cornerHeights(terrain.layerPosition(spawn.plane, spawn.x, spawn.y));
+    location.position = {location.tile.x + location.footprintWidth * 0.5f, ground.average(),
+                         location.tile.y + location.footprintLength * 0.5f};
+    if (spawn.type == 5) {
+        location.position.x += WallDecorationForwardX[spawn.rotation] * displacement / 128.0f;
+        location.position.z += WallDecorationForwardZ[spawn.rotation] * displacement / 128.0f;
+    }
+    location.groundHeights = {ground.southwest, ground.southeast, ground.northeast, ground.northwest};
+    return location;
+}
 
-        // ----------------------------------------------------
-        // Terrain beneath this location
-        // ----------------------------------------------------
+} // namespace
 
-        const auto terrainPosition =
-            terrain.layerPosition(
-                spawn.plane,
-                spawn.x,
-                spawn.y
-            );
-
-        const auto ground =
-            terrain.cornerHeights(
-                terrainPosition
-            );
-
-
-        // ----------------------------------------------------
-        // World location
-        // ----------------------------------------------------
-
-        eld::world::Location location{};
-
-        location.id =
-            spawn.id;
-
-        location.shape =
-            spawn.type;
-
-        location.rotation =
-            rotation(
-                spawn.rotation
-            );
-
-        location.footprintWidth =
-            width;
-
-        location.footprintLength =
-            length;
-
-
-        location.solid =
-            definition &&
-            definition->solid &&
-            !definition->hollow;
-
-
-        location.interactable =
-            false;
-
-        if (definition) {
-            for (
-                const auto& action :
-                definition->actions
-            ) {
-                if (!action.empty()) {
-                    location.interactable =
-                        true;
-
-                    break;
+eld::world::Location RegionBuilder::preview(
+    std::uint16_t regionId, const MapLocationSpawn& spawn, const eld::map::MapLocationData& otherSpawns,
+    const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
+    const eld::world::Terrain& terrain
+) const {
+    int displacement = 16;
+    if (spawn.type == 5) {
+        for (const auto& other : otherSpawns) {
+            if (other.id > spawn.id) {
+                break;
+            }
+            if (other.plane == spawn.plane && other.x == spawn.x && other.y == spawn.y &&
+                (other.type == 0 || other.type == 2)) {
+                const auto definition = definitions.find(other.id);
+                if (definition && definition->decorDisplacement != 16) {
+                    displacement = definition->decorDisplacement;
                 }
             }
         }
+    }
+    return resolveLocation(regionId, spawn, maps.terrain(regionId), definitions.find(spawn.id),
+                           terrain, displacement);
+}
 
-
-        location.tile = {
-            origin.x +
-                static_cast<int>(spawn.x),
-
-            origin.y +
-                static_cast<int>(spawn.y),
-
-            static_cast<int>(
-                scenePlane(
-                    spawn.plane,
-                    levelOneSettings
-                )
-            )
-        };
-
-
-        float x =
-            static_cast<float>(
-                location.tile.x
-            ) +
-            static_cast<float>(width) *
-                0.5f;
-
-        float z =
-            static_cast<float>(
-                location.tile.y
-            ) +
-            static_cast<float>(length) *
-                0.5f;
-
-
-        // Type-5 wall decoration displacement is part
-        // of the resolved World position.
-        if (spawn.type == 5) {
-            const int displacement =
-                static_cast<int>(
-                    wallOffsets[
-                        wallOffsetIndex(
-                            spawn.plane,
-                            spawn.x,
-                            spawn.y
-                        )
-                    ]
-                );
-
-            x +=
-                static_cast<float>(
-                    WallDecorationForwardX[
-                        spawn.rotation
-                    ] *
-                    displacement
-                ) /
-                128.0f;
-
-            z +=
-                static_cast<float>(
-                    WallDecorationForwardZ[
-                        spawn.rotation
-                    ] *
-                    displacement
-                ) /
-                128.0f;
-        }
-
-
-        location.position = {
-            x,
-            ground.average(),
-            z
-        };
-
-
-        location.groundHeights = {
-            ground.southwest,
-            ground.southeast,
-            ground.northeast,
-            ground.northwest
-        };
-
-
-        result.push_back(location);
-
-
-        // Straight/L walls affect later type-5 wall
-        // decorations on the same tile.
-        if (
-            definition &&
-            (
-                spawn.type == 0 ||
-                spawn.type == 2
-            ) &&
-            definition->decorDisplacement != 16
-        ) {
-            wallOffsets[
-                wallOffsetIndex(
-                    spawn.plane,
-                    spawn.x,
-                    spawn.y
-                )
-            ] =
-                definition->decorDisplacement;
+eld::world::Region RegionBuilder::build(
+    std::uint16_t regionId, const eld::map::MapLoader& maps,
+    const eld::location::LocationLoader& definitions, const SpawnSource& source,
+    const eld::world::Terrain* existingTerrain
+) const {
+    const auto spawnsAt = [&](std::uint16_t id) -> const eld::map::MapLocationData& {
+        return source ? source(id) : maps.locations(id);
+    };
+    auto terrain = existingTerrain ? *existingTerrain : buildTerrain(regionId, maps);
+    const auto& spawns = spawnsAt(regionId);
+    const auto& sourceTerrain = maps.terrain(regionId);
+    constexpr auto size = eld::map::RegionSize;
+    std::array<std::uint8_t, eld::map::PlaneCount * size * size> wallOffsets;
+    wallOffsets.fill(16);
+    std::vector<Location> locations;
+    locations.reserve(spawns.size());
+    for (const auto& spawn : spawns) {
+        const auto definition = definitions.find(spawn.id);
+        auto& offset = wallOffsets[tileIndex(spawn.plane, spawn.x, spawn.y)];
+        locations.push_back(resolveLocation(regionId, spawn, sourceTerrain, definition, terrain, offset));
+        if ((spawn.type == 0 || spawn.type == 2) && definition && definition->decorDisplacement != 16) {
+            offset = definition->decorDisplacement;
         }
     }
 
-
-    return result;
+    eld::world::Region region(regionId, std::move(terrain), std::move(locations));
+    // The native definition has byte-sized dimensions. Square footprints extend east
+    // and north, while a seam wall can contribute one tile in either direction.
+    constexpr int maxFootprint = 255;
+    constexpr int reach = (maxFootprint - 1 + World::RegionSize - 1) / World::RegionSize;
+    const auto coord = World::regionCoordFromId(regionId);
+    const auto origin = region.terrain.origin();
+    for (int dx = -reach; dx <= 1; ++dx) {
+        for (int dy = -reach; dy <= 1; ++dy) {
+            const auto neighbor = World::regionId({coord.x + dx, coord.y + dy});
+            if (!neighbor || *neighbor == regionId || !maps.contains(*neighbor)) {
+                continue;
+            }
+            const auto anchorOrigin = regionOrigin(*neighbor);
+            for (const auto& spawn : spawnsAt(*neighbor)) {
+                const int x = anchorOrigin.x + spawn.x;
+                const int y = anchorOrigin.y + spawn.y;
+                const int reachWest = spawn.type <= 3 ? 1 : 0;
+                const int reachEast = spawn.type == 10 || spawn.type == 11 ? maxFootprint - 1 : reachWest;
+                if (x + reachEast < origin.x || x - reachWest >= origin.x + World::RegionSize ||
+                    y + reachEast < origin.y || y - reachWest >= origin.y + World::RegionSize) {
+                    continue;
+                }
+                const auto definition = definitions.find(spawn.id);
+                if (definition && definition->solid && !definition->hollow) {
+                    eld::world::CollisionBuilder::addLocation(region.collision,
+                        resolveClipping(*neighbor, spawn, maps.terrain(*neighbor), definition));
+                }
+            }
+        }
+    }
+    return region;
 }
 
-}
-
-
-eld::world::Region
-RegionBuilder::build(
-    std::uint16_t regionId,
-    const eld::map::MapLoader& maps,
-    const eld::location::LocationLoader& locations
-) const {
-    auto terrain =
-        buildTerrain(
-            regionId,
-            maps
-        );
-
-    auto worldLocations =
-        buildLocations(
-            regionId,
-            maps,
-            locations,
-            terrain
-        );
-
-    return {
-        regionId,
-        std::move(terrain),
-        std::move(worldLocations)
-    };
-}
-
-}
+} // namespace eld::runtime::map

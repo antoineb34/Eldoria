@@ -89,14 +89,12 @@ void applySceneOffset(
 }
 
 
+namespace {
+
 eld::render::Transform locationRenderTransform(
-    const eld::world::Region& region,
+    eld::world::TerrainOrigin origin,
     const eld::world::Location& location
 ) {
-    const auto origin =
-        region.terrain.origin();
-
-
     eld::render::Transform transform;
 
 
@@ -126,8 +124,31 @@ eld::render::Transform locationRenderTransform(
 }
 
 
+}
+
+eld::render::Transform locationRenderTransform(
+    const eld::world::Region& region,
+    const eld::world::Location& location
+) {
+    return locationRenderTransform(region.terrain.origin(), location);
+}
+
+
 LocationBuildResult LocationBuilder::build(
     const eld::world::Region& region,
+    std::size_t scenePlane,
+
+    const eld::location::LocationLoader& definitions,
+    eld::model::ModelLoader& models,
+    eld::graphics::ModelSystem& modelSystem,
+    eld::render::OwnedModels& modelsOwner
+) const {
+    return build(region.terrain.origin(), region.locations, scenePlane, definitions, models, modelSystem, modelsOwner);
+}
+
+LocationBuildResult LocationBuilder::build(
+    eld::world::TerrainOrigin origin,
+    std::span<const eld::world::Location> placements,
     std::size_t scenePlane,
 
     const eld::location::LocationLoader& definitions,
@@ -145,8 +166,8 @@ LocationBuildResult LocationBuilder::build(
     );
 
 
-    for (std::size_t locationIndex = 0; locationIndex < region.locations.size(); ++locationIndex) {
-        const auto& location = region.locations[locationIndex];
+    for (std::size_t locationIndex = 0; locationIndex < placements.size(); ++locationIndex) {
+        const auto& location = placements[locationIndex];
         if (
             location.tile.plane !=
             static_cast<int>(
@@ -211,7 +232,7 @@ LocationBuildResult LocationBuilder::build(
                     objectFor(
                         *first,
                         locationRenderTransform(
-                            region,
+                            origin,
                             location
                         )
                     )
@@ -233,7 +254,7 @@ LocationBuildResult LocationBuilder::build(
                     objectFor(
                         *second,
                         locationRenderTransform(
-                            region,
+                            origin,
                             location
                         )
                     )
@@ -274,7 +295,7 @@ LocationBuildResult LocationBuilder::build(
             ) {
                 auto transform =
                     locationRenderTransform(
-                        region,
+                        origin,
                         location
                     );
 
@@ -436,7 +457,7 @@ LocationBuildResult LocationBuilder::build(
         }
 
 
-        addObject(objectFor(*variant, locationRenderTransform(region, location)));
+        addObject(objectFor(*variant, locationRenderTransform(origin, location)));
     }
 
 

@@ -26,25 +26,6 @@ SceneRay transformRay(const SceneRay& ray, const Mat4& matrix) {
     return {matrix.transformPoint(ray.origin), {direction.x, direction.y, direction.z}};
 }
 
-bool intersectsBounds(const SceneRay& ray, const ModelBounds& bounds, float first, float last) {
-    const auto overlapsAxis = [&first, &last](float origin, float direction, float min, float max) {
-        // Expand the slab by a small relative tolerance for a ray on a mesh edge.
-        const float margin = 0.000001f * std::max({1.0f, std::abs(min), std::abs(max)});
-        min -= margin;
-        max += margin;
-        if (direction == 0.0f) {
-            return origin >= min && origin <= max;
-        }
-        const float near = (min - origin) / direction;
-        const float far = (max - origin) / direction;
-        first = std::max(first, std::min(near, far));
-        last = std::min(last, std::max(near, far));
-        return first <= last;
-    };
-    return overlapsAxis(ray.origin.x, ray.direction.x, bounds.minimum.x, bounds.maximum.x)
-        && overlapsAxis(ray.origin.y, ray.direction.y, bounds.minimum.y, bounds.maximum.y)
-        && overlapsAxis(ray.origin.z, ray.direction.z, bounds.minimum.z, bounds.maximum.z);
-}
 
 float address(float coordinate, TextureAddressMode mode) {
     return mode == TextureAddressMode::Clamp
@@ -116,7 +97,7 @@ std::optional<ScenePickHit> ScenePicker::pick(
     float nearest = scene.camera.farPlane;
     for (std::size_t objectIndex = 0; objectIndex < scene.objects.size(); ++objectIndex) {
         const auto& object = scene.objects[objectIndex];
-        if (!object.visible) {
+        if (!object.visible || object.overlay) {
             continue;
         }
         const auto* model = models.find(object.model);

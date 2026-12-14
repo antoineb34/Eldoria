@@ -31,16 +31,32 @@ std::optional<eld::world::TilePosition> TerrainPicker::pick(
     float mouseX,
     float mouseY
 ) const {
+    const auto hit = pickLayer(surfaces, camera, sceneOrigin, mouseX, mouseY);
+    return hit ? std::optional{hit->tile} : std::nullopt;
+}
+
+std::optional<TerrainHit> TerrainPicker::pickLayer(
+    std::span<const TerrainPickSurface> surfaces,
+    const eld::render::Camera& camera,
+    const eld::world::TerrainOrigin& sceneOrigin,
+    float mouseX,
+    float mouseY
+) const {
     const auto ray = makeSceneRay(camera, mouseX, mouseY);
     if (!ray) {
         return std::nullopt;
     }
 
-    std::optional<eld::world::TilePosition> target;
+    std::optional<TerrainHit> target;
     float nearestDepth = camera.farPlane;
     for (const auto& surface : surfaces) {
         const SceneRay localRay{ray->origin - surface.sceneOffset, ray->direction};
-        for (const auto& mesh : surface.model.meshes) {
+        if (surface.model.bounds && !intersectsBounds(localRay, *surface.model.bounds,
+                camera.nearPlane, nearestDepth)) {
+            continue;
+        }
+        for (std::size_t meshIndex = 0; meshIndex < surface.model.meshes.size(); ++meshIndex) {
+            const auto& mesh = surface.model.meshes[meshIndex];
             for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
                 const auto& a = mesh.vertices[mesh.indices[i]].position;
                 const auto& b = mesh.vertices[mesh.indices[i + 1]].position;
@@ -60,7 +76,9 @@ std::optional<eld::world::TilePosition> TerrainPicker::pick(
                     continue;
                 }
 
-                target = tile;
+                const int layer = meshIndex < surface.meshSourcePlanes.size()
+                    ? surface.meshSourcePlanes[meshIndex] : surface.effectivePlane;
+                target = TerrainHit{tile, layer};
                 nearestDepth = hit->depth;
             }
         }

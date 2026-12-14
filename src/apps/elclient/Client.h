@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,6 +25,7 @@
 #include "world/World.h"
 #include "world/Pathfinder.h"
 #include "map/WorldStreamer.h"
+#include "map/PlacementRevisions.h"
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "model/ModelSystem.h"
@@ -39,6 +42,7 @@
 namespace eld::client {
 
 class ClientSession;
+class SceneryEditor;
 
 struct GameplayInput {
     std::function<std::optional<WorldTarget>(const WorldScene&, const eld::render::RenderScene&,
@@ -48,7 +52,11 @@ struct GameplayInput {
 
 class Client {
 public:
-    Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay = {});
+    Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay = {},
+           const std::filesystem::path& cache = "cache",
+           std::optional<eld::runtime::map::PlacementRevisions> workspace = std::nullopt,
+           std::optional<eld::world::TilePosition> launchSpawn = std::nullopt);
+    ~Client();
 
     int run();
     // The session adapter delivers complete server-tick views on the SDL thread.
@@ -291,6 +299,9 @@ private:
     std::chrono::steady_clock::time_point gameplayReceived_;
     bool gameplaySceneDirty_ = false;
     bool playerChopPresented_ = false;
+    std::unique_ptr<SceneryEditor> editor_;
+    std::optional<eld::world::TilePosition> launchSpawn_;
+    eld::world::TilePosition playtestSpawn_;
 };
 
 }

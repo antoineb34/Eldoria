@@ -1,10 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
 #include "render/camera/Camera.h"
 #include "render/camera/LitWorldCamera.h"
+#include "render/model/ModelResource.h"
 
 namespace eld::graphics {
 
@@ -12,6 +14,26 @@ struct SceneRay {
     eld::math::Vec3 origin;
     eld::math::Vec3 direction;
 };
+
+inline bool intersectsBounds(const SceneRay& ray, const eld::render::ModelBounds& bounds, float first, float last) {
+    const auto overlapsAxis = [&first, &last](float origin, float direction, float min, float max) {
+        // Expand the slab by a small relative tolerance for a ray on a mesh edge.
+        const float margin = 0.000001f * std::max({1.0f, std::abs(min), std::abs(max)});
+        min -= margin;
+        max += margin;
+        if (direction == 0.0f) {
+            return origin >= min && origin <= max;
+        }
+        const float near = (min - origin) / direction;
+        const float far = (max - origin) / direction;
+        first = std::max(first, std::min(near, far));
+        last = std::min(last, std::max(near, far));
+        return first <= last;
+    };
+    return overlapsAxis(ray.origin.x, ray.direction.x, bounds.minimum.x, bounds.maximum.x)
+        && overlapsAxis(ray.origin.y, ray.direction.y, bounds.minimum.y, bounds.maximum.y)
+        && overlapsAxis(ray.origin.z, ray.direction.z, bounds.minimum.z, bounds.maximum.z);
+}
 
 struct TriangleIntersection {
     float depth;

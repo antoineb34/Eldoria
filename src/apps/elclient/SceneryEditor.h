@@ -1,0 +1,103 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <SDL3/SDL.h>
+
+#include "WorldScene.h"
+#include "interface/ClassicLayout.h"
+#include "map/PlacementRevisions.h"
+
+namespace eld::client {
+
+class SceneryEditor {
+public:
+    SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::runtime::map::PlacementRevisions workspace,
+                  const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
+                  eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
+                  eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin);
+    ~SceneryEditor();
+
+    bool active() const { return active_; }
+    bool capturesKeyboard() const;
+    const eld::map::MapLocationData& spawns(std::uint16_t region) const { return placements_.spawns(region); }
+    void setPlaytestTiles(eld::world::TilePosition player, eld::world::TilePosition spawn);
+    bool input(const SDL_Event& event, const CanvasTransform& canvas, const ClassicLayout& layout);
+    void update();
+    void draw(const CanvasTransform& canvas, const ClassicLayout& layout);
+    const std::vector<eld::render::RenderObject>& overlays() const { return overlays_; }
+
+private:
+    using Placement = eld::runtime::map::Placement;
+    using PlacementChange = eld::runtime::map::PlacementChange;
+    using PlacementId = eld::runtime::map::PlacementId;
+    using LayerPosition = eld::world::TerrainLayerPosition;
+
+    struct CatalogEntry {
+        std::string label;
+        std::string search;
+        std::uint16_t definition;
+        std::uint8_t shape;
+    };
+
+    struct PendingPlacement {
+        std::optional<Placement> before;
+        Placement placement;
+        int offsetX = 0;
+        int offsetY = 0;
+        std::optional<InterfacePoint> dragStart;
+    };
+
+    void toggle();
+    void startMove();
+    void duplicate();
+    void rotate(int direction);
+    void eraseSelection();
+    void save();
+    void transact(const PlacementChange& change);
+    void undo(bool redo);
+    void publish(eld::runtime::map::PlacementUpdate update);
+    void cancel();
+    void updateCandidate(std::optional<InterfacePoint> point);
+    void acceptCandidate();
+    void rebuildOverlays();
+    void appendFootprint(const eld::world::Location& location, int sourcePlane, const eld::math::Vec4& color);
+    eld::math::Vec3 surfacePoint(int x, int y, int plane, float u, float v) const;
+    std::optional<Placement> selected() const;
+    std::optional<InterfacePoint> worldPixel(const CanvasTransform& canvas, const ClassicLayout& layout,
+                                             float x, float y) const;
+
+    SDL_Window* window_;
+    eld::runtime::map::PlacementRevisions workspace_;
+    eld::runtime::map::PlacementEditor placements_;
+    const eld::location::LocationLoader& definitions_;
+    eld::world::World& world_;
+    WorldScene& worldScene_;
+    eld::render::RenderScene& scene_;
+    const eld::world::TerrainOrigin& origin_;
+    eld::render::OwnedModels overlayModels_;
+
+    bool active_ = false;
+    bool overlayDirty_ = true;
+    int sourceLayer_ = -1;
+    std::optional<PlacementId> selection_;
+    std::optional<PendingPlacement> pending_;
+    std::optional<Placement> candidate_;
+    std::optional<InterfacePoint> pointer_;
+    bool pointerChanged_ = false;
+    bool candidateValid_ = false;
+    bool showCollision_ = true;
+    std::string status_;
+    std::string candidateStatus_;
+    std::string revision_;
+    std::array<eld::world::TilePosition, 2> protectedTiles_{};
+    std::vector<CatalogEntry> catalog_;
+    std::vector<const CatalogEntry*> filteredCatalog_;
+    std::array<char, 128> search_{};
+    std::vector<eld::render::RenderObject> overlays_;
+};
+
+} // namespace eld::client

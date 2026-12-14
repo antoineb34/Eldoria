@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationLoader.h"
@@ -33,7 +34,7 @@ class AssetManager {
       eld::cache::Cache cache_;
 
     public:
-      AssetManager();
+      explicit AssetManager(const std::filesystem::path& cachePath = "cache");
 
       eld::animation::AnimationLoader animations;
       eld::animation::AnimationFrameTable animationFrames;

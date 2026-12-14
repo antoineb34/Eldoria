@@ -1,4 +1,8 @@
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+
 add_library(eldoria_runtime_map STATIC
+    PlacementEditor.cpp
+    PlacementRevisions.cpp
     RegionBuilder.cpp
     RegionProvider.cpp
     WorldStreamer.cpp
@@ -20,4 +24,7 @@ target_link_libraries(
     PUBLIC
         Eldoria::Assets
         Eldoria::World
+    PRIVATE
+        OpenSSL::Crypto
+        ZLIB::ZLIB
 )

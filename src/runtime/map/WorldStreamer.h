@@ -41,7 +41,8 @@ namespace eld::runtime::map
         WorldStreamer(
             eld::world::World& world,
             const eld::map::MapLoader& maps,
-            const eld::location::LocationLoader& locations
+            const eld::location::LocationLoader& locations,
+            SpawnSource source = {}
         );
 
 

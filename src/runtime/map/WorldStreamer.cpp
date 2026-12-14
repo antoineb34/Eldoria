@@ -10,14 +10,15 @@ namespace eld::runtime::map
     WorldStreamer::WorldStreamer(
         eld::world::World& world,
         const eld::map::MapLoader& maps,
-        const eld::location::LocationLoader& locations
+        const eld::location::LocationLoader& locations,
+            SpawnSource source
     )
         : world_(
               world
           ),
           provider_(
               maps,
-              locations
+              locations, std::move(source)
           )
     {
     }
@@ -44,6 +45,9 @@ namespace eld::runtime::map
             const auto id :
             result.plan.toLoad
         ) {
+            if (!provider_.contains(id)) {
+                continue;
+            }
             try {
                 world_.insertRegion(
                     provider_.load(

@@ -844,25 +844,26 @@ void main() {
 
         try
         {
-            for (const RenderObject &object : scene.objects)
-            {
-                if (!object.visible)
-                {
-                    continue;
+            const auto drawPass = [&](bool overlay) {
+                for (const auto& object : scene.objects) {
+                    if (!object.visible || object.overlay != overlay) {
+                        continue;
+                    }
+                    if (const auto* model = models_.find(object.model)) {
+                        drawModel(object.model, *model, object.transform);
+                    } else {
+                        ++stats_.staleModels;
+                    }
                 }
-
-                if (const auto *model = models_.find(object.model))
-                {
-                    drawModel(object.model, *model, object.transform);
-                }
-                else
-                {
-                    ++stats_.staleModels;
-                }
-            }
+            };
+            drawPass(false);
+            glDepthFunc(GL_LEQUAL);
+            drawPass(true);
+            glDepthFunc(GL_LESS);
         }
         catch (...)
         {
+            glDepthFunc(GL_LESS);
             endFrame();
             throw;
         }

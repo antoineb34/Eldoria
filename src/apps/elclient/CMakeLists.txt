@@ -14,6 +14,7 @@ add_executable(elclient
     PlayerAppearanceBuilder.cpp
     PlayerController.cpp
     WorldScene.cpp
+    SceneryEditor.cpp
 )
 
 target_include_directories(elclient PRIVATE
@@ -22,6 +23,7 @@ target_include_directories(elclient PRIVATE
 
 target_link_libraries(elclient PRIVATE
     Eldoria::Host
+    Eldoria::HostImGui
     Eldoria::Render
     Eldoria::Assets
     Eldoria::Graphics

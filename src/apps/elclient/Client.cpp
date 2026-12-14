@@ -1,6 +1,7 @@
 #include "Client.h"
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
+#include "SceneryEditor.h"
 #include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
 #include <exception>
@@ -375,7 +376,10 @@ float playerSupportHeight(
 }
 
 
-Client::Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay)
+Client::Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay,
+               const std::filesystem::path& cache,
+               std::optional<eld::runtime::map::PlacementRevisions> workspace,
+               std::optional<eld::world::TilePosition> launchSpawn)
     : online_(online),
       windowTitle_(title),
       server_(server),
@@ -384,11 +388,12 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           ClassicLayout::Width,
           ClassicLayout::Height
       ),
+      assets_(cache),
+      playerModels_(modelManager_),
       textureSystem_(
           assets_.textures,
           textureManager_
       ),
-      playerModels_(modelManager_),
       modelSystem_(
           assets_.models,
           textureSystem_,
@@ -405,7 +410,10 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
       worldStreamer_(
           world_,
           assets_.maps,
-          assets_.locations
+          assets_.locations,
+          workspace && !online ? eld::runtime::map::SpawnSource{[this](std::uint16_t region) -> const auto& {
+              return editor_ ? editor_->spawns(region) : assets_.maps.locations(region);
+          }} : eld::runtime::map::SpawnSource{}
       ),
       playerController_(
           player_,
@@ -419,7 +427,8 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
       ),
       interface_(assets_, textureSystem_, textureManager_),
       gameplay_(std::move(gameplay)),
-      woodcutting_(modelManager_)
+      woodcutting_(modelManager_),
+      launchSpawn_(launchSpawn)
 {
     if (online_ && !gameplay_.pickWorldTarget) {
         gameplay_.pickWorldTarget = [this](const WorldScene& worldScene,
@@ -439,12 +448,18 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
             return true;
         };
     }
+    if (workspace && !online_ && sdl_.valid()) {
+        editor_ = std::make_unique<SceneryEditor>(sdl_.window(), sdl_.context(), std::move(*workspace),
+            assets_.maps, assets_.locations, world_, worldScene_, modelManager_, scene_, sceneOrigin_);
+    }
 }
 
 void Client::applyGameplayUpdate(const ConfirmedGameplayUpdate& update)
 {
     interface_.apply(update);
 }
+
+Client::~Client() = default;
 
 
 void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
@@ -544,7 +559,11 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
         << "=========================\n\n";
 
 
+    playtestSpawn_ = initialPlayerTile;
     spawnPlayer(initialPlayerTile);
+    if (editor_) {
+        editor_->setPlaytestTiles(player_.tile, playtestSpawn_);
+    }
 }
 
 void Client::syncInterfaceSize()
@@ -573,6 +592,20 @@ void Client::processEvents(
         if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             pointerClicks_.clear();
             syncInterfaceSize();
+        }
+        if (editor_) {
+            const bool wasActive = editor_->active();
+            if (editor_->input(event, interfaceTransform_, interface_.layout())) {
+                if (!wasActive && editor_->active()) {
+                    playerController_.correctTo(player_.tile);
+                    syncPlayerRenderObject();
+                    setPlayerWalking(false);
+                    pointerClicks_.clear();
+                    interface_.closeMenu();
+                    clickCrossActive_ = false;
+                }
+                continue;
+            }
         }
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE) {
             pointerClicks_.push_back({{}, PointerAction::Dismiss, false});
@@ -916,6 +949,12 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         return {};
     }
     interfaceRenderer_.beginWorld(scene_.camera.viewportWidth, scene_.camera.viewportHeight);
+    const auto committedObjectCount = scene_.objects.size();
+    if (editor_) {
+        editor_->update();
+        const auto& overlays = editor_->overlays();
+        scene_.objects.insert(scene_.objects.end(), overlays.begin(), overlays.end());
+    }
     const auto stats = renderer_.render(
         scene_,
         {
@@ -928,6 +967,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         }
     );
 
+    scene_.objects.resize(committedObjectCount);
     float mouseX = 0.0f;
     float mouseY = 0.0f;
     SDL_GetMouseState(&mouseX, &mouseY);
@@ -938,6 +978,10 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     drawClickCross();
     interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);
     interfaceRenderer_.endFrame();
+
+    if (editor_) {
+        editor_->draw(interfaceTransform_, interface_.layout());
+    }
 
     SDL_GL_SwapWindow(
         sdl_.window()
@@ -2605,7 +2649,7 @@ int Client::run()
     if (online_) {
         setOnlineTitle("Joining");
     } else {
-        buildWorld();
+        buildWorld(launchSpawn_);
     }
 
     bool running = true;
@@ -2662,10 +2706,11 @@ int Client::run()
             );
 
 
+        const bool neutralKeys[SDL_SCANCODE_COUNT]{};
         cameraController_.update(
             scene_.camera,
             dt,
-            keys
+            editor_ && editor_->capturesKeyboard() ? neutralKeys : keys
         );
 
 
@@ -2676,11 +2721,17 @@ int Client::run()
             continue;
         }
 
-        updatePlayerMovement(dt);
+        if (!editor_ || !editor_->active()) {
+            updatePlayerMovement(dt);
+        }
+        if (editor_) {
+            editor_->setPlaytestTiles(player_.tile, playtestSpawn_);
+        }
 
         const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
         const auto streaming = worldStreamer_.update(streamTile);
-        worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, streamTile.plane);
+        const auto viewPlane = editor_ && editor_->active() ? worldScene_.plane() : streamTile.plane;
+        worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, viewPlane);
         if (gameplaySceneDirty_ || !streaming.loaded.empty() || !streaming.unloaded.empty()) {
             presentGameplayScene();
         }
@@ -2756,7 +2807,9 @@ int Client::run()
 
         syncCameraToPlayer();
 
-        updateMouseSelection();
+        if (!editor_ || !editor_->active()) {
+            updateMouseSelection();
+        }
 
         const auto stats = render();
 

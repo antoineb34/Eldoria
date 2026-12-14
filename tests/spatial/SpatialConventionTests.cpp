@@ -344,16 +344,22 @@ TEST_CASE("Terrain picking uses visible bridge decks and effective planes") {
 
     eld::render::ModelResource groundWithBridge;
     addTerrainTile(groundWithBridge, 0, 2, 0.0f);
-    addTerrainTile(groundWithBridge, 0, 1, 1.0f);
+    eld::render::ModelResource deck;
+    addTerrainTile(deck, 0, 1, 1.0f);
+    groundWithBridge.meshes.push_back(std::move(deck.meshes.front()));
+    const std::array layers{0, 1};
     eld::render::ModelResource upperPlane;
     addTerrainTile(upperPlane, 0, 0, 2.0f);
     const std::array surfaces{
-        eld::graphics::TerrainPickSurface{groundWithBridge, {}, 0},
+        eld::graphics::TerrainPickSurface{groundWithBridge, {}, 0, layers},
         eld::graphics::TerrainPickSurface{upperPlane, {}, 2},
     };
 
     // The raised bridge deck shares the ground mesh's effective plane.
     CHECK(picker.pick(std::span(surfaces).first(1), camera, {}, 400, 300) == TilePosition{0, 1, 0});
+    const auto hit = picker.pickLayer(std::span(surfaces).first(1), camera, {}, 400, 300);
+    REQUIRE(hit);
+    CHECK(hit->sourcePlane == 1);
     // When submitted, the nearer upper surface takes precedence.
     CHECK(picker.pick(surfaces, camera, {}, 400, 300) == TilePosition{0, 0, 2});
 }
