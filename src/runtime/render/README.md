@@ -1,72 +1,77 @@
-# Runtime Render
+# Runtime rendering
 
-The complete rendering subsystem.
+A scene describes what to draw. A renderer turns it into pixels. The application
+chooses where those pixels go.
 
-This includes render resources, asset-to-render resolution, model/animation/map
-preparation, scene construction, camera/projection, pipelines, and concrete
-rendering backends.
+```text
+cache -> assets (decoded data) -> graphics (render resources)
+                                       |
+                                       v
+                             ModelManager / TextureManager
+                                       | borrow by handle
+app camera + objects -> RenderScene -> OpenGLRenderer  -> bound GL framebuffer
+                                    -> SoftwareRenderer -> returned CPU framebuffer
+                                                               |
+                                                ElForge uploads and composites
+```
 
-Source/cache decoding belongs in `src/assets`, not here.
+Source readers and decoders live in `src/assets`. The graphics builders and
+systems translate source IDs and decoded data into models and textures. The
+renderers consume runtime resources and do not read the cache. The software
+rasterizer uses runtime geometry, material and camera types and has no SDL or
+OpenGL calls.
 
-## OpenGL scene rendering
+## Ownership and lifetime
 
-ElClient owns the SDL window, its OpenGL context, the render scene, and the
-model and texture managers. The managers own the CPU resources. A scene
-references those resources by handle and supplies the frame camera.
+- A `RenderScene` owns its camera and object list. Each object contains its
+  transform, visibility and a model handle.
+- `ModelManager` and `TextureManager` own CPU resources. A handle addresses a
+  slot and generation in its issuing manager. Reuse changes the generation.
+  An exhausted slot is retired permanently. The managers validate resource
+  shapes before publishing handles. Strict lookups identify invalid handles
+  by slot and generation.
+- `OwnedModels` retires derived models with their region, animation set or
+  editor preview. Builders retire intermediate variants after copying their
+  geometry into batches. Graphics systems keep shared cache-ID resources for
+  the session. A material borrows a texture handle.
+- Both renderers skip objects whose model handle has expired. A section whose
+  texture handle has expired uses its untextured material. OpenGL frame
+  statistics report stale references encountered during submission.
 
-`opengl::OpenGLRenderer::render` takes the scene, clear color, and polygon
-mode for this frame. It resolves visible objects against the bound managers and
-renders to the caller's bound framebuffer. ElClient draws the click cross
-and presents the frame after the renderer returns.
+## OpenGL scenes
 
-## Resource ownership and retirement
+`opengl::OpenGLRenderer::render` borrows the scene and uses the model and
+texture managers supplied at construction. Frame options supply the clear
+color and polygon mode. The renderer draws into the current GL framebuffer
+and owns the shader program, uploaded buffers and textures for its original
+context. Each call releases GPU copies of retired handles, even if the
+viewport is empty.
 
-The CPU managers own model and texture data. Handles borrow one slot and
-generation from their issuing manager. Reusing a slot changes its generation.
-An exhausted generation retires the slot permanently. Creation validates
-mesh indices, section ranges and materials, and texture dimensions and byte
-counts before publishing a handle. Strict lookups report the invalid handle
-and generation.
+ElClient owns its window, context, HUD and buffer swap. It selects the lit
+world style. ElForge's `MapViewSurface` owns the hidden context, dirty redraw,
+readback, row flipping and SDL upload. It selects the unlit preview style
+with the editor's camera, material sidedness, section depth bias and
+less-or-equal depth test. The styles share scene submission and GPU uploads.
+Leaving the map preview releases the renderer and its hidden context. Picking,
+SDL composition and all editor overlays stay in the application.
 
-`OwnedModels` groups derived model handles by the application lifetime that
-created them. ElClient owns a group for each rendered region and for player
-animation models. ElForge owns a group for each map and each model preview.
-Intermediate map variants are retired after their geometry is copied into
-batches. ElClient transfers the variants drawn directly to the region's
-owner. The graphics systems keep shared cache-ID resources,
-including textures, available for the session. Materials borrow texture
-handles. Retiring a model does not retire a texture shared by other models.
+The caller keeps the original context current for rendering and teardown.
+If teardown cannot make it current, destroying the context releases its
+remaining GL objects. Frame statistics count submitted geometry before GPU
+clipping and report the payload bytes of resident uploads. Draw-path texture
+binds include texture zero. Upload bytes exclude driver overhead and CPU heap.
 
-The renderer borrows its managers and owns the GL program, buffers, and
-textures in its original context. At the start of every render call it
-releases GPU copies whose CPU handles are no longer live, including calls
-with an empty viewport. A visible stale model is skipped. A section with
-a stale texture uses its untextured material and increments the frame's
-stale-texture count. The caller must keep the original context current
-when rendering. The context itself reclaims its remaining objects if it
-cannot be made current for renderer destruction.
+## Software scenes
 
-Frame statistics describe scene submission and resource residency.
-Triangle counts are before GPU clipping. Draw texture binds count the
-draw path's binds, including texture zero. GPU payload bytes count the
-uploaded vertices, indices, and RGBA pixels. Driver overhead and CPU heap
-are outside that measurement.
+`SoftwareRenderer::render` borrows the scene and managers for the call. It
+returns a `Framebuffer` by value which owns its RGBA8 color and depth
+buffers. The scene camera supplies the dimensions and the caller supplies
+the clear color. Projection, texture sampling, and triangle rasterization
+are CPU operations.
 
-## ElForge map preview
-
-ElForge's `MapViewSurface` owns the hidden OpenGL context and its renderer.
-It updates the camera and scene for the selected plane, renders when the
-map image is dirty, and reads the pixels before restoring the SDL context.
-Row flipping, texture upload, composition, picking, and selection overlays
-belong to ElForge. Switching between map previews reuses the hidden
-context. Leaving the map view releases the renderer and hidden context,
-and returning creates a new one.
-
-Each OpenGL renderer selects a style at construction. The lit world and
-unlit preview share scene submission and GPU resources. The preview keeps
-its positive-depth camera projection, base color, material sidedness,
-section depth bias, and less-or-equal depth testing. These style differences
-preserve both views while camera and material conventions are reviewed.
-
-The separate software renderer still serves model and interface previews
-through `RenderPipeline`.
+ElForge uses this path for both model and interface previews. The viewport
+uploads the returned color pixels to an SDL texture and controls the
+destination, clipping, and overlays. The model preview clears to the
+viewport background. The interface preview clears to transparent so its
+model can be composited with the other widgets. The caller keeps both
+preview cameras and dimensions.

@@ -1,8 +1,10 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <stdexcept>
 #include <utility>
 
+#include "render/backend/software/SoftwareRenderer.h"
 #include "render/model/ModelManager.h"
 #include "render/model/OwnedModels.h"
 #include "render/texture/TextureManager.h"
@@ -117,4 +119,52 @@ TEST_CASE("Only directly used model variants transfer to the scene lifetime") {
     CHECK(models.size() == 1);
     scene.clear();
     CHECK(models.size() == 0);
+}
+
+TEST_CASE("Software scenes return CPU pixels and depth from live resource handles") {
+    ModelManager models;
+    TextureManager textures;
+    const auto red = textures.create({1, 1, {255, 0, 0, 255}});
+
+    auto model = triangle();
+    auto& mesh = model.meshes.front();
+    mesh.vertices[0].position = {-1.0f, -1.0f, 3.0f};
+    mesh.vertices[1].position = {1.0f, -1.0f, 3.0f};
+    mesh.vertices[2].position = {0.0f, 1.0f, 3.0f};
+    mesh.sections.front().depthBias = -0.25f;
+    model.materials.front().texture = red;
+    const auto handle = models.create(model);
+
+    RenderScene scene;
+    scene.camera.viewportWidth = 32;
+    scene.camera.viewportHeight = 32;
+    scene.objects.push_back({handle, {}});
+    const SoftwareRenderer renderer;
+    const ColorPixel transparent{0, 0, 0, 0};
+    const auto frame = renderer.render(scene, models, textures, transparent);
+
+    REQUIRE(frame.color().width() == 32);
+    REQUIRE(frame.color().height() == 32);
+    CHECK(frame.color().at(0, 0).alpha == 0);
+    const auto center = frame.color().at(16, 16);
+    CHECK(center.red >= 254);
+    CHECK(center.green == 0);
+    CHECK(center.blue == 0);
+    CHECK(center.alpha == 255);
+    CHECK(frame.depth().at(16, 16) == Catch::Approx(2.75f));
+
+    textures.destroy(red);
+    const auto green = textures.create({1, 1, {0, 255, 0, 255}});
+    REQUIRE(green.index == red.index);
+    const auto untextured = renderer.render(scene, models, textures, transparent);
+    const auto untexturedCenter = untextured.color().at(16, 16);
+    CHECK(untexturedCenter.red >= 254);
+    CHECK(untexturedCenter.green >= 254);
+    CHECK(untexturedCenter.blue >= 254);
+
+    models.destroy(handle);
+    REQUIRE(models.create(std::move(model)).index == handle.index);
+    const auto empty = renderer.render(scene, models, textures, transparent);
+    CHECK(empty.color().at(16, 16).alpha == 0);
+    CHECK(frame.color().at(16, 16).green == 0);
 }

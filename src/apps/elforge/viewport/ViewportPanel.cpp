@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -36,10 +37,7 @@
 #include "render/texture/TextureManager.h"
 #include "sprite/SpriteLoader.h"
 
-#include "render/RenderPipeline.h"
-#include "render/backend/software/SoftwareRenderBackend.h"
-#include "render/camera/Projection.h"
-#include "render/scene/Transform.h"
+#include "render/backend/software/SoftwareRenderer.h"
 
 namespace eld::elforge {
 
@@ -1877,6 +1875,35 @@ void renderInterfaceItemList(SDL_Renderer *renderer,
   }
 }
 
+void drawSoftwarePixels(SDL_Renderer *renderer, const eld::render::ColorBuffer &pixels,
+                        int x, int y) {
+  const int width = static_cast<int>(pixels.width());
+  const int height = static_cast<int>(pixels.height());
+  if (width == 0 || height == 0) {
+    return;
+  }
+
+  static_assert(sizeof(eld::render::ColorPixel) == 4);
+  const std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture(
+      SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
+                        width, height),
+      SDL_DestroyTexture);
+  if (!texture) {
+    return;
+  }
+
+  SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
+  SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST);
+  if (!SDL_UpdateTexture(texture.get(), nullptr, pixels.data(),
+                         width * static_cast<int>(sizeof(eld::render::ColorPixel)))) {
+    return;
+  }
+
+  const SDL_FRect destination{static_cast<float>(x), static_cast<float>(y),
+                              static_cast<float>(width), static_cast<float>(height)};
+  SDL_RenderTexture(renderer, texture.get(), nullptr, &destination);
+}
+
 float interfaceVerticalFov(float focalLength) {
   return 2.0f * std::atan(static_cast<float>(InterfaceModelRenderTargetSize) /
                           (2.0f * focalLength));
@@ -1924,17 +1951,13 @@ void renderInterfaceModel(SDL_Renderer *renderer,
 
     const PixelSize size = widgetPixelSize(node.widget);
 
-    eld::render::SoftwareRenderBackend backend(renderer);
+    const auto frame = eld::render::SoftwareRenderer{}.render(
+        scene, models, textures, {0, 0, 0, 0});
 
-    backend.setOutputPosition(
+    drawSoftwarePixels(
+        renderer, frame.color(),
         x + size.width / 2 - InterfaceModelRenderTargetSize / 2,
         y + size.height / 2 - InterfaceModelRenderTargetSize / 2);
-
-    backend.setClearColor({0, 0, 0, 0});
-
-    eld::render::RenderPipeline pipeline;
-
-    pipeline.render(scene, models, textures, backend);
   } catch (const std::exception &) {
     return;
   }
@@ -3213,16 +3236,10 @@ void ViewportPanel::renderViewport(
       ui::themePalette().viewportBackground;
 
   if (modelOptions.showSolid) {
-    eld::render::SoftwareRenderBackend backend(renderer);
-
-    backend.setOutputPosition(state.viewportX, state.viewportY);
-
-    backend.setClearColor(
+    const auto frame = eld::render::SoftwareRenderer{}.render(
+        scene, models, textures,
         {background[0], background[1], background[2], background[3]});
-
-    eld::render::RenderPipeline pipeline;
-
-    pipeline.render(scene, models, textures, backend);
+    drawSoftwarePixels(renderer, frame.color(), state.viewportX, state.viewportY);
   } else {
     SDL_SetRenderDrawColor(renderer, background[0], background[1],
                            background[2], background[3]);
