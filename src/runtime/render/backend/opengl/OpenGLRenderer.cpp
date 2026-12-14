@@ -664,12 +664,12 @@ void main() {
         return gpuModel;
     }
 
-    GLuint OpenGLRenderer::ensureTexture(TextureHandle handle)
+    OpenGLRenderer::GpuTexture& OpenGLRenderer::ensureTexture(TextureHandle handle)
     {
         const auto key = textureKey(handle);
         if (const auto existing = textureCache_.find(key); existing != textureCache_.end())
         {
-            return existing->second.id;
+            return existing->second;
         }
 
         const auto &resource = textures_.get(handle);
@@ -680,7 +680,10 @@ void main() {
         }
 
         const auto entry =
-            textureCache_.try_emplace(key, GpuTexture{handle, 0, resource.rgba.size()}).first;
+            textureCache_.try_emplace(
+                key, GpuTexture{handle, 0, resource.rgba.size(),
+                                static_cast<GLsizei>(resource.width),
+                                static_cast<GLsizei>(resource.height)}).first;
         auto &texture = entry->second;
 
         glGenTextures(1, &texture.id);
@@ -708,7 +711,34 @@ void main() {
         ++stats_.textureUploads;
         ++stats_.residentTextures;
         stats_.residentTextureBytes += texture.bytes;
-        return texture.id;
+        return texture;
+    }
+
+    void OpenGLRenderer::ensureMipmaps(GpuTexture &texture)
+    {
+        if (texture.hasMipmaps)
+        {
+            return;
+        }
+
+        glGenerateMipmap(GL_TEXTURE_2D);
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR)
+        {
+            throw std::runtime_error("OpenGL error " + std::to_string(error) +
+                " generating mipmaps for texture handle " + std::to_string(texture.handle.index));
+        }
+
+        auto width = texture.width;
+        auto height = texture.height;
+        while (width > 1 || height > 1)
+        {
+            width = std::max(1, width / 2);
+            height = std::max(1, height / 2);
+            const auto levelBytes = static_cast<std::size_t>(width) * height * 4;
+            texture.bytes += levelBytes;
+            stats_.residentTextureBytes += levelBytes;
+        }
+        texture.hasMipmaps = true;
     }
 
     OpenGLRenderer::FrameStats OpenGLRenderer::render(
@@ -775,6 +805,7 @@ void main() {
 
         const bool enhanced = style_ == Style::LitWorld &&
             options.worldPreset == WorldPreset::EnhancedClassic;
+        pixelMipmaps_ = enhanced && options.worldTextureFilter == WorldTextureFilter::PixelMipmaps;
         const auto color = enhanced
             ? eld::math::Vec4{FogColor.x, FogColor.y, FogColor.z, options.clearColor.w}
             : options.clearColor;
@@ -1056,14 +1087,14 @@ void main() {
                     section :
                 mesh.sections)
             {
-                GLuint texture = 0;
+                GpuTexture* gpuTexture = nullptr;
                 const auto &material = model.materials[section.materialIndex];
 
                 if (material.texture)
                 {
                     if (textures_.isValid(*material.texture))
                     {
-                        texture = ensureTexture(*material.texture);
+                        gpuTexture = &ensureTexture(*material.texture);
                         frameTextures_.insert(textureKey(*material.texture));
                         stats_.uniqueTextures = frameTextures_.size();
                     }
@@ -1092,11 +1123,11 @@ void main() {
 
                 glBindTexture(
                     GL_TEXTURE_2D,
-                    texture);
+                    gpuTexture ? gpuTexture->id : 0);
 
                 glUniform1i(
                     hasTextureLocation_,
-                    texture != 0
+                    gpuTexture != nullptr
                         ? GL_TRUE
                         : GL_FALSE);
 
@@ -1128,7 +1159,7 @@ void main() {
                     break;
                 }
 
-                if (texture != 0)
+                if (gpuTexture)
                 {
                     ++stats_.samplerConfigurations;
 
@@ -1137,6 +1168,14 @@ void main() {
                                 TextureFilter::Linear
                             ? GL_LINEAR
                             : GL_NEAREST;
+
+                    GLint minFilter = filter;
+                    if (pixelMipmaps_ && material.alphaMode == AlphaMode::Opaque &&
+                        material.sampler.filter == TextureFilter::Nearest)
+                    {
+                        ensureMipmaps(*gpuTexture);
+                        minFilter = GL_NEAREST_MIPMAP_LINEAR;
+                    }
 
                     const GLint wrapU =
                         material.sampler.addressU ==
@@ -1153,7 +1192,7 @@ void main() {
                     glTexParameteri(
                         GL_TEXTURE_2D,
                         GL_TEXTURE_MIN_FILTER,
-                        filter);
+                        minFilter);
 
                     glTexParameteri(
                         GL_TEXTURE_2D,

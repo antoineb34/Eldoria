@@ -39,10 +39,16 @@ public:
         EnhancedClassic
     };
 
+    enum class WorldTextureFilter {
+        Material,
+        PixelMipmaps
+    };
+
     struct FrameOptions {
         PolygonMode polygonMode = PolygonMode::Fill;
         eld::math::Vec4 clearColor;
         WorldPreset worldPreset = WorldPreset::Classic;
+        WorldTextureFilter worldTextureFilter = WorldTextureFilter::PixelMipmaps;
     };
 
     struct FrameStats {
@@ -130,6 +136,9 @@ private:
         TextureHandle handle;
         GLuint id = 0;
         std::size_t bytes = 0;
+        GLsizei width = 0;
+        GLsizei height = 0;
+        bool hasMipmaps = false;
     };
 
     const GpuModel& ensureModel(
@@ -137,7 +146,7 @@ private:
         const ModelResource& model
     );
 
-    GLuint ensureTexture(
+    GpuTexture& ensureTexture(
         TextureHandle handle
     );
 
@@ -193,6 +202,9 @@ private:
     eld::math::Mat4 previewProjection_{};
     float previewDepthRange_ = 1.0f;
 
+    void ensureMipmaps(GpuTexture& texture);
+
+    bool pixelMipmaps_ = false;
     FrameStats stats_{};
 
     std::unordered_set<std::uint64_t>

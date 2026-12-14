@@ -221,6 +221,10 @@ private:
     eld::render::opengl::OpenGLRenderer::WorldPreset worldPreset_ =
         eld::render::opengl::OpenGLRenderer::WorldPreset::Classic;
 
+    eld::render::opengl::OpenGLRenderer::WorldTextureFilter worldTextureFilter_ =
+        eld::render::opengl::OpenGLRenderer::WorldTextureFilter::PixelMipmaps;
+
+    void showGraphicsPreset() const;
     eld::render::opengl::OpenGLRenderer renderer_;
 };
 

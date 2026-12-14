@@ -591,10 +591,20 @@ void Client::processEvents(
                 using Preset = eld::render::opengl::OpenGLRenderer::WorldPreset;
                 worldPreset_ = worldPreset_ == Preset::Classic
                     ? Preset::EnhancedClassic : Preset::Classic;
-                const char* title = worldPreset_ == Preset::Classic
-                    ? "Eldoria - Classic" : "Eldoria - Enhanced Classic";
-                SDL_SetWindowTitle(sdl_.window(), title);
-                std::cout << title << '\n';
+                showGraphicsPreset();
+                break;
+            }
+
+            case SDL_SCANCODE_F7:
+            {
+                using Renderer = eld::render::opengl::OpenGLRenderer;
+                if (worldPreset_ == Renderer::WorldPreset::EnhancedClassic)
+                {
+                    using Filter = Renderer::WorldTextureFilter;
+                    worldTextureFilter_ = worldTextureFilter_ == Filter::PixelMipmaps
+                        ? Filter::Material : Filter::PixelMipmaps;
+                    showGraphicsPreset();
+                }
                 break;
             }
 
@@ -802,6 +812,20 @@ void Client::processEvents(
     }
 }
 
+void Client::showGraphicsPreset() const
+{
+    using Renderer = eld::render::opengl::OpenGLRenderer;
+    const char* title = "Eldoria - Classic";
+    if (worldPreset_ == Renderer::WorldPreset::EnhancedClassic)
+    {
+        title = worldTextureFilter_ == Renderer::WorldTextureFilter::PixelMipmaps
+            ? "Eldoria - Enhanced Classic (pixel mipmaps)"
+            : "Eldoria - Enhanced Classic (original filtering)";
+    }
+    SDL_SetWindowTitle(sdl_.window(), title);
+    std::cout << title << '\n';
+}
+
 eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
 {
     using PolygonMode = eld::render::opengl::OpenGLRenderer::PolygonMode;
@@ -810,7 +834,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         {
             .polygonMode = wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill,
             .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
-            .worldPreset = worldPreset_
+            .worldPreset = worldPreset_,
+            .worldTextureFilter = worldTextureFilter_
         }
     );
 
