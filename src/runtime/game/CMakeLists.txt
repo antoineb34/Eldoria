@@ -1,8 +1,12 @@
 add_library(eldoria_game STATIC
+    Equipment.cpp
     GameWorld.cpp
     GameplayContent.cpp
     GroundItems.cpp
     Inventory.cpp
+    Melee.cpp
+    Npc.cpp
+    PlayerLife.cpp
     SkillBook.cpp
     Woodcutting.cpp
 )
