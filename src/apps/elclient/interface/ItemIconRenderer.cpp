@@ -15,6 +15,17 @@ namespace {
 constexpr int IconSize = 32;
 constexpr float AngleScale = std::numbers::pi_v<float> / 1024.0f;
 
+void lightIcon(eld::math::Vec4& color, float brightness) {
+    const float lightness = (std::max({color.x, color.y, color.z}) +
+                             std::min({color.x, color.y, color.z})) * 0.5f;
+    const float lit = std::clamp(lightness * brightness / 128.0f, 2.0f / 128.0f, 126.0f / 128.0f);
+    const float range = 1.0f - std::abs(2.0f * lightness - 1.0f);
+    const float saturationScale = range > 0.0f ? (1.0f - std::abs(2.0f * lit - 1.0f)) / range : 0.0f;
+    color.x = std::clamp(lit + (color.x - lightness) * saturationScale, 0.0f, 1.0f);
+    color.y = std::clamp(lit + (color.y - lightness) * saturationScale, 0.0f, 1.0f);
+    color.z = std::clamp(lit + (color.z - lightness) * saturationScale, 0.0f, 1.0f);
+}
+
 void drawOutline(eld::image::ImageData& image) {
     if (image.pixels.empty()) {
         return;
@@ -30,7 +41,7 @@ void drawOutline(eld::image::ImageData& image) {
                 (x + 1 < IconSize && pixels[index + 1].alpha != 0) ||
                 (y > 0 && pixels[index - IconSize].alpha != 0) ||
                 (y + 1 < IconSize && pixels[index + IconSize].alpha != 0)) {
-                image.pixels[index] = {0, 0, 0, 255};
+                image.pixels[index] = {0, 0, 1, 255};
             }
         }
     }
@@ -116,6 +127,8 @@ eld::image::ImageData ItemIconRenderer::renderModel(
     const float offsetY = zoom * sinPitch + modelHeight * 0.5f + item.offsetY;
     const float offsetZ = zoom * cosPitch + item.offsetY;
     const auto light = eld::math::Vec3{-50, 10, -50}.normalized();
+    const float ambient = 64.0f + item.ambient;
+    const float directionalScale = 65536.0f / (768.0f + item.contrast);
     for (auto& mesh : model.meshes) {
         for (auto& vertex : mesh.vertices) {
             // The inventory pose uses native model Y down and positive view depth.
@@ -127,11 +140,7 @@ eld::image::ImageData ItemIconRenderer::renderModel(
             const float z = vertex.position.z * cosYaw - rollX * sinYaw + offsetZ;
             vertex.position = {x, z * sinPitch - y * cosPitch, y * sinPitch + z * cosPitch};
 
-            const float shade = std::clamp(0.80f + item.ambient / 128.0f +
-                vertex.normal.dot(light) * (0.35f + item.contrast / 512.0f), 0.18f, 1.25f);
-            vertex.color.x = std::min(1.0f, vertex.color.x * shade);
-            vertex.color.y = std::min(1.0f, vertex.color.y * shade);
-            vertex.color.z = std::min(1.0f, vertex.color.z * shade);
+            lightIcon(vertex.color, ambient + vertex.normal.dot(light) * directionalScale);
         }
     }
 

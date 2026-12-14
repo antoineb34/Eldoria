@@ -33,6 +33,10 @@ int NativeCanvasAssets::textWidth(NativeFace face, std::string_view text) const 
     return width;
 }
 
+int NativeCanvasAssets::lineHeight(NativeFace face) const {
+    return font(face).lineHeight;
+}
+
 void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face) {
     const auto& glyphs = font(face).glyphs;
     auto& atlas = atlases_[static_cast<std::size_t>(face)];

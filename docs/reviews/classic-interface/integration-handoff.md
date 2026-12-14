@@ -7,6 +7,16 @@ The fixture launcher and its scripted input are review-only. [Visual review pack
 
 ## Engineering
 
+Visual approval is pending for the fidelity pass on
+`interface/client-interaction`. Review the current branch head and capture
+packet before scheduling combined integration. The pass uses the existing input
+router, gameplay contracts and shared picking entry point. At 765×503 the
+viewport still starts at `(4,4)` and measures `512×334`. For larger drawables,
+size and position come from the same integer-scaled canvas transform that
+provides the viewport-local picking origin. Use a matched camera and cache
+for the Classic and Enhanced Classic compositor checks.
+[Current frame comparison and captures](../classic-fidelity/README.md)
+
 | Owner branch | Reviewed checkpoint | Available boundary |
 | --- | --- | --- |
 | `interface/client-interaction` | `3d0ab3b` | Classic canvas and real presenter, typed action sink, exact-target callback, confirmed-tick update entry point |

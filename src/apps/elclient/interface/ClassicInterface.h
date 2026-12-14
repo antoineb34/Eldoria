@@ -53,6 +53,7 @@ private:
     void drawSkillNode(CanvasRenderer& canvas, const eld::interface::WidgetNode& node,
                        int parentX, int parentY, bool woodcuttingHovered);
     void drawMessages(CanvasRenderer& canvas);
+    void drawChrome(CanvasRenderer& canvas);
 
     const eld::asset::AssetManager& assets_;
     const ClassicLayout layout_;

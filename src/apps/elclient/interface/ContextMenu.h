@@ -26,6 +26,8 @@ using InterfaceAction = std::variant<std::monostate, WalkSelection, ExamineSelec
 struct MenuEntry {
     std::string label;
     InterfaceAction action;
+    std::string target;
+    std::uint32_t targetColor = 0xffffffff;
 };
 
 class ContextMenu {
