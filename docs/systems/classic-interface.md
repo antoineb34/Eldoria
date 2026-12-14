@@ -76,3 +76,9 @@ intents to the matching Networking requests and assign sequences in the session.
 The object and inventory revisions retain all 64 bits at this boundary.
 Resolve `WorldScene::pickScenery` through Graphics' placement and pile identity
 mapping before building a world menu.
+
+## Visual review
+
+The review packet contains the full-frame fixture captures and the local
+preview command. It includes the finalized handoff for Engineering,
+Networking and Graphics. [Classic interface visual review](../reviews/classic-interface/README.md)
