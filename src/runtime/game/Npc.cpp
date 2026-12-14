@@ -58,6 +58,7 @@ namespace eld::game
             if (npc.phase == LifePhase::Dying) {
                 npc.phase = LifePhase::WaitingRespawn;
                 npc.phaseUntilTick = std::uint64_t{tick_} + definition.respawnTicks;
+                combatEvents_.push_back(LifeChanged{tick_, npc.ref, npc.phase, npc.position});
             } else if (npcTileFree(npc.home, id)) {
                 ++npc.ref.generation;
                 npc.phase = LifePhase::Alive;
@@ -69,6 +70,7 @@ namespace eld::game
                 npc.nextAttackTick = 0;
                 npc.retaliatingTo.reset();
                 npc.returningHome = false;
+                combatEvents_.push_back(LifeChanged{tick_, npc.ref, npc.phase, npc.position});
             }
         }
     }

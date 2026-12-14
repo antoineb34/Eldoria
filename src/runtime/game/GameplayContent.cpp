@@ -39,6 +39,9 @@ namespace eld::game
         if (groundItems.lifetimeTicks == 0 || groundItems.privateTicks > groundItems.lifetimeTicks) {
             throw std::invalid_argument("Invalid ground item lifetime settings");
         }
+        if (playerDeath.deathTicks == 0) {
+            throw std::invalid_argument("Player death duration must be positive");
+        }
         std::set<ItemId> itemIds;
         for (const auto& item : items) {
             if (item.id == ItemId{} || item.stackLimit == 0 || !itemIds.insert(item.id).second) {

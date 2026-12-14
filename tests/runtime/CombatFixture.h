@@ -23,6 +23,7 @@ namespace eld::game::test
         auto content = meleeContent();
         content.npcDefinitions.push_back({.id = Goblin, .maxHealth = 5, .attackRoll = 640, .maxHit = 1});
         content.npcSpawns.push_back({Goblin, {10, 10, 0}});
+        content.playerDeath.respawn = world::TilePosition{4, 4, 0};
         return content;
     }
 }

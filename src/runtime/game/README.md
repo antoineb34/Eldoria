@@ -60,4 +60,12 @@ the accurate stab awards 40 Attack XP tenths. Hitpoints XP uses
 `floor(damage * 133 / 10)` tenths per hit. A successful zero and a miss
 are separate outcomes and both award zero XP.
 
+At zero health the actor enters Dying and its interactions expire. An
+NPC becomes hidden after the death pose and returns at its home after
+the respawn delay. A player returns to a walkable tile outside all NPC
+leashes with full HP, equipped items, inventory, and skills intact.
+Respawn advances the life generation and publishes a life change so
+client movement and poses can reset. Positive incoming damage interrupts
+a pending pickup or a chop before work resolves for that tick.
+
 Authority rule: ElServer executes gameplay authoritatively online. ElClient may only use limited game logic for prediction or UI presentation when explicitly planned.

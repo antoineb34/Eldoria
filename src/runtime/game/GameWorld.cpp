@@ -51,6 +51,7 @@ namespace eld::game
         }
 
         spawnNpcs();
+        preparePlayerRespawn();
 
         if (!random_) {
             random_ = [engine = std::mt19937(std::random_device{}())](std::uint32_t upperExclusive) mutable {
@@ -107,6 +108,7 @@ namespace eld::game
         restoreTrees();
         expireGroundItems(outcomes);
         advanceNpcLifecycle();
+        advancePlayerLifecycle();
         processCommands(commands, outcomes);
         prepareMeleeApproaches(outcomes);
         advanceMovement(outcomes);

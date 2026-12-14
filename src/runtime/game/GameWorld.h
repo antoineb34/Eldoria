@@ -62,6 +62,9 @@ namespace eld::game
         void advanceChop(PlayerId id, Player& player, Outcomes& outcomes);
         void advanceTake(PlayerId id, Player& player, Outcomes& outcomes);
         void restoreTrees();
+        void preparePlayerRespawn();
+        void advancePlayerLifecycle();
+        void defeatPlayer(PlayerRef ref, Player& player, Outcomes& outcomes);
         void spawnNpcs();
         void advanceNpcLifecycle();
         void advanceNpcMovement();
@@ -97,6 +100,7 @@ namespace eld::game
 
         eld::world::World world_;
         std::vector<eld::world::TilePosition> spawns_;
+        world::TilePosition playerRespawn_;
         std::size_t playerLimit_;
         GameplayContent content_;
         RandomRoll random_;

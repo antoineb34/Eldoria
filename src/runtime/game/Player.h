@@ -63,6 +63,7 @@ namespace eld::game
         LifePhase phase = LifePhase::Alive;
         std::uint32_t generation = 1;
         std::uint64_t nextAttackTick = 0;
+        std::uint64_t respawnTick = 0;
         CommandSequence lastCommandSequence = 0;
         std::optional<Interaction> interaction;
     };

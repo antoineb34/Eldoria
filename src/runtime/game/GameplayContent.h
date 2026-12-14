@@ -46,6 +46,12 @@ namespace eld::game
         std::size_t maxPiles = 128;
     };
 
+    struct PlayerDeathSettings
+    {
+        std::optional<world::TilePosition> respawn;
+        std::uint16_t deathTicks = 3;
+    };
+
     struct GameplayContent
     {
         std::vector<ItemDefinition> items;
@@ -59,6 +65,7 @@ namespace eld::game
         std::vector<EquipmentDefinition> equipment;
         std::vector<NpcDefinition> npcDefinitions;
         std::vector<NpcSpawn> npcSpawns;
+        PlayerDeathSettings playerDeath;
 
         const ItemDefinition* findItem(ItemId id) const noexcept;
         const EquipmentDefinition* findEquipment(ItemId id) const noexcept;

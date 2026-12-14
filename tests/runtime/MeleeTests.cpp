@@ -174,3 +174,113 @@ TEST_CASE("Overkill credits only applied damage and immediately ends the NPC lif
         player, 3, OutcomePhase::Receipt, OutcomeCode::TargetUnavailable));
     CHECK(draws == 3);
 }
+
+TEST_CASE("A Goblin dies, disappears, and respawns under a fresh generation")
+{
+    auto content = goblinContent();
+    content.npcDefinitions.front().maxHealth = 1;
+    content.npcDefinitions.front().deathTicks = 2;
+    content.npcDefinitions.front().respawnTicks = 3;
+    auto spatial = spatialWorld(content);
+    std::size_t draws = 0;
+    GameWorld world(std::move(spatial), {{9, 10, 0}}, 1, std::move(content),
+        [&](auto) { return draws++ % 3 == 1 ? 0 : 1; });
+    const auto player = world.join().value();
+    const auto& npc = world.npcs().begin()->second;
+    const auto oldLife = npc.ref;
+    equipAndAttack(world, player, oldLife);
+    REQUIRE(world.combatEvents().size() == 2);
+    CHECK(std::get<LifeChanged>(world.combatEvents()[1]).phase == LifePhase::Dying);
+    world.advanceTick();
+    CHECK(npc.phase == LifePhase::Dying);
+    world.advanceTick();
+    CHECK(npc.phase == LifePhase::WaitingRespawn);
+    REQUIRE(world.combatEvents().size() == 1);
+    CHECK(std::get<LifeChanged>(world.combatEvents()[0]).phase == LifePhase::WaitingRespawn);
+    world.advanceTick();
+    world.advanceTick();
+    CHECK(npc.phase == LifePhase::WaitingRespawn);
+    CHECK(reported(world.advanceTick({{player, AttackNpcCommand{3, oldLife}}}),
+        player, 3, OutcomePhase::Receipt, OutcomeCode::StaleTarget));
+    CHECK(npc.phase == LifePhase::Alive);
+    CHECK(npc.ref == NpcRef{oldLife.id, oldLife.generation + 1});
+    CHECK(npc.health.current == npc.health.maximum);
+    REQUIRE(world.combatEvents().size() == 1);
+    CHECK(std::get<LifeChanged>(world.combatEvents()[0]).actor == ActorRef{npc.ref});
+}
+
+TEST_CASE("Player death cancels actions and safely respawns with possessions retained")
+{
+    auto content = goblinContent();
+    content.startingItems.push_back({Bones, 2});
+    content.npcDefinitions.front().maxHit = 10;
+    auto spatial = spatialWorld(content);
+    const std::vector<std::uint32_t> rolls{0, 0, 1, 0, 10};
+    std::size_t next = 0;
+    GameWorld world(std::move(spatial), {{9, 10, 0}}, 1, std::move(content),
+        [&](auto) { return rolls.at(next++); });
+    const auto player = world.join().value();
+    const auto& state = world.players().at(player);
+    equipAndAttack(world, player, world.npcs().begin()->second.ref);
+    const auto down = world.advanceTick();
+    CHECK(reported(down, player, 2, OutcomePhase::Terminal, OutcomeCode::ActorDead));
+    REQUIRE(world.combatEvents().size() == 2);
+    CHECK(std::get<LifeChanged>(world.combatEvents()[1]).actor == ActorRef{PlayerRef{player, 1}});
+    CHECK(state.phase == LifePhase::Dying);
+    CHECK(state.health.current == 0);
+    CHECK_FALSE(state.interaction);
+
+    const auto before = state.inventory.revision();
+    const auto denied = world.advanceTick({
+        {player, WalkCommand{3, {9, 10, 0}, {{8, 10, 0}}}},
+        {player, DropCommand{4, 1, before, 1}},
+    });
+    CHECK(reported(denied, player, 3, OutcomePhase::Receipt, OutcomeCode::ActorDead));
+    CHECK(reported(denied, player, 4, OutcomePhase::Receipt, OutcomeCode::ActorDead));
+    CHECK(world.visibleGroundItems(player).empty());
+
+    world.advanceTick();
+    world.advanceTick();
+    CHECK(state.phase == LifePhase::Alive);
+    CHECK(state.generation == 2);
+    CHECK(state.position == TilePosition{4, 4, 0});
+    CHECK(state.health.current == state.health.maximum);
+    CHECK(state.equipment.weapon() == ItemStack{Sword, 1});
+    CHECK(quantity(state.inventory, Bones) == 2);
+    CHECK(state.inventory.revision() == before);
+    CHECK(next == rolls.size());
+    REQUIRE(world.combatEvents().size() == 1);
+    CHECK(std::get<LifeChanged>(world.combatEvents()[0]).actor == ActorRef{PlayerRef{player, 2}});
+}
+
+TEST_CASE("A landed NPC swing interrupts chopping before that tick awards a log")
+{
+    auto content = goblinContent();
+    content.items.push_back({Bronze, 1});
+    content.items.push_back({Logs, 1});
+    content.axes.push_back({Bronze, 1, 1});
+    content.trees.push_back({RegularTree, {Logs, 1}, 250, 1, 2, 3, 3, {{Bronze, 255, 255}}});
+    content.treeSpawns.push_back({"west-tree", RegularTree, {8, 10, 0}, 1, 1});
+    content.startingItems.push_back({Bronze, 1});
+    content.npcDefinitions.front().retaliationDelayTicks = 3;
+    auto spatial = spatialWorld(content);
+    const std::vector<std::uint32_t> rolls{0, 0, 1, 0, 1};
+    std::size_t next = 0;
+    GameWorld world(std::move(spatial), {{9, 10, 0}}, 1, std::move(content),
+        [&](auto) { return rolls.at(next++); });
+    const auto player = world.join().value();
+    const auto& state = world.players().at(player);
+    equipAndAttack(world, player, world.npcs().begin()->second.ref);
+    const auto& tree = world.objects().begin()->second;
+    world.advanceTick({{player, ChopCommand{3, tree.ref}}});
+    REQUIRE(state.interaction);
+    CHECK(std::get<WoodcuttingAction>(state.interaction->action).nextAttemptTick == 4);
+    world.advanceTick();
+    CHECK(reported(world.advanceTick(), player, 3, OutcomePhase::Terminal, OutcomeCode::InterruptedByCombat));
+    CHECK(state.health.current == 9);
+    CHECK_FALSE(state.interaction);
+    CHECK(quantity(state.inventory, Logs) == 0);
+    CHECK(state.skills.woodcuttingExperience() == 0);
+    CHECK(tree.ready());
+    CHECK(next == rolls.size());
+}

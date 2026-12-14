@@ -268,13 +268,7 @@ namespace eld::game
         commitSwing(swing, target->health);
         npc.nextAttackTick = std::uint64_t{tick_} + stats.attackTicks;
         if (target->health.current == 0) {
-            target->phase = LifePhase::Dying;
-            if (target->stepsTaken < target->route.size()) {
-                target->route.clear();
-                target->outcome = WalkOutcome::Interrupted;
-            }
-            finishInteraction(ref.id, *target, OutcomeCode::ActorDead, outcomes);
-            combatEvents_.push_back(LifeChanged{tick_, ref, target->phase, target->position});
+            defeatPlayer(ref, *target, outcomes);
         } else if (swing.damage != 0 && target->interaction &&
                    !std::holds_alternative<NpcRef>(target->interaction->target)) {
             finishInteraction(ref.id, *target, OutcomeCode::InterruptedByCombat, outcomes);
