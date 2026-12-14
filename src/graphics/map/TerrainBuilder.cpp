@@ -2,6 +2,7 @@
 
 #include "ClassicTerrainShape.h"
 #include "ClassicTerrainLighting.h"
+#include "DeduplicateVertices.h"
 
 #include <cmath>
 #include <cstdint>
@@ -988,6 +989,7 @@ namespace eld::graphics
             model,
             mesh);
 
+        deduplicateVertices(mesh);
         model.meshes.push_back(
             std::move(mesh));
 

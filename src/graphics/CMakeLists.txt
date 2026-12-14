@@ -10,6 +10,7 @@ add_library(eldoria_graphics STATIC
     map/LocationBuilder.cpp
     map/LocationBatchBuilder.cpp
     map/LocationModelBuilder.cpp
+    map/DeduplicateVertices.cpp
 
     model/InventoryModel.cpp
     model/ModelBuilder.cpp

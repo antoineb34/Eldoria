@@ -136,6 +136,11 @@ tile and the visible surface on its effective plane. Region unload retires
 the region's slots and models. Reapply the most recent complete view after
 streaming so reloaded regions recover their current state.
 
+Terrain and static scenery builders compact bit-identical vertices before
+publishing their meshes. Position, normal, colour and UV all participate
+in the comparison. Index entries keep the same triangle order, section
+boundaries and placement offsets, so picking uses the original triangles.
+
 `ScenePicker` queries the submitted LitWorld scene in viewport-local drawable
 pixels. It checks transformed triangles, clipping, depth and material alpha.
 Terrain and other non-target geometry can occlude targets. ElClient uses
