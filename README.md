@@ -79,11 +79,13 @@ full CTest suite.
 ```bash
 git submodule update --init --recursive
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+./tools/dev-heavy.sh build build
+./tools/dev-heavy.sh test build
 ```
 
-Tests are opt-in. The CTest suite needs no game cache.
+Tests are opt-in. The default CTest suite needs no game cache.
+The [development build guide](docs/development-builds.md) covers job limits,
+coordination across worktrees, and the optional compiler cache.
 
 ## Launch
 
