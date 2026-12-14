@@ -44,6 +44,16 @@
   tests for implementation details. Update affected documentation alongside
   implementation changes.
 
+## Communication
+
+Begin every user-facing response with your assigned identity in brackets,
+including progress updates, questions, warnings, and final reports. Use the
+same identity across sessions and worktrees.
+
+Use your exact assigned label. The labels are `[Gameplay Boy]`, `[Graphics Boy]`,
+`[Networking Boy]`, `[Interface Boy]`, `[Assets Boy]`, `[World Boy]`,
+`[Editor Boy]`, `[Engineering Boy]`, `[Content Boy]`, or `[Janitor Boy]`.
+
 ## Verification
 
 - Build the affected CMake targets and run relevant tests. For visual changes,
