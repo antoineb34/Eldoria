@@ -17,7 +17,8 @@ namespace eld::runtime::map
         RegionProvider(
             const eld::map::MapLoader& maps,
             const eld::location::LocationLoader& locations,
-            SpawnSource source = {}
+            SpawnSource source = {},
+            TerrainSource terrainSource = {}
         );
 
 
@@ -36,6 +37,7 @@ namespace eld::runtime::map
             locations_;
 
         SpawnSource source_;
+        TerrainSource terrainSource_;
 
         RegionBuilder
             builder_;

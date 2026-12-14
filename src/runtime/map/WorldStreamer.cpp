@@ -11,14 +11,14 @@ namespace eld::runtime::map
         eld::world::World& world,
         const eld::map::MapLoader& maps,
         const eld::location::LocationLoader& locations,
-            SpawnSource source
+            SpawnSource source, TerrainSource terrainSource
     )
         : world_(
               world
           ),
           provider_(
               maps,
-              locations, std::move(source)
+              locations, std::move(source), std::move(terrainSource)
           )
     {
     }

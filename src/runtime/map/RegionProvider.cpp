@@ -9,11 +9,12 @@ namespace eld::runtime::map
     RegionProvider::RegionProvider(
         const eld::map::MapLoader& maps,
         const eld::location::LocationLoader& locations,
-            SpawnSource source
+        SpawnSource source, TerrainSource terrainSource
     )
         : maps_(maps),
           locations_(locations),
-          source_(std::move(source))
+          source_(std::move(source)),
+          terrainSource_(std::move(terrainSource))
     {
     }
 
@@ -27,7 +28,7 @@ namespace eld::runtime::map
             builder_.build(
                 regionId,
                 maps_,
-                locations_, source_
+                locations_, source_, nullptr, terrainSource_
             );
     }
 

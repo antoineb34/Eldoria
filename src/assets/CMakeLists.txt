@@ -9,6 +9,7 @@ add_library(eldoria_assets STATIC
     interface/WidgetLoader.cpp
     map/MapIndexDecoder.cpp
     map/TerrainDecoder.cpp
+    map/TerrainEncoder.cpp
     map/LocationSpawnDecoder.cpp
     map/MapLoader.cpp
     midi/MidiDecoder.cpp

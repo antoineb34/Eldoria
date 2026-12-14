@@ -42,7 +42,8 @@ namespace eld::runtime::map
             eld::world::World& world,
             const eld::map::MapLoader& maps,
             const eld::location::LocationLoader& locations,
-            SpawnSource source = {}
+            SpawnSource source = {},
+            TerrainSource terrainSource = {}
         );
 
 
