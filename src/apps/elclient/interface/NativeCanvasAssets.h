@@ -25,7 +25,7 @@ public:
     void text(CanvasRenderer& canvas, NativeFace face, int x, int y, std::string_view text,
               std::uint32_t color, bool shadow = false);
     void sprite(CanvasRenderer& canvas, std::string_view group, std::uint16_t frame,
-                int x, int y, std::uint32_t color = 0xffffffff);
+                int x, int y, std::uint32_t color = 0xffffffff, bool mirror = false);
     void widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y);
 
 private:

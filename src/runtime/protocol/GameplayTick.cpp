@@ -24,6 +24,52 @@ namespace eld::protocol
                                       {}, &PlayerState::playerId, &ActorPose::playerId);
         }
 
+        void requireOrderedNpcs(const std::vector<NpcState>& npcs)
+        {
+            const auto id = [](const NpcState& npc) { return npc.ref.id; };
+            if (!std::ranges::is_sorted(npcs, {}, id) ||
+                std::ranges::adjacent_find(npcs, {}, id) != npcs.end()) {
+                throw std::runtime_error("NPC visibility IDs must increase");
+            }
+        }
+
+        void validateCombatView(const GameplayTick& tick)
+        {
+            if (!tick.combat) {
+                if (!tick.combatEvents.empty() || tick.owner.action.kind == ActionKind::Attack) {
+                    throw std::runtime_error("Combat event or attack has no combat view");
+                }
+                return;
+            }
+            const auto& combat = *tick.combat;
+            if (combat.owner.playerId != tick.owner.playerId ||
+                !std::ranges::equal(tick.world.players, combat.players, {},
+                                    &PlayerState::playerId, &CombatPlayerState::playerId)) {
+                throw std::runtime_error("Combat view does not match the gameplay roster and owner");
+            }
+            const auto player = std::ranges::find(
+                combat.players, combat.owner.playerId, &CombatPlayerState::playerId);
+            const auto& weapon = combat.owner.equipment[static_cast<std::size_t>(EquipmentSlot::Weapon)];
+            if (player->health != combat.owner.health ||
+                player->weaponItemId != (weapon ? weapon->itemId : 0)) {
+                throw std::runtime_error("Combat owner health or equipment does not match public state");
+            }
+            requireOrderedNpcs(combat.npcs);
+        }
+
+        std::uint64_t validateSwingOrder(std::span<const CombatEvent> events, std::uint64_t last)
+        {
+            for (const auto& event : events) {
+                if (const auto* swing = std::get_if<MeleeSwing>(&event)) {
+                    if (swing->serial <= last) {
+                        throw std::runtime_error("Melee swing serials must increase");
+                    }
+                    last = swing->serial;
+                }
+            }
+            return last;
+        }
+
         template <typename Page, typename Entry>
         void encodePages(std::uint32_t tick, std::span<const Entry> entries, const auto& emit)
         {
@@ -86,6 +132,9 @@ namespace eld::protocol
             throw std::runtime_error("Gameplay visibility IDs must increase");
         }
 
+        validateCombatView(tick);
+        validateSwingOrder(tick.combatEvents, 0);
+
         std::vector<std::uint8_t> bytes;
         std::size_t frameCount = 0;
         const auto emit = [&bytes, &frameCount](const std::vector<std::uint8_t>& frame) {
@@ -101,6 +150,15 @@ namespace eld::protocol
         emit(encode(tick.actors));
         encodePages<VisibleObjects>(tickNumber, std::span(tick.objects), emit);
         encodePages<VisibleGroundItems>(tickNumber, std::span(tick.groundItems), emit);
+        CombatOwnerState combatOwner{tickNumber, std::nullopt};
+        if (tick.combat) {
+            combatOwner.owner = tick.combat->owner;
+        }
+        emit(encode(combatOwner));
+        if (tick.combat) {
+            encodePages<VisibleCombatPlayers>(tickNumber, std::span(tick.combat->players), emit);
+            encodePages<VisibleNpcs>(tickNumber, std::span(tick.combat->npcs), emit);
+        }
         for (const auto& event : tick.events) {
             std::visit([tickNumber, &emit](const auto& outcome) {
                 if (outcome.tick != tickNumber) {
@@ -109,6 +167,9 @@ namespace eld::protocol
                 emit(encode(outcome));
             }, event);
         }
+        if (tick.combat) {
+            encodePages<CombatEvents>(tickNumber, std::span(tick.combatEvents), emit);
+        }
         emit(encode(TickComplete{tickNumber}));
         return bytes;
     }
@@ -116,6 +177,8 @@ namespace eld::protocol
     bool sameGameplayState(const GameplayTick& earlier, const GameplayTick& later)
     {
         return earlier.events.empty() && later.events.empty() &&
+            earlier.combatEvents.empty() && later.combatEvents.empty() &&
+            earlier.combat == later.combat &&
             earlier.world.players == later.world.players &&
             earlier.world.lastWalkSequence == later.world.lastWalkSequence &&
             earlier.world.walkOutcome == later.world.walkOutcome &&
@@ -201,6 +264,38 @@ namespace eld::protocol
                 appendPage(current_.groundItems, page.entries,
                            [](const auto& entry) { return entry.groundItemId; });
                 if (finished) {
+                    next_ = Next::CombatOwner;
+                }
+                break;
+            }
+            case Next::CombatOwner: {
+                auto state = decodeCombatOwnerState(packet);
+                requireTick(state.tick);
+                if (state.owner) {
+                    current_.combat.emplace();
+                    current_.combat->owner = std::move(*state.owner);
+                    next_ = Next::CombatPlayers;
+                } else {
+                    next_ = Next::Events;
+                }
+                break;
+            }
+            case Next::CombatPlayers: {
+                auto page = decodeVisibleCombatPlayers(packet);
+                const bool finished = acceptPage(page.tick, page.pageIndex, page.pageCount);
+                appendPage(current_.combat->players, page.entries,
+                           [](const auto& player) { return player.playerId; });
+                if (finished) {
+                    next_ = Next::Npcs;
+                }
+                break;
+            }
+            case Next::Npcs: {
+                auto page = decodeVisibleNpcs(packet);
+                const bool finished = acceptPage(page.tick, page.pageIndex, page.pageCount);
+                appendPage(current_.combat->npcs, page.entries,
+                           [](const auto& npc) { return npc.ref.id; });
+                if (finished) {
                     next_ = Next::Events;
                 }
                 break;
@@ -219,19 +314,52 @@ namespace eld::protocol
                         current_.events.push_back(outcome);
                         break;
                     }
+                    case ServerOpcode::CombatEvents: {
+                        if (!current_.combat) {
+                            throw std::runtime_error("Combat events have no combat view");
+                        }
+                        auto page = decodeCombatEvents(packet);
+                        const bool finished = acceptPage(page.tick, page.pageIndex, page.pageCount);
+                        current_.combatEvents = std::move(page.entries);
+                        next_ = finished ? Next::Complete : Next::CombatEvents;
+                        break;
+                    }
                     case ServerOpcode::TickComplete:
-                        requireTick(decodeTickComplete(packet).tick);
-                        lastTick_ = current_.world.tick;
-                        next_ = Next::World;
-                        bytes_ = 0;
-                        frames_ = 0;
-                        return std::exchange(current_, GameplayTick{});
+                        if (current_.combat) {
+                            throw std::runtime_error("Combat tick omits its event stream");
+                        }
+                        return complete(packet);
                     default:
                         throw std::runtime_error("Unexpected gameplay tick frame");
                 }
                 break;
             }
+            case Next::CombatEvents: {
+                auto page = decodeCombatEvents(packet);
+                const bool finished = acceptPage(page.tick, page.pageIndex, page.pageCount);
+                current_.combatEvents.insert(current_.combatEvents.end(),
+                    std::make_move_iterator(page.entries.begin()),
+                    std::make_move_iterator(page.entries.end()));
+                if (finished) {
+                    next_ = Next::Complete;
+                }
+                break;
+            }
+            case Next::Complete:
+                return complete(packet);
         }
         return std::nullopt;
+    }
+
+    GameplayTick GameplayTickDecoder::complete(const Packet& packet)
+    {
+        requireTick(decodeTickComplete(packet).tick);
+        validateCombatView(current_);
+        lastSwingSerial_ = validateSwingOrder(current_.combatEvents, lastSwingSerial_);
+        lastTick_ = current_.world.tick;
+        next_ = Next::World;
+        bytes_ = 0;
+        frames_ = 0;
+        return std::exchange(current_, GameplayTick{});
     }
 }

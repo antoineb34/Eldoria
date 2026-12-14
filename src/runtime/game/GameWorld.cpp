@@ -50,6 +50,9 @@ namespace eld::game
             objects_.emplace(id, WorldObject{{id, 1}, spawn});
         }
 
+        spawnNpcs();
+        preparePlayerRespawn();
+
         if (!random_) {
             random_ = [engine = std::mt19937(std::random_device{}())](std::uint32_t upperExclusive) mutable {
                 return std::uniform_int_distribution<std::uint32_t>(0, upperExclusive - 1)(engine);
@@ -76,6 +79,8 @@ namespace eld::game
         player.position = *spawn;
         player.inventory = startingInventory_;
         player.skills.addWoodcuttingExperience(content_.startingWoodcuttingExperience);
+        const auto hp = player.skills.level(Skill::Hitpoints);
+        player.health = {hp, hp};
         const auto id = nextPlayerId_;
         players_.emplace(id, std::move(player));
         ++nextPlayerId_;
@@ -95,13 +100,20 @@ namespace eld::game
         Outcomes outcomes;
         // Each command can end one interaction in addition to its receipt.
         // Expiry and action resolution can each end an interaction per player.
-        outcomes.reserve(2 * (commands.size() + players_.size()));
+        outcomes.reserve(2 * commands.size() + 3 * players_.size());
+        combatEvents_.clear();
+        combatEvents_.reserve(3 * (players_.size() + npcs_.size()));
 
         ++tick_;
         restoreTrees();
         expireGroundItems(outcomes);
+        advanceNpcLifecycle();
+        advancePlayerLifecycle();
         processCommands(commands, outcomes);
+        prepareMeleeApproaches(outcomes);
         advanceMovement(outcomes);
+        advanceNpcMovement();
+        advanceCombat(outcomes);
         advanceInteractions(outcomes);
         return outcomes;
     }
@@ -125,6 +137,9 @@ namespace eld::game
                         return OutcomeCode::Duplicate;
                     }
                     state.lastCommandSequence = sequence;
+                    if (state.phase != LifePhase::Alive) {
+                        return OutcomeCode::ActorDead;
+                    }
                     using Intent = std::decay_t<decltype(intent)>;
                     if constexpr (std::is_same_v<Intent, WalkCommand>) {
                         finishInteraction(id, state, OutcomeCode::Replaced, outcomes);
@@ -135,6 +150,12 @@ namespace eld::game
                         return drop(id, state, intent, outcomes);
                     } else if constexpr (std::is_same_v<Intent, TakeCommand>) {
                         return startTake(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, EquipCommand>) {
+                        return equip(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, UnequipCommand>) {
+                        return unequip(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, AttackNpcCommand>) {
+                        return startAttack(id, state, intent, outcomes);
                     } else {
                         return cancel(id, state, intent, outcomes);
                     }
@@ -210,7 +231,15 @@ namespace eld::game
     void GameWorld::advanceMovement(Outcomes& outcomes)
     {
         for (auto& [id, player] : players_) {
+            if (player.phase != LifePhase::Alive) {
+                continue;
+            }
             auto* approach = player.interaction ? std::get_if<Approach>(&player.interaction->action) : nullptr;
+            if (player.interaction) {
+                if (auto* melee = std::get_if<MeleeAction>(&player.interaction->action)) {
+                    approach = &melee->approach;
+                }
+            }
             if (player.interaction && !approach) {
                 continue;
             }
@@ -251,7 +280,7 @@ namespace eld::game
             if (player.interaction) {
                 if (std::holds_alternative<ObjectRef>(player.interaction->target)) {
                     advanceChop(id, player, outcomes);
-                } else {
+                } else if (std::holds_alternative<GroundItemId>(player.interaction->target)) {
                     advanceTake(id, player, outcomes);
                 }
             }
@@ -265,14 +294,15 @@ namespace eld::game
     }
 
     std::optional<world::PathResult> GameWorld::findApproachPath(
-        const world::TilePosition& source, const world::TilePosition& destination) const
+        const world::TilePosition& source, const world::TilePosition& destination,
+        std::optional<world::PathBounds> bounds) const
     {
         const auto distance = std::max(std::abs(source.x - destination.x),
                                        std::abs(source.y - destination.y));
         if (distance > content_.maxApproachSteps) {
             return std::nullopt;
         }
-        auto path = pathfinder_.findPath(world_, source, destination);
+        auto path = pathfinder_.findPath(world_, source, destination, bounds);
         if (path.status == world::PathStatus::Success && path.steps <= content_.maxApproachSteps) {
             return path;
         }

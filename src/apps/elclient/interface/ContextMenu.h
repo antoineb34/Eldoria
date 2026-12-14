@@ -55,5 +55,7 @@ private:
 };
 
 bool isCurrent(const DropIntent& drop, const std::optional<ConfirmedPlayerView>& view);
+bool isCurrentEquipment(const EquipIntent& equip, const std::optional<ConfirmedPlayerView>& view);
+bool isCurrentEquipment(const UnequipIntent& unequip, const std::optional<ConfirmedPlayerView>& view);
 
 } // namespace eld::client

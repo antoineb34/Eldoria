@@ -88,6 +88,21 @@ namespace eld::client
         return Correction::None;
     }
 
+    bool OnlineMovement::rejectPending(std::uint32_t sequence) noexcept
+    {
+        if (!pending_ || pending_->sequence != sequence) {
+            return false;
+        }
+        clearRoute();
+        return true;
+    }
+
+    void OnlineMovement::clearRoute() noexcept
+    {
+        pending_.reset();
+        active_.reset();
+    }
+
     std::optional<eld::world::TilePosition> OnlineMovement::walkDestination() const noexcept
     {
         const auto& route = pending_ ? pending_ : active_;

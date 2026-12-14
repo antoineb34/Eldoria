@@ -30,6 +30,7 @@ namespace eld::client
 
         void connect(const std::string& host, std::uint16_t port);
         void stop();
+        std::uint32_t compatibilityId() const noexcept { return compatibilityId_; }
         // The main thread submits all commands. The return value correlates a queued request.
         std::optional<std::uint32_t> sendGameplay(eld::protocol::GameplayRequest request);
         std::deque<ServerMessage> takeMessages();

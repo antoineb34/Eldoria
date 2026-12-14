@@ -1,4 +1,5 @@
 #include "Client.h"
+#include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
 
 #include <charconv>
@@ -14,6 +15,7 @@ int main(int argc, char** argv)
     std::uint16_t port = 43594;
     bool allowOffline = true;
     bool offline = false;
+    bool melee = false;
     std::string title = "Eldoria";
     std::filesystem::path cache = "cache";
     std::filesystem::path editorWorkspace;
@@ -32,6 +34,8 @@ int main(int argc, char** argv)
                 return 1;
             }
             allowOffline = false;
+        } else if (arg == "--melee") {
+            melee = true;
         } else if (arg == "--title" && index + 1 < argc) {
             title = argv[++index];
         } else if (arg == "--cache" && index + 1 < argc) {
@@ -53,7 +57,7 @@ int main(int argc, char** argv)
             }
             spawn = location;
         } else {
-            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR]\n"
+            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR] [--melee]\n"
                          "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n";
             return 1;
         }
@@ -64,7 +68,8 @@ int main(int argc, char** argv)
         std::cerr << "ElClient: the editor workspace and custom spawn require explicit --offline mode\n";
         return 1;
     }
-    eld::client::ClientSession server(eld::app::oakwatch::CompatibilityId);
+    eld::client::ClientSession server(
+        melee ? eld::app::oakwatch::melee::CompatibilityId : eld::app::oakwatch::CompatibilityId);
     if (!offline) {
         try {
             server.connect("127.0.0.1", port);

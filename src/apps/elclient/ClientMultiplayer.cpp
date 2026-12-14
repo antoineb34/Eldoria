@@ -1,11 +1,13 @@
 #include "Client.h"
 
+#include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <utility>
 
 #include "network/ClientSession.h"
@@ -32,10 +34,11 @@ namespace eld::client
             if (const auto* join = std::get_if<eld::protocol::WorldJoined>(&message)) {
                 joined_ = *join;
             } else if (auto* tick = std::get_if<eld::protocol::GameplayTick>(&message)) {
+                const bool resetPrediction = receiveCombat(*tick);
                 confirmedGameplay_ = std::move(*tick);
                 gameplayReceived_ = std::chrono::steady_clock::now();
-                applySnapshot(confirmedGameplay_->world, confirmedGameplay_->owner.action.sequence);
-                applyGameplayUpdate(toGameplayUpdate(*confirmedGameplay_, eld::app::oakwatch::nativeItem));
+                applySnapshot(confirmedGameplay_->world, confirmedGameplay_->owner.action.sequence, resetPrediction);
+                applyGameplayUpdate(toGameplayUpdate(*confirmedGameplay_, meleeEnabled()));
                 gameplaySceneDirty_ = true;
             } else {
                 endOnlineSession(std::get<Disconnected>(message).reason);
@@ -47,6 +50,88 @@ namespace eld::client
             const auto intent = std::exchange(pendingIntent_, std::nullopt);
             submitOnlineWalk(*intent);
         }
+    }
+
+    bool Client::meleeEnabled() const
+    {
+        return online_ && joined_ && hasMeleeContent(server_.compatibilityId());
+    }
+
+    const protocol::CombatPlayerState* Client::combatPlayer(std::uint32_t playerId) const
+    {
+        if (!meleeEnabled() || !confirmedGameplay_ || !confirmedGameplay_->combat) {
+            return nullptr;
+        }
+        const auto& players = confirmedGameplay_->combat->players;
+        const auto player = std::ranges::find(players, playerId, &protocol::CombatPlayerState::playerId);
+        return player == players.end() ? nullptr : &*player;
+    }
+
+    bool Client::canWalkOnline() const
+    {
+        const auto* self = joined_ ? combatPlayer(joined_->selfId) : nullptr;
+        return !self || self->phase == protocol::LifePhase::Alive;
+    }
+
+    bool Client::currentNpc(NpcRef ref) const
+    {
+        if (!meleeEnabled() || !confirmedGameplay_ || !confirmedGameplay_->combat) {
+            return false;
+        }
+        return std::ranges::any_of(confirmedGameplay_->combat->npcs, [ref](const auto& npc) {
+            return npc.ref.id == ref.id && npc.ref.generation == ref.generation &&
+                npc.phase == protocol::LifePhase::Alive;
+        });
+    }
+
+    bool Client::receiveCombat(const protocol::GameplayTick& tick)
+    {
+        if (!meleeEnabled() || !tick.combat) {
+            return false;
+        }
+        const auto previous = combatPlayer(joined_->selfId);
+        const auto& players = tick.combat->players;
+        const auto current = std::ranges::find(players, joined_->selfId, &protocol::CombatPlayerState::playerId);
+        bool resetPrediction = previous && current != players.end() &&
+            (previous->generation != current->generation || previous->phase != current->phase);
+
+        for (const auto& event : tick.events) {
+            if (const auto* receipt = std::get_if<protocol::CommandReceipt>(&event);
+                receipt && receipt->outcome == protocol::OutcomeCode::ActorDead) {
+                resetPrediction |= onlineMovement_.rejectPending(receipt->sequence);
+            }
+        }
+        if (resetPrediction) {
+            onlineMovement_.clearRoute();
+            pendingIntent_.reset();
+            interface_.closeMenu();
+        }
+
+        std::erase_if(combatPoses_, [&players](const auto& entry) {
+            const auto player = std::ranges::find(players, entry.first, &protocol::CombatPlayerState::playerId);
+            return player == players.end() || player->generation != entry.second.generation;
+        });
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& event : tick.combatEvents) {
+            if (const auto* swing = std::get_if<protocol::MeleeSwing>(&event)) {
+                const auto& attacker = swing->attacker;
+                if (attacker.kind == protocol::CombatActorKind::Npc) {
+                    npcSwings_.push_back({attacker.id, attacker.generation, swing->serial});
+                } else if (swing->weaponItemId == app::oakwatch::melee::BronzeSword) {
+                    combatPoses_.insert_or_assign(attacker.id,
+                        CombatPose{attacker.generation, app::oakwatch::melee::SwordStab, now});
+                }
+            } else if (const auto* life = std::get_if<protocol::LifeChanged>(&event);
+                       life && life->actor.kind == protocol::CombatActorKind::Player) {
+                if (life->phase == protocol::LifePhase::Dying) {
+                    combatPoses_.insert_or_assign(life->actor.id,
+                        CombatPose{life->actor.generation, app::oakwatch::melee::PlayerDeath, now});
+                } else {
+                    combatPoses_.erase(life->actor.id);
+                }
+            }
+        }
+        return resetPrediction;
     }
 
     void Client::presentGameplayScene()
@@ -71,6 +156,20 @@ namespace eld::client
             }
         }
         worldScene_.presentConfirmed(trees, piles, assets_.items, world_, sceneOrigin_, scene_);
+        if (meleeEnabled() && confirmedGameplay_ && confirmedGameplay_->combat) {
+            std::vector<ConfirmedNpc> npcs;
+            for (const auto& npc : confirmedGameplay_->combat->npcs) {
+                if (const auto id = nativeNpc(npc.definitionId);
+                    id && npc.phase != protocol::LifePhase::WaitingRespawn) {
+                    npcs.push_back({npc.ref.id, npc.ref.generation, *id, tilePosition(npc.tile),
+                                    static_cast<FacingDirection>(npc.facing),
+                                    npc.phase == protocol::LifePhase::Dying});
+                }
+            }
+            worldScene_.presentNpcs(npcs, npcSwings_, assets_.npcs, assets_.sequences,
+                                   world_, sceneOrigin_, scene_, joined_->tickMilliseconds);
+            npcSwings_.clear();
+        }
         auto minimapScenery = worldScene_.minimapScenery();
         if (minimapScenery != minimapScenery_) {
             minimapScenery_ = std::move(minimapScenery);
@@ -89,7 +188,13 @@ namespace eld::client
             return std::nullopt;
         }
         if (const auto* pile = std::get_if<PickedGroundPile>(&*target)) {
-            return PileTarget{pile->id, eld::app::oakwatch::nativeItem(pile->itemId)};
+            return PileTarget{pile->id, nativeGameplayItem(pile->itemId, meleeEnabled())};
+        }
+        if (const auto* npc = std::get_if<PickedNpc>(&*target)) {
+            const NpcRef ref{npc->id, npc->generation};
+            if (currentNpc(ref)) {
+                return NpcTarget{ref, npc->cacheDefinition};
+            }
         }
         if (const auto* tree = std::get_if<WorldObjectRef>(&*target)) {
             const auto object = std::ranges::find_if(confirmedGameplay_->objects, [tree](const auto& object) {
@@ -129,8 +234,68 @@ namespace eld::client
             static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
     }
 
+    std::optional<eld::graphics::ChopFrame> Client::meleeFrame(std::uint32_t playerId, bool walking) const
+    {
+        using namespace app::oakwatch::melee;
+        const auto* actor = combatPlayer(playerId);
+        if (!actor) {
+            return std::nullopt;
+        }
+        const auto position = std::ranges::find(confirmedGameplay_->world.players, playerId,
+                                               &protocol::PlayerState::playerId);
+        if (position == confirmedGameplay_->world.players.end()) {
+            return std::nullopt;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        const auto facing = walking && playerId == joined_->selfId
+            ? player_.facing : static_cast<FacingDirection>(position->facing);
+        const auto sample = [this, facing](std::uint32_t weapon, std::uint16_t sequence,
+                                          std::uint64_t elapsed, bool loop, bool hold)
+            -> std::optional<eld::graphics::ChopFrame> {
+            const auto found = meleeAnimations_.find({weapon, sequence});
+            if (found == meleeAnimations_.end()) {
+                return std::nullopt;
+            }
+            const auto& frames = found->second;
+            const auto end = frames.back().endMilliseconds;
+            if (loop) {
+                elapsed %= end;
+            } else if (elapsed >= end) {
+                if (!hold) {
+                    return std::nullopt;
+                }
+                elapsed = end - 1;
+            }
+            const auto frame = std::ranges::upper_bound(frames, elapsed, {}, &MeleeFrame::endMilliseconds);
+            return eld::graphics::ChopFrame{frame->model, frame->groundOffset, facing};
+        };
+
+        const auto milliseconds = [](auto duration) {
+            return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(duration).count());
+        };
+        const auto pose = combatPoses_.find(playerId);
+        const bool hasPose = pose != combatPoses_.end() && pose->second.generation == actor->generation;
+        if (actor->phase == protocol::LifePhase::Dying) {
+            return sample(actor->weaponItemId, PlayerDeath, hasPose ? milliseconds(now - pose->second.started)
+                                                                 : std::numeric_limits<std::uint64_t>::max(),
+                          false, true);
+        }
+        if (actor->weaponItemId != BronzeSword) {
+            return std::nullopt;
+        }
+        if (!walking && hasPose && pose->second.sequence == SwordStab) {
+            if (const auto frame = sample(BronzeSword, SwordStab, milliseconds(now - pose->second.started),
+                                          false, false)) {
+                return frame;
+            }
+        }
+        return sample(BronzeSword, walking ? PlayerWalkSequence : PlayerIdleSequence,
+                      milliseconds(now.time_since_epoch()), true, false);
+    }
+
     void Client::applySnapshot(const eld::protocol::WorldSnapshot& snapshot,
-                               std::uint32_t interactionSequence)
+                               std::uint32_t interactionSequence, bool resetPrediction)
     {
         const auto self = std::ranges::find(
             snapshot.players, joined_->selfId, &eld::protocol::PlayerState::playerId);
@@ -146,7 +311,7 @@ namespace eld::client
             std::cout << "online | joined as player " << joined_->selfId << std::endl;
         }
 
-        if (!previous || pendingCorrection_ || correction != OnlineMovement::Correction::None) {
+        if (!previous || resetPrediction || pendingCorrection_ || correction != OnlineMovement::Correction::None) {
             pendingCorrection_ = *self;
             correctLocalPlayer();
         } else if (*previous != tile) {
@@ -194,7 +359,7 @@ namespace eld::client
 
     void Client::submitOnlineWalk(WalkIntent intent)
     {
-        if (disconnected_ || !onlineMovement_.position() || pendingCorrection_) {
+        if (disconnected_ || !onlineMovement_.position() || pendingCorrection_ || !canWalkOnline()) {
             return;
         }
         if (onlineMovement_.awaitingReply()) {
@@ -230,7 +395,7 @@ namespace eld::client
 
     bool Client::startOnlineStep()
     {
-        if (pendingCorrection_ || playerController_.moving()
+        if (pendingCorrection_ || !canWalkOnline() || playerController_.moving()
             || onlineMovement_.position() != player_.tile
             || (confirmedGameplay_ && confirmedGameplay_->owner.action.sequence != 0)) {
             return false;
@@ -297,9 +462,13 @@ namespace eld::client
             remote.elapsed = std::min(remote.elapsed + dt, interval);
             const float progress = remote.elapsed / interval;
             const bool walking = remote.from != remote.to && progress < 1.0f;
+            auto& object = scene_.objects[remote.sceneSlot];
+            if (const auto* actor = combatPlayer(id); actor && actor->phase == protocol::LifePhase::WaitingRespawn) {
+                object.visible = false;
+                continue;
+            }
             if (!walking) {
                 if (const auto frame = chopFrame(id)) {
-                    auto& object = scene_.objects[remote.sceneSlot];
                     object.model = frame->model;
                     const Player pose{remote.to, {0.5f, 0.5f}, frame->facing};
                     object.visible = placePlayerObject(pose, frame->groundOffset, object);
@@ -319,7 +488,6 @@ namespace eld::client
                 remote.animationRemainder = 0.0;
             }
 
-            auto& object = scene_.objects[remote.sceneSlot];
             object.model = remoteFallbackModel_;
             float offset = remoteFallbackGroundOffset_;
             const auto& models = walking ? playerWalkAnimationModels_ : playerAnimationModels_;
@@ -339,7 +507,12 @@ namespace eld::client
             const float y = std::lerp(float(remote.from.y), float(remote.to.y), progress) + 0.5f;
             const auto tileX = static_cast<int>(std::floor(x));
             const auto tileY = static_cast<int>(std::floor(y));
-            const Player pose{{tileX, tileY, remote.to.plane}, {x - tileX, y - tileY}, remote.facing};
+            Player pose{{tileX, tileY, remote.to.plane}, {x - tileX, y - tileY}, remote.facing};
+            if (const auto frame = meleeFrame(id, walking)) {
+                object.model = frame->model;
+                offset = frame->groundOffset;
+                pose.facing = frame->facing;
+            }
             object.visible = placePlayerObject(pose, offset, object);
         }
     }
@@ -356,6 +529,10 @@ namespace eld::client
         pendingIntent_.reset();
         pendingCorrection_.reset();
         confirmedGameplay_.reset();
+        combatPoses_.clear();
+        npcSwings_.clear();
+        worldScene_.clearNpcs(scene_);
+        onlineMovement_.clearRoute();
         gameplaySceneDirty_ = true;
         updateRemoteRoster({});
         if (playerObjectIndex_) {

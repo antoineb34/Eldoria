@@ -51,4 +51,24 @@ bool isCurrent(const DropIntent& drop, const std::optional<ConfirmedPlayerView>&
     return item && drop.quantity <= item->quantity;
 }
 
+bool isCurrentEquipment(const EquipIntent& equip, const std::optional<ConfirmedPlayerView>& view) {
+    if (!view || !view->combat || equip.inventoryRevision != view->inventoryRevision ||
+        equip.equipmentRevision != view->combat->equipmentRevision ||
+        equip.slot >= view->inventory.size()) {
+        return false;
+    }
+    const auto& item = view->inventory[equip.slot];
+    return item && item->quantity != 0 && item->canWield;
+}
+
+bool isCurrentEquipment(const UnequipIntent& unequip, const std::optional<ConfirmedPlayerView>& view) {
+    if (!view || !view->combat || unequip.inventoryRevision != view->inventoryRevision ||
+        unequip.equipmentRevision != view->combat->equipmentRevision ||
+        unequip.slot != EquipmentSlot::Weapon) {
+        return false;
+    }
+    const auto& item = view->combat->equipment[static_cast<std::size_t>(unequip.slot)];
+    return item && item->quantity != 0;
+}
+
 } // namespace eld::client

@@ -13,10 +13,27 @@ namespace {
 constexpr std::uint16_t InventoryRoot = 3213;
 constexpr std::uint16_t InventoryGrid = 3214;
 constexpr std::uint16_t SkillsRoot = 3917;
-constexpr std::uint16_t WoodcuttingHover = 4142;
-constexpr std::uint16_t WoodcuttingNextLevelLabel = 4145;
-constexpr int WoodcuttingSkill = 8;
+constexpr std::uint16_t EquipmentRoot = 1644;
+constexpr std::uint16_t EquipmentGrid = 1688;
 constexpr int SlotSize = 32;
+
+// Equipment uses the gameplay slot order with holes in the native 3x5 widget.
+constexpr std::array<std::uint8_t, static_cast<std::size_t>(EquipmentSlot::Count)> EquipmentSlots{
+    0, 1, 2, 3, 4, 5, 7, 9, 10, 12, 13
+};
+enum CacheSkill { Attack = 0, Defence = 1, Strength = 2, Hitpoints = 3, Woodcutting = 8 };
+struct SkillHover {
+    CacheSkill skill;
+    std::uint16_t root;
+    std::uint16_t nextLevelLabel;
+};
+constexpr std::array SkillHovers{
+    SkillHover{Attack, 4040, 4043},
+    SkillHover{Strength, 4046, 4049},
+    SkillHover{Defence, 4052, 4055},
+    SkillHover{Hitpoints, 4076, 4079},
+    SkillHover{Woodcutting, 4142, 4145}
+};
 
 constexpr std::uint32_t DarkStone = 0x262824ff;
 constexpr std::uint32_t RailTint = 0xa8b5a9ff;
@@ -28,6 +45,7 @@ constexpr std::uint32_t White = 0xffffffff;
 constexpr std::uint32_t Yellow = 0xffff00ff;
 constexpr std::uint32_t LocationNameColor = 0x00ffffff;
 constexpr std::uint32_t ItemNameColor = 0xff9040ff;
+constexpr auto WeaponSlotIndex = static_cast<std::size_t>(EquipmentSlot::Weapon);
 
 std::string quantityText(std::uint32_t quantity) {
     if (quantity >= 10'000'000) {
@@ -75,6 +93,12 @@ std::string_view outcomeText(GameplayOutcome outcome) {
     case GameplayOutcome::InvalidQuantity: return "That quantity isn't available.";
     case GameplayOutcome::GroundCapacity: return "You can't drop any more items here.";
     case GameplayOutcome::Cancelled: return "Action cancelled.";
+    case GameplayOutcome::StaleEquipment: return "Your equipment has changed.";
+    case GameplayOutcome::NotEquippable: return "You can't equip that item.";
+    case GameplayOutcome::EquipmentLevelRequired: return "Your level is too low to equip that item.";
+    case GameplayOutcome::WeaponRequired: return "You need a weapon to attack.";
+    case GameplayOutcome::ActorDead: return "You can't do that while defeated.";
+    case GameplayOutcome::InterruptedByCombat: return "Combat interrupted your action.";
     }
     return {};
 }
@@ -91,6 +115,29 @@ ClassicInterface::ClassicInterface(const eld::asset::AssetManager& assets,
     : assets_(assets), native_(assets.fonts, assets.sprites), minimap_(assets.sprites),
       icons_(assets.items, assets.models, textures, textureManager),
       skills_(assets.widgets.resource(SkillsRoot)) {
+    if (assets.widgets.contains(EquipmentRoot)) {
+        equipment_ = &assets.widgets.resource(EquipmentRoot);
+        for (const auto& child : equipment_->root.children) {
+            const auto& widget = child.data;
+            if (widget.id != EquipmentGrid || widget.type != 2 || widget.width == 0) {
+                continue;
+            }
+            for (std::size_t index = 0; index < EquipmentSlots.size(); ++index) {
+                const auto nativeSlot = EquipmentSlots[index];
+                const auto decoration = std::ranges::find(widget.inventorySprites, nativeSlot,
+                                                          &eld::interface::WidgetSpriteSlot::slot);
+                if (decoration == widget.inventorySprites.end()) {
+                    continue;
+                }
+                const int x = layout_.sidebar.x + child.x
+                    + (nativeSlot % widget.width) * (SlotSize + widget.inventoryPaddingX) + decoration->x;
+                const int y = layout_.sidebar.y + child.y
+                    + (nativeSlot / widget.width) * (SlotSize + widget.inventoryPaddingY) + decoration->y;
+                equipmentSlots_[index] = {{x, y, SlotSize, SlotSize}, &*decoration};
+            }
+            break;
+        }
+    }
     const auto& children = assets.widgets.resource(InventoryRoot).root.children;
     const auto grid = std::ranges::find_if(children, [](const auto& node) {
         return node.data.id == InventoryGrid && node.data.type == 2;
@@ -131,6 +178,9 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
     const auto previous = player_;
     lastTick_ = update.tick;
     player_ = update.player;
+    if (tab_ == Tab::Equipment && !equipmentAvailable()) {
+        tab_ = Tab::Inventory;
+    }
     for (const auto outcome : update.outcomes) {
         if (const auto text = outcomeText(outcome); !text.empty()) {
             message(std::string(text));
@@ -143,6 +193,59 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
     if (previous && player_->woodcuttingLevel > previous->woodcuttingLevel) {
         message("Your Woodcutting level is now " + std::to_string(player_->woodcuttingLevel) + ".");
     }
+    for (const auto& feedback : update.combatFeedback) {
+        showCombatFeedback(feedback);
+    }
+    if (!previous || !previous->combat || !player_->combat) {
+        return;
+    }
+
+    const auto& before = *previous->combat;
+    const auto& after = *player_->combat;
+    const auto weapon = [](const auto& combat) -> std::optional<std::uint16_t> {
+        const auto& stack = combat.equipment[WeaponSlotIndex];
+        return stack ? stack->cacheItemId : std::nullopt;
+    };
+    const auto oldWeapon = weapon(before);
+    const auto newWeapon = weapon(after);
+    if (oldWeapon != newWeapon) {
+        if (newWeapon && assets_.items.contains(*newWeapon)) {
+            message("You wield the " + displayItem(*newWeapon).name + ".");
+        } else if (oldWeapon && assets_.items.contains(*oldWeapon)) {
+            message("You remove the " + displayItem(*oldWeapon).name + ".");
+        }
+    }
+    const auto skillChange = [this](std::string name, ConfirmedSkillView oldSkill, ConfirmedSkillView newSkill) {
+        if (newSkill.xpTenths > oldSkill.xpTenths) {
+            message("You gain " + xpText(newSkill.xpTenths - oldSkill.xpTenths) + " " + name + " XP.");
+        }
+        if (newSkill.level > oldSkill.level) {
+            message("Your " + name + " level is now " + std::to_string(newSkill.level) + ".");
+        }
+    };
+    skillChange("Attack", before.attack, after.attack);
+    skillChange("Strength", before.strength, after.strength);
+    skillChange("Defence", before.defence, after.defence);
+    skillChange("Hitpoints", before.hitpoints, after.hitpoints);
+}
+
+void ClassicInterface::showCombatFeedback(const CombatFeedback& feedback) {
+    const auto npc = feedback.npcDefinition ? assets_.npcs.find(*feedback.npcDefinition) : std::nullopt;
+    const std::string target = npc ? "the " + npc->name : "your opponent";
+    const auto damage = std::to_string(feedback.damage);
+    using Kind = CombatFeedback::Kind;
+    switch (feedback.kind) {
+    case Kind::Hit: message("You hit " + target + " for " + damage + "."); break;
+    case Kind::Miss: message("You miss " + target + "."); break;
+    case Kind::Damaged:
+        message(npc ? "The " + npc->name + " hits you for " + damage + "." : "You take " + damage + " damage.");
+        break;
+    case Kind::Avoided: message(npc ? "The " + npc->name + " misses you." : "Your opponent misses you."); break;
+    case Kind::DefeatedNpc: message("You defeat " + target + "."); break;
+    case Kind::PlayerDefeated: closeMenu(); message("Oh dear, you are dead!"); break;
+    case Kind::PlayerRespawned: closeMenu(); message("You have respawned."); break;
+    }
+
 }
 
 void ClassicInterface::reset() {
@@ -150,6 +253,9 @@ void ClassicInterface::reset() {
     invalidateMinimap();
     player_.reset();
     lastTick_.reset();
+    if (tab_ == Tab::Equipment) {
+        tab_ = Tab::Inventory;
+    }
 }
 
 InterfaceAction ClassicInterface::click(const CanvasTransform& transform, InterfacePoint point,
@@ -158,6 +264,12 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
         if (const auto* intent = std::get_if<GameplayIntent>(&*consumed)) {
             if (const auto* drop = std::get_if<DropIntent>(intent); drop && !isCurrent(*drop, player_)) {
                 message("Your inventory has changed.");
+                return {};
+            }
+            const auto* equip = std::get_if<EquipIntent>(intent);
+            const auto* unequip = std::get_if<UnequipIntent>(intent);
+            if ((equip && !isCurrentEquipment(*equip, player_)) || (unequip && !isCurrentEquipment(*unequip, player_))) {
+                message("Your inventory or equipment has changed.");
                 return {};
             }
         }
@@ -171,9 +283,16 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
         tab_ = Tab::Skills;
         return {};
     }
+    if (primary && equipmentAvailable() && transform.drawable(layout_.equipmentTab).contains(point)) {
+        tab_ = Tab::Equipment;
+        return {};
+    }
     if (transform.drawable(layout_.sidebar).contains(point)) {
-        if (!primary && tab_ == Tab::Inventory) {
-            openInventoryMenu(transform, point);
+        if (tab_ == Tab::Inventory) {
+            return clickInventory(transform, point, primary);
+        }
+        if (tab_ == Tab::Equipment) {
+            return clickEquipment(transform, point, primary);
         }
         return {};
     }
@@ -207,9 +326,10 @@ const eld::item::ItemData& ClassicInterface::displayItem(std::uint16_t id) const
     return item.noteTemplateId && item.noteItemId ? assets_.items.data(*item.noteItemId) : item;
 }
 
-void ClassicInterface::openInventoryMenu(const CanvasTransform& transform, InterfacePoint point) {
+InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transform,
+                                                   InterfacePoint point, bool primary) {
     if (!player_) {
-        return;
+        return {};
     }
     for (std::size_t index = 0; index < slots_.size(); ++index) {
         if (!transform.drawable(slots_[index]).contains(point)) {
@@ -217,22 +337,64 @@ void ClassicInterface::openInventoryMenu(const CanvasTransform& transform, Inter
         }
         const auto& stack = player_->inventory[index];
         if (!stack || stack->quantity == 0) {
-            return;
+            break;
+        }
+        const auto slot = static_cast<std::uint8_t>(index);
+        std::optional<EquipIntent> equip;
+        if (player_->combat && stack->canWield) {
+            equip = EquipIntent{slot, player_->inventoryRevision, player_->combat->equipmentRevision};
+        }
+        if (primary) {
+            if (equip) {
+                return GameplayIntent{*equip};
+            }
+            break;
         }
         std::vector<MenuEntry> entries;
         const auto id = stack->cacheItemId;
         const bool known = id && assets_.items.contains(*id);
         const std::string name = known ? displayItem(*id).name : "item";
-        entries.push_back({"Drop", GameplayIntent{DropIntent{
-            static_cast<std::uint8_t>(index), player_->inventoryRevision, stack->quantity}},
-            name, ItemNameColor});
+        if (equip) {
+            entries.push_back({"Wield", GameplayIntent{*equip}, name, ItemNameColor});
+        }
+        entries.push_back({"Drop", GameplayIntent{DropIntent{slot, player_->inventoryRevision, stack->quantity}},
+                           name, ItemNameColor});
         entries.push_back({"Examine", ExamineSelection{
             examine(name, known ? displayItem(*id).description : std::string_view{})},
             name, ItemNameColor});
         appendCancel(entries);
         openMenu(transform.drawableToCanvas(point), layout_.sidebar, std::move(entries));
-        return;
+        break;
     }
+    return {};
+}
+
+InterfaceAction ClassicInterface::clickEquipment(const CanvasTransform& transform,
+                                                   InterfacePoint point, bool primary) {
+    if (!equipmentAvailable() ||
+        !transform.drawable(equipmentSlots_[WeaponSlotIndex].bounds).contains(point)) {
+        return {};
+    }
+    const auto& stack = player_->combat->equipment[WeaponSlotIndex];
+    if (!stack || stack->quantity == 0) {
+        return {};
+    }
+    const UnequipIntent remove{EquipmentSlot::Weapon, player_->inventoryRevision,
+                               player_->combat->equipmentRevision};
+    if (primary) {
+        return GameplayIntent{remove};
+    }
+    const auto id = stack->cacheItemId;
+    const bool known = id && assets_.items.contains(*id);
+    const std::string name = known ? displayItem(*id).name : "item";
+    std::vector<MenuEntry> entries{
+        {"Remove", GameplayIntent{remove}, name, ItemNameColor},
+        {"Examine", ExamineSelection{examine(name, known ? displayItem(*id).description : std::string_view{})},
+         name, ItemNameColor}
+    };
+    appendCancel(entries);
+    openMenu(transform.drawableToCanvas(point), layout_.sidebar, std::move(entries));
+    return {};
 }
 
 std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& selection, bool running) const {
@@ -252,13 +414,21 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
                 description = MenuEntry{"Examine", ExamineSelection{
                     examine(name, location ? location->description : std::string_view{})},
                     name, LocationNameColor};
-            } else {
+            } else if constexpr (std::is_same_v<Target, PileTarget>) {
                 const bool known = target.cacheItemId && assets_.items.contains(*target.cacheItemId);
                 const std::string name = known ? displayItem(*target.cacheItemId).name : "item";
                 entries.push_back({"Take", GameplayIntent{TakeIntent{target.id}}, name, ItemNameColor});
                 description = MenuEntry{"Examine", ExamineSelection{
                     examine(name, known ? displayItem(*target.cacheItemId).description : std::string_view{})},
                     name, ItemNameColor};
+            } else {
+                const auto npc = assets_.npcs.find(target.cacheDefinitionId);
+                const std::string name = npc ? npc->name : "NPC";
+                const auto targetName = npc && npc->combatLevel
+                    ? name + " (level-" + std::to_string(*npc->combatLevel) + ")" : name;
+                entries.push_back({"Attack", GameplayIntent{AttackIntent{target.npc}}, targetName, Yellow});
+                description = MenuEntry{"Examine", ExamineSelection{
+                    examine(name, npc ? npc->description : std::string_view{})}, name, Yellow};
             }
         }, *selection.target);
     }
@@ -288,51 +458,102 @@ void ClassicInterface::openMenu(InterfacePoint anchor, InterfaceRect clip, std::
     menu_.open(anchor, clip, width, std::move(entries));
 }
 
-void ClassicInterface::drawInventory(CanvasRenderer& canvas) {
-    for (std::size_t index = 0; index < slots_.size(); ++index) {
-        const auto& slot = slots_[index];
-        if (!player_) {
-            continue;
-        }
-        const auto& stack = player_->inventory[index];
-        if (!stack || stack->quantity == 0) {
-            continue;
-        }
+bool ClassicInterface::equipmentAvailable() const {
+    return equipment_ && player_ && player_->combat.has_value();
+}
 
-        GLuint texture = 0;
-        const bool known = stack->cacheItemId && assets_.items.contains(*stack->cacheItemId);
-        if (known) {
-            const auto visual = icons_.visualItem(*stack->cacheItemId, stack->quantity);
-            auto found = itemTextures_.find(visual);
-            if (found == itemTextures_.end()) {
-                GLuint uploaded = 0;
-                try {
-                    uploaded = canvas.upload(icons_.render(visual));
-                } catch (const std::exception& error) {
-                    std::cerr << "Inventory icon " << visual << ": " << error.what() << '\n';
-                }
-                found = itemTextures_.emplace(visual, uploaded).first;
+void ClassicInterface::drawItem(CanvasRenderer& canvas, const InterfaceRect& slot,
+                                const InventoryStack& stack) {
+    GLuint texture = 0;
+    const bool known = stack.cacheItemId && assets_.items.contains(*stack.cacheItemId);
+    if (known) {
+        const auto visual = icons_.visualItem(*stack.cacheItemId, stack.quantity);
+        auto found = itemTextures_.find(visual);
+        if (found == itemTextures_.end()) {
+            GLuint uploaded = 0;
+            try {
+                uploaded = canvas.upload(icons_.render(visual));
+            } catch (const std::exception& error) {
+                std::cerr << "Inventory icon " << visual << ": " << error.what() << '\n';
             }
-            texture = found->second;
+            found = itemTextures_.emplace(visual, uploaded).first;
         }
-        if (texture != 0) {
-            canvas.draw(slot, texture);
-        } else {
-            native_.text(canvas, NativeFace::Bold, slot.x + 13, slot.y + 10, "?", TextColor);
-        }
-        const auto* item = known ? &assets_.items.data(*stack->cacheItemId) : nullptr;
-        if (stack->quantity != 1 || (item && (item->stackable || item->noteTemplateId))) {
-            const int top = slot.y + 9 - native_.lineHeight(NativeFace::Small);
-            native_.text(canvas, NativeFace::Small, slot.x, top, quantityText(stack->quantity),
-                         Yellow, true);
+        texture = found->second;
+    }
+    if (texture != 0) {
+        canvas.draw(slot, texture);
+    } else {
+        native_.text(canvas, NativeFace::Bold, slot.x + 13, slot.y + 10, "?", TextColor);
+    }
+    const auto* item = known ? &assets_.items.data(*stack.cacheItemId) : nullptr;
+    if (stack.quantity != 1 || (item && (item->stackable || item->noteTemplateId))) {
+        const int top = slot.y + 9 - native_.lineHeight(NativeFace::Small);
+        native_.text(canvas, NativeFace::Small, slot.x, top, quantityText(stack.quantity),
+                     Yellow, true);
+    }
+}
+
+void ClassicInterface::drawInventory(CanvasRenderer& canvas) {
+    if (!player_) {
+        return;
+    }
+    for (std::size_t index = 0; index < slots_.size(); ++index) {
+        const auto& stack = player_->inventory[index];
+        if (stack && stack->quantity != 0) {
+            drawItem(canvas, slots_[index], *stack);
         }
     }
 }
 
+void ClassicInterface::drawEquipment(CanvasRenderer& canvas) {
+    if (!equipmentAvailable()) {
+        return;
+    }
+    const auto& equipment = player_->combat->equipment;
+    for (const auto& child : equipment_->root.children) {
+        const auto& widget = child.data;
+        const int x = layout_.sidebar.x + child.x;
+        const int y = layout_.sidebar.y + child.y;
+        if (widget.type == 5) {
+            native_.widgetSprite(canvas, widget.sprite, x, y);
+        }
+    }
+    for (std::size_t index = 0; index < equipmentSlots_.size(); ++index) {
+        const auto& slot = equipmentSlots_[index];
+        if (!slot.decoration) {
+            continue;
+        }
+        if (const auto& stack = equipment[index]; stack && stack->quantity != 0) {
+            drawItem(canvas, slot.bounds, *stack);
+        } else {
+            native_.widgetSprite(canvas, slot.decoration->sprite, slot.bounds.x, slot.bounds.y);
+        }
+    }
+}
+
+std::optional<ConfirmedSkillView> ClassicInterface::skill(int cacheSkill) const {
+    if (!player_) {
+        return std::nullopt;
+    }
+    if (cacheSkill == Woodcutting) {
+        return ConfirmedSkillView{player_->woodcuttingLevel, player_->woodcuttingXpTenths};
+    }
+    if (!player_->combat) {
+        return std::nullopt;
+    }
+    switch (cacheSkill) {
+        case Attack: return player_->combat->attack;
+        case Strength: return player_->combat->strength;
+        case Defence: return player_->combat->defence;
+        case Hitpoints: return player_->combat->hitpoints;
+    }
+    return std::nullopt;
+}
+
 void ClassicInterface::drawSkillNode(CanvasRenderer& canvas, const eld::interface::WidgetNode& node,
-                                     int parentX, int parentY, bool woodcuttingHovered) {
+                                     int parentX, int parentY, std::optional<std::uint16_t> hovered) {
     const auto& widget = node.data;
-    if (widget.hidden && !(woodcuttingHovered && widget.id == WoodcuttingHover)) {
+    if (widget.hidden && hovered != widget.id) {
         return;
     }
     const int x = parentX + node.x;
@@ -354,35 +575,58 @@ void ClassicInterface::drawSkillNode(CanvasRenderer& canvas, const eld::interfac
         auto text = widget.text;
         if (!widget.scripts.empty() && !widget.scripts.front().instructions.empty()) {
             const auto& script = widget.scripts.front().instructions;
-            const auto opcode = script.front();
-            if (script.size() >= 3 && (opcode == 1 || opcode == 2)) {
-                text = player_ && script[1] == WoodcuttingSkill ? std::to_string(player_->woodcuttingLevel) : "-";
-            } else if (script.size() >= 3 && opcode == 3 && script[1] == WoodcuttingSkill && player_) {
-                text = xpText(player_->woodcuttingXpTenths);
+            if (script.size() >= 3 && script[0] >= 1 && script[0] <= 3) {
+                const auto view = skill(script[1]);
+                if (script[0] == 3) {
+                    text = view ? xpText(view->xpTenths) : "";
+                } else if (view && script[0] == 1 && script[1] == Hitpoints) {
+                    text = std::to_string(player_->combat->currentHealth);
+                } else {
+                    text = view ? std::to_string(view->level) : "-";
+                }
             } else {
                 text.clear();
             }
         }
-        if (!text.empty() && widget.id != WoodcuttingNextLevelLabel) {
+        const auto label = std::ranges::find(SkillHovers, widget.id, &SkillHover::nextLevelLabel);
+        if (label != SkillHovers.end()) {
+            if (label->skill == Hitpoints && player_ && player_->combat) {
+                const auto& combat = *player_->combat;
+                text = "Health: " + std::to_string(combat.currentHealth) + "/" +
+                    std::to_string(combat.maximumHealth);
+            } else {
+                text.clear();
+            }
+        }
+        if (!text.empty()) {
             const auto face = static_cast<NativeFace>(std::min<std::uint8_t>(3, widget.fontId));
             const int drawX = widget.centeredText ? x + (widget.width - native_.textWidth(face, text)) / 2 : x;
             native_.text(canvas, face, drawX, y, text, widgetColor(widget.color), widget.textShadow);
         }
     }
     for (const auto& child : node.children) {
-        drawSkillNode(canvas, child, x, y, woodcuttingHovered);
+        drawSkillNode(canvas, child, x, y, hovered);
     }
 }
 
 void ClassicInterface::drawSkills(CanvasRenderer& canvas, const CanvasTransform& transform,
                                   InterfacePoint pointer) {
     const auto& root = skills_.root;
-    const auto hover = std::ranges::find_if(root.children, [](const auto& node) {
-        return node.data.hoverId == WoodcuttingHover;
-    });
-    const bool hovered = player_ && hover != root.children.end() &&
-        transform.drawable({layout_.sidebar.x + hover->x, layout_.sidebar.y + hover->y,
-                            hover->data.width, hover->data.height}).contains(pointer);
+    std::optional<std::uint16_t> hovered;
+    for (const auto& binding : SkillHovers) {
+        if (!skill(binding.skill)) {
+            continue;
+        }
+        const auto cell = std::ranges::find_if(root.children, [&binding](const auto& node) {
+            return node.data.hoverId == binding.root;
+        });
+        if (cell != root.children.end() &&
+            transform.drawable({layout_.sidebar.x + cell->x, layout_.sidebar.y + cell->y,
+                                cell->data.width, cell->data.height}).contains(pointer)) {
+            hovered = binding.root;
+            break;
+        }
+    }
     drawSkillNode(canvas, root, layout_.sidebar.x, layout_.sidebar.y, hovered);
 }
 
@@ -472,6 +716,8 @@ void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
     native_.sprite(canvas, "backbase2.dat", 0, 496, 466, RailTint);
     if (tab_ == Tab::Skills) {
         native_.sprite(canvas, "redstone2.dat", 0, 570, 168);
+    } else if (tab_ == Tab::Equipment) {
+        native_.sprite(canvas, "redstone2.dat", 0, 669, 168, White, true);
     } else {
         native_.sprite(canvas, "redstone3.dat", 0, 626, 168);
     }
@@ -481,7 +727,7 @@ void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
         {570, 468}, {598, 469}, {633, 470}, {670, 468}, {697, 468}, {722, 468}
     }};
     for (std::uint16_t frame = 0; frame < icons.size(); ++frame) {
-        const bool available = frame == 1 || frame == 3;
+        const bool available = frame == 1 || frame == 3 || (frame == 4 && equipmentAvailable());
         native_.sprite(canvas, "sideicons.dat", frame, static_cast<int>(icons[frame].x),
                        static_cast<int>(icons[frame].y), available ? White : 0xb5b5aaff);
     }
@@ -500,10 +746,10 @@ void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& 
     }
     drawChrome(canvas);
     canvas.clip(layout_.sidebar);
-    if (tab_ == Tab::Inventory) {
-        drawInventory(canvas);
-    } else {
-        drawSkills(canvas, transform, pointer);
+    switch (tab_) {
+    case Tab::Inventory: drawInventory(canvas); break;
+    case Tab::Equipment: drawEquipment(canvas); break;
+    case Tab::Skills: drawSkills(canvas, transform, pointer); break;
     }
     canvas.clearClip();
     drawMessages(canvas);

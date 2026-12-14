@@ -75,3 +75,20 @@ TEST_CASE("Online movement stops prediction once when a route is rejected or int
     CHECK_FALSE(movement.awaitingReply());
     CHECK_FALSE(movement.walkDestination());
 }
+
+TEST_CASE("A correlated walk failure clears prediction without a walk snapshot receipt")
+{
+    OnlineMovement movement;
+    const TilePosition start{8, 8, 0};
+    const TilePosition east{9, 8, 0};
+    movement.apply(WorldSnapshot{1}, start);
+    movement.predict(4, {east});
+
+    CHECK_FALSE(movement.rejectPending(3));
+    CHECK(movement.walkDestination() == east);
+    CHECK(movement.rejectPending(4));
+    CHECK_FALSE(movement.awaitingReply());
+    CHECK_FALSE(movement.walkDestination());
+    CHECK(movement.position() == start);
+    CHECK(movement.request(std::array{east}));
+}

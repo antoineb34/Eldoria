@@ -55,8 +55,50 @@ namespace eld::protocol
         bool operator==(const CancelActionRequest&) const = default;
     };
 
+    enum class EquipmentSlot : std::uint8_t
+    {
+        Head, Cape, Neck, Weapon, Torso, Shield, Legs, Hands, Feet, Ring, Ammunition
+    };
+
+    struct NpcRef
+    {
+        std::uint32_t id = 0;
+        std::uint32_t generation = 0;
+
+        bool operator==(const NpcRef&) const = default;
+    };
+
+    struct EquipRequest
+    {
+        std::uint32_t sequence = 0;
+        std::uint8_t inventorySlot = 0;
+        std::uint64_t inventoryRevision = 0;
+        std::uint64_t equipmentRevision = 0;
+
+        bool operator==(const EquipRequest&) const = default;
+    };
+
+    struct UnequipRequest
+    {
+        std::uint32_t sequence = 0;
+        EquipmentSlot slot = EquipmentSlot::Weapon;
+        std::uint64_t inventoryRevision = 0;
+        std::uint64_t equipmentRevision = 0;
+
+        bool operator==(const UnequipRequest&) const = default;
+    };
+
+    struct AttackNpcRequest
+    {
+        std::uint32_t sequence = 0;
+        NpcRef target;
+
+        bool operator==(const AttackNpcRequest&) const = default;
+    };
+
     using GameplayRequest = std::variant<
-        WalkRequest, ChopRequest, TakeRequest, DropRequest, CancelActionRequest>;
+        WalkRequest, ChopRequest, TakeRequest, DropRequest, CancelActionRequest,
+        EquipRequest, UnequipRequest, AttackNpcRequest>;
 
     enum class OutcomeCode : std::uint8_t
     {
@@ -81,7 +123,13 @@ namespace eld::protocol
         StaleInventory = 18,
         InvalidSlot = 19,
         InvalidQuantity = 20,
-        GroundCapacity = 21
+        GroundCapacity = 21,
+        StaleEquipment = 22,
+        NotEquippable = 23,
+        EquipmentLevelRequired = 24,
+        WeaponRequired = 25,
+        ActorDead = 26,
+        InterruptedByCombat = 27
     };
 
     struct CommandReceipt
@@ -113,6 +161,9 @@ namespace eld::protocol
     std::vector<std::uint8_t> encode(const TakeRequest& packet);
     std::vector<std::uint8_t> encode(const DropRequest& packet);
     std::vector<std::uint8_t> encode(const CancelActionRequest& packet);
+    std::vector<std::uint8_t> encode(const EquipRequest& packet);
+    std::vector<std::uint8_t> encode(const UnequipRequest& packet);
+    std::vector<std::uint8_t> encode(const AttackNpcRequest& packet);
     std::vector<std::uint8_t> encode(const CommandReceipt& packet);
     std::vector<std::uint8_t> encode(const ActionOutcome& packet);
     std::vector<std::uint8_t> encode(const GameplayRequest& request);
@@ -122,6 +173,9 @@ namespace eld::protocol
     TakeRequest decodeTakeRequest(const Packet& packet);
     DropRequest decodeDropRequest(const Packet& packet);
     CancelActionRequest decodeCancelActionRequest(const Packet& packet);
+    EquipRequest decodeEquipRequest(const Packet& packet);
+    UnequipRequest decodeUnequipRequest(const Packet& packet);
+    AttackNpcRequest decodeAttackNpcRequest(const Packet& packet);
     CommandReceipt decodeCommandReceipt(const Packet& packet);
     ActionOutcome decodeActionOutcome(const Packet& packet);
     GameplayRequest decodeGameplayRequest(const Packet& packet);

@@ -3,12 +3,21 @@
 #include <optional>
 #include <vector>
 
-#include "GameplayStatePackets.h"
+#include "CombatPackets.h"
 
 namespace eld::protocol
 {
     inline constexpr std::size_t MaxGameplayTickBytes = 12 * 1024;
     inline constexpr std::size_t MaxGameplayTickFrames = 32;
+
+    struct CombatView
+    {
+        CombatOwner owner;
+        std::vector<CombatPlayerState> players;
+        std::vector<NpcState> npcs;
+
+        bool operator==(const CombatView&) const = default;
+    };
 
     struct GameplayTick
     {
@@ -18,6 +27,8 @@ namespace eld::protocol
         std::vector<WorldObjectState> objects;
         std::vector<GroundItemState> groundItems;
         std::vector<GameplayEvent> events;
+        std::optional<CombatView> combat;
+        std::vector<CombatEvent> combatEvents;
     };
 
     // A complete bundle carries one recipient's view. Queue only after all frames encode.
@@ -30,14 +41,20 @@ namespace eld::protocol
         std::optional<GameplayTick> accept(const Packet& packet);
 
     private:
-        enum class Next { World, Owner, Actors, Objects, Ground, Events };
+        enum class Next
+        {
+            World, Owner, Actors, Objects, Ground, CombatOwner, CombatPlayers, Npcs,
+            Events, CombatEvents, Complete
+        };
 
+        GameplayTick complete(const Packet& packet);
         void requireTick(std::uint32_t tick) const;
         bool acceptPage(std::uint32_t tick, std::uint16_t index, std::uint16_t count);
 
         GameplayTick current_;
         Next next_ = Next::World;
         std::uint32_t lastTick_ = 0;
+        std::uint64_t lastSwingSerial_ = 0;
         std::uint16_t nextPage_ = 0;
         std::uint16_t pageCount_ = 0;
         std::size_t bytes_ = 0;

@@ -1,8 +1,10 @@
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 
@@ -42,6 +44,17 @@ ConfirmedPlayerView inventoryFixture() {
     return view;
 }
 
+ConfirmedCombatView combatFixture() {
+    ConfirmedCombatView combat;
+    combat.equipmentRevision = 0x1'0000'0002;
+    combat.equipment[static_cast<std::size_t>(EquipmentSlot::Weapon)] = InventoryStack{1277, 1};
+    combat.currentHealth = 7;
+    combat.maximumHealth = 10;
+    combat.attack = {.level = 1, .xpTenths = 120};
+    combat.hitpoints = {.level = 10, .xpTenths = 11579};
+    return combat;
+}
+
 std::optional<WorldTarget> reviewTree(const WorldScene&, const eld::render::RenderScene& scene,
                                       const eld::world::TerrainOrigin&, InterfacePoint pixel) {
     // A scripted hotspot at the foreground riverside tree in the arrival view.
@@ -64,8 +77,10 @@ bool logIntent(const GameplayIntent& intent) {
                       << static_cast<int>(request.slot) << '\n';
         } else if constexpr (std::is_same_v<Intent, TakeIntent>) {
             std::cout << "Fixture take pile " << request.pileId << '\n';
-        } else {
+        } else if constexpr (std::is_same_v<Intent, CancelIntent>) {
             std::cout << "Fixture cancel action " << request.initiatingSequence << '\n';
+        } else {
+            std::cout << "Combat actions require a live melee session.\n";
         }
     }, intent);
     return true;
@@ -79,6 +94,13 @@ int main() {
         ClientSession session;
         Client client(session, false, "Eldoria Interface Review Fixture", {reviewTree, logIntent});
         auto view = inventoryFixture();
+        if (const auto* fixture = std::getenv("ELDORIA_INTERFACE_FIXTURE");
+            fixture && std::string_view{fixture} == "melee") {
+            std::cout << "Equipment and combat values come from the melee presentation fixture.\n";
+            view.combat = combatFixture();
+            client.applyGameplayUpdate({1, view, {}});
+            return client.run();
+        }
         client.applyGameplayUpdate({1, view, {}});
         ++view.inventoryRevision;
         view.woodcuttingLevel = 16;

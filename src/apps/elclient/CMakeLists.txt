@@ -16,6 +16,7 @@ add_executable(elclient
     PlayerController.cpp
     WorldScene.cpp
     SceneryEditor.cpp
+    WorldSceneNpc.cpp
 )
 
 target_include_directories(elclient PRIVATE

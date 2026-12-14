@@ -38,6 +38,7 @@ struct ClassicLayout {
     InterfaceRect chatControls{0, 453, 496, 50};
     InterfaceRect skillsTab{569, 168, 31, 37};
     InterfaceRect inventoryTab{625, 168, 45, 35};
+    InterfaceRect equipmentTab{670, 168, 28, 37};
 };
 
 class CanvasTransform {

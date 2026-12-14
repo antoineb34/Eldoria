@@ -2,6 +2,8 @@
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 #include "SceneryEditor.h"
+#include "../OakwatchMelee.h"
+#include "model/InventoryModel.h"
 #include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
 #include <exception>
@@ -442,7 +444,8 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
             if (!server_.sendGameplay(toGameplayRequest(intent))) {
                 return false;
             }
-            if (std::holds_alternative<ChopIntent>(intent) || std::holds_alternative<TakeIntent>(intent)) {
+            if (std::holds_alternative<ChopIntent>(intent) || std::holds_alternative<TakeIntent>(intent) ||
+                std::holds_alternative<AttackIntent>(intent)) {
                 pendingIntent_.reset();
             }
             return true;
@@ -545,7 +548,10 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
         }
         worldScene_.setTreeBindings({{std::string(TreePlacementKey), {RegionId, treePlacement(*oakwatch)},
                                       TreeAnchor, ReadyLocation, StumpLocation}});
-        const std::array piles{GroundItemSceneBinding{Logs, NativeLogs.nativeItem}};
+        std::vector piles{GroundItemSceneBinding{Logs, NativeLogs.nativeItem}};
+        if (meleeEnabled()) {
+            piles.push_back({melee::Bones, melee::NativeBones});
+        }
         worldScene_.setGroundItemBindings(piles);
     }
     worldScene_.buildLoadedRegions(world_, sceneOrigin_, scene_, initialPlayerTile.plane);
@@ -1217,6 +1223,44 @@ void Client::buildPlayerIdleAnimation(
 
 
 
+void Client::prepareMeleePlayerModels(const eld::model::ModelData& body)
+{
+    using namespace eld::app::oakwatch::melee;
+    const auto sword = assets_.items.find(NativeBronzeSword);
+    const auto armed = sword ? eld::graphics::prepareWornMaleModel(body, *sword, assets_.models) : std::nullopt;
+    if (!armed) {
+        throw std::runtime_error("Missing native worn Bronze sword for Oakwatch melee");
+    }
+
+    const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
+                                const eld::model::ModelData& appearance) {
+        const auto sequence = assets_.sequences.find(sequenceId);
+        if (!sequence || sequence->resolvedFrames.empty() ||
+            sequence->resolvedFrames.size() != sequence->data.frames.size()) {
+            throw std::runtime_error("Missing Oakwatch player sequence " + std::to_string(sequenceId));
+        }
+        auto& frames = meleeAnimations_[{weapon, sequenceId}];
+        frames.reserve(sequence->resolvedFrames.size());
+        eld::render::AnimationPlayer timeline;
+        timeline.setSequence(*sequence);
+        const eld::render::ModelAnimator animator;
+        std::uint64_t clock = 0;
+        for (const auto& entry : sequence->resolvedFrames) {
+            const auto frame = entry.primary.resource();
+            const auto animated = animator.apply(appearance, frame.frame, frame.skeleton);
+            clock += timeline.currentFrameDurationMilliseconds();
+            frames.push_back({modelSystem_.create(animated.mesh, playerModels_),
+                              playerGroundOffset(animated.mesh), clock});
+            timeline.stepForward();
+        }
+    };
+    prepare(BronzeSword, PlayerIdleSequence, *armed);
+    prepare(BronzeSword, PlayerWalkSequence, *armed);
+    prepare(BronzeSword, SwordStab, *armed);
+    prepare(BronzeSword, PlayerDeath, *armed);
+    prepare(0, PlayerDeath, body);
+}
+
 void Client::updatePlayerAnimation(
     float dt
 )
@@ -1225,19 +1269,30 @@ void Client::updatePlayerAnimation(
         return;
     }
 
-    if (joined_ && !playerController_.moving() && onlineMovement_.position() == player_.tile) {
-        if (const auto frame = chopFrame(joined_->selfId)) {
+    if (disconnected_) {
+        return;
+    }
+    if (joined_) {
+        if (const auto* self = combatPlayer(joined_->selfId);
+            self && self->phase == protocol::LifePhase::WaitingRespawn) {
+            scene_.objects[*playerObjectIndex_].visible = false;
+            return;
+        }
+        const auto chopping = !playerController_.moving() && onlineMovement_.position() == player_.tile
+            ? chopFrame(joined_->selfId) : std::nullopt;
+        const auto frame = chopping ? chopping : meleeFrame(joined_->selfId, playerController_.moving());
+        if (frame) {
             auto& object = scene_.objects[*playerObjectIndex_];
             Player pose = player_;
             pose.facing = frame->facing;
             object.model = frame->model;
             object.visible = placePlayerObject(pose, frame->groundOffset, object);
-            playerChopPresented_ = true;
+            playerPoseOverride_ = true;
             return;
         }
     }
 
-    if (std::exchange(playerChopPresented_, false)) {
+    if (std::exchange(playerPoseOverride_, false)) {
         auto& object = scene_.objects[*playerObjectIndex_];
         object.model = remoteFallbackModel_;
         playerGroundOffset_ = remoteFallbackGroundOffset_;
@@ -1857,8 +1912,13 @@ void Client::dispatch(InterfaceAction action, InterfacePoint point)
     } else if (auto* examine = std::get_if<ExamineSelection>(&action)) {
         interface_.message(std::move(examine->description));
     } else if (const auto* intent = std::get_if<GameplayIntent>(&action)) {
+        if (const auto* attack = std::get_if<AttackIntent>(intent); attack && online_ && !currentNpc(attack->npc)) {
+            interface_.message("That target is no longer available.");
+            return;
+        }
         if (gameplay_.submit && !disconnected_ && gameplay_.submit(*intent)) {
-            if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent)) {
+            if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent) ||
+                std::holds_alternative<AttackIntent>(*intent)) {
                 showCross(true);
             }
         } else {
@@ -2573,6 +2633,10 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             }
         }
 
+        if (meleeEnabled()) {
+            prepareMeleePlayerModels(*appearance);
+        }
+
         if (!playerAnimationModels_.empty()) {
             playerModel =
                 playerAnimationModels_.front();
@@ -2772,6 +2836,9 @@ int Client::run()
             presentGameplayScene();
         }
         correctLocalPlayer();
+        if (meleeEnabled()) {
+            worldScene_.updateNpcs(dt, world_, sceneOrigin_, scene_);
+        }
         updateRemotePlayers(dt);
 
         for (

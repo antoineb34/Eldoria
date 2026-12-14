@@ -46,17 +46,28 @@ public:
     void drawCross(CanvasRenderer& canvas, int x, int y, std::uint16_t frame);
 
 private:
-    enum class Tab { Inventory, Skills };
+    enum class Tab { Inventory, Skills, Equipment };
 
     std::vector<MenuEntry> worldEntries(const WorldSelection& selection, bool running) const;
     void appendCancel(std::vector<MenuEntry>& entries) const;
     void openMenu(InterfacePoint anchor, InterfaceRect clip, std::vector<MenuEntry> entries);
-    void openInventoryMenu(const CanvasTransform& transform, InterfacePoint point);
+    InterfaceAction clickInventory(const CanvasTransform& transform, InterfacePoint point, bool primary);
+    InterfaceAction clickEquipment(const CanvasTransform& transform, InterfacePoint point, bool primary);
+    void showCombatFeedback(const CombatFeedback& feedback);
+
+    struct EquipmentSlotVisual {
+        InterfaceRect bounds;
+        const eld::interface::WidgetSpriteSlot* decoration = nullptr;
+    };
     const eld::item::ItemData& displayItem(std::uint16_t id) const;
+    bool equipmentAvailable() const;
+    void drawItem(CanvasRenderer& canvas, const InterfaceRect& slot, const InventoryStack& stack);
     void drawInventory(CanvasRenderer& canvas);
+    void drawEquipment(CanvasRenderer& canvas);
+    std::optional<ConfirmedSkillView> skill(int cacheSkill) const;
     void drawSkills(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
     void drawSkillNode(CanvasRenderer& canvas, const eld::interface::WidgetNode& node,
-                       int parentX, int parentY, bool woodcuttingHovered);
+                       int parentX, int parentY, std::optional<std::uint16_t> hovered);
     void drawMessages(CanvasRenderer& canvas);
     void drawChrome(CanvasRenderer& canvas);
 
@@ -67,7 +78,9 @@ private:
     GLuint minimapTexture_ = 0;
     ItemIconRenderer icons_;
     const eld::interface::WidgetResource& skills_;
+    const eld::interface::WidgetResource* equipment_ = nullptr;
     std::array<InterfaceRect, 28> slots_{};
+    std::array<EquipmentSlotVisual, static_cast<std::size_t>(EquipmentSlot::Count)> equipmentSlots_{};
     Tab tab_ = Tab::Inventory;
     ContextMenu menu_;
     std::optional<ConfirmedPlayerView> player_;

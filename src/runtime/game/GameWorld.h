@@ -4,8 +4,10 @@
 
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
+#include "CombatEvent.h"
 #include "GameplayContent.h"
 #include "GroundItem.h"
 #include "Player.h"
@@ -29,6 +31,8 @@ namespace eld::game
         std::uint32_t tick() const noexcept { return tick_; }
         const std::map<PlayerId, Player>& players() const noexcept { return players_; }
         const std::map<WorldObjectId, WorldObject>& objects() const noexcept { return objects_; }
+        const std::map<NpcId, Npc>& npcs() const noexcept { return npcs_; }
+        std::span<const CombatEvent> combatEvents() const noexcept { return combatEvents_; }
         std::vector<GroundItemView> visibleGroundItems(PlayerId viewer) const;
 
     private:
@@ -42,6 +46,9 @@ namespace eld::game
         using Outcomes = std::vector<CommandOutcome>;
 
         void processCommands(std::vector<PlayerCommand>& commands, Outcomes& outcomes);
+        OutcomeCode equip(PlayerId id, Player& player, const EquipCommand& command, Outcomes& outcomes);
+        OutcomeCode unequip(PlayerId id, Player& player, const UnequipCommand& command, Outcomes& outcomes);
+        OutcomeCode startAttack(PlayerId id, Player& player, const AttackNpcCommand& command, Outcomes& outcomes);
         OutcomeCode startWalk(Player& player, WalkCommand& command);
         OutcomeCode startChop(PlayerId id, Player& player, const ChopCommand& command, Outcomes& outcomes);
         OutcomeCode drop(PlayerId id, Player& player, const DropCommand& command, Outcomes& outcomes);
@@ -55,13 +62,38 @@ namespace eld::game
         void advanceChop(PlayerId id, Player& player, Outcomes& outcomes);
         void advanceTake(PlayerId id, Player& player, Outcomes& outcomes);
         void restoreTrees();
+        void preparePlayerRespawn();
+        void advancePlayerLifecycle();
+        void defeatPlayer(PlayerRef ref, Player& player, Outcomes& outcomes);
+        void spawnNpcs();
+        void advanceNpcLifecycle();
+        void advanceNpcMovement();
+        bool advanceNpcPursuit(Npc& npc);
+        void moveNpc(Npc& npc, const world::TilePosition& next);
+        bool npcTileFree(const world::TilePosition& tile, NpcId except) const;
+        void prepareMeleeApproaches(Outcomes& outcomes);
+        void advanceCombat(Outcomes& outcomes);
+        void playerSwing(PlayerId id, Player& player, Outcomes& outcomes);
+        void npcSwing(Npc& npc, Outcomes& outcomes);
+        Player* retaliationTarget(const Npc& npc);
+        Npc* livingNpc(NpcRef ref);
+        bool inMeleeRange(const world::TilePosition& from, const world::TilePosition& target) const;
+        bool withinLeash(const Npc& npc, const world::TilePosition& tile) const;
+        world::PathBounds npcLeash(const Npc& npc) const;
+        std::optional<Approach> planMeleeApproach(const Npc& npc, const world::TilePosition& player,
+                                                bool movingNpc) const;
+        MeleeSwing rollSwing(ActorRef attacker, ActorRef target, ItemId weapon, std::uint32_t attackRoll,
+                             std::uint32_t defenceRoll, std::uint16_t maxHit, const Health& health);
+        void commitSwing(MeleeSwing swing, Health& target);
         void expireGroundItems(Outcomes& outcomes);
         ChopEligibility canChop(const Player& player, ObjectRef target) const;
         OutcomeCode canTake(PlayerId id, const Player& player, const GroundItem* groundItem) const;
         const GroundItem* findGroundItem(GroundItemId id) const;
+        bool placeGroundItem(ItemStack stack, const world::TilePosition& tile, PlayerId owner);
         std::optional<Approach> planTreeApproach(const Player& player, const WorldObject& object) const;
         std::optional<world::PathResult> findApproachPath(
-            const world::TilePosition& source, const world::TilePosition& destination) const;
+            const world::TilePosition& source, const world::TilePosition& destination,
+            std::optional<world::PathBounds> bounds = std::nullopt) const;
         std::optional<world::TilePosition> reachableTreeEdge(
             const world::TilePosition& standing, const WorldObject& object) const;
         bool walkable(const world::TilePosition& tile) const;
@@ -69,6 +101,7 @@ namespace eld::game
 
         eld::world::World world_;
         std::vector<eld::world::TilePosition> spawns_;
+        world::TilePosition playerRespawn_;
         std::size_t playerLimit_;
         GameplayContent content_;
         RandomRoll random_;
@@ -77,9 +110,12 @@ namespace eld::game
         PlayerId nextPlayerId_ = 1;
         std::uint32_t tick_ = 0;
         std::uint64_t nextInteractionOrder_ = 0;
+        std::uint64_t nextSwingSerial_ = 1;
         std::uint32_t nextGroundItemId_ = 1;
         std::map<PlayerId, Player> players_;
         std::map<WorldObjectId, WorldObject> objects_;
+        std::map<NpcId, Npc> npcs_;
+        std::vector<CombatEvent> combatEvents_;
         std::map<GroundItemId, GroundItem> groundItems_;
     };
 }
