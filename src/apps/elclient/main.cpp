@@ -1,4 +1,5 @@
 #include "Client.h"
+#include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
 
 #include <charconv>
@@ -13,6 +14,7 @@ int main(int argc, char** argv)
     std::uint16_t port = 43594;
     bool allowOffline = true;
     bool offline = false;
+    bool melee = false;
     std::string title = "Eldoria";
     for (int index = 1; index < argc; ++index) {
         const std::string_view arg(argv[index]);
@@ -27,15 +29,18 @@ int main(int argc, char** argv)
                 return 1;
             }
             allowOffline = false;
+        } else if (arg == "--melee") {
+            melee = true;
         } else if (arg == "--title" && index + 1 < argc) {
             title = argv[++index];
         } else {
-            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE]\n";
+            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--melee]\n";
             return 1;
         }
     }
 
-    eld::client::ClientSession server(eld::app::oakwatch::CompatibilityId);
+    eld::client::ClientSession server(
+        melee ? eld::app::oakwatch::melee::CompatibilityId : eld::app::oakwatch::CompatibilityId);
     if (!offline) {
         try {
             server.connect("127.0.0.1", port);

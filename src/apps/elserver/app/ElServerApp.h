@@ -7,6 +7,6 @@ namespace eld::elserver
     class ElServerApp
     {
     public:
-        int run(std::uint16_t port, bool demo);
+        int run(std::uint16_t port, bool demo, bool melee);
     };
 }

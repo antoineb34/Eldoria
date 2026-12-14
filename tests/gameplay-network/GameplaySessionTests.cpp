@@ -4,9 +4,11 @@
 #include <deque>
 #include <iterator>
 #include <string>
+#include <tuple>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../runtime/CombatFixture.h"
 #include "../runtime/GameplayFixture.h"
 #include "app/GameplayGateway.h"
 #include "HelloPackets.h"
@@ -492,4 +494,146 @@ TEST_CASE("Ordered Take requests over TCP cannot duplicate a published Bones pil
         ActionOutcome{2, 1, OutcomeCode::Completed}}) != secondView.events.end());
     CHECK(game::test::quantity(world.players().at(firstId).inventory, Bones) == 0);
     CHECK(game::test::quantity(world.players().at(secondId).inventory, Bones) == 2);
+}
+
+TEST_CASE("Two v4 sessions share one Goblin defeat, one Bones award, and a new life on reconnect")
+{
+    namespace game = eld::game;
+    using eld::elserver::advanceGameplayTick;
+    using eld::elserver::makeGameplayView;
+    auto content = game::test::goblinContent();
+    content.npcDefinitions[0].maxHealth = 2;
+    content.npcDefinitions[0].loot = game::ItemStack{game::test::Bones, 1};
+    content.npcDefinitions[0].retaliationDelayTicks = 20;
+    content.npcDefinitions[0].attackRoll = 0;
+    content.npcDefinitions[0].maxHit = 0;
+    content.npcDefinitions[0].deathTicks = 1;
+    content.npcDefinitions[0].respawnTicks = 5;
+    content.equipment[0].stabAttack = 200;
+    content.groundItems.privateTicks = 2;
+    auto spatial = game::test::spatialWorld(content);
+    const std::array<std::uint32_t, 6> rolls{1, 0, 1, 1, 0, 1};
+    std::size_t nextRoll = 0;
+    game::GameWorld world(std::move(spatial), {{9, 10, 0}, {10, 9, 0}, {8, 10, 0}}, 3,
+        std::move(content), [&](std::uint32_t) { return rolls.at(nextRoll++); });
+
+    Host host;
+    Peer first(host);
+    const auto firstId = world.join().value();
+    const auto firstSession = first.join(firstId);
+    Peer second(host);
+    const auto secondId = world.join().value();
+    const auto secondSession = second.join(secondId);
+    std::vector<eld::elserver::ReceivedCommand> commands;
+
+    const auto publish = [&] {
+        const auto events = advanceGameplayTick(world, commands);
+        commands.clear();
+        REQUIRE(firstSession->sendGameplayTick(makeGameplayView(world, firstId, events)));
+        REQUIRE(secondSession->sendGameplayTick(makeGameplayView(world, secondId, events)));
+        return std::pair{first.nextTick(), second.nextTick()};
+    };
+    const auto advance = [&](std::size_t count) {
+        if (count != 0) {
+            collectCommands(host, commands, count);
+        }
+        return publish();
+    };
+
+    auto [firstView, secondView] = advance(0);
+    REQUIRE(firstView.combat);
+    REQUIRE(secondView.combat);
+    const auto target = firstView.combat->npcs.at(0).ref;
+    const auto weapon = static_cast<std::size_t>(EquipmentSlot::Weapon);
+    first.send(EquipRequest{1, 0, firstView.owner.inventoryRevision, firstView.combat->owner.equipmentRevision});
+    second.send(EquipRequest{1, 0, secondView.owner.inventoryRevision, secondView.combat->owner.equipmentRevision});
+    std::tie(firstView, secondView) = advance(2);
+    CHECK(firstView.combat->owner.equipment[weapon] == ItemStackState{5, 1});
+    CHECK(secondView.combat->owner.equipment[weapon] == ItemStackState{5, 1});
+
+    first.send(UnequipRequest{2, EquipmentSlot::Weapon, firstView.owner.inventoryRevision, 0});
+    std::tie(firstView, secondView) = advance(1);
+    CHECK(std::ranges::find(firstView.events, GameplayEvent{
+        CommandReceipt{world.tick(), 2, OutcomeCode::StaleEquipment}}) != firstView.events.end());
+    CHECK(secondView.events.empty());
+    CHECK(firstView.combat->owner.equipment[weapon] == ItemStackState{5, 1});
+
+    second.send(AttackNpcRequest{2, target});
+    collectCommands(host, commands, 1);
+    first.send(AttackNpcRequest{3, target});
+    std::tie(firstView, secondView) = advance(2);
+
+    std::size_t defeats = 0;
+    const auto tally = [&] {
+        CHECK(firstView.combatEvents == secondView.combatEvents);
+        for (const auto& event : firstView.combatEvents) {
+            if (const auto* life = std::get_if<LifeChanged>(&event);
+                life && life->actor.kind == CombatActorKind::Npc && life->phase == LifePhase::Dying) {
+                CHECK(life->actor.generation == target.generation);
+                ++defeats;
+            }
+        }
+    };
+    tally();
+    for (int ticks = 0; ticks < 12 && secondView.groundItems.empty(); ++ticks) {
+        std::tie(firstView, secondView) = advance(0);
+        tally();
+    }
+    REQUIRE(defeats == 1);
+    CHECK(firstView.combat->owner.attack.experience == 40);
+    CHECK(secondView.combat->owner.attack.experience == 40);
+    REQUIRE(secondView.groundItems.size() == 1);
+    CHECK(firstView.groundItems.empty());
+    CHECK(secondView.groundItems.front().stack == ItemStackState{6, 1});
+    const auto pile = secondView.groundItems.front().groundItemId;
+
+    first.send(TakeRequest{4, pile});
+    std::tie(firstView, secondView) = advance(1);
+    CHECK(std::ranges::find(firstView.events, GameplayEvent{
+        CommandReceipt{world.tick(), 4, OutcomeCode::TargetUnavailable}}) != firstView.events.end());
+    std::tie(firstView, secondView) = advance(0);
+    REQUIRE(firstView.groundItems.size() == 1);
+
+    first.send(TakeRequest{5, pile});
+    collectCommands(host, commands, 1);
+    second.send(TakeRequest{3, pile});
+    std::tie(firstView, secondView) = advance(2);
+    CHECK(firstView.groundItems.empty());
+    CHECK(secondView.groundItems.empty());
+    const auto firstBones = game::test::quantity(world.players().at(firstId).inventory, game::test::Bones);
+    const auto secondBones = game::test::quantity(world.players().at(secondId).inventory, game::test::Bones);
+    CHECK(firstBones == 1);
+    CHECK(secondBones == 0);
+
+    for (int ticks = 0; ticks < 12; ++ticks) {
+        if (!firstView.combat->npcs.empty() && firstView.combat->npcs[0].ref.generation != target.generation) {
+            break;
+        }
+        std::tie(firstView, secondView) = advance(0);
+    }
+    REQUIRE(firstView.combat->npcs.size() == 1);
+    const auto respawned = firstView.combat->npcs[0].ref;
+    CHECK(respawned.id == target.id);
+    REQUIRE(respawned.generation > target.generation);
+    first.send(AttackNpcRequest{6, target});
+    std::tie(firstView, secondView) = advance(1);
+    CHECK(std::ranges::find(firstView.events, GameplayEvent{
+        CommandReceipt{world.tick(), 6, OutcomeCode::StaleTarget}}) != firstView.events.end());
+
+    first.socket.close();
+    host.runUntil([&] { return firstSession->closed(); });
+    world.leave(firstId);
+    Peer returning(host);
+    const auto newId = world.join().value();
+    CHECK(newId != firstId);
+    const auto returningSession = returning.join(newId);
+    const auto joinEvents = advanceGameplayTick(world, {});
+    REQUIRE(returningSession->sendGameplayTick(makeGameplayView(world, newId, joinEvents)));
+    const auto rejoined = returning.nextTick();
+    REQUIRE(rejoined.combat);
+    CHECK(rejoined.combat->owner.playerId == newId);
+    CHECK(rejoined.combat->owner.attack.experience == 0);
+    CHECK_FALSE(rejoined.combat->owner.equipment[weapon]);
+    CHECK(rejoined.combat->npcs[0].ref == respawned);
+    CHECK(rejoined.groundItems.empty());
 }

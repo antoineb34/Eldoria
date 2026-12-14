@@ -94,9 +94,11 @@ drains. A disconnect discards pending requests for that player.
 ## Melee gameplay
 
 The equipment, AttackNpc and combat view fields are added in v4. Woodcutting
-commands, inventory and piles keep their existing meanings. The authored
-combat world supplies its own semantic compatibility ID. The woodcutting
-checkout can run without a melee profile and sends an empty combat view.
+commands, inventory and piles keep their existing meanings. The default
+Oakwatch catalog uses the existing content ID. Starts with `--melee` use
+the separately authored melee catalog and require the same option on
+both peers. The server reads combat state and events from the same
+GameWorld that owns woodcutting and ground items.
 
 | Direction | Opcode | Payload |
 | --- | --- | --- |

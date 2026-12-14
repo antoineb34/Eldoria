@@ -1,5 +1,6 @@
 #include "GameplayGateway.h"
 
+#include <array>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -8,11 +9,18 @@ namespace eld::elserver
 {
     namespace
     {
-        bool isMeleeRequest(const protocol::GameplayRequest& request)
+        constexpr std::array EquipmentSlots{
+            game::EquipmentSlot::Head, game::EquipmentSlot::Cape, game::EquipmentSlot::Neck,
+            game::EquipmentSlot::Weapon, game::EquipmentSlot::Torso, game::EquipmentSlot::Shield,
+            game::EquipmentSlot::Legs, game::EquipmentSlot::Hands, game::EquipmentSlot::Feet,
+            game::EquipmentSlot::Ring, game::EquipmentSlot::Ammunition
+        };
+        static_assert(EquipmentSlots.size() == protocol::EquipmentSlotCount);
+
+        game::EquipmentSlot toGame(protocol::EquipmentSlot slot)
         {
-            return std::holds_alternative<protocol::EquipRequest>(request) ||
-                std::holds_alternative<protocol::UnequipRequest>(request) ||
-                std::holds_alternative<protocol::AttackNpcRequest>(request);
+            const auto index = static_cast<std::size_t>(slot);
+            return index < EquipmentSlots.size() ? EquipmentSlots[index] : game::EquipmentSlot::Count;
         }
 
         game::PlayerCommand toGame(game::PlayerId actor, const protocol::GameplayRequest& request)
@@ -44,8 +52,16 @@ namespace eld::elserver
                         intent.sequence, static_cast<game::GroundItemId>(intent.groundItemId)};
                 } else if constexpr (std::is_same_v<Intent, protocol::CancelActionRequest>) {
                     command.intent = game::CancelCommand{intent.sequence, intent.actionSequence};
+                } else if constexpr (std::is_same_v<Intent, protocol::EquipRequest>) {
+                    command.intent = game::EquipCommand{intent.sequence, intent.inventorySlot,
+                        intent.inventoryRevision, intent.equipmentRevision};
+                } else if constexpr (std::is_same_v<Intent, protocol::UnequipRequest>) {
+                    command.intent = game::UnequipCommand{intent.sequence, toGame(intent.slot),
+                        intent.inventoryRevision, intent.equipmentRevision};
                 } else {
-                    throw std::logic_error("Non-woodcutting request reached the woodcutting gateway");
+                    static_assert(std::is_same_v<Intent, protocol::AttackNpcRequest>);
+                    command.intent = game::AttackNpcCommand{intent.sequence,
+                        {static_cast<game::NpcId>(intent.target.id), intent.target.generation}};
                 }
             }, request);
             return command;
@@ -78,6 +94,12 @@ namespace eld::elserver
                 case Game::GroundCapacity: return Wire::GroundCapacity;
                 case Game::Cancelled: return Wire::Cancelled;
                 case Game::Replaced: return Wire::Replaced;
+                case Game::StaleEquipment: return Wire::StaleEquipment;
+                case Game::NotEquippable: return Wire::NotEquippable;
+                case Game::EquipmentLevelRequired: return Wire::EquipmentLevelRequired;
+                case Game::WeaponRequired: return Wire::WeaponRequired;
+                case Game::ActorDead: return Wire::ActorDead;
+                case Game::InterruptedByCombat: return Wire::InterruptedByCombat;
             }
             throw std::logic_error("Unknown Gameplay outcome code");
         }
@@ -113,7 +135,10 @@ namespace eld::elserver
                         interaction.sequence, static_cast<std::uint32_t>(action->axe),
                         action->poseStartTick}};
                 }
-                return {id, protocol::ActorPoseKind::Approach, std::nullopt};
+                const auto* melee = std::get_if<game::MeleeAction>(&interaction.action);
+                const auto pose = melee && melee->inRange ?
+                    protocol::ActorPoseKind::Idle : protocol::ActorPoseKind::Approach;
+                return {id, pose, std::nullopt};
             }
             const auto kind = player.stepsTaken < player.route.size() ?
                 protocol::ActorPoseKind::Walk : protocol::ActorPoseKind::Idle;
@@ -126,11 +151,101 @@ namespace eld::elserver
                 return {};
             }
             const auto& interaction = *player.interaction;
+            if (const auto* melee = std::get_if<game::MeleeAction>(&interaction.action)) {
+                return {protocol::ActionKind::Attack,
+                    melee->inRange ? protocol::ActionPhase::Working : protocol::ActionPhase::Approaching,
+                    interaction.sequence};
+            }
             const auto kind = std::holds_alternative<game::ObjectRef>(interaction.target) ?
                 protocol::ActionKind::Chop : protocol::ActionKind::Take;
             const auto phase = std::holds_alternative<game::WoodcuttingAction>(interaction.action) ?
                 protocol::ActionPhase::Working : protocol::ActionPhase::Approaching;
             return {kind, phase, interaction.sequence};
+        }
+
+        protocol::LifePhase toWire(game::LifePhase phase)
+        {
+            switch (phase) {
+                case game::LifePhase::Alive: return protocol::LifePhase::Alive;
+                case game::LifePhase::Dying: return protocol::LifePhase::Dying;
+                case game::LifePhase::WaitingRespawn: return protocol::LifePhase::WaitingRespawn;
+            }
+            throw std::logic_error("Unknown gameplay life phase");
+        }
+
+        protocol::HealthState toWire(game::Health health)
+        {
+            return {health.current, health.maximum};
+        }
+
+        protocol::CombatActorRef toWire(const game::ActorRef& ref)
+        {
+            if (const auto* player = std::get_if<game::PlayerRef>(&ref)) {
+                return {protocol::CombatActorKind::Player, player->id, player->generation};
+            }
+            const auto npc = std::get<game::NpcRef>(ref);
+            return {protocol::CombatActorKind::Npc, static_cast<std::uint32_t>(npc.id), npc.generation};
+        }
+
+        protocol::CombatSkillState skillState(const game::SkillBook& skills, game::Skill skill)
+        {
+            return {skills.experience(skill), skills.level(skill)};
+        }
+
+        protocol::CombatOwner combatOwner(game::PlayerId recipient, const game::Player& player)
+        {
+            protocol::CombatOwner owner;
+            owner.playerId = recipient;
+            owner.equipmentRevision = player.equipment.revision();
+            const auto& slots = player.equipment.slots();
+            for (std::size_t index = 0; index < EquipmentSlots.size(); ++index) {
+                if (const auto& slot = slots[static_cast<std::size_t>(EquipmentSlots[index])]) {
+                    owner.equipment[index] = toWire(*slot);
+                }
+            }
+            owner.health = toWire(player.health);
+            owner.attack = skillState(player.skills, game::Skill::Attack);
+            owner.strength = skillState(player.skills, game::Skill::Strength);
+            owner.defence = skillState(player.skills, game::Skill::Defence);
+            owner.hitpoints = skillState(player.skills, game::Skill::Hitpoints);
+            return owner;
+        }
+
+        bool actorVisible(const game::GameWorld& world, game::PlayerId viewer,
+                          int plane, const game::ActorRef& ref)
+        {
+            if (const auto* player = std::get_if<game::PlayerRef>(&ref)) {
+                const auto actor = world.players().find(player->id);
+                return player->id == viewer || (actor != world.players().end() &&
+                    actor->second.generation == player->generation && actor->second.position.plane == plane);
+            }
+            const auto npc = std::get<game::NpcRef>(ref);
+            const auto actor = world.npcs().find(npc.id);
+            return actor != world.npcs().end() && actor->second.ref == npc &&
+                actor->second.position.plane == plane;
+        }
+
+        void appendVisibleCombatEvents(const game::GameWorld& world, game::PlayerId viewer,
+                                       int plane, std::vector<protocol::CombatEvent>& visible)
+        {
+            for (const auto& event : world.combatEvents()) {
+                if (const auto* swing = std::get_if<game::MeleeSwing>(&event)) {
+                    if (actorVisible(world, viewer, plane, swing->attacker) ||
+                        actorVisible(world, viewer, plane, swing->target)) {
+                        visible.emplace_back(protocol::MeleeSwing{swing->tick, swing->serial,
+                            toWire(swing->attacker), toWire(swing->target),
+                            static_cast<std::uint32_t>(swing->weapon), swing->accurate, swing->damage,
+                            swing->targetHpAfter});
+                    }
+                } else {
+                    const auto& life = std::get<game::LifeChanged>(event);
+                    const auto* player = std::get_if<game::PlayerRef>(&life.actor);
+                    if (life.tile.plane == plane || (player && player->id == viewer)) {
+                        visible.emplace_back(protocol::LifeChanged{
+                            life.tick, toWire(life.actor), toWire(life.phase), toWire(life.tile)});
+                    }
+                }
+            }
         }
 
         PlayerGameplayEvent toWire(std::uint32_t tick, const game::CommandOutcome& outcome)
@@ -150,8 +265,7 @@ namespace eld::elserver
         std::vector<game::PlayerCommand> commands;
         commands.reserve(received.size());
         for (const auto& command : received) {
-            if (const auto* request = std::get_if<protocol::GameplayRequest>(&command.value);
-                request && !isMeleeRequest(*request)) {
+            if (const auto* request = std::get_if<protocol::GameplayRequest>(&command.value)) {
                 commands.push_back(toGame(command.playerId, *request));
             }
         }
@@ -169,12 +283,6 @@ namespace eld::elserver
             }
             const auto& request = std::get<protocol::GameplayRequest>(command.value);
             const auto sequence = protocol::commandSequence(request);
-            // The published woodcutting catalog has no melee profile.
-            if (isMeleeRequest(request)) {
-                events.push_back({command.playerId, protocol::CommandReceipt{
-                    tick, sequence, protocol::OutcomeCode::TargetUnavailable}});
-                continue;
-            }
             while (next != outcomes.end() && next->phase == game::OutcomePhase::Terminal) {
                 events.push_back(toWire(tick, *next++));
             }
@@ -211,12 +319,27 @@ namespace eld::elserver
         view.owner.woodcuttingExperience = owner.skills.woodcuttingExperience();
         view.owner.woodcuttingLevel = owner.skills.woodcuttingLevel();
         view.owner.action = actionStatus(owner);
+        auto& combat = view.combat.emplace();
+        combat.owner = combatOwner(recipient, owner);
 
         for (const auto& [id, player] : world.players()) {
             view.world.players.push_back({
                 id, toWire(player.position), static_cast<protocol::Facing>(player.facing)});
             view.actors.entries.push_back(actorPose(id, player));
+            const auto& weapon = player.equipment.weapon();
+            combat.players.push_back({id, player.generation,
+                weapon ? static_cast<std::uint32_t>(weapon->item) : 0,
+                toWire(player.health), toWire(player.phase)});
         }
+        for (const auto& [id, npc] : world.npcs()) {
+            if (npc.position.plane == owner.position.plane && npc.phase != game::LifePhase::WaitingRespawn) {
+                combat.npcs.push_back({{static_cast<std::uint32_t>(id), npc.ref.generation},
+                    static_cast<std::uint32_t>(npc.definition), toWire(npc.position),
+                    static_cast<protocol::Facing>(npc.facing), 1, toWire(npc.health), toWire(npc.phase)});
+            }
+        }
+        appendVisibleCombatEvents(world, recipient, owner.position.plane, view.combatEvents);
+
         for (const auto& [id, object] : world.objects()) {
             const auto& placement = object.placement;
             view.objects.push_back({

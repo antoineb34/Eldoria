@@ -8,6 +8,7 @@ int main(int argc, char** argv)
 {
     std::uint16_t port = 43594;
     bool demo = false;
+    bool melee = false;
     for (int index = 1; index < argc; ++index) {
         const std::string_view arg(argv[index]);
         if (arg == "--port" && index + 1 < argc) {
@@ -20,11 +21,13 @@ int main(int argc, char** argv)
             }
         } else if (arg == "--demo") {
             demo = true;
+        } else if (arg == "--melee") {
+            melee = true;
         } else {
-            std::cerr << "Usage: elserver [--port PORT] [--demo]\n";
+            std::cerr << "Usage: elserver [--port PORT] [--demo] [--melee]\n";
             return 1;
         }
     }
 
-    return eld::elserver::ElServerApp{}.run(port, demo);
+    return eld::elserver::ElServerApp{}.run(port, demo, melee);
 }
