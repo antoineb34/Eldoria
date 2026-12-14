@@ -5,8 +5,13 @@ repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 build_dir=${ELDORIA_DEMO_BUILD_DIR:-"$repo_dir/build"}
 mode=movement
 server_options=(--demo)
+client_environment=()
 case ${1:-} in
-    --woodcutting) mode=woodcutting; server_options=(); shift ;;
+    --woodcutting)
+        mode=woodcutting
+        server_options=()
+        client_environment=(LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe "LP_NUM_THREADS=${LP_NUM_THREADS:-2}")
+        shift ;;
     --help|-h)
         printf 'Usage: %s [--woodcutting] [directory containing cache/]\n' "$0"
         exit 0 ;;
@@ -81,17 +86,18 @@ server_pid=$!
 wait_for_log "$log_dir/server.log" '^network \| listening on 127\.0\.0\.1:[0-9]+$' "$server_pid"
 port=$(sed -nE 's/^network \| listening on 127\.0\.0\.1:([0-9]+)$/\1/p' "$log_dir/server.log")
 
-"$build_dir/bin/elclient" --port "$port" --title "Eldoria - Player A" >"$log_dir/player-a.log" 2>&1 &
+env "${client_environment[@]}" "$build_dir/bin/elclient" --port "$port" --title "Eldoria - Player A" >"$log_dir/player-a.log" 2>&1 &
 first_pid=$!
 wait_for_log "$log_dir/player-a.log" '^online \| joined as player 1$' "$first_pid"
 
-"$build_dir/bin/elclient" --port "$port" --title "Eldoria - Player B" >"$log_dir/player-b.log" 2>&1 &
+env "${client_environment[@]}" "$build_dir/bin/elclient" --port "$port" --title "Eldoria - Player B" >"$log_dir/player-b.log" 2>&1 &
 second_pid=$!
 wait_for_log "$log_dir/player-b.log" '^online \| joined as player 2$' "$second_pid"
 
 printf 'Both clients joined on port %s. Logs: %s
 ' "$port" "$log_dir"
 if [[ $mode == woodcutting ]]; then
+    printf 'Both woodcutting clients use Mesa software rendering.\n'
     printf 'Click the oak east of spawn to chop. Right-click logs to drop, and click the pile to take.\n'
     printf 'Use the Skills tab to see Woodcutting XP. Press F6 to switch the rendering preset.\n'
 else
@@ -99,8 +105,11 @@ else
 fi
 printf 'Close Player B to see it disappear from Player A. Ctrl+C stops the demonstration.\n'
 printf 'Reconnect while Player A is open\n'
-printf '  (cd %q && %q --port %s --title %q)\n' \
-    "$data_dir" "$build_dir/bin/elclient" "$port" "Eldoria - Rejoined"
+printf '  (cd %q && env' "$data_dir"
+if (( ${#client_environment[@]} > 0 )); then
+    printf ' %q' "${client_environment[@]}"
+fi
+printf ' %q --port %s --title %q)\n' "$build_dir/bin/elclient" "$port" "Eldoria - Rejoined"
 
 wait "$first_pid"
 wait "$second_pid"

@@ -6,3 +6,18 @@ target_link_libraries(eldoria_render_resource_tests PRIVATE
 
 include(Catch)
 catch_discover_tests(eldoria_render_resource_tests)
+
+add_executable(eldoria_ground_pile_render_tests
+    GroundPileRenderTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldScene.cpp
+)
+target_include_directories(eldoria_ground_pile_render_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient
+)
+target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
+    Catch2::Catch2WithMain
+    Eldoria::Graphics
+    Eldoria::Host
+    Eldoria::MapRuntime
+)
+catch_discover_tests(eldoria_ground_pile_render_tests)

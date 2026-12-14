@@ -75,6 +75,10 @@ run the launcher from a terminal in your Fedora desktop session.
 ```
 
 The launcher starts a private loopback server and two named client windows.
+The woodcutting launcher uses Mesa llvmpipe on Fedora after i915 reported
+GPU hangs and reset both client contexts during desktop testing. This
+keeps the retest off the hardware rendering path. Software rendering can
+be slow with two open clients, especially in Enhanced Classic.
 Each player starts with a Bronze axe. Click the oak east of spawn to walk
 into range and chop. The Inventory and Skills tabs show the awarded log and
 Woodcutting XP. Right-click the log to Drop it, then click the rendered pile
@@ -82,6 +86,15 @@ to Take it. The other player can take an unclaimed pile after its private
 interval. Choose Cancel from a world context menu or walk away to interrupt
 chopping. Press F6 for Enhanced Classic and again for Classic. The launcher
 prints the port and logs for reconnect and troubleshooting.
+
+To run the native ground-pile resource regression on an isolated X11
+display, build the test targets and supply the same local cache.
+
+```bash
+SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  ELDORIA_GPU_TEST_CACHE="$PWD/cache" xvfb-run -a \
+  ctest --test-dir build -R 'Ground pile resources stay bounded' --output-on-failure
+```
 
 ## Movement demonstration
 
