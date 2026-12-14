@@ -102,6 +102,55 @@ choice to keep effects configurable.
 [117 HD settings](https://github.com/117HD/RLHD/blob/master/src/main/java/rs117/hd/HdPluginConfig.java)
 [HDOS comparisons](https://hdos.dev/)
 
+## World interaction presentation
+
+```text
+decoded placements -> WorldScene-owned static batches + placement ranges
+complete client view -> WorldScene-owned tree stages and visible ground piles
+confirmed actor pose -> WoodcuttingPresentation-owned animated model frames
+                                  |
+                                  v
+                     RenderScene objects and LitWorld camera
+                          |                       |
+                      scene picker         shared OpenGL renderer
+                          |
+            placement, object ID and revision, or pile ID
+```
+
+`WorldScene` maps native region placement ordinals to batch triangles and
+keeps direct render slots for managed trees and piles. An authored tree
+binding also records the expected anchor and native ready and stump
+definitions. A confirmed stage change replaces one model in its existing
+scene slot. Terrain, other placements and Gameplay-owned collision keep
+their own lifetimes. Piles share a prepared model by native inventory variant
+and borrow separate scene slots. A complete recipient view determines which
+piles exist in the scene. Same-tile piles use distinct locations within the
+tile and the visible surface on its effective plane. Region unload retires
+the region's slots and models. Reapply the most recent complete view after
+streaming so reloaded regions recover their current state.
+
+`ScenePicker` queries the submitted LitWorld scene in viewport-local drawable
+pixels. It checks transformed triangles, clipping, depth and material alpha.
+Terrain and other non-target geometry can occlude targets. ElClient uses
+`pickTerrainTile` separately for Walk, so scenery does not block the terrain
+query. The CPU scene picker uses model bounds before triangle traversal and
+targets solid geometry in debug wireframe. It uses geometric intersection
+at shared edges, where coverage can differ from rasterized pixels.
+
+Interface owns the canvas and converts window coordinates to the drawable
+world rectangle for framebuffer size, camera size and scene picks. Networking
+provides a complete client view at a tick boundary. The application resolves
+authored asset bindings and passes object, pile and actor presentation data
+to Graphics. Gameplay owns IDs, revisions, visibility, facing, collision
+and action state.
+
+`WoodcuttingPresentation` prepares native worn meshes and semantic clip
+frames for a base player appearance. The local and remote player presenter
+samples the same cache by actor axe, pose start tick and confirmed facing.
+When an actor's chop pose clears, the caller returns to its movement or idle
+presentation. The cache owns derived frames until the appearance changes.
+Its clock selects a frame and has no effect on action duration or rewards.
+
 ## Software scenes
 
 `SoftwareRenderer::render` borrows the scene and managers for the call. It
