@@ -16,3 +16,5 @@ list(APPEND CMAKE_MODULE_PATH
 add_subdirectory(runtime)
 add_subdirectory(storage/cache)
 add_subdirectory(render)
+
+add_subdirectory(spatial)

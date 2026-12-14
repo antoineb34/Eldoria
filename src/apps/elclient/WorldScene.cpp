@@ -5,11 +5,38 @@
 #include "map/LocationBatchBuilder.h"
 #include "map/LocationBuilder.h"
 #include "map/TerrainBuilder.h"
+#include "map/TerrainPicker.h"
 #include "render/scene/RenderObject.h"
 
 
 namespace eld::client
 {
+    namespace
+    {
+        constexpr int TerrainScenePlane = 0;
+    }
+
+
+    std::optional<eld::world::TilePosition> WorldScene::pickTerrainTile(
+        const eld::render::RenderScene& scene,
+        const eld::world::TerrainOrigin& sceneOrigin,
+        float mouseX,
+        float mouseY
+    ) const {
+        std::vector<eld::graphics::TerrainPickSurface> surfaces;
+        surfaces.reserve(renderedRegions_.size());
+        for (const auto& [id, region] : renderedRegions_) {
+            const auto& object = scene.objects[region.terrainSlot];
+            if (!object.visible) {
+                continue;
+            }
+            if (const auto* model = modelManager_.find(object.model)) {
+                surfaces.push_back({*model, object.transform.position, TerrainScenePlane});
+            }
+        }
+        return eld::graphics::TerrainPicker{}.pick(surfaces, scene.camera, sceneOrigin, mouseX, mouseY);
+    }
+
 
     WorldScene::WorldScene(
         const eld::floor::FloorLoader& floors,
@@ -128,7 +155,7 @@ namespace eld::client
         }
 
 
-        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_)};
+        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_), 0};
         std::vector<eld::render::RenderObject> objects;
 
 
@@ -163,7 +190,7 @@ namespace eld::client
         auto terrainModel =
             terrainBuilder.build(
                 region.terrain,
-                0,
+                TerrainScenePlane,
                 floors_,
                 textureSystem_
             );
@@ -207,7 +234,7 @@ namespace eld::client
         auto locationBuild =
             locationBuilder.build(
                 region,
-                0,
+                TerrainScenePlane,
                 locations_,
                 models_,
                 modelSystem_,
@@ -287,6 +314,7 @@ namespace eld::client
         for (auto& object : objects) {
             entry->second.objectSlots.push_back(placeObject(std::move(object), scene));
         }
+        entry->second.terrainSlot = entry->second.objectSlots.front();
     }
 
 
