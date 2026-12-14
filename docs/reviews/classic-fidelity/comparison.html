@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eldoria classic interface comparison</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 24px; background: #1b1e1d; color: #e8e3d7; font: 16px/1.5 system-ui, sans-serif; }
+  h1, h2, p { margin: 0 0 12px; }
+  h2 { margin-top: 28px; }
+  a { color: #d5bf8f; }
+  .pair { display: grid; grid-template-columns: repeat(2, 765px); gap: 16px; overflow-x: auto; }
+  figure { margin: 0; }
+  figcaption { margin-top: 6px; max-width: 730px; }
+  .frame { width: 765px; height: 503px; overflow: hidden; outline: 1px solid #4c4c43; outline-offset: -1px; }
+  .frame img { display: block; image-rendering: pixelated; }
+  .archive img { transform: translate(var(--x), var(--y)); }
+</style>
+</head>
+<body>
+<h1>Eldoria classic interface comparison</h1>
+<p>Displayed at 765×503. Scroll each row horizontally on a narrow screen. The archival images load from their source hosts. <a href="README.md">Review notes and preview command</a></p>
+
+<h2>Inventory and frame</h2>
+<div class="pair">
+  <figure>
+    <div class="frame archive" style="--x: -9px; --y: -30px">
+      <img src="https://i.imgur.com/UhaGSMt.png" alt="317refactor showing the native Inventory backing, tab strips, map rim and chatbox" width="783" height="541">
+    </div>
+    <figcaption>317refactor community capture with Inventory selected. <a href="https://rune-server.org/threads/317refactor-the-most-usable-317-client.575179/">Source thread</a></figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><img src="screenshots/01-fixture-classic-inventory.png" alt="Eldoria Inventory with 32-pixel item icons, stack labels and gameplay feedback" width="765" height="503"></div>
+    <figcaption>Eldoria Classic using the offline Inventory fixture.</figcaption>
+  </figure>
+</div>
+
+<h2>Skills and tab selection</h2>
+<div class="pair">
+  <figure>
+    <div class="frame archive" style="--x: -8px; --y: -27px">
+      <img src="https://i.imgur.com/RKG0MWZ.png" alt="Community capture of the 317 client and original cache showing the native Skills grid" width="782" height="539">
+    </div>
+    <figcaption>Nouish’s community capture from the original-317-cache thread. <a href="https://rune-server.org/threads/317-client-loading-original-317-cache-reupload.450683/">Source thread</a></figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><img src="screenshots/02-fixture-classic-skills.png" alt="Eldoria Skills with a hovered Woodcutting cell and fixture experience" width="765" height="503"></div>
+    <figcaption>Eldoria Classic using the same widget grid with Woodcutting hovered.</figcaption>
+  </figure>
+</div>
+
+<h2>Inventory presentation before and after</h2>
+<div class="pair">
+  <figure>
+    <div class="frame"><img src="../classic-interface/screenshots/01-fixture-classic-inventory.png" alt="Previous Eldoria client with individually recessed inventory cells and flat frame panels" width="765" height="503"></div>
+    <figcaption>Previous Eldoria review packet.</figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><img src="screenshots/01-fixture-classic-inventory.png" alt="Refined Eldoria client with continuous textured inventory backing and cache frame sprites" width="765" height="503"></div>
+    <figcaption>Refined Eldoria packet using the same fixture and arrival camera.</figcaption>
+  </figure>
+</div>
+</body>
+</html>

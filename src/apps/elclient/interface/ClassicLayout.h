@@ -45,8 +45,10 @@ public:
         windowHeight_ = windowHeight;
         drawableWidth_ = drawableWidth;
         drawableHeight_ = drawableHeight;
-        scale_ = std::min(static_cast<float>(drawableWidth) / ClassicLayout::Width,
-                          static_cast<float>(drawableHeight) / ClassicLayout::Height);
+        const float fit = std::min(static_cast<float>(drawableWidth) / ClassicLayout::Width,
+                                   static_cast<float>(drawableHeight) / ClassicLayout::Height);
+        // Use whole drawable pixels per logical pixel whenever the native canvas fits.
+        scale_ = fit >= 1.0f ? std::floor(fit) : fit;
         originX_ = (drawableWidth - std::lround(ClassicLayout::Width * scale_)) / 2;
         originY_ = (drawableHeight - std::lround(ClassicLayout::Height * scale_)) / 2;
     }

@@ -2,17 +2,18 @@
 
 ElClient composes a 765×503 logical canvas. The first layout uses the
 classic 512×334 world rectangle at (4, 4), the original sidebar and
-chat regions, and a reserved minimap. The frame uses Eldoria colors,
-with cache assets for tab icons, widget content, fonts and click feedback.
-The chat panel displays gameplay feedback. Public chat and the live
-minimap are deferred.
+chat regions, and a reserved minimap. The supplied cache provides the frame
+seams, tab strips and glyphs, selection highlights, panel textures,
+widget content, fonts and click feedback. Eldoria adds a tinted outer
+frame and an inscribed rail. The parchment panel displays gameplay
+feedback. The minimap and public chat remain reserved.
 
 ## Drawing and input
 
 `ClassicLayout` supplies logical rectangles and `CanvasTransform` places
-them on the drawable. The window can resize while the classic canvas
-keeps its aspect ratio. SDL logical mouse positions convert to drawable
-pixels once. The same rounded rectangle supplies the world framebuffer
+them on the drawable. The compositor centers the canvas at the largest whole
+scale that fits. A drawable smaller than 765×503 uses fractional fit. SDL
+logical mouse positions convert to drawable pixels once. The same rounded rectangle supplies the world framebuffer
 dimensions, the compositor destination and the bounds and origin for
 viewport-local picking. The compositor flips the world framebuffer
 vertically at presentation. It uses the existing OpenGL world renderer
@@ -39,9 +40,9 @@ Item icons use the same inventory mesh preparation as ElForge and
 the existing software rasterizer. The client applies the classic item
 pose to a positive-depth 32×32 camera, adds an outline and shadow,
 and resolves stack and noted-item variants. Texture keys use the
-visual item variant. Quantity text always comes from the confirmed
-slot. Icon lighting uses the shared model colors with a per-vertex
-approximation of the original lighting.
+visual item variant. Quantity text comes from the confirmed slot and uses the small cache
+font with the original yellow and black treatment. Icon lighting uses the
+shared model colors with a per-vertex approximation of the 317 lighting.
 
 ## Pre-integration contracts
 
@@ -79,6 +80,8 @@ mapping before building a world menu.
 
 ## Visual review
 
-The review packet contains the full-frame fixture captures and the local
-preview command. It includes the finalized handoff for Engineering,
-Networking and Graphics. [Classic interface visual review](../reviews/classic-interface/README.md)
+The current review packet contains the full-frame fixture captures, the
+revision 317 comparisons and the local preview command.
+[Classic interface fidelity review](../reviews/classic-fidelity/README.md)
+
+[Integration handoff for Engineering, Networking and Graphics](../reviews/classic-interface/integration-handoff.md)

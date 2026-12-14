@@ -18,11 +18,16 @@ constexpr std::uint16_t WoodcuttingNextLevelLabel = 4145;
 constexpr int WoodcuttingSkill = 8;
 constexpr int SlotSize = 32;
 
-constexpr std::uint32_t FrameColor = 0x332e25ff;
-constexpr std::uint32_t PanelColor = 0x24251fff;
-constexpr std::uint32_t BrassColor = 0x8d7851ff;
+constexpr std::uint32_t DarkStone = 0x262824ff;
+constexpr std::uint32_t RailTint = 0xa8b5a9ff;
+constexpr std::uint32_t BrassEdge = 0x85724fff;
 constexpr std::uint32_t TextColor = 0xe8dcbcff;
-constexpr std::uint32_t AccentColor = 0xffdb69ff;
+constexpr std::uint32_t MenuStone = 0x5d5447ff;
+constexpr std::uint32_t Black = 0x000000ff;
+constexpr std::uint32_t White = 0xffffffff;
+constexpr std::uint32_t Yellow = 0xffff00ff;
+constexpr std::uint32_t LocationNameColor = 0x00ffffff;
+constexpr std::uint32_t ItemNameColor = 0xff9040ff;
 
 std::string quantityText(std::uint32_t quantity) {
     if (quantity >= 10'000'000) {
@@ -207,10 +212,12 @@ void ClassicInterface::openInventoryMenu(const CanvasTransform& transform, Inter
         const auto id = stack->cacheItemId;
         const bool known = id && assets_.items.contains(*id);
         const std::string name = known ? displayItem(*id).name : "item";
-        entries.push_back({"Drop " + name, GameplayIntent{DropIntent{
-            static_cast<std::uint8_t>(index), player_->inventoryRevision, stack->quantity}}});
-        entries.push_back({"Examine " + name, ExamineSelection{
-            examine(name, known ? displayItem(*id).description : std::string_view{})}});
+        entries.push_back({"Drop", GameplayIntent{DropIntent{
+            static_cast<std::uint8_t>(index), player_->inventoryRevision, stack->quantity}},
+            name, ItemNameColor});
+        entries.push_back({"Examine", ExamineSelection{
+            examine(name, known ? displayItem(*id).description : std::string_view{})},
+            name, ItemNameColor});
         appendCancel(entries);
         openMenu(transform.drawableToCanvas(point), layout_.sidebar, std::move(entries));
         return;
@@ -228,16 +235,19 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
                     ? assets_.locations.find(*target.cacheDefinitionId) : std::nullopt;
                 const std::string name = location ? location->name : "object";
                 if (target.canChop) {
-                    entries.push_back({"Chop down " + name, GameplayIntent{ChopIntent{target.object}}});
+                    entries.push_back({"Chop down", GameplayIntent{ChopIntent{target.object}},
+                                       name, LocationNameColor});
                 }
-                description = MenuEntry{"Examine " + name, ExamineSelection{
-                    examine(name, location ? location->description : std::string_view{})}};
+                description = MenuEntry{"Examine", ExamineSelection{
+                    examine(name, location ? location->description : std::string_view{})},
+                    name, LocationNameColor};
             } else {
                 const bool known = target.cacheItemId && assets_.items.contains(*target.cacheItemId);
                 const std::string name = known ? displayItem(*target.cacheItemId).name : "item";
-                entries.push_back({"Take " + name, GameplayIntent{TakeIntent{target.id}}});
-                description = MenuEntry{"Examine " + name, ExamineSelection{
-                    examine(name, known ? displayItem(*target.cacheItemId).description : std::string_view{})}};
+                entries.push_back({"Take", GameplayIntent{TakeIntent{target.id}}, name, ItemNameColor});
+                description = MenuEntry{"Examine", ExamineSelection{
+                    examine(name, known ? displayItem(*target.cacheItemId).description : std::string_view{})},
+                    name, ItemNameColor};
             }
         }, *selection.target);
     }
@@ -261,7 +271,8 @@ void ClassicInterface::appendCancel(std::vector<MenuEntry>& entries) const {
 void ClassicInterface::openMenu(InterfacePoint anchor, InterfaceRect clip, std::vector<MenuEntry> entries) {
     int width = native_.textWidth(NativeFace::Bold, "Choose Option");
     for (const auto& entry : entries) {
-        width = std::max(width, native_.textWidth(NativeFace::Bold, entry.label));
+        const auto line = entry.target.empty() ? entry.label : entry.label + " " + entry.target;
+        width = std::max(width, native_.textWidth(NativeFace::Bold, line));
     }
     menu_.open(anchor, clip, width, std::move(entries));
 }
@@ -269,8 +280,6 @@ void ClassicInterface::openMenu(InterfacePoint anchor, InterfaceRect clip, std::
 void ClassicInterface::drawInventory(CanvasRenderer& canvas) {
     for (std::size_t index = 0; index < slots_.size(); ++index) {
         const auto& slot = slots_[index];
-        canvas.fill(slot, 0x353228ff);
-        canvas.fill({slot.x + 1, slot.y + 1, slot.width - 2, slot.height - 2}, 0x302d24ff);
         if (!player_) {
             continue;
         }
@@ -302,8 +311,9 @@ void ClassicInterface::drawInventory(CanvasRenderer& canvas) {
         }
         const auto* item = known ? &assets_.items.data(*stack->cacheItemId) : nullptr;
         if (stack->quantity != 1 || (item && (item->stackable || item->noteTemplateId))) {
-            native_.text(canvas, NativeFace::Small, slot.x, slot.y, quantityText(stack->quantity),
-                         0xffff00ff, true);
+            const int top = slot.y + 9 - native_.lineHeight(NativeFace::Small);
+            native_.text(canvas, NativeFace::Small, slot.x, top, quantityText(stack->quantity),
+                         Yellow, true);
         }
     }
 }
@@ -318,8 +328,17 @@ void ClassicInterface::drawSkillNode(CanvasRenderer& canvas, const eld::interfac
     const int y = parentY + node.y;
     if (widget.type == 5) {
         native_.widgetSprite(canvas, widget.sprite, x, y);
-    } else if (widget.type == 3 && widget.filled) {
-        canvas.fill({x, y, widget.width, widget.height}, widgetColor(widget.color));
+    } else if (widget.type == 3 && widget.width > 0 && widget.height > 0) {
+        const auto alpha = widget.opacity == 0 ? 255u : 256u - widget.opacity;
+        const auto color = (widget.color << 8) | alpha;
+        if (widget.filled) {
+            canvas.fill({x, y, widget.width, widget.height}, color);
+        } else {
+            canvas.fill({x, y, widget.width, 1}, color);
+            canvas.fill({x, y + widget.height - 1, widget.width, 1}, color);
+            canvas.fill({x, y + 1, 1, widget.height - 2}, color);
+            canvas.fill({x + widget.width - 1, y + 1, 1, widget.height - 2}, color);
+        }
     } else if (widget.type == 4) {
         auto text = widget.text;
         if (!widget.scripts.empty() && !widget.scripts.front().instructions.empty()) {
@@ -354,22 +373,20 @@ void ClassicInterface::drawSkills(CanvasRenderer& canvas, const CanvasTransform&
         transform.drawable({layout_.sidebar.x + hover->x, layout_.sidebar.y + hover->y,
                             hover->data.width, hover->data.height}).contains(pointer);
     drawSkillNode(canvas, root, layout_.sidebar.x, layout_.sidebar.y, hovered);
-    if (player_ && !hovered) {
-        native_.text(canvas, NativeFace::Plain, layout_.sidebar.x + 8, layout_.sidebar.y + 235,
-                     "Woodcutting XP: " + xpText(player_->woodcuttingXpTenths), TextColor, true);
-    }
 }
 
 void ClassicInterface::drawMessages(CanvasRenderer& canvas) {
     const auto& chat = layout_.chat;
-    canvas.clip(chat);
-    int y = chat.y + chat.height - 15;
+    // The bottom rule reserves the original composer line.
+    const InterfaceRect history{chat.x, chat.y, chat.width - 17, 77};
+    canvas.clip(history);
+    int y = history.y + 70 - native_.lineHeight(NativeFace::Plain);
     for (auto message = messages_.rbegin(); message != messages_.rend() && y >= chat.y; ++message) {
         std::vector<std::string_view> lines;
         std::string_view remaining(*message);
         while (!remaining.empty()) {
             std::size_t count = remaining.size();
-            while (count > 1 && native_.textWidth(NativeFace::Plain, remaining.substr(0, count)) > chat.width - 12) {
+            while (count > 1 && native_.textWidth(NativeFace::Plain, remaining.substr(0, count)) > history.width - 8) {
                 --count;
             }
             if (count < remaining.size()) {
@@ -385,31 +402,86 @@ void ClassicInterface::drawMessages(CanvasRenderer& canvas) {
             }
         }
         for (auto line = lines.rbegin(); line != lines.rend() && y >= chat.y; ++line, y -= 14) {
-            native_.text(canvas, NativeFace::Plain, chat.x + 6, y, *line, 0x242118ff);
+            native_.text(canvas, NativeFace::Plain, chat.x + 4, y, *line, Black);
         }
     }
     canvas.clearClip();
 }
 
+void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
+    canvas.fill({0, 0, ClassicLayout::Width, ClassicLayout::Height}, DarkStone);
+    native_.sprite(canvas, "backtop1.dat", 0, 0, 0, RailTint);
+    native_.sprite(canvas, "backleft1.dat", 0, 0, 4, RailTint);
+    native_.sprite(canvas, "backleft2.dat", 0, 0, 357, RailTint);
+    native_.sprite(canvas, "backright1.dat", 0, 722, 4, RailTint);
+    native_.sprite(canvas, "backright2.dat", 0, 743, 205, RailTint);
+    native_.sprite(canvas, "backvmid1.dat", 0, 516, 4, RailTint);
+    native_.sprite(canvas, "backvmid2.dat", 0, 516, 205, RailTint);
+    native_.sprite(canvas, "backvmid3.dat", 0, 496, 357, RailTint);
+    native_.sprite(canvas, "backhmid2.dat", 0, 0, 338, RailTint);
+
+    // The inscribed rail joins the viewport and the chat panel.
+    canvas.fill({0, 338, 516, 2}, BrassEdge);
+    canvas.fill({176, 338, 164, 15}, DarkStone);
+    canvas.fill({176, 352, 164, 1}, BrassEdge);
+    native_.text(canvas, NativeFace::Bold, 258 - native_.textWidth(NativeFace::Bold, "Eldoria") / 2,
+                 339, "Eldoria", TextColor, true);
+    canvas.fill({516, 4, 1, 334}, BrassEdge);
+
+    native_.sprite(canvas, "chatback.dat", 0, layout_.chat.x, layout_.chat.y);
+    native_.sprite(canvas, "backbase1.dat", 0, layout_.chatControls.x, layout_.chatControls.y, RailTint);
+    struct ChatLabel {
+        int center;
+        int baseline;
+        std::string_view label;
+    };
+    constexpr std::array<ChatLabel, 4> chatLabels{{
+        {55, 28, "Public chat"}, {184, 28, "Private chat"},
+        {324, 28, "Trade/compete"}, {458, 33, "Report abuse"}
+    }};
+    for (const auto& [center, baseline, label] : chatLabels) {
+        const int x = layout_.chatControls.x + center - native_.textWidth(NativeFace::Plain, label) / 2;
+        const int y = layout_.chatControls.y + baseline - native_.lineHeight(NativeFace::Plain);
+        native_.text(canvas, NativeFace::Plain, x, y, label, 0xb4aa96ff, true);
+    }
+    native_.sprite(canvas, "invback.dat", 0, layout_.sidebar.x, layout_.sidebar.y);
+    canvas.fill(layout_.minimap, DarkStone);
+    // The cache ring masks the static north-up compass in the corner.
+    canvas.clip({layout_.minimap.x, layout_.minimap.y, 35, 35});
+    native_.sprite(canvas, "compass.dat", 0, layout_.minimap.x - 9, layout_.minimap.y - 9);
+    canvas.clearClip();
+    native_.sprite(canvas, "mapback.dat", 0, layout_.minimap.x, layout_.minimap.y);
+    canvas.fill({layout_.chat.x + 1, layout_.chat.y + 77, layout_.chat.width - 2, 1}, 0x75654dff);
+
+    constexpr InterfaceRect scrollTrack{480, 373, 16, 45};
+    canvas.fill(scrollTrack, 0x23201bff);
+    canvas.fill({scrollTrack.x + 1, scrollTrack.y + 1, 14, 43}, 0x4d4231ff);
+    canvas.fill({scrollTrack.x + 2, scrollTrack.y + 2, 1, 41}, 0x72614aff);
+    native_.sprite(canvas, "scrollbar.dat", 0, scrollTrack.x, scrollTrack.y - 16);
+    native_.sprite(canvas, "scrollbar.dat", 1, scrollTrack.x, scrollTrack.y + scrollTrack.height);
+
+    native_.sprite(canvas, "backhmid1.dat", 0, 516, 160, RailTint);
+    native_.sprite(canvas, "backbase2.dat", 0, 496, 466, RailTint);
+    if (tab_ == Tab::Skills) {
+        native_.sprite(canvas, "redstone2.dat", 0, 570, 168);
+    } else {
+        native_.sprite(canvas, "redstone3.dat", 0, 626, 168);
+    }
+
+    constexpr std::array<InterfacePoint, 13> icons{{
+        {545, 173}, {569, 171}, {598, 171}, {631, 172}, {669, 173}, {696, 171}, {724, 173},
+        {570, 468}, {598, 469}, {633, 470}, {670, 468}, {697, 468}, {722, 468}
+    }};
+    for (std::uint16_t frame = 0; frame < icons.size(); ++frame) {
+        const bool available = frame == 1 || frame == 3;
+        native_.sprite(canvas, "sideicons.dat", frame, static_cast<int>(icons[frame].x),
+                       static_cast<int>(icons[frame].y), available ? White : 0xb5b5aaff);
+    }
+}
+
 void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform,
                                  InterfacePoint pointer) {
-    canvas.fill({0, 0, ClassicLayout::Width, ClassicLayout::Height}, FrameColor);
-    canvas.fill(layout_.chat, 0xc6b799ff);
-    canvas.fill(layout_.chatControls, PanelColor);
-    canvas.fill(layout_.sidebar, PanelColor);
-    canvas.fill(layout_.minimap, PanelColor);
-    native_.sprite(canvas, "mapback.dat", 0, layout_.minimap.x, layout_.minimap.y);
-    native_.text(canvas, NativeFace::Bold, 527, 474, "Eldoria", TextColor);
-
-    const auto drawTab = [&](InterfaceRect bounds, Tab tab, std::uint16_t frame) {
-        const auto color = tab_ == tab ? BrassColor : PanelColor;
-        canvas.fill(bounds, color);
-        canvas.fill({bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4}, PanelColor);
-        native_.sprite(canvas, "sideicons.dat", frame, bounds.x + (bounds.width - 30) / 2, bounds.y + 3);
-    };
-    drawTab(layout_.skillsTab, Tab::Skills, 1);
-    drawTab(layout_.inventoryTab, Tab::Inventory, 3);
-
+    drawChrome(canvas);
     canvas.clip(layout_.sidebar);
     if (tab_ == Tab::Inventory) {
         drawInventory(canvas);
@@ -427,18 +499,28 @@ void ClassicInterface::drawMenu(CanvasRenderer& canvas, const CanvasTransform& t
     }
     const auto bounds = menu_.bounds();
     canvas.clip(bounds);
-    canvas.fill(bounds, BrassColor);
-    canvas.fill({bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2}, PanelColor);
-    canvas.fill({bounds.x + 2, bounds.y + 2, bounds.width - 4, ContextMenu::TitleHeight - 3}, FrameColor);
-    native_.text(canvas, NativeFace::Bold, bounds.x + 5, bounds.y + 3, "Choose Option", TextColor);
+    canvas.fill(bounds, MenuStone);
+    canvas.fill({bounds.x + 1, bounds.y + 1, bounds.width - 2, 16}, Black);
+    canvas.fill({bounds.x + 1, bounds.y + ContextMenu::TitleHeight, bounds.width - 2, 1}, Black);
+    canvas.fill({bounds.x + 1, bounds.y + bounds.height - 2, bounds.width - 2, 1}, Black);
+    canvas.fill({bounds.x + 1, bounds.y + ContextMenu::TitleHeight + 1,
+                 1, bounds.height - ContextMenu::TitleHeight - 3}, Black);
+    canvas.fill({bounds.x + bounds.width - 2, bounds.y + ContextMenu::TitleHeight + 1,
+                 1, bounds.height - ContextMenu::TitleHeight - 3}, Black);
+    const int fontHeight = native_.lineHeight(NativeFace::Bold);
+    native_.text(canvas, NativeFace::Bold, bounds.x + 3, bounds.y + 14 - fontHeight,
+                 "Choose Option", MenuStone);
     for (std::size_t index = 0; index < menu_.entries().size(); ++index) {
         const auto row = menu_.row(index);
-        const bool hovered = transform.drawable(row).contains(pointer);
-        if (hovered) {
-            canvas.fill(row, FrameColor);
+        const auto& entry = menu_.entries()[index];
+        const int x = bounds.x + 3;
+        const int y = row.y + 13 - fontHeight;
+        const auto color = transform.drawable(row).contains(pointer) ? Yellow : White;
+        native_.text(canvas, NativeFace::Bold, x, y, entry.label, color, true);
+        if (!entry.target.empty()) {
+            const int targetX = x + native_.textWidth(NativeFace::Bold, entry.label + " ");
+            native_.text(canvas, NativeFace::Bold, targetX, y, entry.target, entry.targetColor, true);
         }
-        native_.text(canvas, NativeFace::Bold, row.x + 3, row.y + 1, menu_.entries()[index].label,
-                     hovered ? AccentColor : TextColor);
     }
     canvas.clearClip();
 }

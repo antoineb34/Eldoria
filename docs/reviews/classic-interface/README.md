@@ -1,6 +1,8 @@
 # Classic interface visual review
 
-**Client under review** `3d0ab3b` on `interface/client-interaction`.
+[Current visual fidelity review and revision 317 comparisons](../classic-fidelity/README.md)
+
+**Client in this earlier packet** `3d0ab3b` on `interface/client-interaction`.
 
 The screenshots are full-window captures of ElClient running offline with the
 worktree's native cache. The inventory, Woodcutting values, right-click tree

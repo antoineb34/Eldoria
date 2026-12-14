@@ -25,7 +25,7 @@ TEST_CASE("Classic canvas keeps viewport and panel edges aligned when letterboxe
     CanvasTransform transform;
     transform.resize(1200, 650, 1200, 650);
     const auto world = transform.drawable(layout.world);
-    CHECK(world.x > layout.world.x);
+    CHECK(world == InterfaceRect{221, 77, 512, 334});
     CHECK_FALSE(transform.viewportPixel(layout.world, {0, 0}));
     CHECK_FALSE(transform.viewportPixel(layout.world, {float(world.x - 1), float(world.y)}));
     const auto topLeft = transform.viewportPixel(layout.world, {float(world.x), float(world.y)});

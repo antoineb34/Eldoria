@@ -21,6 +21,7 @@ public:
                        const eld::sprite::SpriteLoader& sprites);
 
     int textWidth(NativeFace face, std::string_view text) const;
+    int lineHeight(NativeFace face) const;
     void text(CanvasRenderer& canvas, NativeFace face, int x, int y, std::string_view text,
               std::uint32_t color, bool shadow = false);
     void sprite(CanvasRenderer& canvas, std::string_view group, std::uint16_t frame,

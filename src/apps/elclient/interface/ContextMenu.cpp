@@ -7,8 +7,8 @@ namespace eld::client {
 
 void ContextMenu::open(InterfacePoint anchor, InterfaceRect clip, int textWidth,
                        std::vector<MenuEntry> entries) {
-    const int width = std::min(textWidth + 12, clip.width);
-    const int height = TitleHeight + RowHeight * static_cast<int>(entries.size()) + 3;
+    const int width = std::min(textWidth + 8, clip.width);
+    const int height = TitleHeight + RowHeight * static_cast<int>(entries.size()) + 4;
     const int left = static_cast<int>(anchor.x) - width / 2;
     bounds_ = {
         std::clamp(left, clip.x, clip.x + clip.width - width),
