@@ -116,7 +116,15 @@ private:
     };
 
     void reconcileServerPositions();
-    void applySnapshot(const eld::protocol::WorldSnapshot& snapshot, std::uint32_t interactionSequence);
+    void applySnapshot(const eld::protocol::WorldSnapshot& snapshot, std::uint32_t interactionSequence,
+                       bool resetPrediction);
+    bool meleeEnabled() const;
+    bool canWalkOnline() const;
+    bool currentNpc(NpcRef ref) const;
+    const eld::protocol::CombatPlayerState* combatPlayer(std::uint32_t playerId) const;
+    bool receiveCombat(const eld::protocol::GameplayTick& tick);
+    void prepareMeleePlayerModels(const eld::model::ModelData& body);
+    std::optional<eld::graphics::ChopFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
     void presentGameplayScene();
     std::optional<WorldTarget> pickGameplayTarget(
         const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
@@ -294,7 +302,20 @@ private:
     std::optional<eld::protocol::GameplayTick> confirmedGameplay_;
     std::chrono::steady_clock::time_point gameplayReceived_;
     bool gameplaySceneDirty_ = false;
-    bool playerChopPresented_ = false;
+    struct CombatPose {
+        std::uint32_t generation;
+        std::uint16_t sequence;
+        std::chrono::steady_clock::time_point started;
+    };
+    struct MeleeFrame {
+        eld::render::ModelHandle model;
+        float groundOffset;
+        std::uint64_t endMilliseconds;
+    };
+    std::map<std::pair<std::uint32_t, std::uint16_t>, std::vector<MeleeFrame>> meleeAnimations_;
+    std::map<std::uint32_t, CombatPose> combatPoses_;
+    std::vector<NpcSwing> npcSwings_;
+    bool playerPoseOverride_ = false;
 };
 
 }

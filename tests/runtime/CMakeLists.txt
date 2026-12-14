@@ -35,12 +35,14 @@ catch_discover_tests(eldoria_gameplay_tests)
 
 add_executable(eldoria_interface_tests
     ClassicInterfaceTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/GameplayInterfaceAdapter.cpp
     ClassicMinimapTests.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/ClassicMinimap.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/ContextMenu.cpp
 )
 target_include_directories(eldoria_interface_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/apps
     ${PROJECT_SOURCE_DIR}/src/apps/elclient
 )
-target_link_libraries(eldoria_interface_tests PRIVATE Catch2::Catch2WithMain Eldoria::Graphics)
+target_link_libraries(eldoria_interface_tests PRIVATE Catch2::Catch2WithMain Eldoria::Graphics Eldoria::Network)
 catch_discover_tests(eldoria_interface_tests)

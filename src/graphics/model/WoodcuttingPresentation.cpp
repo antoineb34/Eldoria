@@ -10,39 +10,6 @@
 #include "render/animation/ModelAnimator.h"
 
 namespace eld::graphics {
-namespace {
-
-void appendWornModel(
-    eld::model::ModelData& player, const eld::model::ModelData& worn, std::int8_t maleYOffset
-) {
-    const auto vertexStart = static_cast<std::uint32_t>(player.vertices.size());
-    const auto mappingStart = static_cast<std::uint32_t>(player.textureMappings.size());
-
-    // Worn items are authored in player-model space. Preserve their native skin
-    // labels so the tool and hands are transformed in the same skeleton.
-    for (auto vertex : worn.vertices) {
-        vertex.y += maleYOffset;
-        player.vertices.push_back(vertex);
-    }
-    for (auto mapping : worn.textureMappings) {
-        mapping.originVertex += vertexStart;
-        mapping.uVertex += vertexStart;
-        mapping.vVertex += vertexStart;
-        player.textureMappings.push_back(mapping);
-    }
-    for (auto face : worn.faces) {
-        face.a += vertexStart;
-        face.b += vertexStart;
-        face.c += vertexStart;
-        if (face.textureMappingIndex) {
-            *face.textureMappingIndex += mappingStart;
-        }
-        player.faces.push_back(face);
-    }
-}
-
-}
-
 bool WoodcuttingPresentation::prepare(
     std::uint32_t itemId, std::uint16_t nativeItem, const eld::model::ModelData& body,
     const eld::animation::presentation::AnimationPresentationCatalog& catalog,
@@ -73,22 +40,8 @@ bool WoodcuttingPresentation::prepare(
         return false;
     }
 
-    auto appearance = body;
-    bool attached = false;
-    for (const auto id : item->maleModelIds) {
-        if (!id) {
-            continue;
-        }
-        const auto* worn = assets.find(*id);
-        if (!worn) {
-            return false;
-        }
-        auto wornAppearance = *worn;
-        applyItemRecolors(wornAppearance, *item);
-        appendWornModel(appearance, wornAppearance, item->maleModelOffset);
-        attached = true;
-    }
-    if (!attached) {
+    const auto appearance = prepareWornMaleModel(body, *item, assets);
+    if (!appearance) {
         return false;
     }
 
@@ -100,7 +53,7 @@ bool WoodcuttingPresentation::prepare(
     std::uint64_t clock = 0;
     for (const auto& entry : sequence->resolvedFrames) {
         const auto frame = entry.primary.resource();
-        const auto animated = animator.apply(appearance, frame.frame, frame.skeleton);
+        const auto animated = animator.apply(*appearance, frame.frame, frame.skeleton);
         const auto model = modelSystem.create(animated.mesh, animation.owner);
         const auto& bounds = models_.get(model).bounds;
         if (!bounds) {

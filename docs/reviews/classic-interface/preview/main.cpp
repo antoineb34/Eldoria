@@ -77,8 +77,10 @@ bool logIntent(const GameplayIntent& intent) {
                       << static_cast<int>(request.slot) << '\n';
         } else if constexpr (std::is_same_v<Intent, TakeIntent>) {
             std::cout << "Fixture take pile " << request.pileId << '\n';
-        } else {
+        } else if constexpr (std::is_same_v<Intent, CancelIntent>) {
             std::cout << "Fixture cancel action " << request.initiatingSequence << '\n';
+        } else {
+            std::cout << "Combat actions require a live melee session.\n";
         }
     }, intent);
     return true;

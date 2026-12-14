@@ -23,6 +23,8 @@ namespace eld::client
         void predict(std::uint32_t sequence, std::vector<eld::world::TilePosition> route);
         Correction apply(const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position,
                          std::uint32_t interactionSequence = 0);
+        bool rejectPending(std::uint32_t sequence) noexcept;
+        void clearRoute() noexcept;
         std::optional<eld::world::TilePosition> nextStep() const;
         std::optional<eld::world::TilePosition> walkDestination() const noexcept;
 

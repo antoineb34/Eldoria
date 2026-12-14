@@ -1,6 +1,5 @@
 #pragma once
 
-#include <functional>
 #include <optional>
 
 #include "GameplayTick.h"
@@ -10,8 +9,11 @@ namespace eld::client
 {
     protocol::GameplayRequest toGameplayRequest(const GameplayIntent& intent);
 
-    // The active content bindings resolve semantic gameplay IDs for the local cache.
+    // The negotiated content profile binds semantic IDs to this client's cache.
+    bool hasMeleeContent(std::uint32_t compatibilityId);
+    std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee);
+    std::optional<std::uint16_t> nativeNpc(std::uint32_t definitionId);
     ConfirmedGameplayUpdate toGameplayUpdate(
         const protocol::GameplayTick& tick,
-        const std::function<std::optional<std::uint16_t>(std::uint32_t)>& resolveItem);
+        bool melee);
 }

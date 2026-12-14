@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "GameplayInterfaceAdapter.h"
+#include "OakwatchMelee.h"
 #include "interface/ClassicLayout.h"
 #include "interface/ContextMenu.h"
 
@@ -93,4 +95,67 @@ TEST_CASE("Drop intent uses the captured slot revision and the exact confirmed a
     CHECK_FALSE(isCurrent({28, 13, 1}, state));
     CHECK_FALSE(isCurrent({27, 13, 0}, state));
     CHECK_FALSE(isCurrent(original, std::nullopt));
+}
+
+TEST_CASE("Confirmed melee state drives equipment, skill and combat presentation") {
+    using namespace eld;
+    using namespace eld::client;
+    using namespace eld::app::oakwatch::melee;
+    protocol::GameplayTick tick;
+    constexpr std::uint64_t inventoryRevision = 0x1'0000'000c;
+    constexpr std::uint64_t equipmentRevision = 0x2'0000'000d;
+    tick.owner.tick = 7;
+    tick.owner.inventoryRevision = inventoryRevision;
+    tick.owner.inventory[1] = protocol::ItemStackState{BronzeSword, 1};
+    auto& combat = tick.combat.emplace();
+    combat.owner.playerId = 42;
+    combat.owner.equipmentRevision = equipmentRevision;
+    combat.owner.health = {6, 10};
+    combat.owner.attack = {540, 2};
+    combat.owner.hitpoints = {18, 10};
+    combat.npcs.push_back({{5, 7}, Goblin});
+    const protocol::CombatActorRef player{protocol::CombatActorKind::Player, 42, 1};
+    const protocol::CombatActorRef goblin{protocol::CombatActorKind::Npc, 5, 7};
+    tick.combatEvents.push_back(protocol::MeleeSwing{7, 1, player, goblin, BronzeSword, true, 4, 0});
+    tick.combatEvents.push_back(protocol::MeleeSwing{7, 2, goblin, player, 0, false, 0, 6});
+
+    CHECK(hasMeleeContent(CompatibilityId));
+    const auto woodcutting = toGameplayUpdate(tick, false);
+    CHECK_FALSE(woodcutting.player.combat);
+    CHECK_FALSE(woodcutting.player.inventory[1]->canWield);
+    CHECK(woodcutting.combatFeedback.empty());
+
+    auto confirmed = toGameplayUpdate(tick, true);
+    REQUIRE(confirmed.player.combat);
+    CHECK(confirmed.player.combat->currentHealth == 6);
+    CHECK(confirmed.player.combat->maximumHealth == 10);
+    CHECK(confirmed.player.combat->attack.level == 2);
+    CHECK(confirmed.player.combat->attack.xpTenths == 540);
+    CHECK(confirmed.player.combat->hitpoints.xpTenths == 18);
+    CHECK(confirmed.player.inventory[1]->cacheItemId == NativeBronzeSword);
+    REQUIRE(confirmed.combatFeedback.size() == 3);
+    CHECK(confirmed.combatFeedback[0].kind == CombatFeedback::Kind::Hit);
+    CHECK(confirmed.combatFeedback[0].npcDefinition == NativeGoblin);
+    CHECK(confirmed.combatFeedback[0].damage == 4);
+    CHECK(confirmed.combatFeedback[1].kind == CombatFeedback::Kind::DefeatedNpc);
+    CHECK(confirmed.combatFeedback[2].kind == CombatFeedback::Kind::Avoided);
+
+    const EquipIntent wield{1, inventoryRevision, equipmentRevision};
+    CHECK(isCurrentEquipment(wield, confirmed.player));
+    CHECK(std::get<protocol::EquipRequest>(toGameplayRequest(wield)) ==
+          protocol::EquipRequest{0, 1, inventoryRevision, equipmentRevision});
+    CHECK(std::get<protocol::AttackNpcRequest>(toGameplayRequest(AttackIntent{{5, 7}})) ==
+          protocol::AttackNpcRequest{0, {5, 7}});
+
+    combat.owner.equipmentRevision++;
+    constexpr auto weaponSlot = static_cast<std::size_t>(EquipmentSlot::Weapon);
+    combat.owner.equipment[weaponSlot] = protocol::ItemStackState{BronzeSword, 1};
+    confirmed = toGameplayUpdate(tick, true);
+    CHECK_FALSE(isCurrentEquipment(wield, confirmed.player));
+    const UnequipIntent remove{EquipmentSlot::Weapon, inventoryRevision, equipmentRevision + 1};
+    CHECK(isCurrentEquipment(remove, confirmed.player));
+    CHECK(std::get<protocol::UnequipRequest>(toGameplayRequest(remove)) ==
+          protocol::UnequipRequest{0, protocol::EquipmentSlot::Weapon, inventoryRevision, equipmentRevision + 1});
+    confirmed.player.inventoryRevision++;
+    CHECK_FALSE(isCurrentEquipment(remove, confirmed.player));
 }
