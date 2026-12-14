@@ -251,6 +251,8 @@ namespace eld::client
         }
         server_.stop();
         disconnected_ = true;
+        interface_.reset();
+        interface_.message(reason);
         pendingIntent_.reset();
         pendingCorrection_.reset();
         updateRemoteRoster({});

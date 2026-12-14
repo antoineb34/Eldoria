@@ -1,0 +1,71 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <optional>
+#include <string>
+#include <unordered_map>
+
+#include "ContextMenu.h"
+#include "ItemIconRenderer.h"
+#include "NativeCanvasAssets.h"
+#include "assets/AssetManager.h"
+
+namespace eld::client {
+
+struct WorldSelection {
+    std::optional<eld::world::TilePosition> ground;
+    std::optional<WorldTarget> target;
+};
+
+class ClassicInterface {
+public:
+    using SelectWorld = std::function<WorldSelection(InterfacePoint)>;
+
+    ClassicInterface(const eld::asset::AssetManager& assets, eld::graphics::TextureSystem& textures,
+                     const eld::render::TextureManager& textureManager);
+
+    InterfaceAction click(const CanvasTransform& transform, InterfacePoint point, bool primary,
+                          bool running, const SelectWorld& selectWorld);
+    const ClassicLayout& layout() const { return layout_; }
+    bool menuVisible() const { return menu_.visible(); }
+    void closeMenu() { menu_.close(); }
+    void apply(const ConfirmedGameplayUpdate& update);
+    void reset();
+    void message(std::string text);
+
+    void drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
+    void drawMenu(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
+    void drawCross(CanvasRenderer& canvas, int x, int y, std::uint16_t frame);
+
+private:
+    enum class Tab { Inventory, Skills };
+
+    std::vector<MenuEntry> worldEntries(const WorldSelection& selection, bool running) const;
+    void appendCancel(std::vector<MenuEntry>& entries) const;
+    void openMenu(InterfacePoint anchor, InterfaceRect clip, std::vector<MenuEntry> entries);
+    void openInventoryMenu(const CanvasTransform& transform, InterfacePoint point);
+    const eld::item::ItemData& displayItem(std::uint16_t id) const;
+    void drawInventory(CanvasRenderer& canvas);
+    void drawSkills(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
+    void drawSkillNode(CanvasRenderer& canvas, const eld::interface::WidgetNode& node,
+                       int parentX, int parentY, bool woodcuttingHovered);
+    void drawMessages(CanvasRenderer& canvas);
+
+    const eld::asset::AssetManager& assets_;
+    const ClassicLayout layout_;
+    NativeCanvasAssets native_;
+    ItemIconRenderer icons_;
+    const eld::interface::WidgetResource& skills_;
+    std::array<InterfaceRect, 28> slots_{};
+    Tab tab_ = Tab::Inventory;
+    ContextMenu menu_;
+    std::optional<ConfirmedPlayerView> player_;
+    std::optional<std::uint32_t> lastTick_;
+    std::deque<std::string> messages_;
+    std::unordered_map<std::uint16_t, GLuint> itemTextures_;
+};
+
+} // namespace eld::client

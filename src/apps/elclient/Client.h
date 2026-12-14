@@ -3,13 +3,14 @@
 #include <cstdint>
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "assets/AssetManager.h"
-#include "interface/CanvasRenderer.h"
+#include "interface/ClassicInterface.h"
 #include "CameraController.h"
 #include "Player.h"
 #include "PlayerController.h"
@@ -36,11 +37,19 @@ namespace eld::client {
 
 class ClientSession;
 
+struct GameplayInput {
+    std::function<std::optional<WorldTarget>(const WorldScene&, const eld::render::RenderScene&,
+        const eld::world::TerrainOrigin&, InterfacePoint)> pickWorldTarget;
+    std::function<bool(const GameplayIntent&)> submit;
+};
+
 class Client {
 public:
-    Client(ClientSession& server, bool online, const std::string& title);
+    Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay = {});
 
     int run();
+    // The session adapter delivers complete server-tick views on the SDL thread.
+    void applyGameplayUpdate(const ConfirmedGameplayUpdate& update);
 
 private:
     void buildWorld(std::optional<eld::world::TilePosition> spawn = std::nullopt);
@@ -68,12 +77,6 @@ private:
         float mouseX,
         float mouseY
     ) const;
-    const eld::world::Location*
-    findInteractableLocationAt(
-        const eld::world::TilePosition& tile
-    ) const;
-
-
     void selectTerrainTile(
         const eld::world::TilePosition& tile,
         bool interactable
@@ -81,6 +84,7 @@ private:
 
     void drawClickCross();
     void updateMouseSelection();
+    void dispatch(InterfaceAction action, InterfacePoint point);
 
     void buildPlayerIdleAnimation(
         const eld::model::ModelData& appearance
@@ -239,18 +243,18 @@ private:
     bool selectedTileInteractable_ =
         false;
 
-    struct TerrainClick {
-        float x;
-        float y;
+    enum class PointerAction { Primary, Secondary, Dismiss };
+    struct PointerClick {
+        InterfacePoint drawable;
+        PointerAction action;
         bool running;
     };
-    std::optional<TerrainClick> terrainClick_;
+    std::vector<PointerClick> pointerClicks_;
 
     bool clickCrossActive_ = false;
     bool clickCrossRed_ = false;
 
-    float clickCrossX_ = 0.0f;
-    float clickCrossY_ = 0.0f;
+    InterfacePoint clickCrossPoint_{};
 
     std::uint64_t clickCrossStartMs_ = 0;
 
@@ -271,9 +275,10 @@ private:
 
     void showGraphicsPreset() const;
     eld::render::opengl::OpenGLRenderer renderer_;
-    ClassicLayout interfaceLayout_;
     CanvasTransform interfaceTransform_;
     CanvasRenderer interfaceRenderer_;
+    ClassicInterface interface_;
+    GameplayInput gameplay_;
 };
 
 }

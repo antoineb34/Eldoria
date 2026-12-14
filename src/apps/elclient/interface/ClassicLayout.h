@@ -33,9 +33,9 @@ struct ClassicLayout {
     InterfaceRect minimap{550, 4, 172, 156};
     InterfaceRect sidebar{553, 205, 190, 261};
     InterfaceRect chat{17, 357, 479, 96};
-    InterfaceRect chatControls{4, 458, 496, 41};
-    InterfaceRect skillsTab{569, 169, 31, 36};
-    InterfaceRect inventoryTab{627, 169, 31, 36};
+    InterfaceRect chatControls{0, 453, 496, 50};
+    InterfaceRect skillsTab{569, 168, 31, 37};
+    InterfaceRect inventoryTab{625, 168, 45, 35};
 };
 
 class CanvasTransform {
