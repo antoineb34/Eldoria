@@ -23,6 +23,9 @@ namespace eld::game
         if (maxApproachSteps <= 0 || startingWoodcuttingExperience > SkillBook::MaximumExperience) {
             throw std::invalid_argument("Invalid gameplay movement or starting skill settings");
         }
+        if (groundItems.lifetimeTicks == 0 || groundItems.privateTicks > groundItems.lifetimeTicks) {
+            throw std::invalid_argument("Invalid ground item lifetime settings");
+        }
         std::set<ItemId> itemIds;
         for (const auto& item : items) {
             if (item.id == ItemId{} || item.stackLimit == 0 || !itemIds.insert(item.id).second) {

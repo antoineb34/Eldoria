@@ -31,11 +31,13 @@ namespace eld::game
         std::uint64_t nextAttemptTick = 0;
     };
 
+    using InteractionTarget = std::variant<ObjectRef, GroundItemId>;
+
     struct Interaction
     {
         CommandSequence sequence = 0;
         std::uint64_t order = 0;
-        ObjectRef target;
+        InteractionTarget target;
         std::variant<Approach, WoodcuttingAction> action;
     };
 

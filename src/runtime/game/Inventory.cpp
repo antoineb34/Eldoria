@@ -50,4 +50,20 @@ namespace eld::game
         ++revision_;
         return true;
     }
+
+    std::optional<ItemStack> Inventory::remove(std::size_t index, std::uint32_t quantity) noexcept
+    {
+        if (index >= slots_.size() || !slots_[index] || quantity == 0 ||
+            quantity > slots_[index]->quantity) {
+            return std::nullopt;
+        }
+        auto& slot = slots_[index];
+        const ItemStack removed{slot->item, quantity};
+        slot->quantity -= quantity;
+        if (slot->quantity == 0) {
+            slot.reset();
+        }
+        ++revision_;
+        return removed;
+    }
 }

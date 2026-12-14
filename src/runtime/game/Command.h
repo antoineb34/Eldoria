@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <variant>
 #include <vector>
@@ -11,6 +12,7 @@ namespace eld::game
 {
     using PlayerId = std::uint32_t;
     using CommandSequence = std::uint32_t;
+    enum class GroundItemId : std::uint32_t {};
 
     struct WalkCommand
     {
@@ -31,17 +33,32 @@ namespace eld::game
         CommandSequence interaction = 0;
     };
 
+    struct DropCommand
+    {
+        CommandSequence sequence = 0;
+        std::size_t slot = 0;
+        std::uint64_t inventoryRevision = 0;
+        std::uint32_t quantity = 0;
+    };
+
+    struct TakeCommand
+    {
+        CommandSequence sequence = 0;
+        GroundItemId target{};
+    };
+
     struct PlayerCommand
     {
         PlayerId player = 0;
-        std::variant<WalkCommand, ChopCommand, CancelCommand> intent;
+        std::variant<WalkCommand, ChopCommand, DropCommand, TakeCommand, CancelCommand> intent;
     };
 
     enum class OutcomeCode
     {
         Accepted, Completed, AlreadyActive, Duplicate, InvalidSequence, UnknownPlayer,
         InvalidWalk, StaleTarget, TargetUnavailable, WrongPlane, NoRoute, InterruptedRoute,
-        TreeLevelRequired, AxeRequired, AxeLevelRequired, InventoryFull, Cancelled, Replaced
+        TreeLevelRequired, AxeRequired, AxeLevelRequired, InventoryFull, StaleInventory,
+        InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced
     };
 
     enum class OutcomePhase { Receipt, Terminal };

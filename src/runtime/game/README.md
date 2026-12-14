@@ -1,10 +1,10 @@
 # game
 
 Eldoria::Game owns the authoritative simulation and reusable gameplay rules.
-GameWorld owns the tick, players, and interactive trees and uses the shared
+GameWorld owns the tick, players, interactive trees, and ground piles and uses the shared
 World for spatial data. The caller supplies the ordered PlayerCommand batch
-to advanceTick. The tick restores due trees, applies commands, moves each
-player by at most one step, then resolves arrivals and due actions. The
+to advanceTick. The tick restores due trees and expires old piles, applies
+commands, moves each player by at most one step, then resolves arrivals and due actions. The
 caller receives typed receipts and terminal outcomes from that tick.
 
 A player owns its inventory, skill book, and foreground interaction. An
@@ -15,9 +15,17 @@ invalidates clicks from an earlier stage. A successful attempt commits the
 product, XP, and depletion together. Contenders resolve by server intake
 order. A losing interaction on the same tree ends that tick.
 
+Dropping checks the source inventory revision and stages the inventory edit.
+The world allocates the pile before committing the removal. Taking checks
+visibility, tile and inventory capacity before transferring the full amount
+and removing the pile. Recipient views expose public and owner-visible piles
+on the recipient's effective plane. Player IDs set ownership for the life of
+the pile, so reconnecting respects its original public and expiry ticks.
+
 GameplayContent supplies item stack limits, axe tiers and requirements,
 tree products, XP, timing, and success rates, plus resolved tree placements
-and a starting inventory. The constructor checks bindings against world
+and a starting inventory. It also supplies approach limits, pile capacity,
+and private and total pile lifetimes. The constructor checks bindings against world
 collision. Ready and depleted variants share the same static clipping for
 this milestone. Tests inject rolls and drive ticks directly.
 

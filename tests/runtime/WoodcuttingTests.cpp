@@ -233,3 +233,37 @@ TEST_CASE("A tree outside the configured approach budget cannot be chopped")
     CHECK_FALSE(world.players().at(player).interaction);
     CHECK(world.players().at(player).position == TilePosition{2, 8, 0});
 }
+
+TEST_CASE("A manual walk or departure on the due tick ends woodcutting")
+{
+    auto content = basicContent();
+    auto spatial = spatialWorld(content);
+    int rolls = 0;
+    GameWorld world(std::move(spatial), {{7, 8, 0}}, 1, std::move(content),
+        [&](auto) { ++rolls; return 0; });
+    const auto player = world.join().value();
+    const auto ref = world.objects().begin()->second.ref;
+    world.advanceTick({{player, ChopCommand{1, ref}}});
+    world.advanceTick();
+
+    SECTION("a walk in the due tick replaces the chop") {
+        const auto outcomes = world.advanceTick({{player, WalkCommand{2, {7, 8, 0}, {{6, 8, 0}}}}});
+        CHECK(reported(outcomes, player, 1, OutcomePhase::Terminal, OutcomeCode::Replaced));
+        CHECK(reported(outcomes, player, 2, OutcomePhase::Receipt, OutcomeCode::Accepted));
+        const auto& state = world.players().at(player);
+        CHECK_FALSE(state.interaction);
+        CHECK(state.position == TilePosition{6, 8, 0});
+        CHECK(state.skills.woodcuttingExperience() == 0);
+    }
+    SECTION("a new player starts without the departed player's action") {
+        world.leave(player);
+        const auto rejoined = world.join().value();
+        CHECK(rejoined != player);
+        world.advanceTick();
+        const auto& state = world.players().at(rejoined);
+        CHECK_FALSE(state.interaction);
+        CHECK(state.skills.woodcuttingExperience() == 0);
+    }
+    CHECK(rolls == 0);
+    CHECK(world.objects().at(ref.id).ready());
+}

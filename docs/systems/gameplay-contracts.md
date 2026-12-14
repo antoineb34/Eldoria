@@ -27,15 +27,16 @@ approach route, and walk progress remains independent of interaction receipts.
 | --- | --- |
 | Actor | Player ID, absolute tile, compass facing. When chopping, the pose carries the initiating sequence, axe item ID, and pose start tick. A changed pose start tick permits an axe change during a single interaction. |
 | World object | Stable object ID, state revision, authored placement key, absolute anchor, rotated footprint, ready or depleted stage. The ID survives tree-to-stump-to-tree transitions. Use the current ID and revision for a Chop request. |
-| Ground item | ID, item ID, quantity, absolute tile. Publish only visible piles to each recipient. IDs are unique within one world run. A take request still requires current visibility, reach, and capacity. |
+| Ground item | ID, item ID, quantity, absolute tile. Publish only piles visible to the recipient on their effective plane. IDs are unique within one world run. A take request still requires current visibility, reach, and capacity. |
 | Player private state | 28 indexed slots with optional item ID and exact quantity, inventory revision, Woodcutting level and XP in tenths, and current interaction phase and initiating sequence. An empty slot is represented explicitly. |
 | Outcome | Actor, initiating or command sequence, and a typed code. A receipt reports acceptance or rejection. Later terminal outcomes also carry the initiating sequence. |
 
-Outcome codes cover accepted, completed, duplicate, invalid or stale target,
-wrong plane, no route, interrupted route, insufficient tree level, axe required,
-insufficient axe level, inventory full, stale inventory, invalid quantity,
-ground capacity, target unavailable, cancellation, and replacement. A repeated
-valid Chop on the same active target retains its original action and deadline.
+Use `OutcomePhase::Receipt` for individual commands and `Terminal` for the end
+of an approach or woodcutting action. A successful drop is a `Completed`
+receipt. `AlreadyActive` acknowledges a repeated valid Chop or Take. The
+original interaction sequence and deadline still identify the active action.
+Hidden, expired, and consumed piles share `TargetUnavailable`. Drop requests
+can return `StaleInventory`, `InvalidSlot`, `InvalidQuantity`, or `GroundCapacity`.
 
 Publish consistent state after a whole server tick. Initial state includes
 current objects, visible piles, actor poses, and private player state. Preserve
@@ -58,6 +59,13 @@ codes for inventory, skills, and feedback.
 
 ## Integration checkpoint
 
-The first three increments provide these operations to headless callers.
+Headless callers use `eld::game::GameWorld::advanceTick` with an ordered
+batch of `PlayerCommand` values from [Command.h](../../src/runtime/game/Command.h).
+Each outcome carries the player, sequence, phase, and code. Read the current
+logical tick with `tick()`, public object state with `objects()`, and a single
+recipient's piles with `visibleGroundItems(player)`. Select the public pose
+and the recipient's private player state from `players()`. Resolve item and
+placement keys through agreed content bindings.
+
 ElServer's existing movement protocol remains the online entry point until
 the combined integration review.

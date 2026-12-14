@@ -10,7 +10,7 @@ namespace eld::game
                                      Outcomes& outcomes)
     {
         const auto eligibility = canChop(player, command.target);
-        if (player.interaction && player.interaction->target == command.target &&
+        if (player.interaction && player.interaction->target == InteractionTarget{command.target} &&
             eligibility.code == OutcomeCode::Accepted) {
             return OutcomeCode::AlreadyActive;
         }
@@ -25,12 +25,7 @@ namespace eld::game
             return OutcomeCode::NoRoute;
         }
 
-        if (player.stepsTaken < player.route.size()) {
-            player.route.clear();
-            player.outcome = WalkOutcome::Interrupted;
-        }
-        player.interaction = Interaction{
-            command.sequence, nextInteractionOrder_++, command.target, std::move(*approach)};
+        startApproach(player, command.sequence, command.target, std::move(*approach));
         return OutcomeCode::Accepted;
     }
 
@@ -109,30 +104,28 @@ namespace eld::game
 
         std::optional<world::PathResult> best;
         const auto consider = [&](world::TilePosition candidate) {
-            const auto distance = std::max(std::abs(candidate.x - player.position.x),
-                                           std::abs(candidate.y - player.position.y));
-            if (distance > content_.maxApproachSteps || !reachableTreeEdge(candidate, object)) {
+            if (!reachableTreeEdge(candidate, object)) {
                 return;
             }
-            auto path = pathfinder_.findPath(world_, player.position, candidate);
-            if (path.status == world::PathStatus::Success && path.steps <= content_.maxApproachSteps &&
-                (!best || path.steps < best->steps ||
-                 (path.steps == best->steps && path.turns < best->turns))) {
+            auto path = findApproachPath(player.position, candidate);
+            if (path && (!best || path->steps < best->steps ||
+                         (path->steps == best->steps && path->turns < best->turns))) {
                 best = std::move(path);
             }
         };
 
-        const auto& [key, tree, anchor, width, length] = object.placement;
-        for (int dx = 0; dx < width; ++dx) {
-            consider({anchor.x + dx, anchor.y + length, anchor.plane});
+        const auto& placement = object.placement;
+        const auto& anchor = placement.anchor;
+        for (int dx = 0; dx < placement.width; ++dx) {
+            consider({anchor.x + dx, anchor.y + placement.length, anchor.plane});
         }
-        for (int dy = 0; dy < length; ++dy) {
-            consider({anchor.x + width, anchor.y + dy, anchor.plane});
+        for (int dy = 0; dy < placement.length; ++dy) {
+            consider({anchor.x + placement.width, anchor.y + dy, anchor.plane});
         }
-        for (int dx = 0; dx < width; ++dx) {
+        for (int dx = 0; dx < placement.width; ++dx) {
             consider({anchor.x + dx, anchor.y - 1, anchor.plane});
         }
-        for (int dy = 0; dy < length; ++dy) {
+        for (int dy = 0; dy < placement.length; ++dy) {
             consider({anchor.x - 1, anchor.y + dy, anchor.plane});
         }
 
@@ -145,7 +138,7 @@ namespace eld::game
     void GameWorld::advanceChop(PlayerId id, Player& player, Outcomes& outcomes)
     {
         auto& interaction = *player.interaction;
-        const auto target = interaction.target;
+        const auto target = std::get<ObjectRef>(interaction.target);
         const auto [code, tree, rate] = canChop(player, target);
         if (code != OutcomeCode::Accepted) {
             finishInteraction(id, player, code, outcomes);
@@ -201,11 +194,7 @@ namespace eld::game
         object.respawnTick = respawn;
         ++object.ref.revision;
         finishInteraction(id, player, OutcomeCode::Completed, outcomes);
-        for (auto& [otherId, other] : players_) {
-            if (other.interaction && other.interaction->target == target) {
-                finishInteraction(otherId, other, OutcomeCode::TargetUnavailable, outcomes);
-            }
-        }
+        finishTargetInteractions(target, outcomes);
     }
 
     void GameWorld::restoreTrees()

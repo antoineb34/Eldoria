@@ -1,6 +1,7 @@
 #include "GameWorld.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -92,12 +93,13 @@ namespace eld::game
             throw std::runtime_error("Simulation tick counter exhausted");
         }
         Outcomes outcomes;
-        // At most one receipt and one replacement per command, and one terminal
-        // result per player during movement and action resolution.
-        outcomes.reserve(2 * commands.size() + players_.size());
+        // Each command can end one interaction in addition to its receipt.
+        // Expiry and action resolution can each end an interaction per player.
+        outcomes.reserve(2 * (commands.size() + players_.size()));
 
         ++tick_;
         restoreTrees();
+        expireGroundItems(outcomes);
         processCommands(commands, outcomes);
         advanceMovement(outcomes);
         advanceInteractions(outcomes);
@@ -129,6 +131,10 @@ namespace eld::game
                         return startWalk(state, intent);
                     } else if constexpr (std::is_same_v<Intent, ChopCommand>) {
                         return startChop(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, DropCommand>) {
+                        return drop(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, TakeCommand>) {
+                        return startTake(id, state, intent, outcomes);
                     } else {
                         return cancel(id, state, intent, outcomes);
                     }
@@ -180,37 +186,51 @@ namespace eld::game
         }
     }
 
+    void GameWorld::startApproach(Player& player, CommandSequence sequence, InteractionTarget target,
+                                  Approach approach)
+    {
+        if (player.stepsTaken < player.route.size()) {
+            player.route.clear();
+            player.outcome = WalkOutcome::Interrupted;
+        }
+        player.interaction = Interaction{sequence, nextInteractionOrder_++, target, std::move(approach)};
+    }
+
+    void GameWorld::finishTargetInteractions(InteractionTarget target, Outcomes& outcomes)
+    {
+        for (auto& [id, player] : players_) {
+            if (player.interaction && player.interaction->target == target) {
+                finishInteraction(id, player, OutcomeCode::TargetUnavailable, outcomes);
+            }
+        }
+    }
+
     void GameWorld::advanceMovement(Outcomes& outcomes)
     {
         for (auto& [id, player] : players_) {
-            if (player.interaction) {
-                auto* approach = std::get_if<Approach>(&player.interaction->action);
-                if (!approach || approach->stepsTaken == approach->route.size()) {
-                    continue;
-                }
-                const auto& next = approach->route[approach->stepsTaken];
-                if (!world_.canMove(player.position, next)) {
-                    finishInteraction(id, player, OutcomeCode::InterruptedRoute, outcomes);
-                    continue;
-                }
-                player.facing = world::facingForStep(next.x - player.position.x, next.y - player.position.y);
-                player.position = next;
-                ++approach->stepsTaken;
+            auto* approach = player.interaction ? std::get_if<Approach>(&player.interaction->action) : nullptr;
+            if (player.interaction && !approach) {
                 continue;
             }
-            if (player.stepsTaken >= player.route.size()) {
+            auto& route = approach ? approach->route : player.route;
+            auto& stepsTaken = approach ? approach->stepsTaken : player.stepsTaken;
+            if (stepsTaken >= route.size()) {
                 continue;
             }
-            const auto& next = player.route[player.stepsTaken];
+            const auto& next = route[stepsTaken];
             if (!world_.canMove(player.position, next)) {
-                player.route.clear();
-                player.outcome = WalkOutcome::Interrupted;
+                if (approach) {
+                    finishInteraction(id, player, OutcomeCode::InterruptedRoute, outcomes);
+                } else {
+                    route.clear();
+                    player.outcome = WalkOutcome::Interrupted;
+                }
                 continue;
             }
 
             player.facing = world::facingForStep(next.x - player.position.x, next.y - player.position.y);
             player.position = next;
-            ++player.stepsTaken;
+            ++stepsTaken;
         }
     }
 
@@ -227,7 +247,11 @@ namespace eld::game
         for (const auto id : ordered) {
             auto& player = players_.at(id);
             if (player.interaction) {
-                advanceChop(id, player, outcomes);
+                if (std::holds_alternative<ObjectRef>(player.interaction->target)) {
+                    advanceChop(id, player, outcomes);
+                } else {
+                    advanceTake(id, player, outcomes);
+                }
             }
         }
     }
@@ -236,6 +260,21 @@ namespace eld::game
     {
         const auto* region = world_.regionAt(tile);
         return region && !region->collision.blocked(tile);
+    }
+
+    std::optional<world::PathResult> GameWorld::findApproachPath(
+        const world::TilePosition& source, const world::TilePosition& destination) const
+    {
+        const auto distance = std::max(std::abs(source.x - destination.x),
+                                       std::abs(source.y - destination.y));
+        if (distance > content_.maxApproachSteps) {
+            return std::nullopt;
+        }
+        auto path = pathfinder_.findPath(world_, source, destination);
+        if (path.status == world::PathStatus::Success && path.steps <= content_.maxApproachSteps) {
+            return path;
+        }
+        return std::nullopt;
     }
 
     std::uint32_t GameWorld::roll(std::uint32_t upperExclusive)

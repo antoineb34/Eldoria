@@ -37,6 +37,13 @@ namespace eld::game
         std::vector<ChopRate> rates;
     };
 
+    struct GroundItemSettings
+    {
+        std::uint32_t privateTicks = 100;
+        std::uint32_t lifetimeTicks = 300;
+        std::size_t maxPiles = 128;
+    };
+
     struct GameplayContent
     {
         std::vector<ItemDefinition> items;
@@ -46,6 +53,7 @@ namespace eld::game
         std::vector<ItemStack> startingItems;
         Experience startingWoodcuttingExperience = 0;
         int maxApproachSteps = 32;
+        GroundItemSettings groundItems;
 
         const ItemDefinition* findItem(ItemId id) const noexcept;
         const TreeDefinition* findTree(TreeId id) const noexcept;

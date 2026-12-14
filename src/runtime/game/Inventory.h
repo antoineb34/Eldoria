@@ -34,6 +34,7 @@ namespace eld::game
 
         bool canAdd(const ItemDefinition& item, std::uint32_t quantity) const noexcept;
         bool add(const ItemDefinition& item, std::uint32_t quantity) noexcept;
+        std::optional<ItemStack> remove(std::size_t slot, std::uint32_t quantity) noexcept;
 
     private:
         Slots slots_{};
