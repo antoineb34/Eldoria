@@ -7,7 +7,7 @@
 #include "app/MultiplayerDemo.h"
 #include "app/ServerRunLoop.h"
 #include "assets/AssetManager.h"
-#include "game/ServerWorld.h"
+#include "game/GameWorld.h"
 #include "map/RegionProvider.h"
 #include "TcpServer.h"
 
@@ -42,7 +42,7 @@ namespace eld::elserver
             if (demo) {
                 prepareMultiplayerDemo(regions, spawns);
             }
-            ServerWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit);
+            game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit);
             asio::io_context io;
             ServerRunLoop loop(io, world);
             eld::network::TcpServer server(io, {asio::ip::address_v4::loopback(), port},

@@ -6,7 +6,7 @@
 
 #include "world/Position.h"
 
-namespace eld::elserver
+namespace eld::game
 {
     using PlayerId = std::uint32_t;
 

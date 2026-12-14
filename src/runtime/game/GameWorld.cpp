@@ -1,12 +1,13 @@
-#include "game/ServerWorld.h"
+#include "GameWorld.h"
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
-namespace eld::elserver
+namespace eld::game
 {
-    ServerWorld::ServerWorld(eld::world::World world,
+    GameWorld::GameWorld(eld::world::World world,
                              std::vector<eld::world::TilePosition> spawns,
                              std::size_t playerLimit)
         : world_(std::move(world)), spawns_(std::move(spawns)), playerLimit_(playerLimit)
@@ -16,11 +17,11 @@ namespace eld::elserver
             return !region || region->collision.blocked(tile);
         });
         if (spawns_.empty()) {
-            throw std::runtime_error("ServerWorld has no walkable spawn tiles");
+            throw std::runtime_error("GameWorld has no walkable spawn tiles");
         }
     }
 
-    std::optional<PlayerId> ServerWorld::join()
+    std::optional<PlayerId> GameWorld::join()
     {
         if (players_.size() >= playerLimit_ || nextPlayerId_ == 0) {
             return std::nullopt;
@@ -40,12 +41,12 @@ namespace eld::elserver
         return id;
     }
 
-    void ServerWorld::leave(PlayerId id)
+    void GameWorld::leave(PlayerId id)
     {
         players_.erase(id);
     }
 
-    void ServerWorld::applyWalk(PlayerId id, WalkCommand command)
+    void GameWorld::applyWalk(PlayerId id, WalkCommand command)
     {
         auto& player = players_.at(id);
         player.lastWalkSequence = command.sequence;
@@ -69,8 +70,12 @@ namespace eld::elserver
         player.outcome = WalkOutcome::Accepted;
     }
 
-    void ServerWorld::advanceMovement()
+    void GameWorld::advanceTick()
     {
+        if (tick_ == std::numeric_limits<std::uint32_t>::max()) {
+            throw std::runtime_error("Simulation tick counter exhausted");
+        }
+        ++tick_;
         for (auto& [id, player] : players_) {
             if (player.stepsTaken >= player.route.size()) {
                 continue;

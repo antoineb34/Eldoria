@@ -1,7 +1,6 @@
 #pragma once
 
 #include <chrono>
-#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -12,9 +11,13 @@ namespace eld::network
     class TcpSession;
 }
 
+namespace eld::game
+{
+    class GameWorld;
+}
+
 namespace eld::elserver
 {
-    class ServerWorld;
     class Session;
 
     class ServerRunLoop
@@ -23,7 +26,7 @@ namespace eld::elserver
         using Clock = std::chrono::steady_clock;
         static constexpr std::chrono::milliseconds DefaultTickInterval{600};
 
-        ServerRunLoop(asio::io_context& context, ServerWorld& world,
+        ServerRunLoop(asio::io_context& context, game::GameWorld& world,
                       std::chrono::milliseconds tickInterval = DefaultTickInterval);
 
         void addConnection(std::shared_ptr<eld::network::TcpSession> transport);
@@ -34,11 +37,10 @@ namespace eld::elserver
         void scheduleNextTick();
         void tick();
 
-        ServerWorld& world_;
+        game::GameWorld& world_;
         asio::steady_timer timer_;
         std::chrono::milliseconds tickInterval_;
         Clock::time_point nextTick_;
         std::vector<std::shared_ptr<Session>> sessions_;
-        std::uint32_t tickNumber_ = 0;
-    };
+        };
 }

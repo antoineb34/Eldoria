@@ -1,6 +1,6 @@
 # ElServer
 
-ElServer is authoritative for online players. ServerWorld owns the player
+ElServer is authoritative for online players. GameWorld owns the player
 registry and composes the shared World for decoded regions and collision.
 The app preloads the demonstration area with RegionProvider before it opens
 the loopback TCP listener.
@@ -8,7 +8,7 @@ the loopback TCP listener.
 A single Asio executor runs socket callbacks and the simulation timer.
 ServerRunLoop owns sessions. A session records its handshake phase, player
 ID and one pending walk. At each tick the loop removes closed sessions,
-admits waiting joins, processes walks, advances every player, and publishes
+admits waiting joins, forwards walks, advances GameWorld, and publishes
 a complete roster with recipient-specific movement progress. A transport
 close marks the session immediately and the next tick removes the player.
 SIGINT and SIGTERM close the listener and active connections.

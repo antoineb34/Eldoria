@@ -15,13 +15,13 @@ namespace eld::elserver
 {
     namespace
     {
-        eld::protocol::WalkOutcome toWire(WalkOutcome outcome)
+        eld::protocol::WalkOutcome toWire(game::WalkOutcome outcome)
         {
             switch (outcome) {
-                case WalkOutcome::None: return eld::protocol::WalkOutcome::None;
-                case WalkOutcome::Accepted: return eld::protocol::WalkOutcome::Accepted;
-                case WalkOutcome::Rejected: return eld::protocol::WalkOutcome::Rejected;
-                case WalkOutcome::Interrupted: return eld::protocol::WalkOutcome::Interrupted;
+                case game::WalkOutcome::None: return eld::protocol::WalkOutcome::None;
+                case game::WalkOutcome::Accepted: return eld::protocol::WalkOutcome::Accepted;
+                case game::WalkOutcome::Rejected: return eld::protocol::WalkOutcome::Rejected;
+                case game::WalkOutcome::Interrupted: return eld::protocol::WalkOutcome::Interrupted;
             }
             throw std::logic_error("Invalid server movement outcome");
         }
@@ -73,7 +73,7 @@ namespace eld::elserver
             throw std::runtime_error("invalid or overlapping WalkRequest sequence");
         }
 
-        WalkCommand command;
+        game::WalkCommand command;
         command.sequence = request.sequence;
         command.source = {request.source.x, request.source.y, request.source.plane};
         command.route.reserve(request.steps.size());
@@ -94,7 +94,7 @@ namespace eld::elserver
         }
     }
 
-    void Session::admit(PlayerId id, std::uint16_t tickMilliseconds)
+    void Session::admit(game::PlayerId id, std::uint16_t tickMilliseconds)
     {
         using namespace eld::protocol;
         playerId_ = id;
@@ -129,12 +129,12 @@ namespace eld::elserver
         }
     }
 
-    std::optional<WalkCommand> Session::takeWalk()
+    std::optional<game::WalkCommand> Session::takeWalk()
     {
         return std::exchange(pendingWalk_, std::nullopt);
     }
 
-    void Session::sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const Player& player)
+    void Session::sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const game::Player& player)
     {
         snapshot.lastWalkSequence = player.lastWalkSequence;
         snapshot.walkOutcome = toWire(player.outcome);
