@@ -108,6 +108,11 @@ struct TerrainBlockedEdge {
     eld::world::TilePosition to;
 };
 
+struct TerrainGrade {
+    eld::world::TerrainLayerPosition position;
+    int maxCardinalDeltaTicks = 0;
+};
+
 struct TerrainPreview {
     EditGeneration generation = 0;
     TerrainEdit edit;
@@ -116,6 +121,8 @@ struct TerrainPreview {
     std::vector<TerrainSupportChange> support;
     std::vector<eld::world::TilePosition> blocked;
     std::vector<TerrainBlockedEdge> blockedEdges;
+    // Steep cells identified by the World grade policy, independent of clipping.
+    std::vector<TerrainGrade> steep;
 };
 
 struct AuthoringRegionUpdate {

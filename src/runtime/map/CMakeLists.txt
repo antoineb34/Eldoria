@@ -3,6 +3,7 @@ find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_library(eldoria_runtime_map STATIC
     PlacementEditor.cpp
     PlacementRevisions.cpp
+    TerrainAuthoring.cpp
     RegionBuilder.cpp
     RegionProvider.cpp
     WorldStreamer.cpp
