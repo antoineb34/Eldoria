@@ -1,5 +1,6 @@
 add_executable(elclient
     main.cpp
+    interface/CanvasRenderer.cpp
     network/ClientSession.cpp
     CameraController.cpp
     Client.cpp

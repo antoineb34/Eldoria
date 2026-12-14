@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "assets/AssetManager.h"
+#include "interface/CanvasRenderer.h"
 #include "CameraController.h"
 #include "Player.h"
 #include "PlayerController.h"
@@ -128,6 +129,7 @@ private:
     std::vector<std::size_t> freeRemoteSlots_;
     eld::render::ModelHandle remoteFallbackModel_;
     float remoteFallbackGroundOffset_ = 0.0f;
+    void syncInterfaceSize();
     void processEvents(bool& running);
     void update(float dt);
     eld::render::opengl::OpenGLRenderer::FrameStats render();
@@ -269,6 +271,9 @@ private:
 
     void showGraphicsPreset() const;
     eld::render::opengl::OpenGLRenderer renderer_;
+    ClassicLayout interfaceLayout_;
+    CanvasTransform interfaceTransform_;
+    CanvasRenderer interfaceRenderer_;
 };
 
 }

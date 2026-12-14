@@ -379,8 +379,8 @@ Client::Client(ClientSession& server, bool online, const std::string& title)
       server_(server),
       sdl_(
           title.c_str(),
-          1000,
-          700
+          ClassicLayout::Width,
+          ClassicLayout::Height
       ),
       textureSystem_(
           assets_.textures,
@@ -512,6 +512,17 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     spawnPlayer(initialPlayerTile);
 }
 
+void Client::syncInterfaceSize()
+{
+    int width = 0;
+    int height = 0;
+    int drawableWidth = 0;
+    int drawableHeight = 0;
+    SDL_GetWindowSize(sdl_.window(), &width, &height);
+    SDL_GetWindowSizeInPixels(sdl_.window(), &drawableWidth, &drawableHeight);
+    interfaceTransform_.resize(width, height, drawableWidth, drawableHeight);
+}
+
 void Client::processEvents(
     bool& running
 )
@@ -524,6 +535,20 @@ void Client::processEvents(
             &event
         )
     ) {
+        if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            syncInterfaceSize();
+        }
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL) {
+            const auto point = event.type == SDL_EVENT_MOUSE_WHEEL
+                ? InterfacePoint{event.wheel.mouse_x, event.wheel.mouse_y}
+                : InterfacePoint{event.button.x, event.button.y};
+            if (!interfaceTransform_.valid() ||
+                !interfaceTransform_.viewportPixel(interfaceLayout_.world,
+                    interfaceTransform_.windowToDrawable(point))) {
+                continue;
+            }
+        }
+
         const auto cameraEvent =
             cameraController_.handleEvent(
                 event,
@@ -844,6 +869,11 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     using PolygonMode = Renderer::PolygonMode;
     const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic
         ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
+    if (!interfaceTransform_.valid() || scene_.camera.viewportWidth == 0 ||
+        scene_.camera.viewportHeight == 0) {
+        return {};
+    }
+    interfaceRenderer_.beginWorld(scene_.camera.viewportWidth, scene_.camera.viewportHeight);
     const auto stats = renderer_.render(
         scene_,
         {
@@ -857,6 +887,15 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     );
 
     drawClickCross();
+
+    interfaceRenderer_.beginFrame(interfaceTransform_);
+    interfaceRenderer_.fill({0, 0, ClassicLayout::Width, ClassicLayout::Height}, 0x382f26ff);
+    interfaceRenderer_.fill(interfaceLayout_.chat, 0xb0a08aff);
+    interfaceRenderer_.fill(interfaceLayout_.chatControls, 0x25221dff);
+    interfaceRenderer_.fill(interfaceLayout_.sidebar, 0x27241fff);
+    interfaceRenderer_.fill(interfaceLayout_.minimap, 0x201f1bff);
+    interfaceRenderer_.drawWorld(interfaceLayout_.world);
+    interfaceRenderer_.endFrame();
 
     SDL_GL_SwapWindow(
         sdl_.window()
@@ -1378,17 +1417,7 @@ std::optional<eld::world::TilePosition> Client::pickTerrainTile(
     float mouseX,
     float mouseY
 ) const {
-    int windowWidth = 0;
-    int windowHeight = 0;
-    if (!SDL_GetWindowSize(sdl_.window(), &windowWidth, &windowHeight)
-        || windowWidth <= 0 || windowHeight <= 0) {
-        return std::nullopt;
-    }
-
-    // SDL reports logical window pixels. The camera uses drawable pixels.
-    const float drawableX = mouseX * static_cast<float>(scene_.camera.viewportWidth) / windowWidth;
-    const float drawableY = mouseY * static_cast<float>(scene_.camera.viewportHeight) / windowHeight;
-    return worldScene_.pickTerrainTile(scene_, sceneOrigin_, drawableX, drawableY);
+    return worldScene_.pickTerrainTile(scene_, sceneOrigin_, mouseX, mouseY);
 }
 
 const eld::world::Location*
@@ -2359,7 +2388,15 @@ void Client::updateMouseSelection()
         return;
     }
 
-    const auto pickedTile = pickTerrainTile(click->x, click->y);
+    if (!interfaceTransform_.valid()) {
+        return;
+    }
+    const auto point = interfaceTransform_.viewportPixel(interfaceLayout_.world,
+        interfaceTransform_.windowToDrawable({click->x, click->y}));
+    if (!point) {
+        return;
+    }
+    const auto pickedTile = pickTerrainTile(point->x, point->y);
     if (!pickedTile) {
         std::cout << "clicked target = none\n";
         return;
@@ -2368,8 +2405,8 @@ void Client::updateMouseSelection()
     const auto* location = findInteractableLocationAt(*pickedTile);
     clickCrossActive_ = true;
     clickCrossRed_ = location != nullptr;
-    clickCrossX_ = click->x;
-    clickCrossY_ = click->y;
+    clickCrossX_ = point->x;
+    clickCrossY_ = point->y;
     clickCrossStartMs_ = SDL_GetTicks();
 
     if (location) {
@@ -3207,6 +3244,7 @@ int Client::run()
                 endOnlineSession("initial world synchronization timed out");
             }
         }
+        syncInterfaceSize();
         processEvents(running);
         if (!running) {
             break;
@@ -3225,23 +3263,12 @@ int Client::run()
             dt = 0.1f;
         }
 
-        int width = 0;
-        int height = 0;
-
-
-        SDL_GetWindowSizeInPixels(
-            sdl_.window(),
-            &width,
-            &height
-        );
-
-
-        cameraController_.setViewport(
-            scene_.camera,
-            width,
-            height
-        );
-
+        const auto viewport = interfaceTransform_.drawable(interfaceLayout_.world);
+        if (!interfaceTransform_.valid() || viewport.width <= 0 || viewport.height <= 0) {
+            SDL_Delay(16);
+            continue;
+        }
+        cameraController_.setViewport(scene_.camera, viewport.width, viewport.height);
 
         const bool* keys =
             SDL_GetKeyboardState(
