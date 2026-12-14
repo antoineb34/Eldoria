@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <stdexcept>
 
@@ -12,6 +13,23 @@ namespace {
 constexpr GLsizei ShadowSize = 1024;
 constexpr float ShadowRadius = 34.0f;
 constexpr float ShadowDepth = 72.0f;
+
+bool outsideLightVolume(const ModelBounds& bounds, const eld::math::Mat4& lightTransform) {
+    const auto halfSize = (bounds.maximum - bounds.minimum) * 0.5f;
+    const auto center = lightTransform.transformPoint(bounds.minimum + halfSize);
+
+    // The shadow projection is orthographic. Project the box's half extents
+    // onto each light axis and compare its interval to the clip cube.
+    const auto outsideAxis = [&](std::size_t axis, float coordinate) {
+        const auto& matrix = lightTransform.m;
+        const float radius = std::abs(matrix[0][axis]) * halfSize.x +
+            std::abs(matrix[1][axis]) * halfSize.y + std::abs(matrix[2][axis]) * halfSize.z;
+        const float magnitude = std::abs(coordinate);
+        const float margin = 0.002f + 16.0f * std::numeric_limits<float>::epsilon() * (magnitude + radius);
+        return std::isfinite(magnitude) && std::isfinite(radius) && magnitude - radius > 1.0f + margin;
+    };
+    return outsideAxis(0, center.x) || outsideAxis(1, center.y) || outsideAxis(2, center.z);
+}
 
 constexpr const char* ShadowVertexSource = R"GLSL(
 #version 330 core
@@ -79,7 +97,8 @@ void OpenGLRenderer::prepareShadowMesh(
     if (mesh.sections.empty() && gpuMesh.indexCount > 0) {
         gpuMesh.shadowRanges.push_back({0, static_cast<std::uint32_t>(gpuMesh.indexCount), std::nullopt});
     }
-    if (gpuMesh.shadowRanges.empty()) {
+    // A single mesh already has its bounds on the CPU model.
+    if (gpuMesh.shadowRanges.empty() || model.meshes.size() == 1) {
         return;
     }
 
@@ -87,13 +106,15 @@ void OpenGLRenderer::prepareShadowMesh(
     auto maximum = minimum;
     for (const auto& vertex : mesh.vertices) {
         const auto& position = vertex.position;
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
+            return;
+        }
         minimum = {std::min(minimum.x, position.x), std::min(minimum.y, position.y),
                    std::min(minimum.z, position.z)};
         maximum = {std::max(maximum.x, position.x), std::max(maximum.y, position.y),
                    std::max(maximum.z, position.z)};
     }
-    gpuMesh.shadowCenter = (minimum + maximum) * 0.5f;
-    gpuMesh.shadowRadius = (maximum - minimum).length() * 0.5f;
+    gpuMesh.shadowBounds = ModelBounds{minimum, maximum};
 }
 
 void OpenGLRenderer::initializeShadowMap() {
@@ -209,22 +230,17 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
                 continue;
             }
 
-            const auto& gpuModel = ensureModel(object.model, *model);
             const auto matrix = buildModelMatrix(object.transform);
             const auto mvp = matrix * shadowViewProjection_;
-            const auto& scale = object.transform.scale;
-            const float maxScale = std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)});
+            if (model->bounds && outsideLightVolume(*model->bounds, mvp)) {
+                continue;
+            }
+
+            const auto& gpuModel = ensureModel(object.model, *model);
             bool modelMatrixSet = false;
 
             for (const auto& mesh : gpuModel.meshes) {
-                if (mesh.shadowRanges.empty()) {
-                    continue;
-                }
-                const auto center = matrix.transformPoint(mesh.shadowCenter);
-                const float radius = mesh.shadowRadius * maxScale;
-                if (std::abs(center.dot(right) - centerX) > ShadowRadius + radius ||
-                    std::abs(center.dot(up) - centerY) > ShadowRadius + radius ||
-                    std::abs(center.dot(SunDirection) - centerZ) > ShadowDepth + radius) {
+                if (mesh.shadowRanges.empty() || (mesh.shadowBounds && outsideLightVolume(*mesh.shadowBounds, mvp))) {
                     continue;
                 }
                 if (!modelMatrixSet) {

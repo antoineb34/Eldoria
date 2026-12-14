@@ -1,8 +1,11 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <bit>
 #include <numbers>
 
+#include "map/DeduplicateVertices.h"
 #include "map/LocationBatchBuilder.h"
 #include "map/ScenePicker.h"
 #include "render/camera/LitWorldCamera.h"
@@ -11,6 +14,32 @@ namespace {
 using namespace eld::graphics;
 using namespace eld::render;
 using eld::math::Vec3;
+
+TEST_CASE("Static vertex compaction preserves seams and expanded triangles") {
+    const RenderVertex first{{1, 2, 3}, {0, 1, 0}, {0, 1}, {1, 1, 1, 1}};
+    auto uvSeam = first;
+    uvSeam.uv.x = -0.0f;
+    auto normalSeam = first;
+    normalSeam.normal = {1, 0, 0};
+    auto colourSeam = first;
+    colourSeam.color.y = 0.5f;
+    RenderMesh mesh{{first, uvSeam, first, normalSeam, colourSeam, first},
+                    {0, 1, 2, 3, 4, 5}, {{0, 3, 0}, {3, 3, 1}}};
+    const auto original = mesh;
+    deduplicateVertices(mesh);
+
+    REQUIRE(mesh.vertices.size() == 4);
+    REQUIRE(mesh.indices.size() == original.indices.size());
+    REQUIRE(mesh.sections.size() == original.sections.size());
+    for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
+        using Bits = std::array<std::uint32_t, 12>;
+        CHECK(std::bit_cast<Bits>(mesh.vertices[mesh.indices[i]]) ==
+              std::bit_cast<Bits>(original.vertices[original.indices[i]]));
+    }
+    CHECK(mesh.sections[1].firstIndex == 3);
+    CHECK(mesh.sections[1].indexCount == 3);
+    CHECK(mesh.sections[1].materialIndex == 1);
+}
 
 Camera camera() {
     Camera view;

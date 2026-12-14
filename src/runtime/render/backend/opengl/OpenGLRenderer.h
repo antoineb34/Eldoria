@@ -119,7 +119,7 @@ private:
     void drawModel(
         ModelHandle handle,
         const ModelResource& model,
-        const Transform& transform
+        const eld::math::Mat4& modelMatrix
     );
 
     void endFrame();
@@ -136,8 +136,7 @@ private:
         GLuint ebo = 0;
 
         GLsizei indexCount = 0;
-        eld::math::Vec3 shadowCenter;
-        float shadowRadius = 0.0f;
+        std::optional<ModelBounds> shadowBounds;
         std::vector<ShadowRange> shadowRanges;
     };
 

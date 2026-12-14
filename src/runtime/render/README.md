@@ -61,6 +61,13 @@ remaining GL objects. Frame statistics count submitted geometry before GPU
 clipping and report the payload bytes of resident uploads. Draw-path texture
 binds include texture zero. Upload bytes exclude driver overhead and CPU heap.
 
+The lit-world colour pass tests each published model's local bounds in
+the scene camera. A region batch uses the same bounds as any other model.
+Only bounds wholly outside a camera plane are skipped before upload and
+submission. The shadow pass selects casters using its own light volume,
+so a model outside the camera can still cast a shadow into the view.
+Preview keeps its separate projection and section depth bias.
+
 ## ElClient world presets
 
 Classic is the startup preset. F6 switches to the experimental Enhanced
@@ -77,6 +84,10 @@ ripples and a view-angle tint to the original texture sample.
 
 The shadow pass uses the same mesh buffers as the main pass. A 1024-square
 depth map covers a bounded area around the camera and fades at the edge.
+Casters use their bounds in the orthographic light volume. Models wholly
+outside the light volume are skipped before upload, and bounds for
+individual meshes refine multi-mesh models. The camera frustum does not
+limit the set of casters.
 Opaque and alpha-masked props and characters cast shadows. Native cache
 walls can be single-sided, so the depth pass accepts both windings. Masked
 casters use the world color pass's alpha cutoff and material sampler.
@@ -128,6 +139,11 @@ piles exist in the scene. Same-tile piles use distinct locations within the
 tile and the visible surface on its effective plane. Region unload retires
 the region's slots and models. Reapply the most recent complete view after
 streaming so reloaded regions recover their current state.
+
+Terrain and static scenery builders compact bit-identical vertices before
+publishing their meshes. Position, normal, colour and UV all participate
+in the comparison. Index entries keep the same triangle order, section
+boundaries and placement offsets, so picking uses the original triangles.
 
 `ScenePicker` queries the submitted LitWorld scene in viewport-local drawable
 pixels. It checks transformed triangles, clipping, depth and material alpha.

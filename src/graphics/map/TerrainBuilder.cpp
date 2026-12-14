@@ -2,6 +2,7 @@
 
 #include "ClassicTerrainShape.h"
 #include "ClassicTerrainLighting.h"
+#include "DeduplicateVertices.h"
 
 #include <cmath>
 #include <cstdint>
@@ -988,6 +989,7 @@ namespace eld::graphics
             }
             if (!mesh.indices.empty()) {
                 terrain::batchSections(model, mesh);
+                deduplicateVertices(mesh);
                 model.meshes.push_back(std::move(mesh));
                 if (meshSourcePlanes) {
                     meshSourcePlanes->push_back(static_cast<int>(sourcePlane));

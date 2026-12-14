@@ -1,4 +1,5 @@
 #include "LocationBatchBuilder.h"
+#include "DeduplicateVertices.h"
 
 #include <algorithm>
 #include <cmath>
@@ -459,6 +460,7 @@ buildChunkModel(
     if (
         !mesh.indices.empty()
     ) {
+        deduplicateVertices(mesh);
         model.meshes.push_back(
             std::move(mesh)
         );

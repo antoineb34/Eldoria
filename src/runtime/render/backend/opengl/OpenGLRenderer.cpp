@@ -28,6 +28,52 @@ namespace eld::render::opengl
         // Muted blue-grey haze keeps distant silhouettes and the original palette legible.
         constexpr eld::math::Vec3 FogColor{0.31f, 0.40f, 0.455f};
 
+        bool outsideCameraFrustum(const ModelBounds& bounds, const eld::math::Mat4& modelMatrix,
+                                  const Camera& camera, const LitWorldCamera& view)
+        {
+            enum ClipPlane : unsigned { Left = 1, Right = 2, Bottom = 4, Top = 8, Near = 16, Far = 32 };
+            unsigned sharedPlanes = Left | Right | Bottom | Top | Near | Far;
+            const float clipRange = camera.farPlane - camera.nearPlane;
+            const float depthScale = (camera.farPlane + camera.nearPlane) / clipRange;
+            const float depthOffset = (2.0f * camera.farPlane * camera.nearPlane) / clipRange;
+            for (float x : {bounds.minimum.x, bounds.maximum.x})
+            {
+                for (float y : {bounds.minimum.y, bounds.maximum.y})
+                {
+                    for (float z : {bounds.minimum.z, bounds.maximum.z})
+                    {
+                        const auto point = modelMatrix.transformPoint({x, y, z});
+                        const auto offset = point - camera.position;
+                        const float horizontal = offset.dot(view.right) * view.horizontalProjectionScale;
+                        const float vertical = offset.dot(view.up) * view.verticalProjectionScale;
+                        const float depth = offset.dot(view.forward);
+                        const float clipDepth = depthScale * depth - depthOffset;
+                        if (!std::isfinite(horizontal) || !std::isfinite(vertical) || !std::isfinite(clipDepth))
+                        {
+                            return false;
+                        }
+
+                        // Leave a margin for rounding differences between the CPU and the shader.
+                        const float margin = 0.0001f + 16.0f * std::numeric_limits<float>::epsilon() *
+                            (std::abs(horizontal) + std::abs(vertical) + std::abs(depth) +
+                             std::abs(point.x) + std::abs(point.y) + std::abs(point.z));
+                        const unsigned planes = (horizontal < -depth - margin ? Left : 0u) |
+                            (horizontal > depth + margin ? Right : 0u) |
+                            (vertical < -depth - margin ? Bottom : 0u) |
+                            (vertical > depth + margin ? Top : 0u) |
+                            (clipDepth < -depth - margin ? Near : 0u) |
+                            (clipDepth > depth + margin ? Far : 0u);
+                        sharedPlanes &= planes;
+                        if (sharedPlanes == 0)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
         constexpr const char* PreviewVertexSource = R"GLSL(
 #version 330 core
 
@@ -841,6 +887,8 @@ void main() {
         }
 
         beginFrame(scene.camera, options);
+        const auto view = style_ == Style::LitWorld
+            ? std::optional{buildLitWorldCamera(scene.camera)} : std::nullopt;
 
         const GLenum sceneDepthFunc = style_ == Style::UnlitPreview ? GL_LEQUAL : GL_LESS;
         bool drawingOverlays = false;
@@ -848,7 +896,11 @@ void main() {
         {
             const auto drawObject = [&](const RenderObject& object) {
                 if (const auto* model = models_.find(object.model)) {
-                    drawModel(object.model, *model, object.transform);
+                    const auto matrix = buildModelMatrix(object.transform);
+                    if (view && model->bounds && outsideCameraFrustum(*model->bounds, matrix, scene.camera, *view)) {
+                        return;
+                    }
+                    drawModel(object.model, *model, matrix);
                 } else {
                     ++stats_.staleModels;
                 }
@@ -1045,7 +1097,7 @@ void main() {
     void OpenGLRenderer::drawModel(
         ModelHandle handle,
         const ModelResource &model,
-        const Transform &transform)
+        const eld::math::Mat4 &modelMatrix)
     {
         ++stats_.objects;
 
@@ -1062,7 +1114,6 @@ void main() {
                 model);
 
         const bool preview = style_ == Style::UnlitPreview;
-        const auto modelMatrix = buildModelMatrix(transform);
         const auto transformMatrix = preview
             ? modelMatrix * previewView_ * previewProjection_
             : modelMatrix;
