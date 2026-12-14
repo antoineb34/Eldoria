@@ -8,6 +8,7 @@ add_library(
     WorldPackets.cpp
     InteractionPackets.cpp
     GameplayStatePackets.cpp
+    CombatPackets.cpp
     GameplayTick.cpp
 )
 

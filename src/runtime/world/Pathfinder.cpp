@@ -13,7 +13,8 @@ namespace eld::world
     PathResult Pathfinder::findPath(
         const World& world,
         const TilePosition& source,
-        const TilePosition& destination
+        const TilePosition& destination,
+        std::optional<PathBounds> bounds
     ) const
     {
         PathResult result;
@@ -29,6 +30,13 @@ namespace eld::world
             return result;
         }
 
+        if (bounds && (source.x < bounds->minX || source.x >= bounds->maxX ||
+                       source.y < bounds->minY || source.y >= bounds->maxY ||
+                       destination.x < bounds->minX || destination.x >= bounds->maxX ||
+                       destination.y < bounds->minY || destination.y >= bounds->maxY)) {
+            result.status = PathStatus::InvalidRegion;
+            return result;
+        }
 
         if (
             source.x == destination.x &&
@@ -159,6 +167,12 @@ namespace eld::world
             return result;
         }
 
+        if (bounds) {
+            minX = std::max(minX, bounds->minX);
+            minY = std::max(minY, bounds->minY);
+            maxX = std::min(maxX, bounds->maxX);
+            maxY = std::min(maxY, bounds->maxY);
+        }
 
         const int width =
             maxX -

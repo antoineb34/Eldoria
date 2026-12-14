@@ -31,14 +31,21 @@ namespace eld::game
         std::uint64_t nextAttemptTick = 0;
     };
 
-    using InteractionTarget = std::variant<ObjectRef, GroundItemId>;
+    struct MeleeAction
+    {
+        Approach approach;
+        world::TilePosition plannedTarget;
+        bool inRange = false;
+    };
+
+    using InteractionTarget = std::variant<ObjectRef, GroundItemId, NpcRef>;
 
     struct Interaction
     {
         CommandSequence sequence = 0;
         std::uint64_t order = 0;
         InteractionTarget target;
-        std::variant<Approach, WoodcuttingAction> action;
+        std::variant<Approach, WoodcuttingAction, MeleeAction> action;
     };
 
     struct Player
@@ -50,7 +57,13 @@ namespace eld::game
         WalkOutcome outcome = WalkOutcome::None;
         std::size_t stepsTaken = 0;
         Inventory inventory;
+        Equipment equipment;
         SkillBook skills;
+        Health health{10, 10};
+        LifePhase phase = LifePhase::Alive;
+        std::uint32_t generation = 1;
+        std::uint64_t nextAttackTick = 0;
+        std::uint64_t respawnTick = 0;
         CommandSequence lastCommandSequence = 0;
         std::optional<Interaction> interaction;
     };

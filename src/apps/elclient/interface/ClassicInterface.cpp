@@ -92,6 +92,12 @@ std::string_view outcomeText(GameplayOutcome outcome) {
     case GameplayOutcome::InvalidQuantity: return "That quantity isn't available.";
     case GameplayOutcome::GroundCapacity: return "You can't drop any more items here.";
     case GameplayOutcome::Cancelled: return "Action cancelled.";
+    case GameplayOutcome::StaleEquipment: return "Your equipment has changed.";
+    case GameplayOutcome::NotEquippable: return "You can't equip that item.";
+    case GameplayOutcome::EquipmentLevelRequired: return "Your level is too low to equip that item.";
+    case GameplayOutcome::WeaponRequired: return "You need a weapon to attack.";
+    case GameplayOutcome::ActorDead: return "You can't do that while defeated.";
+    case GameplayOutcome::InterruptedByCombat: return "Combat interrupted your action.";
     }
     return {};
 }

@@ -15,7 +15,10 @@ namespace eld::protocol
         Chop = 0x04,
         Take = 0x05,
         Drop = 0x06,
-        CancelAction = 0x07
+        CancelAction = 0x07,
+        Equip = 0x08,
+        Unequip = 0x09,
+        AttackNpc = 0x0a
     };
 
 
@@ -32,7 +35,11 @@ namespace eld::protocol
         VisibleGroundItems = 0x08,
         CommandReceipt = 0x09,
         ActionOutcome = 0x0a,
-        TickComplete = 0x0b
+        TickComplete = 0x0b,
+        CombatOwnerState = 0x0c,
+        VisibleCombatPlayers = 0x0d,
+        VisibleNpcs = 0x0e,
+        CombatEvents = 0x0f
     };
 
 }

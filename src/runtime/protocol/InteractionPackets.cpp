@@ -34,7 +34,7 @@ namespace eld::protocol
         {
             requireNonzero(tick, "Outcome tick");
             requireNonzero(sequence, "Outcome sequence");
-            if (outcome > OutcomeCode::GroundCapacity) {
+            if (outcome > OutcomeCode::InterruptedByCombat) {
                 throw std::runtime_error("Unknown gameplay outcome");
             }
         }
@@ -157,6 +157,67 @@ namespace eld::protocol
         return result;
     }
 
+    std::vector<std::uint8_t> encode(const EquipRequest& packet)
+    {
+        requireNonzero(packet.sequence, "EquipRequest sequence");
+        ByteWriter writer;
+        writer.writeU32(packet.sequence);
+        writer.writeU8(packet.inventorySlot);
+        writer.writeU64(packet.inventoryRevision);
+        writer.writeU64(packet.equipmentRevision);
+        return framePacket(static_cast<std::uint8_t>(ClientOpcode::Equip), writer.data());
+    }
+
+    EquipRequest decodeEquipRequest(const Packet& packet)
+    {
+        auto reader = readFixedPayload(packet, ClientOpcode::Equip, 21, "EquipRequest");
+        const EquipRequest result{reader.readU32(), reader.readU8(), reader.readU64(), reader.readU64()};
+        requireNonzero(result.sequence, "EquipRequest sequence");
+        return result;
+    }
+
+    std::vector<std::uint8_t> encode(const UnequipRequest& packet)
+    {
+        requireNonzero(packet.sequence, "UnequipRequest sequence");
+        ByteWriter writer;
+        writer.writeU32(packet.sequence);
+        writer.writeU8(static_cast<std::uint8_t>(packet.slot));
+        writer.writeU64(packet.inventoryRevision);
+        writer.writeU64(packet.equipmentRevision);
+        return framePacket(static_cast<std::uint8_t>(ClientOpcode::Unequip), writer.data());
+    }
+
+    UnequipRequest decodeUnequipRequest(const Packet& packet)
+    {
+        auto reader = readFixedPayload(packet, ClientOpcode::Unequip, 21, "UnequipRequest");
+        const UnequipRequest result{reader.readU32(), static_cast<EquipmentSlot>(reader.readU8()),
+            reader.readU64(), reader.readU64()};
+        requireNonzero(result.sequence, "UnequipRequest sequence");
+        return result;
+    }
+
+    std::vector<std::uint8_t> encode(const AttackNpcRequest& packet)
+    {
+        requireNonzero(packet.sequence, "AttackNpcRequest sequence");
+        requireNonzero(packet.target.id, "AttackNpcRequest NPC ID");
+        requireNonzero(packet.target.generation, "AttackNpcRequest NPC generation");
+        ByteWriter writer;
+        writer.writeU32(packet.sequence);
+        writer.writeU32(packet.target.id);
+        writer.writeU32(packet.target.generation);
+        return framePacket(static_cast<std::uint8_t>(ClientOpcode::AttackNpc), writer.data());
+    }
+
+    AttackNpcRequest decodeAttackNpcRequest(const Packet& packet)
+    {
+        auto reader = readFixedPayload(packet, ClientOpcode::AttackNpc, 12, "AttackNpcRequest");
+        const AttackNpcRequest result{reader.readU32(), {reader.readU32(), reader.readU32()}};
+        requireNonzero(result.sequence, "AttackNpcRequest sequence");
+        requireNonzero(result.target.id, "AttackNpcRequest NPC ID");
+        requireNonzero(result.target.generation, "AttackNpcRequest NPC generation");
+        return result;
+    }
+
     std::vector<std::uint8_t> encode(const CommandReceipt& packet)
     {
         validateOutcome(packet.tick, packet.sequence, packet.outcome);
@@ -211,6 +272,9 @@ namespace eld::protocol
             case ClientOpcode::Take: return decodeTakeRequest(packet);
             case ClientOpcode::Drop: return decodeDropRequest(packet);
             case ClientOpcode::CancelAction: return decodeCancelActionRequest(packet);
+            case ClientOpcode::Equip: return decodeEquipRequest(packet);
+            case ClientOpcode::Unequip: return decodeUnequipRequest(packet);
+            case ClientOpcode::AttackNpc: return decodeAttackNpcRequest(packet);
             default: throw std::runtime_error("Expected a gameplay request");
         }
     }

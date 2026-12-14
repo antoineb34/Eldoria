@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "app/MultiplayerDemo.h"
+#include "app/OakwatchMeleeContent.h"
 #include "app/ServerRunLoop.h"
 #include "assets/AssetManager.h"
 #include "game/GameWorld.h"
@@ -43,7 +44,7 @@ namespace eld::elserver
         }
     }
 
-    int ElServerApp::run(std::uint16_t port, bool demo)
+    int ElServerApp::run(std::uint16_t port, bool demo, bool melee)
     {
         try {
             constexpr std::size_t MilestonePlayerLimit = 8;
@@ -73,10 +74,13 @@ namespace eld::elserver
                 prepareMultiplayerDemo(regions, spawns);
             }
             auto content = oakwatchContent(regions);
+            if (melee) {
+                addOakwatchMeleeContent(content);
+            }
             game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit, std::move(content));
             asio::io_context io;
             ServerRunLoop loop(io, world, ServerRunLoop::DefaultTickInterval,
-                               app::oakwatch::CompatibilityId);
+                               melee ? app::oakwatch::melee::CompatibilityId : app::oakwatch::CompatibilityId);
             eld::network::TcpServer server(io, {asio::ip::address_v4::loopback(), port},
                 [&loop](auto transport) { loop.addConnection(std::move(transport)); });
 

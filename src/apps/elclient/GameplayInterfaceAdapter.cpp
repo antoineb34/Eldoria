@@ -35,6 +35,12 @@ namespace eld::client
                 case Wire::GroundCapacity: return Ui::GroundCapacity;
                 case Wire::Cancelled: return Ui::Cancelled;
                 case Wire::Replaced: return Ui::Replaced;
+                case Wire::StaleEquipment: return Ui::StaleEquipment;
+                case Wire::NotEquippable: return Ui::NotEquippable;
+                case Wire::EquipmentLevelRequired: return Ui::EquipmentLevelRequired;
+                case Wire::WeaponRequired: return Ui::WeaponRequired;
+                case Wire::ActorDead: return Ui::ActorDead;
+                case Wire::InterruptedByCombat: return Ui::InterruptedByCombat;
             }
             throw std::logic_error("Unknown gameplay presentation outcome");
         }

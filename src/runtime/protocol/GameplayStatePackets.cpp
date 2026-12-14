@@ -61,7 +61,7 @@ namespace eld::protocol
         void validateAction(const ActionStatus& action)
         {
             const bool idle = action.phase == ActionPhase::Idle;
-            if (action.phase > ActionPhase::Working || action.kind > ActionKind::Take ||
+            if (action.phase > ActionPhase::Working || action.kind > ActionKind::Attack ||
                 idle != (action.kind == ActionKind::None) || idle != (action.sequence == 0)) {
                 throw std::runtime_error("OwnerState has invalid action status");
             }

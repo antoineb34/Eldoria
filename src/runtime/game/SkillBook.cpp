@@ -20,14 +20,35 @@ namespace eld::game
         }();
     }
 
-    std::uint8_t SkillBook::woodcuttingLevel() const noexcept
+    SkillBook::SkillBook()
+    {
+        experience_[static_cast<std::size_t>(Skill::Hitpoints)] = ExperienceByLevel[9];
+    }
+
+    Experience SkillBook::experience(Skill skill) const
+    {
+        return experience_.at(static_cast<std::size_t>(skill));
+    }
+
+    std::uint8_t SkillBook::level(Skill skill) const
     {
         return static_cast<std::uint8_t>(std::ranges::upper_bound(
-            ExperienceByLevel, woodcuttingExperience_) - ExperienceByLevel.begin());
+            ExperienceByLevel, experience(skill)) - ExperienceByLevel.begin());
+    }
+
+    void SkillBook::addExperience(Skill skill, Experience amount)
+    {
+        auto& current = experience_.at(static_cast<std::size_t>(skill));
+        current += std::min(amount, MaximumExperience - current);
+    }
+
+    std::uint8_t SkillBook::woodcuttingLevel() const noexcept
+    {
+        return level(Skill::Woodcutting);
     }
 
     void SkillBook::addWoodcuttingExperience(Experience experience) noexcept
     {
-        woodcuttingExperience_ += std::min(experience, MaximumExperience - woodcuttingExperience_);
+        addExperience(Skill::Woodcutting, experience);
     }
 }
