@@ -28,3 +28,7 @@ target_link_libraries(eldoria_online_movement_tests PRIVATE
     Catch2::Catch2WithMain Eldoria::Network Eldoria::World
 )
 catch_discover_tests(eldoria_online_movement_tests)
+
+add_executable(eldoria_gameplay_tests WoodcuttingTests.cpp)
+target_link_libraries(eldoria_gameplay_tests PRIVATE Catch2::Catch2WithMain Eldoria::Game)
+catch_discover_tests(eldoria_gameplay_tests)

@@ -2,24 +2,41 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <variant>
 #include <vector>
 
+#include "Command.h"
+#include "Inventory.h"
+#include "SkillBook.h"
 #include "world/Position.h"
 
 namespace eld::game
 {
-    using PlayerId = std::uint32_t;
-
     enum class WalkOutcome
     {
         None, Accepted, Rejected, Interrupted
     };
 
-    struct WalkCommand
+    struct Approach
     {
-        std::uint32_t sequence = 0;
-        eld::world::TilePosition source;
-        std::vector<eld::world::TilePosition> route;
+        std::vector<world::TilePosition> route;
+        std::size_t stepsTaken = 0;
+    };
+
+    struct WoodcuttingAction
+    {
+        ItemId axe{};
+        std::uint32_t poseStartTick = 0;
+        std::uint64_t nextAttemptTick = 0;
+    };
+
+    struct Interaction
+    {
+        CommandSequence sequence = 0;
+        std::uint64_t order = 0;
+        ObjectRef target;
+        std::variant<Approach, WoodcuttingAction> action;
     };
 
     struct Player
@@ -30,5 +47,9 @@ namespace eld::game
         std::uint32_t lastWalkSequence = 0;
         WalkOutcome outcome = WalkOutcome::None;
         std::size_t stepsTaken = 0;
+        Inventory inventory;
+        SkillBook skills;
+        CommandSequence lastCommandSequence = 0;
+        std::optional<Interaction> interaction;
     };
 }

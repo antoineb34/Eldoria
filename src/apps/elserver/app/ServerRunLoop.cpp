@@ -94,18 +94,19 @@ namespace eld::elserver
             }
         }
 
+        std::vector<game::PlayerCommand> commands;
+        commands.reserve(sessions_.size());
         for (const auto& session : sessions_) {
             if (auto command = session->takeWalk()) {
-                const auto id = *session->playerId();
-                const auto sequence = command->sequence;
-                world_.applyWalk(id, std::move(*command));
-                if (world_.players().at(id).outcome == game::WalkOutcome::Rejected) {
-                    std::cout << "walk rejected | player=" << id
-                              << " | sequence=" << sequence << std::endl;
-                }
+                commands.push_back({*session->playerId(), std::move(*command)});
             }
         }
-        world_.advanceTick();
+        for (const auto& outcome : world_.advanceTick(std::move(commands))) {
+            if (outcome.code == game::OutcomeCode::InvalidWalk) {
+                std::cout << "walk rejected | player=" << outcome.player
+                          << " | sequence=" << outcome.sequence << std::endl;
+            }
+        }
 
         eld::protocol::WorldSnapshot snapshot;
         snapshot.tick = world_.tick();

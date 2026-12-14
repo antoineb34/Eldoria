@@ -1,0 +1,69 @@
+#include "GameplayContent.h"
+
+#include <algorithm>
+#include <set>
+#include <stdexcept>
+
+namespace eld::game
+{
+    const ItemDefinition* GameplayContent::findItem(ItemId id) const noexcept
+    {
+        const auto match = std::ranges::find(items, id, &ItemDefinition::id);
+        return match == items.end() ? nullptr : &*match;
+    }
+
+    const TreeDefinition* GameplayContent::findTree(TreeId id) const noexcept
+    {
+        const auto match = std::ranges::find(trees, id, &TreeDefinition::id);
+        return match == trees.end() ? nullptr : &*match;
+    }
+
+    void GameplayContent::validate() const
+    {
+        if (maxApproachSteps <= 0 || startingWoodcuttingExperience > SkillBook::MaximumExperience) {
+            throw std::invalid_argument("Invalid gameplay movement or starting skill settings");
+        }
+        std::set<ItemId> itemIds;
+        for (const auto& item : items) {
+            if (item.id == ItemId{} || item.stackLimit == 0 || !itemIds.insert(item.id).second) {
+                throw std::invalid_argument("Invalid or duplicate gameplay item " +
+                    std::to_string(static_cast<std::uint32_t>(item.id)));
+            }
+        }
+        std::set<ItemId> axeIds;
+        for (const auto& axe : axes) {
+            if (!itemIds.contains(axe.item) || axe.requiredLevel == 0 ||
+                axe.requiredLevel > SkillBook::MaximumLevel || !axeIds.insert(axe.item).second) {
+                throw std::invalid_argument("Invalid or duplicate woodcutting axe " +
+                    std::to_string(static_cast<std::uint32_t>(axe.item)));
+            }
+        }
+        std::set<TreeId> treeIds;
+        for (const auto& tree : trees) {
+            const auto* product = findItem(tree.product.item);
+            if (tree.id == TreeId{} || !treeIds.insert(tree.id).second || !product ||
+                !Inventory{}.canAdd(*product, tree.product.quantity) ||
+                tree.requiredLevel == 0 || tree.requiredLevel > SkillBook::MaximumLevel ||
+                tree.attemptTicks == 0 || tree.minimumRespawnTicks == 0 ||
+                tree.maximumRespawnTicks < tree.minimumRespawnTicks || tree.rates.empty()) {
+                throw std::invalid_argument("Invalid woodcutting tree definition " +
+                    std::to_string(static_cast<std::uint32_t>(tree.id)));
+            }
+            std::set<ItemId> rateAxes;
+            for (const auto& rate : tree.rates) {
+                if (!axeIds.contains(rate.axe) || !rateAxes.insert(rate.axe).second ||
+                    rate.high < rate.low) {
+                    throw std::invalid_argument("Invalid success rates for woodcutting tree " +
+                        std::to_string(static_cast<std::uint32_t>(tree.id)));
+                }
+            }
+        }
+        std::set<std::string> placements;
+        for (const auto& spawn : treeSpawns) {
+            if (spawn.placementKey.empty() || !placements.insert(spawn.placementKey).second ||
+                !treeIds.contains(spawn.tree) || spawn.width <= 0 || spawn.length <= 0) {
+                throw std::invalid_argument("Invalid or duplicate tree placement " + spawn.placementKey);
+            }
+        }
+    }
+}

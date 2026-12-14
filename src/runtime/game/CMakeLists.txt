@@ -1,4 +1,10 @@
-add_library(eldoria_game STATIC GameWorld.cpp)
+add_library(eldoria_game STATIC
+    GameWorld.cpp
+    GameplayContent.cpp
+    Inventory.cpp
+    SkillBook.cpp
+    Woodcutting.cpp
+)
 
 add_library(Eldoria::Game ALIAS eldoria_game)
 
