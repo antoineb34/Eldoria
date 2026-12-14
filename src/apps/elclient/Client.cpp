@@ -954,9 +954,11 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         minimap = ClassicMinimapProjection::fromCamera(player_.tile, player_.local, scene_.camera);
     }
 
+    const auto walkingDestination = online_ ? onlineMovement_.walkDestination()
+                                            : playerController_.walkDestination();
     interfaceRenderer_.beginFrame(interfaceTransform_);
     interface_.drawFrame(interfaceRenderer_, interfaceTransform_, pointer,
-                         minimap ? &minimapMap_ : nullptr, minimap);
+                         minimap ? &minimapMap_ : nullptr, minimap, walkingDestination);
     interfaceRenderer_.drawWorld(interface_.layout().world);
     drawClickCross();
     interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);

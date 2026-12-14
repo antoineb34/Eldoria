@@ -131,6 +131,7 @@ affect the map's pixels.
    rendering presets.
 
 The first milestone covers the local player, terrain, scenery and walking.
-Remote entity dots, destination flags, hints, zoom and compass-click reset
+Remote entity dots, hints, zoom and compass-click reset
 belong to later interface work. The source audit and cache probe are complete.
-Runtime and visual acceptance begin with the implementation.
+Runtime and visual results, including the destination flag follow-up, are in the
+[acceptance packet](README.md).

@@ -489,8 +489,9 @@ void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
 
 void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform,
                                  InterfacePoint pointer, const eld::graphics::ClassicMinimapMap* map,
-                                 std::optional<ClassicMinimapProjection> projection) {
-    if (minimap_.prepare(map, projection, transform.drawable(layout_.minimap))) {
+                                 std::optional<ClassicMinimapProjection> projection,
+                                 std::optional<eld::world::TilePosition> walkingDestination) {
+    if (minimap_.prepare(map, projection, transform.drawable(layout_.minimap), walkingDestination)) {
         if (minimapTexture_ == 0) {
             minimapTexture_ = canvas.upload(minimap_.image());
         } else {

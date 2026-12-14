@@ -18,8 +18,9 @@ Left-click visible minimap terrain to walk. Middle-drag in the world viewport
 or use the left and right arrow keys to orbit. Press F6 to compare the rendering
 presets. A 1670×1077 window presents the whole classic frame at 2× with
 70-pixel side margins. The white dot marks your displayed position. The native
-icons show scenery and places from the cache. Online Inventory and Skills
-continue to show the server-confirmed view.
+icons show scenery and places from the cache. The native red flag marks
+the final tile of the current viewport or minimap walk. Online Inventory
+and Skills continue to show the server-confirmed view.
 
 To rebuild from source, configure the checkout with the project's standard
 dependencies, then run `cmake --build build --target elclient elserver`.
@@ -43,7 +44,7 @@ The offline app and multiplayer clients use the production renderer and
 movement entry points. The local acceptance harness operated SDL windows on
 a private X11 display and observed complete gameplay ticks on loopback.
 
-All 72 CTest cases passed with the cache-backed minimap and OpenGL fixtures
+All 74 CTest cases passed with the cache-backed minimap and OpenGL fixtures
 enabled. The minimap cases cover projection and tile rounding, aperture and
 DPI hit testing, region seams, bridge decks, native scenery and confirmed
 placement changes.
@@ -65,6 +66,20 @@ placement changes.
 | (3232,3232,0) | (3220,3237,0) | Native size, camera facing west | 12 |
 | (3220,3237,0) | (3208,3237,0) | 2× letterboxed | 12 |
 | (3208,3237,0) | (3197,3228,0) | 2× letterboxed, across the western seam | 15 |
+
+## Destination flag follow-up
+
+- [Viewport walk](screenshots/07-viewport-destination-flag.png) and
+  [arrival](screenshots/08-destination-reached.png) show the native sprite
+  appearing at the route endpoint and clearing on completion.
+- The existing multiplayer correction fixture blocks an edge on the server.
+  [Pending minimap walk](screenshots/09-rejection-pending.png) shows the
+  flag before the reply. [Rejected walk](screenshots/10-rejected-destination-cleared.png)
+  shows the same player tile with the flag cleared after rejection.
+- [Rotated map](screenshots/11-rotated-destination-flag.png) and
+  [western region seam](screenshots/12-flag-across-region-seam.png) show
+  the flag while a walk is still in progress. The route clears after
+  [the server confirms the destination](screenshots/13-online-destination-reached.png).
 
 ## Performance
 

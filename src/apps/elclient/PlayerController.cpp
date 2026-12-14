@@ -30,6 +30,14 @@ namespace eld::client
         return moving_;
     }
 
+    std::optional<eld::world::TilePosition> PlayerController::walkDestination() const noexcept
+    {
+        if (!path_.empty()) {
+            return path_.back();
+        }
+        return moving_ ? std::optional{destinationTile_} : std::nullopt;
+    }
+
     bool PlayerController::running() const noexcept
     {
         return running_;
@@ -152,16 +160,12 @@ namespace eld::client
             );
 
 
-        if (!adjacent) {
+        if (!adjacent || !moveBy(dx, dy)) {
             path_.clear();
             return false;
         }
 
-
-        return moveBy(
-            dx,
-            dy
-        );
+        return true;
     }
 
 

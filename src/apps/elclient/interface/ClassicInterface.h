@@ -40,7 +40,8 @@ public:
     void invalidateMinimap() { minimap_.invalidate(); }
     void drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer,
                    const eld::graphics::ClassicMinimapMap* map,
-                   std::optional<ClassicMinimapProjection> projection);
+                   std::optional<ClassicMinimapProjection> projection,
+                   std::optional<eld::world::TilePosition> walkingDestination);
     void drawMenu(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
     void drawCross(CanvasRenderer& canvas, int x, int y, std::uint16_t frame);
 

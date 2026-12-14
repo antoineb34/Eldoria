@@ -178,6 +178,41 @@ TEST_CASE("Region seams preserve direction and consult both collision maps") {
     CHECK_FALSE(world.canMove(source, offset(source, Directions[1])));
 }
 
+TEST_CASE("Offline walk destination follows the remaining route across a region seam") {
+    World world;
+    addFlatRegion(world, {50, 50});
+    addFlatRegion(world, {51, 50});
+    const TilePosition source{3263, 3232, 0};
+    const TilePosition seam{3264, 3232, 0};
+    const TilePosition goal{3265, 3232, 0};
+    const eld::world::Pathfinder pathfinder;
+    eld::client::Player player{.tile = source};
+    eld::client::PlayerController controller(player, world, pathfinder);
+
+    CHECK_FALSE(controller.walkDestination());
+    REQUIRE(controller.walkTo(goal).path.status == eld::world::PathStatus::Success);
+    CHECK(controller.walkDestination() == goal);
+    REQUIRE(controller.update(0.30f).stepCompleted);
+    CHECK(player.tile == seam);
+    CHECK(controller.walkDestination() == goal);
+
+    SECTION("Completing the final step clears the destination") {
+        REQUIRE(controller.continuePath());
+        CHECK(controller.walkDestination() == goal);
+        REQUIRE(controller.update(0.30f).stepCompleted);
+        CHECK(player.tile == goal);
+    }
+    SECTION("A blocked next step clears the remaining route") {
+        world.regionAt(seam)->collision.blockEdge(seam, 1, 0);
+        CHECK_FALSE(controller.continuePath());
+    }
+    SECTION("An authoritative correction clears the remaining route") {
+        REQUIRE(controller.correctTo(source));
+        CHECK(player.tile == source);
+    }
+    CHECK_FALSE(controller.walkDestination());
+}
+
 TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
     const RegionCoord region{50, 51};
     const auto id = World::regionId(region);

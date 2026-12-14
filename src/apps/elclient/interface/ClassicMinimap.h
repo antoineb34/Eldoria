@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "ClassicLayout.h"
@@ -44,7 +45,8 @@ public:
 
     // Returns true when the logical image changed and needs uploading.
     bool prepare(const eld::graphics::ClassicMinimapMap* map,
-                 std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable);
+                 std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable,
+                 std::optional<eld::world::TilePosition> walkingDestination = std::nullopt);
     void invalidate();
     const eld::image::ImageData& image() const { return image_; }
     std::optional<eld::world::TilePosition> destination(InterfacePoint point, InterfaceRect drawable) const;
@@ -52,13 +54,16 @@ public:
 private:
     void compose(const eld::graphics::ClassicMinimapMap* map, const ClassicMinimapProjection& projection);
     void drawIcons(const eld::graphics::ClassicMinimapMap& map, const ClassicMinimapProjection& projection);
+    void drawMapSprite(const eld::image::ImageData& sprite, int centerX, int centerY);
 
     const eld::sprite::SpriteLoader& sprites_;
     Mask mask_{};
     const eld::image::ImageData* compass_ = nullptr;
+    const eld::image::ImageData* flag_ = nullptr;
     std::vector<const eld::image::ImageData*> iconSprites_;
     eld::image::ImageData image_;
     std::optional<ClassicMinimapProjection> projection_;
+    std::optional<std::pair<int, int>> flagPixel_;
     std::optional<InterfaceRect> presented_;
     bool dirty_ = true;
 };

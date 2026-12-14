@@ -70,6 +70,10 @@ texel used in the drawn image. Stone, the compass and uncovered terrain
 consume no walk action. An open context menu receives the click first.
 The result is an absolute tile on the current effective plane and enters
 the shared `Client::walkPlayerTo` path for both offline and online play.
+The native red flag uses the route endpoint exposed by the offline
+controller or online movement reconciler. It rotates around the player
+with the map while its sprite stays upright. Completion, interruption,
+or rejected prediction removes the endpoint and clears the flag.
 [Minimap acceptance packet](../reviews/classic-minimap/README.md)
 
 ## Online gameplay

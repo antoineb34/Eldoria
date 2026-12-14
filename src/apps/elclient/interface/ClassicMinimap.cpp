@@ -94,19 +94,29 @@ ClassicMinimap::ClassicMinimap(const eld::sprite::SpriteLoader& sprites)
     if (sprites.contains("compass.dat")) {
         compass_ = &sprites.data("compass.dat");
     }
+    if (sprites.contains("mapmarker.dat")) {
+        flag_ = &sprites.data("mapmarker.dat", 0);
+    }
 }
 
 bool ClassicMinimap::prepare(const eld::graphics::ClassicMinimapMap* map,
-                             std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable) {
+                             std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable,
+                             std::optional<eld::world::TilePosition> walkingDestination) {
     if (!map) {
         projection.reset();
     }
     presented_ = projection ? std::optional{drawable} : std::nullopt;
-    if (!dirty_ && projection == projection_) {
+    std::optional<std::pair<int, int>> flagPixel;
+    if (flag_ && projection && walkingDestination && walkingDestination->plane == projection->tile.plane) {
+        const auto center = projection->projectTile(*walkingDestination);
+        flagPixel.emplace(std::lround(center.x), std::lround(center.y));
+    }
+    if (!dirty_ && projection == projection_ && flagPixel == flagPixel_) {
         return false;
     }
     dirty_ = false;
     projection_ = projection;
+    flagPixel_ = flagPixel;
     const ClassicMinimapProjection northUp{};
     compose(projection ? map : nullptr, projection.value_or(northUp));
     return true;
@@ -146,6 +156,9 @@ void ClassicMinimap::compose(const eld::graphics::ClassicMinimapMap* map,
     }
 
     drawIcons(*map, projection);
+    if (flagPixel_) {
+        drawMapSprite(*flag_, flagPixel_->first, flagPixel_->second);
+    }
     for (int y = CenterY - 1; y <= CenterY + 1; ++y) {
         for (int x = CenterX - 1; x <= CenterX + 1; ++x) {
             const auto index = y * Width + x;
@@ -167,20 +180,24 @@ void ClassicMinimap::drawIcons(const eld::graphics::ClassicMinimapMap& map,
             sprite = &sprites_.data("mapfunction.dat", icon.spriteId);
         }
         const auto center = projection.projectTile(icon.tile);
-        const int left = std::lround(center.x) - sprite->width / 2;
-        const int top = std::lround(center.y) - sprite->height / 2;
-        const int right = std::min(Width, left + sprite->width);
-        const int bottom = std::min(Height, top + sprite->height);
-        for (int y = std::max(0, top); y < bottom; ++y) {
-            for (int x = std::max(0, left); x < right; ++x) {
-                const auto index = y * Width + x;
-                if (mask_[index] != Aperture::Map || !image_.pixels[index].alpha) {
-                    continue;
-                }
-                const auto& pixel = sprite->pixels[(y - top) * sprite->width + x - left];
-                if (pixel.alpha) {
-                    image_.pixels[index] = pixel;
-                }
+        drawMapSprite(*sprite, std::lround(center.x), std::lround(center.y));
+    }
+}
+
+void ClassicMinimap::drawMapSprite(const eld::image::ImageData& sprite, int centerX, int centerY) {
+    const int left = centerX - sprite.width / 2;
+    const int top = centerY - sprite.height / 2;
+    const int right = std::min(Width, left + sprite.width);
+    const int bottom = std::min(Height, top + sprite.height);
+    for (int y = std::max(0, top); y < bottom; ++y) {
+        for (int x = std::max(0, left); x < right; ++x) {
+            const auto index = y * Width + x;
+            if (mask_[index] != Aperture::Map || !image_.pixels[index].alpha) {
+                continue;
+            }
+            const auto& pixel = sprite.pixels[(y - top) * sprite.width + x - left];
+            if (pixel.alpha) {
+                image_.pixels[index] = pixel;
             }
         }
     }
