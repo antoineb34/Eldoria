@@ -1,6 +1,7 @@
 #pragma once
 
 #include <deque>
+#include <optional>
 
 #include "Player.h"
 #include "world/Pathfinder.h"
@@ -68,6 +69,7 @@ namespace eld::client
 
         bool running() const noexcept;
         const eld::world::TilePosition& destinationTile() const noexcept { return destinationTile_; }
+        std::optional<eld::world::TilePosition> walkDestination() const noexcept;
 
         void setRunning(
             bool running

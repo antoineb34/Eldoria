@@ -149,6 +149,7 @@ private:
     eld::render::ModelHandle remoteFallbackModel_;
     float remoteFallbackGroundOffset_ = 0.0f;
     void syncInterfaceSize();
+    void invalidateMinimapMap();
     void processEvents(bool& running);
     void update(float dt);
     eld::render::opengl::OpenGLRenderer::FrameStats render();
@@ -293,6 +294,9 @@ private:
     CanvasTransform interfaceTransform_;
     CanvasRenderer interfaceRenderer_;
     ClassicInterface interface_;
+    eld::graphics::ClassicMinimapMap minimapMap_;
+    std::optional<int> minimapPlane_;
+    std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery_;
     GameplayInput gameplay_;
     eld::graphics::WoodcuttingPresentation woodcutting_;
     std::optional<eld::protocol::GameplayTick> confirmedGameplay_;

@@ -168,6 +168,22 @@ The picker handles meshes labeled with other effective planes when submitted.
 The game still needs a separate scene policy to display or navigate upper
 effective planes. [Terrain builder](../../src/graphics/map/TerrainBuilder.cpp)
 
+## Minimap projection
+
+The map image has four pixels per tile, with its world origin at the
+southwest and the first image row at the north. The minimap takes the
+horizontal right axis from the LitWorld camera and converts scene `+Z`
+to world south. At zero yaw, tile east maps to screen right and tile
+north maps up. The player anchor uses the displayed tile and its
+continuous tile-local offset.
+
+The click path selects a texel in the last displayed native-size panel
+from the existing rounded drawable rectangle. It applies the same
+inverse rotation used to draw that texel, floors world east and north,
+and carries the player's effective plane into the shared walk request.
+The decoded terrain source layer is only used for the map surface.
+[Minimap projection](../../src/apps/elclient/interface/ClassicMinimap.cpp)
+
 ## Transform boundary rules
 
 | Boundary | Conversion and orientation |

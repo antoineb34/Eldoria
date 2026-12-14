@@ -71,6 +71,11 @@ namespace eld::client
             }
         }
         worldScene_.presentConfirmed(trees, piles, assets_.items, world_, sceneOrigin_, scene_);
+        auto minimapScenery = worldScene_.minimapScenery();
+        if (minimapScenery != minimapScenery_) {
+            minimapScenery_ = std::move(minimapScenery);
+            invalidateMinimapMap();
+        }
     }
 
     std::optional<WorldTarget> Client::pickGameplayTarget(

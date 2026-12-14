@@ -465,6 +465,9 @@ Client::~Client() = default;
 void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
 {
     worldScene_.reset();
+    minimapScenery_.clear();
+    invalidateMinimapMap();
+    interface_.invalidateMinimap();
 
     scene_.objects.clear();
 
@@ -577,6 +580,11 @@ void Client::syncInterfaceSize()
     interfaceTransform_.resize(width, height, drawableWidth, drawableHeight);
 }
 
+void Client::invalidateMinimapMap()
+{
+    minimapPlane_.reset();
+}
+
 void Client::processEvents(
     bool& running
 )
@@ -591,6 +599,7 @@ void Client::processEvents(
     ) {
         if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             pointerClicks_.clear();
+            interface_.invalidateMinimap();
             syncInterfaceSize();
         }
         if (editor_) {
@@ -972,8 +981,24 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     float mouseY = 0.0f;
     SDL_GetMouseState(&mouseX, &mouseY);
     const auto pointer = interfaceTransform_.windowToDrawable({mouseX, mouseY});
+    std::optional<ClassicMinimapProjection> minimap;
+    if (playerObjectIndex_ && !disconnected_ && !pendingCorrection_ &&
+        scene_.objects[*playerObjectIndex_].visible) {
+        if (minimapPlane_ != player_.tile.plane) {
+            minimapMap_ = eld::graphics::buildClassicMinimapMap(
+                world_, player_.tile.plane, assets_.floors, assets_.textures,
+                assets_.locations, assets_.sprites, minimapScenery_);
+            minimapPlane_ = player_.tile.plane;
+            interface_.invalidateMinimap();
+        }
+        minimap = ClassicMinimapProjection::fromCamera(player_.tile, player_.local, scene_.camera);
+    }
+
+    const auto walkingDestination = online_ ? onlineMovement_.walkDestination()
+                                            : playerController_.walkDestination();
     interfaceRenderer_.beginFrame(interfaceTransform_);
-    interface_.drawFrame(interfaceRenderer_, interfaceTransform_, pointer);
+    interface_.drawFrame(interfaceRenderer_, interfaceTransform_, pointer,
+                         minimap ? &minimapMap_ : nullptr, minimap, walkingDestination);
     interfaceRenderer_.drawWorld(interface_.layout().world);
     drawClickCross();
     interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);
@@ -1819,7 +1844,14 @@ void Client::dispatch(InterfaceAction action, InterfacePoint point)
         clickCrossStartMs_ = SDL_GetTicks();
     };
     if (const auto* walk = std::get_if<WalkSelection>(&action)) {
-        showCross(false);
+        if (walk->source == WalkSource::Minimap) {
+            if (disconnected_ || pendingCorrection_ || !playerObjectIndex_ ||
+                walk->destination.plane != player_.tile.plane || !world_.regionAt(walk->destination)) {
+                return;
+            }
+        } else {
+            showCross(false);
+        }
         walkPlayerTo(walk->destination, walk->running);
     } else if (auto* examine = std::get_if<ExamineSelection>(&action)) {
         interface_.message(std::move(examine->description));
@@ -2730,6 +2762,9 @@ int Client::run()
 
         const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
         const auto streaming = worldStreamer_.update(streamTile);
+        if (!streaming.loaded.empty() || !streaming.unloaded.empty()) {
+            invalidateMinimapMap();
+        }
         const auto viewPlane = editor_ && editor_->active() ? worldScene_.plane() : streamTile.plane;
         worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, viewPlane);
         if (gameplaySceneDirty_ || !streaming.loaded.empty() || !streaming.unloaded.empty()) {

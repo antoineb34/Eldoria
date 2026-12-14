@@ -2,6 +2,7 @@ add_executable(elclient
     main.cpp
     interface/CanvasRenderer.cpp
     interface/ClassicInterface.cpp
+    interface/ClassicMinimap.cpp
     interface/ContextMenu.cpp
     interface/ItemIconRenderer.cpp
     interface/NativeCanvasAssets.cpp

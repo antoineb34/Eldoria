@@ -88,7 +88,7 @@ std::uint32_t widgetColor(std::uint32_t rgb) {
 ClassicInterface::ClassicInterface(const eld::asset::AssetManager& assets,
                                    eld::graphics::TextureSystem& textures,
                                    const eld::render::TextureManager& textureManager)
-    : assets_(assets), native_(assets.fonts, assets.sprites),
+    : assets_(assets), native_(assets.fonts, assets.sprites), minimap_(assets.sprites),
       icons_(assets.items, assets.models, textures, textureManager),
       skills_(assets.widgets.resource(SkillsRoot)) {
     const auto& children = assets.widgets.resource(InventoryRoot).root.children;
@@ -147,6 +147,7 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
 
 void ClassicInterface::reset() {
     closeMenu();
+    invalidateMinimap();
     player_.reset();
     lastTick_.reset();
 }
@@ -173,6 +174,16 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
     if (transform.drawable(layout_.sidebar).contains(point)) {
         if (!primary && tab_ == Tab::Inventory) {
             openInventoryMenu(transform, point);
+        }
+        return {};
+    }
+
+    const auto mapBounds = transform.drawable(layout_.minimap);
+    if (mapBounds.contains(point)) {
+        if (primary) {
+            if (const auto destination = minimap_.destination(point, mapBounds)) {
+                return WalkSelection{*destination, running, WalkSource::Minimap};
+            }
         }
         return {};
     }
@@ -446,10 +457,7 @@ void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
     }
     native_.sprite(canvas, "invback.dat", 0, layout_.sidebar.x, layout_.sidebar.y);
     canvas.fill(layout_.minimap, DarkStone);
-    // The cache ring masks the static north-up compass in the corner.
-    canvas.clip({layout_.minimap.x, layout_.minimap.y, 35, 35});
-    native_.sprite(canvas, "compass.dat", 0, layout_.minimap.x - 9, layout_.minimap.y - 9);
-    canvas.clearClip();
+    canvas.draw(layout_.minimap, minimapTexture_);
     native_.sprite(canvas, "mapback.dat", 0, layout_.minimap.x, layout_.minimap.y);
     canvas.fill({layout_.chat.x + 1, layout_.chat.y + 77, layout_.chat.width - 2, 1}, 0x75654dff);
 
@@ -480,7 +488,16 @@ void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
 }
 
 void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform,
-                                 InterfacePoint pointer) {
+                                 InterfacePoint pointer, const eld::graphics::ClassicMinimapMap* map,
+                                 std::optional<ClassicMinimapProjection> projection,
+                                 std::optional<eld::world::TilePosition> walkingDestination) {
+    if (minimap_.prepare(map, projection, transform.drawable(layout_.minimap), walkingDestination)) {
+        if (minimapTexture_ == 0) {
+            minimapTexture_ = canvas.upload(minimap_.image());
+        } else {
+            canvas.updatePixels(minimapTexture_, minimap_.image());
+        }
+    }
     drawChrome(canvas);
     canvas.clip(layout_.sidebar);
     if (tab_ == Tab::Inventory) {

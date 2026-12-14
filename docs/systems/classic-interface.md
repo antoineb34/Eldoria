@@ -2,11 +2,11 @@
 
 ElClient composes a 765×503 logical canvas. The first layout uses the
 classic 512×334 world rectangle at (4, 4), the original sidebar and
-chat regions, and a reserved minimap. The supplied cache provides the frame
+chat regions, and the minimap. The supplied cache provides the frame
 seams, tab strips and glyphs, selection highlights, panel textures,
 widget content, fonts and click feedback. Eldoria adds a tinted outer
 frame and an inscribed rail. The parchment panel displays gameplay
-feedback. The minimap and public chat remain reserved.
+feedback. The public chat area remains reserved.
 
 ## Drawing and input
 
@@ -21,7 +21,7 @@ and its current Classic or Enhanced Classic options. The render-space
 and absolute-world conversions follow the [coordinate guide](coordinate-system.md).
 
 `ClassicInterface` routes clicks to an open menu first, then to a tab,
-inventory slot or the world. Selecting a menu row dispatches one action.
+inventory slot, the minimap or the world. Selecting a menu row dispatches one action.
 An outside click dismisses the menu and is consumed. The event queue
 keeps pointer and dismissal order. Context menus capture their target
 when opened. A Drop captures the inventory revision and exact confirmed
@@ -43,6 +43,38 @@ and resolves stack and noted-item variants. Texture keys use the
 visual item variant. Quantity text comes from the confirmed slot and uses the small cache
 font with the original yellow and black treatment. Icon lighting uses the
 shared model colors with a per-vertex approximation of the 317 lighting.
+
+## Minimap
+
+Graphics bakes a north-up colour image at four pixels per tile from the
+streamed World regions and cache assets. The terrain pass uses the active
+effective plane and paints higher eligible source layers over lower
+surfaces at bridges. The scenery pass paints native wall marks and
+`mapscene` sprites after all terrain, including at region seams.
+`WorldScene` supplies any visible replacements for authored gameplay
+placements. `mapfunction` anchors draw their native glyphs upright over
+the rotating terrain.
+
+ElClient keeps the baked image across player motion and camera orbit.
+It refreshes the image after a world reset, loaded-region change,
+effective-plane change or visible scenery replacement. The Classic
+Interface rotates and clips the map and compass using the two transparent
+openings in `mapback.dat`. The local player is centered at the interpolated
+world position. A single native-size texture is refreshed when the
+projection or imagery changes. Both world-rendering presets use that
+texture through the same canvas transform.
+
+A primary minimap click uses the last displayed projection, including
+the displayed player's tile-local offset, and selects the same native
+texel used in the drawn image. Stone, the compass and uncovered terrain
+consume no walk action. An open context menu receives the click first.
+The result is an absolute tile on the current effective plane and enters
+the shared `Client::walkPlayerTo` path for both offline and online play.
+The native red flag uses the route endpoint exposed by the offline
+controller or online movement reconciler. It rotates around the player
+with the map while its sprite stays upright. Completion, interruption,
+or rejected prediction removes the endpoint and clears the flag.
+[Minimap acceptance packet](../reviews/classic-minimap/README.md)
 
 ## Online gameplay
 

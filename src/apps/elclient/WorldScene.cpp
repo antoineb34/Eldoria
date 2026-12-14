@@ -592,6 +592,28 @@ namespace eld::client
         itemBindings_ = std::move(byId);
     }
 
+    std::vector<eld::graphics::ClassicMinimapSceneryOverride> WorldScene::minimapScenery() const
+    {
+        std::vector<eld::graphics::ClassicMinimapSceneryOverride> result;
+        result.reserve(treeBindings_.size());
+        for (const auto& [key, binding] : treeBindings_) {
+            const auto placement = binding.placement;
+            if (binding.anchor.plane != effectivePlane_ || !renderedRegions_.contains(placement.regionId)) {
+                continue;
+            }
+            const auto live = std::ranges::find_if(trees_, [placement](const auto& entry) {
+                return entry.second.region == placement.regionId &&
+                    entry.second.locationIndex == placement.locationIndex;
+            });
+            std::optional<std::uint16_t> definition;
+            if (live != trees_.end()) {
+                definition = live->second.depleted ? binding.stumpDefinition : binding.readyDefinition;
+            }
+            result.push_back({placement.regionId, placement.locationIndex, definition});
+        }
+        return result;
+    }
+
     void WorldScene::presentConfirmed(
         std::span<const ConfirmedTree> trees, std::span<const VisibleGroundPile> piles,
         const eld::item::ItemLoader& items, const eld::world::World& world,

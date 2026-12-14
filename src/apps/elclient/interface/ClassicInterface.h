@@ -8,6 +8,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "ClassicMinimap.h"
 #include "ContextMenu.h"
 #include "ItemIconRenderer.h"
 #include "NativeCanvasAssets.h"
@@ -36,7 +37,11 @@ public:
     void reset();
     void message(std::string text);
 
-    void drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
+    void invalidateMinimap() { minimap_.invalidate(); }
+    void drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer,
+                   const eld::graphics::ClassicMinimapMap* map,
+                   std::optional<ClassicMinimapProjection> projection,
+                   std::optional<eld::world::TilePosition> walkingDestination);
     void drawMenu(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
     void drawCross(CanvasRenderer& canvas, int x, int y, std::uint16_t frame);
 
@@ -58,6 +63,8 @@ private:
     const eld::asset::AssetManager& assets_;
     const ClassicLayout layout_;
     NativeCanvasAssets native_;
+    ClassicMinimap minimap_;
+    GLuint minimapTexture_ = 0;
     ItemIconRenderer icons_;
     const eld::interface::WidgetResource& skills_;
     std::array<InterfaceRect, 28> slots_{};

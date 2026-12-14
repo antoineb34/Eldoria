@@ -2,6 +2,7 @@ add_executable(eldoria_spatial_tests
     SpatialConventionTests.cpp
     ScenePickingTests.cpp
     PlacementEditorTests.cpp
+    ClassicMinimapMapTests.cpp
     ../../src/apps/elclient/PlayerController.cpp
 )
 

@@ -24,6 +24,7 @@ namespace eld::client
         Correction apply(const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position,
                          std::uint32_t interactionSequence = 0);
         std::optional<eld::world::TilePosition> nextStep() const;
+        std::optional<eld::world::TilePosition> walkDestination() const noexcept;
 
     private:
         struct Route

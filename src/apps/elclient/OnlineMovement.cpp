@@ -88,6 +88,12 @@ namespace eld::client
         return Correction::None;
     }
 
+    std::optional<eld::world::TilePosition> OnlineMovement::walkDestination() const noexcept
+    {
+        const auto& route = pending_ ? pending_ : active_;
+        return route ? std::optional{route->tiles.back()} : std::nullopt;
+    }
+
     std::optional<eld::world::TilePosition> OnlineMovement::nextStep() const
     {
         if (pending_) {
