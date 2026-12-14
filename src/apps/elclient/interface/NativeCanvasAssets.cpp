@@ -1,0 +1,119 @@
+#include "NativeCanvasAssets.h"
+
+#include <algorithm>
+#include <charconv>
+
+namespace eld::client {
+namespace {
+
+unsigned char spacingGlyph(NativeFace face, unsigned char character) {
+    if (character == ' ') {
+        return face == NativeFace::Fancy ? 'I' : 'i';
+    }
+    return character;
+}
+
+} // namespace
+
+NativeCanvasAssets::NativeCanvasAssets(const eld::font::FontLoader& fonts,
+                                       const eld::sprite::SpriteLoader& sprites)
+    : fonts_(fonts), sprites_(sprites) {}
+
+const eld::font::FontData& NativeCanvasAssets::font(NativeFace face) const {
+    // Archive order for the 317 faces p11_full, p12_full, b12_full and q8_full.
+    return fonts_.data(static_cast<std::uint16_t>(face));
+}
+
+int NativeCanvasAssets::textWidth(NativeFace face, std::string_view text) const {
+    const auto& glyphs = font(face).glyphs;
+    int width = 0;
+    for (const unsigned char character : text) {
+        width += glyphs[spacingGlyph(face, character)].advance;
+    }
+    return width;
+}
+
+void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face) {
+    const auto& glyphs = font(face).glyphs;
+    auto& atlas = atlases_[static_cast<std::size_t>(face)];
+    constexpr int Columns = 16;
+    int cellWidth = 1;
+    int cellHeight = 1;
+    for (const auto& glyph : glyphs) {
+        cellWidth = std::max(cellWidth, static_cast<int>(glyph.width));
+        cellHeight = std::max(cellHeight, static_cast<int>(glyph.height));
+    }
+    const auto width = static_cast<std::uint16_t>(Columns * (cellWidth + 1));
+    const auto height = static_cast<std::uint16_t>(Columns * (cellHeight + 1));
+    eld::image::ImageData image{width, height, {}};
+    image.pixels.resize(static_cast<std::size_t>(width) * height);
+    for (std::size_t index = 0; index < glyphs.size(); ++index) {
+        const auto& glyph = glyphs[index];
+        const int x = (index % Columns) * (cellWidth + 1);
+        const int y = (index / Columns) * (cellHeight + 1);
+        for (int dy = 0; dy < glyph.height; ++dy) {
+            for (int dx = 0; dx < glyph.width; ++dx) {
+                image.pixels[(y + dy) * width + x + dx] =
+                    {255, 255, 255, glyph.alpha[dy * glyph.width + dx]};
+            }
+        }
+        atlas.glyphs[index] = {static_cast<float>(x) / width, static_cast<float>(y) / height,
+            static_cast<float>(x + glyph.width) / width, static_cast<float>(y + glyph.height) / height};
+    }
+    atlas.texture = canvas.upload(image);
+}
+
+void NativeCanvasAssets::drawLine(CanvasRenderer& canvas, NativeFace face, int x, int y,
+                                  std::string_view text, std::uint32_t color) {
+    auto& atlas = atlases_[static_cast<std::size_t>(face)];
+    if (atlas.texture == 0) {
+        buildAtlas(canvas, face);
+    }
+    const auto& glyphs = font(face).glyphs;
+    for (const unsigned char character : text) {
+        const auto& glyph = glyphs[character];
+        if (character != ' ' && glyph.width > 0 && glyph.height > 0) {
+            canvas.draw({x + glyph.offsetX, y + glyph.offsetY, glyph.width, glyph.height},
+                        atlas.texture, atlas.glyphs[character], color);
+        }
+        x += glyphs[spacingGlyph(face, character)].advance;
+    }
+}
+
+void NativeCanvasAssets::text(CanvasRenderer& canvas, NativeFace face, int x, int y,
+                              std::string_view text, std::uint32_t color, bool shadow) {
+    if (shadow) {
+        drawLine(canvas, face, x + 1, y + 1, text, 0x000000ff);
+    }
+    drawLine(canvas, face, x, y, text, color);
+}
+
+void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
+                                std::uint16_t frame, int x, int y, std::uint32_t color) {
+    auto key = std::pair{std::string(group), frame};
+    auto found = spriteTextures_.find(key);
+    if (found == spriteTextures_.end()) {
+        Sprite sprite{};
+        if (const auto resource = sprites_.find(group, frame)) {
+            sprite = {canvas.upload(resource->image), resource->image.width, resource->image.height};
+        }
+        found = spriteTextures_.emplace(std::move(key), sprite).first;
+    }
+    const auto& sprite = found->second;
+    canvas.draw({x, y, sprite.width, sprite.height}, sprite.texture, {}, color);
+}
+
+void NativeCanvasAssets::widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y) {
+    const auto comma = reference.find(',');
+    if (comma == std::string_view::npos) {
+        return;
+    }
+    std::uint16_t frame = 0;
+    const auto* end = reference.data() + reference.size();
+    const auto value = std::from_chars(reference.data() + comma + 1, end, frame);
+    if (value.ec == std::errc{} && value.ptr == end) {
+        sprite(canvas, std::string(reference.substr(0, comma)) + ".dat", frame, x, y);
+    }
+}
+
+} // namespace eld::client

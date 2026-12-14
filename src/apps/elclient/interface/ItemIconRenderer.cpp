@@ -1,0 +1,155 @@
+#include "ItemIconRenderer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <utility>
+
+#include "model/InventoryModel.h"
+#include "model/ModelBuilder.h"
+#include "render/backend/software/SoftwareRenderer.h"
+
+namespace eld::client {
+namespace {
+
+constexpr int IconSize = 32;
+constexpr float AngleScale = std::numbers::pi_v<float> / 1024.0f;
+
+void drawOutline(eld::image::ImageData& image) {
+    if (image.pixels.empty()) {
+        return;
+    }
+    const auto pixels = image.pixels;
+    for (int y = 0; y < IconSize; ++y) {
+        for (int x = 0; x < IconSize; ++x) {
+            const int index = y * IconSize + x;
+            if (pixels[index].alpha != 0) {
+                continue;
+            }
+            if ((x > 0 && pixels[index - 1].alpha != 0) ||
+                (x + 1 < IconSize && pixels[index + 1].alpha != 0) ||
+                (y > 0 && pixels[index - IconSize].alpha != 0) ||
+                (y + 1 < IconSize && pixels[index + IconSize].alpha != 0)) {
+                image.pixels[index] = {0, 0, 0, 255};
+            }
+        }
+    }
+}
+
+void drawShadow(eld::image::ImageData& image) {
+    if (image.pixels.empty()) {
+        return;
+    }
+    for (int y = IconSize - 1; y > 0; --y) {
+        for (int x = IconSize - 1; x > 0; --x) {
+            const int index = y * IconSize + x;
+            if (image.pixels[index].alpha == 0 && image.pixels[index - IconSize - 1].alpha != 0) {
+                image.pixels[index] = {48, 32, 32, 255};
+            }
+        }
+    }
+}
+
+} // namespace
+
+ItemIconRenderer::ItemIconRenderer(const eld::item::ItemLoader& items,
+                                   const eld::model::ModelLoader& models,
+                                   eld::graphics::TextureSystem& textureSystem,
+                                   const eld::render::TextureManager& textures)
+    : items_(items), models_(models), textureSystem_(textureSystem), textures_(textures) {}
+
+std::uint16_t ItemIconRenderer::visualItem(std::uint16_t itemId, std::uint32_t quantity) const {
+    const auto& item = items_.data(itemId);
+    std::uint16_t visualId = itemId;
+    if (quantity > 1) {
+        for (const auto& variant : item.stackVariants) {
+            if (variant.itemId && variant.amount > 0 && quantity >= variant.amount) {
+                visualId = *variant.itemId;
+            }
+        }
+    }
+    return visualId;
+}
+
+eld::image::ImageData ItemIconRenderer::render(std::uint16_t visualId) const {
+    const auto& item = items_.data(visualId);
+    const auto& modelItem = item.noteTemplateId ? items_.data(*item.noteTemplateId) : item;
+    auto image = renderModel(modelItem, 1.0f);
+    drawOutline(image);
+    drawShadow(image);
+    if (!image.pixels.empty() && item.noteTemplateId && item.noteItemId) {
+        const auto& base = items_.data(visualItem(*item.noteItemId, 10));
+        auto overlay = renderModel(base, 1.5f);
+        drawOutline(overlay);
+        for (std::size_t index = 0; index < overlay.pixels.size(); ++index) {
+            if (overlay.pixels[index].alpha != 0) {
+                image.pixels[index] = overlay.pixels[index];
+            }
+        }
+    }
+    return image;
+}
+
+eld::image::ImageData ItemIconRenderer::renderModel(
+    const eld::item::ItemData& item, float zoomScale) const {
+    const auto source = eld::graphics::prepareInventoryModel(item, models_);
+    if (!source || source->vertices.empty()) {
+        return {};
+    }
+    float modelHeight = 0.0f;
+    for (const auto& vertex : source->vertices) {
+        modelHeight = std::max(modelHeight, -vertex.y);
+    }
+
+    auto model = eld::graphics::ModelBuilder(textureSystem_).build(*source);
+    const float pitch = item.rotationX * AngleScale;
+    const float yaw = item.rotationY * AngleScale;
+    const float roll = item.rotationZ * AngleScale;
+    const float sinPitch = std::sin(pitch);
+    const float cosPitch = std::cos(pitch);
+    const float sinYaw = std::sin(yaw);
+    const float cosYaw = std::cos(yaw);
+    const float sinRoll = std::sin(roll);
+    const float cosRoll = std::cos(roll);
+
+    const float zoom = item.zoom * zoomScale;
+    const float offsetY = zoom * sinPitch + modelHeight * 0.5f + item.offsetY;
+    const float offsetZ = zoom * cosPitch + item.offsetY;
+    const auto light = eld::math::Vec3{-50, 10, -50}.normalized();
+    for (auto& mesh : model.meshes) {
+        for (auto& vertex : mesh.vertices) {
+            // The inventory pose uses native model Y down and positive view depth.
+            const float nativeY = -vertex.position.y;
+            const float rollX = vertex.position.x * cosRoll + nativeY * sinRoll;
+            const float rollY = nativeY * cosRoll - vertex.position.x * sinRoll;
+            const float x = rollX * cosYaw + vertex.position.z * sinYaw + item.offsetX;
+            const float y = rollY + offsetY;
+            const float z = vertex.position.z * cosYaw - rollX * sinYaw + offsetZ;
+            vertex.position = {x, z * sinPitch - y * cosPitch, y * sinPitch + z * cosPitch};
+
+            const float shade = std::clamp(0.80f + item.ambient / 128.0f +
+                vertex.normal.dot(light) * (0.35f + item.contrast / 512.0f), 0.18f, 1.25f);
+            vertex.color.x = std::min(1.0f, vertex.color.x * shade);
+            vertex.color.y = std::min(1.0f, vertex.color.y * shade);
+            vertex.color.z = std::min(1.0f, vertex.color.z * shade);
+        }
+    }
+
+    eld::render::ModelManager models;
+    eld::render::RenderScene scene;
+    scene.camera.viewportWidth = IconSize;
+    scene.camera.viewportHeight = IconSize;
+    scene.camera.verticalFov = 2.0f * std::atan(IconSize / 1024.0f);
+    scene.objects.push_back({.model = models.create(std::move(model))});
+
+    const auto frame = eld::render::SoftwareRenderer{}.render(scene, models, textures_, {0, 0, 0, 0});
+    eld::image::ImageData image{IconSize, IconSize, {}};
+    image.pixels.reserve(IconSize * IconSize);
+    for (std::size_t index = 0; index < IconSize * IconSize; ++index) {
+        const auto& pixel = frame.color().data()[index];
+        image.pixels.push_back({pixel.red, pixel.green, pixel.blue, pixel.alpha});
+    }
+    return image;
+}
+
+} // namespace eld::client

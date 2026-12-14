@@ -1,4 +1,3 @@
-#include <glad/gl.h>
 #include "Client.h"
 #include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
@@ -373,14 +372,14 @@ float playerSupportHeight(
 }
 
 
-Client::Client(ClientSession& server, bool online, const std::string& title)
+Client::Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay)
     : online_(online),
       windowTitle_(title),
       server_(server),
       sdl_(
           title.c_str(),
-          1000,
-          700
+          ClassicLayout::Width,
+          ClassicLayout::Height
       ),
       textureSystem_(
           assets_.textures,
@@ -414,8 +413,15 @@ Client::Client(ClientSession& server, bool online, const std::string& title)
           modelManager_,
           textureManager_,
           eld::render::opengl::OpenGLRenderer::Style::LitWorld
-      )
+      ),
+      interface_(assets_, textureSystem_, textureManager_),
+      gameplay_(std::move(gameplay))
 {
+}
+
+void Client::applyGameplayUpdate(const ConfirmedGameplayUpdate& update)
+{
+    interface_.apply(update);
 }
 
 
@@ -512,6 +518,17 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     spawnPlayer(initialPlayerTile);
 }
 
+void Client::syncInterfaceSize()
+{
+    int width = 0;
+    int height = 0;
+    int drawableWidth = 0;
+    int drawableHeight = 0;
+    SDL_GetWindowSize(sdl_.window(), &width, &height);
+    SDL_GetWindowSizeInPixels(sdl_.window(), &drawableWidth, &drawableHeight);
+    interfaceTransform_.resize(width, height, drawableWidth, drawableHeight);
+}
+
 void Client::processEvents(
     bool& running
 )
@@ -524,6 +541,34 @@ void Client::processEvents(
             &event
         )
     ) {
+        if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            pointerClicks_.clear();
+            syncInterfaceSize();
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE) {
+            pointerClicks_.push_back({{}, PointerAction::Dismiss, false});
+            continue;
+        }
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL) {
+            if (!interfaceTransform_.valid()) {
+                continue;
+            }
+            const auto point = event.type == SDL_EVENT_MOUSE_WHEEL
+                ? InterfacePoint{event.wheel.mouse_x, event.wheel.mouse_y}
+                : InterfacePoint{event.button.x, event.button.y};
+            const auto drawable = interfaceTransform_.windowToDrawable(point);
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)) {
+                const auto action = event.button.button == SDL_BUTTON_LEFT
+                    ? PointerAction::Primary : PointerAction::Secondary;
+                pointerClicks_.push_back({drawable, action, bool(SDL_GetModState() & SDL_KMOD_CTRL)});
+                continue;
+            }
+            if (interface_.menuVisible() || !interfaceTransform_.viewportPixel(interface_.layout().world, drawable)) {
+                continue;
+            }
+        }
+
         const auto cameraEvent =
             cameraController_.handleEvent(
                 event,
@@ -548,13 +593,6 @@ void Client::processEvents(
             }
         }
 
-
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT &&
-            playerObjectIndex_ && !disconnected_) {
-            terrainClick_ = TerrainClick{
-                event.button.x, event.button.y, bool(SDL_GetModState() & SDL_KMOD_CTRL)
-            };
-        }
 
         if (
             event.type ==
@@ -844,6 +882,11 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     using PolygonMode = Renderer::PolygonMode;
     const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic
         ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
+    if (!interfaceTransform_.valid() || scene_.camera.viewportWidth == 0 ||
+        scene_.camera.viewportHeight == 0) {
+        return {};
+    }
+    interfaceRenderer_.beginWorld(scene_.camera.viewportWidth, scene_.camera.viewportHeight);
     const auto stats = renderer_.render(
         scene_,
         {
@@ -856,7 +899,16 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         }
     );
 
+    float mouseX = 0.0f;
+    float mouseY = 0.0f;
+    SDL_GetMouseState(&mouseX, &mouseY);
+    const auto pointer = interfaceTransform_.windowToDrawable({mouseX, mouseY});
+    interfaceRenderer_.beginFrame(interfaceTransform_);
+    interface_.drawFrame(interfaceRenderer_, interfaceTransform_, pointer);
+    interfaceRenderer_.drawWorld(interface_.layout().world);
     drawClickCross();
+    interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);
+    interfaceRenderer_.endFrame();
 
     SDL_GL_SwapWindow(
         sdl_.window()
@@ -1378,78 +1430,8 @@ std::optional<eld::world::TilePosition> Client::pickTerrainTile(
     float mouseX,
     float mouseY
 ) const {
-    int windowWidth = 0;
-    int windowHeight = 0;
-    if (!SDL_GetWindowSize(sdl_.window(), &windowWidth, &windowHeight)
-        || windowWidth <= 0 || windowHeight <= 0) {
-        return std::nullopt;
-    }
-
-    // SDL reports logical window pixels. The camera uses drawable pixels.
-    const float drawableX = mouseX * static_cast<float>(scene_.camera.viewportWidth) / windowWidth;
-    const float drawableY = mouseY * static_cast<float>(scene_.camera.viewportHeight) / windowHeight;
-    return worldScene_.pickTerrainTile(scene_, sceneOrigin_, drawableX, drawableY);
+    return worldScene_.pickTerrainTile(scene_, sceneOrigin_, mouseX, mouseY);
 }
-
-const eld::world::Location*
-Client::findInteractableLocationAt(
-    const eld::world::TilePosition& tile
-) const
-{
-    const auto* owner =
-        world_.regionAt(
-            tile
-        );
-
-
-    if (!owner) {
-        return nullptr;
-    }
-
-
-    for (
-        const auto& location :
-        owner->locations
-    ) {
-        if (
-            !location.interactable ||
-            location.tile.plane !=
-                tile.plane
-        ) {
-            continue;
-        }
-
-
-        const int minX =
-            location.tile.x;
-
-        const int minY =
-            location.tile.y;
-
-
-        const int maxX =
-            minX +
-            location.footprintWidth;
-
-        const int maxY =
-            minY +
-            location.footprintLength;
-
-
-        if (
-            tile.x >= minX &&
-            tile.x < maxX &&
-            tile.y >= minY &&
-            tile.y < maxY
-        ) {
-            return &location;
-        }
-    }
-
-
-    return nullptr;
-}
-
 
 void Client::selectTerrainTile(
     const eld::world::TilePosition& tile,
@@ -1700,688 +1682,62 @@ void Client::drawClickCross()
     if (!clickCrossActive_) {
         return;
     }
-
-
-    const std::uint64_t now =
-        static_cast<std::uint64_t>(
-            SDL_GetTicks()
-        );
-
-    const std::uint64_t elapsed =
-        now >= clickCrossStartMs_
-            ? now - clickCrossStartMs_
-            : 0;
-
-
-    // Classic client:
-    //
-    // four frames,
-    // approximately 100 ms each.
+    const auto elapsed = SDL_GetTicks() - clickCrossStartMs_;
     if (elapsed >= 400) {
         clickCrossActive_ = false;
         return;
     }
-
-
-    const std::uint16_t animationFrame =
-        static_cast<std::uint16_t>(
-            elapsed / 100
-        );
-
-    const std::uint16_t frameId =
-        static_cast<std::uint16_t>(
-            (clickCrossRed_ ? 4 : 0) +
-            animationFrame
-        );
-
-
-    const auto sprite =
-        assets_.sprites.find(
-            "cross.dat",
-            frameId
-        );
-
-
-    if (!sprite.has_value()) {
-        return;
-    }
-
-
-    const auto& image =
-        sprite->image;
-
-
-    if (
-        image.width == 0 ||
-        image.height == 0 ||
-        image.pixels.empty()
-    ) {
-        return;
-    }
-
-
-    const float viewportWidth =
-        static_cast<float>(
-            scene_.camera.viewportWidth
-        );
-
-    const float viewportHeight =
-        static_cast<float>(
-            scene_.camera.viewportHeight
-        );
-
-
-    if (
-        viewportWidth <= 0.0f ||
-        viewportHeight <= 0.0f
-    ) {
-        return;
-    }
-
-
-    struct CrossGlState
-    {
-        GLuint program = 0;
-
-        GLuint vao = 0;
-        GLuint vbo = 0;
-
-        GLint textureLocation = -1;
-
-        std::array<GLuint, 8>
-            textures{};
-
-        bool failed = false;
-    };
-
-
-    static CrossGlState gl;
-
-
-    // --------------------------------------------------------
-    // Lazy-create tiny screen-space sprite renderer.
-    // --------------------------------------------------------
-
-    if (
-        gl.program == 0 &&
-        !gl.failed
-    ) {
-        const auto compileShader =
-            [](
-                GLenum type,
-                const char* source
-            ) -> GLuint
-        {
-            const GLuint shader =
-                glCreateShader(
-                    type
-                );
-
-            glShaderSource(
-                shader,
-                1,
-                &source,
-                nullptr
-            );
-
-            glCompileShader(
-                shader
-            );
-
-
-            GLint success =
-                GL_FALSE;
-
-            glGetShaderiv(
-                shader,
-                GL_COMPILE_STATUS,
-                &success
-            );
-
-
-            if (success != GL_TRUE) {
-                glDeleteShader(
-                    shader
-                );
-
-                return 0;
-            }
-
-
-            return shader;
-        };
-
-
-        const char* vertexSource =
-            R"(
-                #version 330 core
-
-                layout(location = 0)
-                in vec2 aPosition;
-
-                layout(location = 1)
-                in vec2 aUV;
-
-                out vec2 vUV;
-
-                void main()
-                {
-                    vUV = aUV;
-
-                    gl_Position =
-                        vec4(
-                            aPosition,
-                            0.0,
-                            1.0
-                        );
-                }
-            )";
-
-
-        const char* fragmentSource =
-            R"(
-                #version 330 core
-
-                in vec2 vUV;
-
-                out vec4 FragColor;
-
-                uniform sampler2D uTexture;
-
-                void main()
-                {
-                    vec4 pixel =
-                        texture(
-                            uTexture,
-                            vUV
-                        );
-
-                    if (pixel.a <= 0.0) {
-                        discard;
-                    }
-
-                    FragColor =
-                        pixel;
-                }
-            )";
-
-
-        const GLuint vertexShader =
-            compileShader(
-                GL_VERTEX_SHADER,
-                vertexSource
-            );
-
-        const GLuint fragmentShader =
-            compileShader(
-                GL_FRAGMENT_SHADER,
-                fragmentSource
-            );
-
-
-        if (
-            vertexShader == 0 ||
-            fragmentShader == 0
-        ) {
-            if (vertexShader != 0) {
-                glDeleteShader(
-                    vertexShader
-                );
-            }
-
-            if (fragmentShader != 0) {
-                glDeleteShader(
-                    fragmentShader
-                );
-            }
-
-            gl.failed =
-                true;
-
-            std::cout
-                << "click cross shader failed\n";
-
-            return;
-        }
-
-
-        gl.program =
-            glCreateProgram();
-
-        glAttachShader(
-            gl.program,
-            vertexShader
-        );
-
-        glAttachShader(
-            gl.program,
-            fragmentShader
-        );
-
-        glLinkProgram(
-            gl.program
-        );
-
-
-        glDeleteShader(
-            vertexShader
-        );
-
-        glDeleteShader(
-            fragmentShader
-        );
-
-
-        GLint linked =
-            GL_FALSE;
-
-        glGetProgramiv(
-            gl.program,
-            GL_LINK_STATUS,
-            &linked
-        );
-
-
-        if (linked != GL_TRUE) {
-            glDeleteProgram(
-                gl.program
-            );
-
-            gl.program = 0;
-            gl.failed = true;
-
-            std::cout
-                << "click cross program link failed\n";
-
-            return;
-        }
-
-
-        gl.textureLocation =
-            glGetUniformLocation(
-                gl.program,
-                "uTexture"
-            );
-
-
-        glGenVertexArrays(
-            1,
-            &gl.vao
-        );
-
-        glGenBuffers(
-            1,
-            &gl.vbo
-        );
-
-
-        glBindVertexArray(
-            gl.vao
-        );
-
-        glBindBuffer(
-            GL_ARRAY_BUFFER,
-            gl.vbo
-        );
-
-
-        // 6 vertices * (x, y, u, v)
-        glBufferData(
-            GL_ARRAY_BUFFER,
-            sizeof(float) *
-                6 *
-                4,
-            nullptr,
-            GL_DYNAMIC_DRAW
-        );
-
-
-        constexpr GLsizei stride =
-            4 *
-            sizeof(float);
-
-
-        glVertexAttribPointer(
-            0,
-            2,
-            GL_FLOAT,
-            GL_FALSE,
-            stride,
-            nullptr
-        );
-
-        glEnableVertexAttribArray(
-            0
-        );
-
-
-        glVertexAttribPointer(
-            1,
-            2,
-            GL_FLOAT,
-            GL_FALSE,
-            stride,
-            reinterpret_cast<void*>(
-                2 *
-                sizeof(float)
-            )
-        );
-
-        glEnableVertexAttribArray(
-            1
-        );
-
-
-        glBindBuffer(
-            GL_ARRAY_BUFFER,
-            0
-        );
-
-        glBindVertexArray(
-            0
-        );
-    }
-
-
-    if (
-        gl.failed ||
-        gl.program == 0
-    ) {
-        return;
-    }
-
-
-    // --------------------------------------------------------
-    // Upload this cache frame the first time it is used.
-    // --------------------------------------------------------
-
-    GLuint& texture =
-        gl.textures[
-            static_cast<std::size_t>(
-                frameId
-            )
-        ];
-
-
-    if (texture == 0) {
-        static_assert(
-            sizeof(
-                eld::image::RgbaPixel
-            ) == 4
-        );
-
-
-        glGenTextures(
-            1,
-            &texture
-        );
-
-        glBindTexture(
-            GL_TEXTURE_2D,
-            texture
-        );
-
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_MIN_FILTER,
-            GL_NEAREST
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_MAG_FILTER,
-            GL_NEAREST
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_WRAP_S,
-            GL_CLAMP_TO_EDGE
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_WRAP_T,
-            GL_CLAMP_TO_EDGE
-        );
-
-
-        glPixelStorei(
-            GL_UNPACK_ALIGNMENT,
-            1
-        );
-
-
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_RGBA8,
-            static_cast<GLsizei>(
-                image.width
-            ),
-            static_cast<GLsizei>(
-                image.height
-            ),
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            image.pixels.data()
-        );
-    }
-
-
-    // --------------------------------------------------------
-    // Cross is centered on the actual click location.
-    // --------------------------------------------------------
-
-    const float halfWidth =
-        static_cast<float>(
-            image.width
-        ) *
-        0.5f;
-
-    const float halfHeight =
-        static_cast<float>(
-            image.height
-        ) *
-        0.5f;
-
-
-    const float left =
-        clickCrossX_ -
-        halfWidth;
-
-    const float right =
-        clickCrossX_ +
-        halfWidth;
-
-    const float top =
-        clickCrossY_ -
-        halfHeight;
-
-    const float bottom =
-        clickCrossY_ +
-        halfHeight;
-
-
-    const float x0 =
-        (
-            left /
-            viewportWidth
-        ) *
-            2.0f -
-        1.0f;
-
-    const float x1 =
-        (
-            right /
-            viewportWidth
-        ) *
-            2.0f -
-        1.0f;
-
-    const float y0 =
-        1.0f -
-        (
-            top /
-            viewportHeight
-        ) *
-            2.0f;
-
-    const float y1 =
-        1.0f -
-        (
-            bottom /
-            viewportHeight
-        ) *
-            2.0f;
-
-
-    // top-left origin for the decoded cache image
-    const float vertices[] = {
-        x0, y0, 0.0f, 0.0f,
-        x0, y1, 0.0f, 1.0f,
-        x1, y1, 1.0f, 1.0f,
-
-        x0, y0, 0.0f, 0.0f,
-        x1, y1, 1.0f, 1.0f,
-        x1, y0, 1.0f, 0.0f
-    };
-
-
-    glDisable(
-        GL_DEPTH_TEST
-    );
-
-    glDepthMask(
-        GL_FALSE
-    );
-
-    glEnable(
-        GL_BLEND
-    );
-
-    glBlendFunc(
-        GL_SRC_ALPHA,
-        GL_ONE_MINUS_SRC_ALPHA
-    );
-
-    glPolygonMode(
-        GL_FRONT_AND_BACK,
-        GL_FILL
-    );
-
-
-    glUseProgram(
-        gl.program
-    );
-
-
-    glActiveTexture(
-        GL_TEXTURE0
-    );
-
-    glBindTexture(
-        GL_TEXTURE_2D,
-        texture
-    );
-
-
-    glUniform1i(
-        gl.textureLocation,
-        0
-    );
-
-
-    glBindVertexArray(
-        gl.vao
-    );
-
-    glBindBuffer(
-        GL_ARRAY_BUFFER,
-        gl.vbo
-    );
-
-    glBufferSubData(
-        GL_ARRAY_BUFFER,
-        0,
-        sizeof(vertices),
-        vertices
-    );
-
-
-    glDrawArrays(
-        GL_TRIANGLES,
-        0,
-        6
-    );
-
-
-    glBindBuffer(
-        GL_ARRAY_BUFFER,
-        0
-    );
-
-    glBindVertexArray(
-        0
-    );
-
-    glBindTexture(
-        GL_TEXTURE_2D,
-        0
-    );
-
-    glUseProgram(
-        0
-    );
-
-
-    glDisable(
-        GL_BLEND
-    );
-
-    glDepthMask(
-        GL_TRUE
-    );
-
-    glEnable(
-        GL_DEPTH_TEST
-    );
+    const auto frame = static_cast<std::uint16_t>((clickCrossRed_ ? 4 : 0) + elapsed / 100);
+    interface_.drawCross(interfaceRenderer_, static_cast<int>(clickCrossPoint_.x),
+                         static_cast<int>(clickCrossPoint_.y), frame);
 }
-
-
 
 void Client::updateMouseSelection()
 {
-    const auto click = std::exchange(terrainClick_, std::nullopt);
-    if (!click) {
-        return;
+    const auto selectWorld = [this](InterfacePoint pixel) {
+        WorldSelection selection;
+        if (playerObjectIndex_ && !disconnected_) {
+            selection.ground = pickTerrainTile(pixel.x, pixel.y);
+            if (gameplay_.pickWorldTarget) {
+                selection.target = gameplay_.pickWorldTarget(worldScene_, scene_, sceneOrigin_, pixel);
+            }
+        }
+        return selection;
+    };
+
+    for (const auto& click : pointerClicks_) {
+        if (click.action == PointerAction::Dismiss) {
+            interface_.closeMenu();
+            continue;
+        }
+        dispatch(interface_.click(interfaceTransform_, click.drawable, click.action == PointerAction::Primary,
+                                  click.running, selectWorld), click.drawable);
     }
+    pointerClicks_.clear();
+}
 
-    const auto pickedTile = pickTerrainTile(click->x, click->y);
-    if (!pickedTile) {
-        std::cout << "clicked target = none\n";
-        return;
+void Client::dispatch(InterfaceAction action, InterfacePoint point)
+{
+    const auto showCross = [this, point](bool interactable) {
+        clickCrossActive_ = true;
+        clickCrossRed_ = interactable;
+        clickCrossPoint_ = interfaceTransform_.drawableToCanvas(point);
+        clickCrossStartMs_ = SDL_GetTicks();
+    };
+    if (const auto* walk = std::get_if<WalkSelection>(&action)) {
+        showCross(false);
+        walkPlayerTo(walk->destination, walk->running);
+    } else if (auto* examine = std::get_if<ExamineSelection>(&action)) {
+        interface_.message(std::move(examine->description));
+    } else if (const auto* intent = std::get_if<GameplayIntent>(&action)) {
+        if (gameplay_.submit && !disconnected_ && gameplay_.submit(*intent)) {
+            if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent)) {
+                showCross(true);
+            }
+        } else {
+            interface_.message("That action is unavailable in this session.");
+        }
     }
-
-    const auto* location = findInteractableLocationAt(*pickedTile);
-    clickCrossActive_ = true;
-    clickCrossRed_ = location != nullptr;
-    clickCrossX_ = click->x;
-    clickCrossY_ = click->y;
-    clickCrossStartMs_ = SDL_GetTicks();
-
-    if (location) {
-        std::cout << "clicked location = " << location->id
-                  << " | tile=" << location->tile.x << ',' << location->tile.y
-                  << " | shape=" << static_cast<int>(location->shape) << '\n';
-        return;
-    }
-
-    std::cout << "clicked ground = " << pickedTile->x << ", " << pickedTile->y
-              << ", plane " << pickedTile->plane << '\n';
-    walkPlayerTo(*pickedTile, click->running);
 }
 
 void Client::syncCameraToPlayer()
@@ -3207,6 +2563,7 @@ int Client::run()
                 endOnlineSession("initial world synchronization timed out");
             }
         }
+        syncInterfaceSize();
         processEvents(running);
         if (!running) {
             break;
@@ -3225,23 +2582,13 @@ int Client::run()
             dt = 0.1f;
         }
 
-        int width = 0;
-        int height = 0;
-
-
-        SDL_GetWindowSizeInPixels(
-            sdl_.window(),
-            &width,
-            &height
-        );
-
-
-        cameraController_.setViewport(
-            scene_.camera,
-            width,
-            height
-        );
-
+        const auto viewport = interfaceTransform_.drawable(interface_.layout().world);
+        if (!interfaceTransform_.valid() || viewport.width <= 0 || viewport.height <= 0) {
+            pointerClicks_.clear();
+            SDL_Delay(16);
+            continue;
+        }
+        cameraController_.setViewport(scene_.camera, viewport.width, viewport.height);
 
         const bool* keys =
             SDL_GetKeyboardState(
@@ -3257,6 +2604,7 @@ int Client::run()
 
 
         if (!playerObjectIndex_) {
+            updateMouseSelection();
             render();
             SDL_Delay(16);
             continue;

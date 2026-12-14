@@ -1,0 +1,53 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "CanvasRenderer.h"
+#include "font/FontLoader.h"
+#include "sprite/SpriteLoader.h"
+
+namespace eld::client {
+
+enum class NativeFace : std::uint8_t { Small, Plain, Bold, Fancy };
+
+class NativeCanvasAssets {
+public:
+    NativeCanvasAssets(const eld::font::FontLoader& fonts,
+                       const eld::sprite::SpriteLoader& sprites);
+
+    int textWidth(NativeFace face, std::string_view text) const;
+    void text(CanvasRenderer& canvas, NativeFace face, int x, int y, std::string_view text,
+              std::uint32_t color, bool shadow = false);
+    void sprite(CanvasRenderer& canvas, std::string_view group, std::uint16_t frame,
+                int x, int y, std::uint32_t color = 0xffffffff);
+    void widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y);
+
+private:
+    struct Sprite {
+        GLuint texture;
+        int width;
+        int height;
+    };
+
+    struct FontAtlas {
+        GLuint texture = 0;
+        std::array<TextureRegion, 256> glyphs{};
+    };
+
+    const eld::font::FontData& font(NativeFace face) const;
+    void buildAtlas(CanvasRenderer& canvas, NativeFace face);
+    void drawLine(CanvasRenderer& canvas, NativeFace face, int x, int y,
+                  std::string_view text, std::uint32_t color);
+
+    const eld::font::FontLoader& fonts_;
+    const eld::sprite::SpriteLoader& sprites_;
+    std::array<FontAtlas, 4> atlases_;
+    std::map<std::pair<std::string, std::uint16_t>, Sprite> spriteTextures_;
+};
+
+} // namespace eld::client

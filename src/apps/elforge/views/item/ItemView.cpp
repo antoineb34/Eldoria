@@ -1,5 +1,7 @@
 #include "views/item/ItemView.h"
 
+#include "model/InventoryModel.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -61,18 +63,6 @@ void appendMesh(eld::model::ModelData &destination,
   destination.textureMappings.insert(destination.textureMappings.end(),
                                      source.textureMappings.begin(),
                                      source.textureMappings.end());
-}
-
-void applyItemRecolors(eld::model::ModelData &mesh,
-                       const eld::item::ItemData &definition) {
-  for (eld::model::Face &face : mesh.faces) {
-    for (const eld::item::ItemRecolor &recolor : definition.recolors) {
-      if (face.color == recolor.source) {
-        face.color = recolor.destination;
-        break;
-      }
-    }
-  }
 }
 
 void applyIdentityKitRecolors(
@@ -225,28 +215,7 @@ defaultIdentityKit(std::uint8_t bodyPartId,
 std::optional<eld::model::ModelData>
 ItemView::build(const eld::item::ItemData &definition,
                 const eld::model::ModelLoader &repository) const {
-  if (!definition.inventoryModelId.has_value()) {
-    return std::nullopt;
-  }
-
-  std::optional<eld::model::ModelData> model =
-      copyModel(repository, *definition.inventoryModelId);
-
-  if (!model.has_value()) {
-    return std::nullopt;
-  }
-
-  model->id = definition.id;
-
-  for (eld::model::Vertex &vertex : model->vertices) {
-    vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f;
-    vertex.y = vertex.y * static_cast<float>(definition.scaleY) / 128.0f;
-    vertex.z = vertex.z * static_cast<float>(definition.scaleZ) / 128.0f;
-  }
-
-  applyItemRecolors(*model, definition);
-
-  return model;
+  return eld::graphics::prepareInventoryModel(definition, repository);
 }
 
 bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
@@ -330,7 +299,7 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
       }
     }
 
-    applyItemRecolors(*model, definition);
+    eld::graphics::applyItemRecolors(*model, definition);
     appendMesh(combined, std::move(*model));
     foundEquipment = true;
   }
