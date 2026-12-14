@@ -66,6 +66,9 @@ namespace eld::game
                 npc.facing = world::FacingDirection::South;
                 npc.health.current = npc.health.maximum;
                 npc.nextWanderTick = std::uint64_t{tick_} + definition.wanderTicks;
+                npc.nextAttackTick = 0;
+                npc.retaliatingTo.reset();
+                npc.returningHome = false;
             }
         }
     }
@@ -73,7 +76,7 @@ namespace eld::game
     void GameWorld::advanceNpcMovement()
     {
         for (auto& [id, npc] : npcs_) {
-            if (npc.phase != LifePhase::Alive || npc.nextWanderTick > tick_) {
+            if (npc.phase != LifePhase::Alive || advanceNpcPursuit(npc) || npc.nextWanderTick > tick_) {
                 continue;
             }
             const auto& definition = *content_.findNpc(npc.definition);
@@ -95,5 +98,49 @@ namespace eld::game
                 moveNpc(npc, reachable[count == 1 ? 0 : roll(count)]);
             }
         }
+    }
+
+    bool GameWorld::advanceNpcPursuit(Npc& npc)
+    {
+        if (npc.retaliatingTo && !retaliationTarget(npc)) {
+            const Interaction* earliest = nullptr;
+            for (const auto& [id, player] : players_) {
+                if (player.phase == LifePhase::Alive && player.interaction &&
+                    player.interaction->target == InteractionTarget{npc.ref} &&
+                    withinLeash(npc, player.position) &&
+                    (!earliest || player.interaction->order < earliest->order)) {
+                    earliest = &*player.interaction;
+                    npc.retaliatingTo = PlayerRef{id, player.generation};
+                }
+            }
+        }
+        if (npc.retaliatingTo) {
+            if (const auto* target = retaliationTarget(npc)) {
+                if (inMeleeRange(npc.position, target->position)) {
+                    return true;
+                }
+                if (auto approach = planMeleeApproach(npc, target->position, true)) {
+                    moveNpc(npc, approach->route.front());
+                    return true;
+                }
+            }
+            npc.retaliatingTo.reset();
+            npc.returningHome = true;
+        }
+        if (!npc.returningHome) {
+            return false;
+        }
+        if (npc.position != npc.home) {
+            if (const auto path = findApproachPath(npc.position, npc.home, npcLeash(npc));
+                path && npcTileFree(path->tiles.front(), npc.ref.id)) {
+                moveNpc(npc, path->tiles.front());
+            }
+        }
+        if (npc.position == npc.home) {
+            npc.returningHome = false;
+            npc.health.current = npc.health.maximum;
+            npc.nextWanderTick = std::uint64_t{tick_} + content_.findNpc(npc.definition)->wanderTicks;
+        }
+        return true;
     }
 }

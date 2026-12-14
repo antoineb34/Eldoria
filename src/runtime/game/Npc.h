@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "Actor.h"
 #include "world/Position.h"
 
@@ -42,5 +44,8 @@ namespace eld::game
         world::TilePosition home;
         std::uint64_t phaseUntilTick = 0;
         std::uint64_t nextWanderTick = 0;
+        std::optional<PlayerRef> retaliatingTo;
+        std::uint64_t nextAttackTick = 0;
+        bool returningHome = false;
     };
 }

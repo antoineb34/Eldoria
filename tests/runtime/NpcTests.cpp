@@ -74,3 +74,21 @@ TEST_CASE("NPC content rejects an unknown type or blocked home")
     CHECK_THROWS_AS(GameWorld(std::move(spatial), {{5, 5, 0}}, 1, std::move(content)),
         std::invalid_argument);
 }
+
+TEST_CASE("A leash search can take a longer route inside its bounds")
+{
+    const auto content = meleeContent();
+    auto spatial = spatialWorld(content);
+    auto& collision = spatial.regionAt({2, 2, 0})->collision;
+    for (const auto tile : {TilePosition{3, 2, 0}, TilePosition{2, 3, 0}, TilePosition{3, 3, 0}}) {
+        collision.blockTile(tile);
+    }
+    const eld::world::Pathfinder pathfinder;
+    const auto unrestricted = pathfinder.findPath(spatial, {2, 2, 0}, {4, 2, 0});
+    const auto bounded = pathfinder.findPath(spatial, {2, 2, 0}, {4, 2, 0},
+        eld::world::PathBounds{1, 2, 5, 5});
+    REQUIRE(unrestricted.status == eld::world::PathStatus::Success);
+    REQUIRE(bounded.status == eld::world::PathStatus::Success);
+    CHECK(unrestricted.steps < bounded.steps);
+    CHECK(std::ranges::all_of(bounded.tiles, [](const auto& tile) { return tile.y >= 2; }));
+}

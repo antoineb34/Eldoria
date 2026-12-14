@@ -64,11 +64,17 @@ namespace eld::game
         std::uint64_t equipmentRevision = 0;
     };
 
+    struct AttackNpcCommand
+    {
+        CommandSequence sequence = 0;
+        NpcRef target;
+    };
+
     struct PlayerCommand
     {
         PlayerId player = 0;
         std::variant<WalkCommand, ChopCommand, DropCommand, TakeCommand, CancelCommand,
-                     EquipCommand, UnequipCommand> intent;
+                     EquipCommand, UnequipCommand, AttackNpcCommand> intent;
     };
 
     enum class OutcomeCode
@@ -77,7 +83,8 @@ namespace eld::game
         InvalidWalk, StaleTarget, TargetUnavailable, WrongPlane, NoRoute, InterruptedRoute,
         TreeLevelRequired, AxeRequired, AxeLevelRequired, InventoryFull, StaleInventory,
         InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced,
-        StaleEquipment, NotEquippable, EquipmentLevelRequired
+        StaleEquipment, NotEquippable, EquipmentLevelRequired, WeaponRequired, ActorDead,
+        InterruptedByCombat
     };
 
     enum class OutcomePhase { Receipt, Terminal };

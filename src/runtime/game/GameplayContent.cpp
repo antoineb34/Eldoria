@@ -62,7 +62,8 @@ namespace eld::game
                 npc.maxHealth == 0 || npc.defenceLevel == 0 ||
                 npc.attackRoll == std::numeric_limits<std::uint32_t>::max() ||
                 npc.attackTicks == 0 || npc.retaliationDelayTicks == 0 ||
-                npc.wanderRadius > npc.leashRadius || (npc.wanderRadius != 0 && npc.wanderTicks == 0) ||
+                npc.leashRadius == 0 || npc.wanderRadius > npc.leashRadius ||
+                (npc.wanderRadius != 0 && npc.wanderTicks == 0) ||
                 npc.deathTicks == 0 || npc.respawnTicks == 0) {
                 throw std::invalid_argument("Invalid or duplicate NPC definition " +
                     std::to_string(static_cast<std::uint32_t>(npc.id)));

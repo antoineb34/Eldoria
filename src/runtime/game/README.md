@@ -51,4 +51,13 @@ assigns the live ID, uses the existing world clipping for one-tile movement,
 and bounds idle wandering around home. The NPC keeps its ID across
 respawns and increments its life generation before becoming available.
 
+Melee uses an NPC life reference and the same foreground interaction as
+woodcutting. The attack's next eligible tick belongs to the actor.
+NPC pursuit and return requests bound the shared pathfinder to the leash.
+Melee resolves after movement and before gathering or pickup. Damage
+consumes at most the target's remaining HP. Per point of applied damage
+the accurate stab awards 40 Attack XP tenths. Hitpoints XP uses
+`floor(damage * 133 / 10)` tenths per hit. A successful zero and a miss
+are separate outcomes and both award zero XP.
+
 Authority rule: ElServer executes gameplay authoritatively online. ElClient may only use limited game logic for prediction or UI presentation when explicitly planned.

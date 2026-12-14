@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include "Position.h"
@@ -35,13 +36,23 @@ namespace eld::world
     };
 
 
+    struct PathBounds
+    {
+        // Half-open absolute tile rectangle. Both endpoints use the same plane.
+        int minX;
+        int minY;
+        int maxX;
+        int maxY;
+    };
+
     class Pathfinder
     {
     public:
         PathResult findPath(
             const World& world,
             const TilePosition& source,
-            const TilePosition& destination
+            const TilePosition& destination,
+            std::optional<PathBounds> bounds = std::nullopt
         ) const;
     };
 
