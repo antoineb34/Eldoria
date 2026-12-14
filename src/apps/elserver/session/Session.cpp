@@ -1,594 +1,144 @@
 #include "session/Session.h"
 
-#include <algorithm>
-
 #include <iostream>
-#include <memory>
-#include <vector>
+#include <limits>
+#include <stdexcept>
+#include <utility>
 
 #include "HelloPackets.h"
 #include "Opcodes.h"
 #include "ProtocolVersion.h"
-#include "PlayerPackets.h"
 #include "TcpSession.h"
 #include "WalkPackets.h"
-#include "game/ServerWorld.h"
-
 
 namespace eld::elserver
 {
+    namespace
+    {
+        eld::protocol::WalkOutcome toWire(WalkOutcome outcome)
+        {
+            switch (outcome) {
+                case WalkOutcome::None: return eld::protocol::WalkOutcome::None;
+                case WalkOutcome::Accepted: return eld::protocol::WalkOutcome::Accepted;
+                case WalkOutcome::Rejected: return eld::protocol::WalkOutcome::Rejected;
+                case WalkOutcome::Interrupted: return eld::protocol::WalkOutcome::Interrupted;
+            }
+            throw std::logic_error("Invalid server movement outcome");
+        }
+    }
 
-    Session::Session(
-        const std::shared_ptr<
-            eld::network::TcpSession
-        >& transport,
-
-        ServerWorld& world
-    )
-        : transport_(
-              transport
-          ),
-          world_(
-              world
-          )
+    Session::Session(std::shared_ptr<eld::network::TcpSession> transport)
+        : transport_(std::move(transport)),
+          handshakeDeadline_(std::chrono::steady_clock::now() + std::chrono::seconds(5))
     {
     }
 
-
-    std::shared_ptr<Session>
-    Session::attach(
-        const std::shared_ptr<
-            eld::network::TcpSession
-        >& transport,
-
-        ServerWorld& world
-    )
+    std::shared_ptr<Session> Session::attach(std::shared_ptr<eld::network::TcpSession> transport)
     {
-        auto session =
-            std::shared_ptr<Session>(
-                new Session(
-                    transport,
-                    world
-                )
-            );
-
-
-        transport->setPacketHandler(
-            [
-                session
-            ](
-                const eld::protocol::Packet& packet
-            )
-            {
-                session->handlePacket(
-                    packet
-                );
+        auto session = std::shared_ptr<Session>(new Session(std::move(transport)));
+        const std::weak_ptr<Session> weakSession = session;
+        session->transport_->setPacketHandler([weakSession](const auto& packet) {
+            if (const auto active = weakSession.lock()) {
+                active->handlePacket(packet);
             }
-        );
-
-
+        });
+        session->transport_->setCloseHandler([weakSession](const auto& reason) {
+            if (const auto active = weakSession.lock()) {
+                active->disconnected(reason);
+            }
+        });
         return session;
     }
 
-
-    void Session::handlePacket(
-        const eld::protocol::Packet& packet
-    )
+    void Session::handlePacket(const eld::protocol::Packet& packet)
     {
-        using eld::protocol::ClientOpcode;
-
-
-        if (
-            state_ ==
-            State::Handshake
-        ) {
-            if (
-                packet.opcode !=
-                static_cast<std::uint8_t>(
-                    ClientOpcode::Hello
-                )
-            ) {
-                std::cout
-                    << "session | expected ClientHello"
-                    << " | opcode="
-                    << static_cast<unsigned>(
-                        packet.opcode
-                    )
-                    << "\n";
-
-
-                return;
+        using namespace eld::protocol;
+        const auto opcode = static_cast<ClientOpcode>(packet.opcode);
+        if (state_ == State::AwaitHello && opcode == ClientOpcode::Hello) {
+            if (decodeClientHello(packet).protocolVersion == ProtocolVersion) {
+                state_ = State::JoinPending;
+            } else {
+                refuse("incompatible protocol version");
             }
-
-
-            handleHello(
-                packet
-            );
-
-
             return;
         }
 
+        if (!active() || opcode != ClientOpcode::Walk) {
+            throw std::runtime_error("unexpected client opcode " + std::to_string(packet.opcode));
+        }
 
-        switch (
-            static_cast<ClientOpcode>(
-                packet.opcode
-            )
-        ) {
-            case ClientOpcode::Hello:
-                std::cout
-                    << "session | duplicate ClientHello ignored"
-                    << "\n";
+        const auto request = decodeWalkRequest(packet);
+        if (pendingWalk_ || lastReceivedSequence_ == std::numeric_limits<std::uint32_t>::max() ||
+            request.sequence != lastReceivedSequence_ + 1) {
+            throw std::runtime_error("invalid or overlapping WalkRequest sequence");
+        }
 
-                break;
+        WalkCommand command;
+        command.sequence = request.sequence;
+        command.source = {request.source.x, request.source.y, request.source.plane};
+        command.route.reserve(request.steps.size());
+        auto tile = command.source;
+        for (const auto& step : request.steps) {
+            tile.x += step.dx;
+            tile.y += step.dy;
+            command.route.push_back(tile);
+        }
+        pendingWalk_ = std::move(command);
+        lastReceivedSequence_ = request.sequence;
+    }
 
-
-            case ClientOpcode::Walk:
-                handleWalk(
-                    packet
-                );
-
-                break;
-
-
-            default:
-                std::cout
-                    << "session | unhandled client opcode | "
-                    << static_cast<unsigned>(
-                        packet.opcode
-                    )
-                    << "\n";
-
-                break;
+    void Session::checkHandshakeDeadline(std::chrono::steady_clock::time_point now)
+    {
+        if (state_ == State::AwaitHello && now >= handshakeDeadline_) {
+            close("handshake timed out");
         }
     }
 
-
-    void Session::handleHello(
-        const eld::protocol::Packet& packet
-    )
+    void Session::admit(PlayerId id, std::uint16_t tickMilliseconds)
     {
-        const auto hello =
-            eld::protocol::decodeClientHello(
-                packet
-            );
-
-
-        const bool accepted =
-            hello.protocolVersion ==
-            eld::protocol::ProtocolVersion;
-
-
-        std::cout
-            << "protocol | recv ClientHello"
-            << " | version="
-            << hello.protocolVersion
-            << "\n";
-
-
-        const eld::protocol::ServerHello reply{
-            .accepted =
-                accepted,
-
-            .protocolVersion =
-                eld::protocol::ProtocolVersion
-        };
-
-
-        std::cout
-            << "protocol | send ServerHello"
-            << " | accepted="
-            << (
-                accepted
-                    ? "true"
-                    : "false"
-            )
-            << " | version="
-            << reply.protocolVersion
-            << "\n";
-
-
-        if (
-            auto transport =
-                transport_.lock()
-        ) {
-            transport->send(
-                eld::protocol::encode(
-                    reply
-                )
-            );
-        }
-
-
-        if (
-            !accepted
-        ) {
-            return;
-        }
-
-
-        player_ =
-            std::make_unique<Player>();
-
-
-        if (
-            !world_.regionAt(
-                player_->position
-            )
-        ) {
-            std::cerr
-                << "session | spawn region unavailable"
-                << " | position="
-                << player_->position.x
-                << ","
-                << player_->position.y
-                << ","
-                << player_->position.plane
-                << "\n";
-
-
-            player_.reset();
-
-
-            return;
-        }
-
-
-        state_ =
-            State::Connected;
-
-
-        std::cout
-            << "session | connected"
-            << " | player="
-            << player_->id
-            << " | position="
-            << player_->position.x
-            << ","
-            << player_->position.y
-            << ","
-            << player_->position.plane
-            << "\n";
-    }
-
-
-    void Session::handleWalk(
-        const eld::protocol::Packet& packet
-    )
-    {
-        if (
-            !player_
-        ) {
-            std::cout
-                << "movement | rejected"
-                << " | no player"
-                << "\n";
-
-            return;
-        }
-
-
-        const auto request =
-            eld::protocol::decodeWalkRequest(
-                packet
-            );
-
-
-        const eld::world::TilePosition source{
-            static_cast<int>(
-                request.sourceX
-            ),
-            static_cast<int>(
-                request.sourceY
-            ),
-            static_cast<int>(
-                request.plane
-            )
-        };
-
-
-        std::cout
-            << "protocol | recv WalkRequest"
-            << " | source="
-            << source.x
-            << ","
-            << source.y
-            << ","
-            << source.plane
-            << " | steps="
-            << request.steps.size()
-            << " | running="
-            << (
-                request.running
-                    ? "true"
-                    : "false"
-            )
-            << "\n";
-
-
-        std::size_t preserveCount =
-            0;
-
-
-        if (
-            source !=
-            player_->position
-        ) {
-            const auto iterator =
-                std::find(
-                    player_
-                        ->movementQueue
-                        .begin(),
-
-                    player_
-                        ->movementQueue
-                        .end(),
-
-                    source
-                );
-
-
-            if (
-                iterator ==
-                player_
-                    ->movementQueue
-                    .end()
-            ) {
-                std::cout
-                    << "movement | rejected"
-                    << " | source mismatch"
-                    << " | server="
-                    << player_->position.x
-                    << ","
-                    << player_->position.y
-                    << ","
-                    << player_->position.plane
-                    << "\n";
-
-
-                return;
-            }
-
-
-            preserveCount =
-                static_cast<std::size_t>(
-                    std::distance(
-                        player_
-                            ->movementQueue
-                            .begin(),
-
-                        iterator
-                    )
-                ) +
-                1;
-        }
-
-
-        std::vector<
-            eld::world::TilePosition
-        >
-            validatedPath;
-
-
-        validatedPath.reserve(
-            request.steps.size()
-        );
-
-
-        auto current =
-            source;
-
-
-        for (
-            std::size_t index = 0;
-            index <
-                request.steps.size();
-            ++index
-        ) {
-            const auto& step =
-                request.steps[index];
-
-
-            const eld::world::TilePosition next{
-                current.x +
-                    static_cast<int>(
-                        step.dx
-                    ),
-
-                current.y +
-                    static_cast<int>(
-                        step.dy
-                    ),
-
-                current.plane
-            };
-
-
-            if (
-                !world_.canMove(
-                    current,
-                    next
-                )
-            ) {
-                std::cout
-                    << "movement | rejected"
-                    << " | blocked step="
-                    << index
-                    << " | from="
-                    << current.x
-                    << ","
-                    << current.y
-                    << " | to="
-                    << next.x
-                    << ","
-                    << next.y
-                    << "\n";
-
-
-                return;
-            }
-
-
-            validatedPath.push_back(
-                next
-            );
-
-
-            current =
-                next;
-        }
-
-
-        while (
-            player_
-                ->movementQueue
-                .size() >
-            preserveCount
-        ) {
-            player_
-                ->movementQueue
-                .pop_back();
-        }
-
-
-        for (
-            const auto& tile :
-            validatedPath
-        ) {
-            player_
-                ->movementQueue
-                .push_back(
-                    tile
-                );
-        }
-
-
-        player_->running =
-            request.running;
-
-
-        std::cout
-            << "movement | queued"
-            << " | destination="
-            << current.x
-            << ","
-            << current.y
-            << ","
-            << current.plane
-            << " | steps="
-            << player_
-                ->movementQueue
-                .size()
-            << "\n";
-    }
-
-
-    void Session::tick()
-    {
-        if (
-            state_ !=
-                State::Connected ||
-            !player_ ||
-            player_
-                ->movementQueue
-                .empty()
-        ) {
-            return;
-        }
-
-
-        const int stepCount =
-            player_->running
-                ? 2
-                : 1;
-
-
-        bool moved =
-            false;
-
-
-        for (
-            int step = 0;
-            step < stepCount;
-            ++step
-        ) {
-            if (
-                player_
-                    ->movementQueue
-                    .empty()
-            ) {
-                break;
-            }
-
-
-            player_->position =
-                player_
-                    ->movementQueue
-                    .front();
-
-
-            player_
-                ->movementQueue
-                .pop_front();
-
-
-            moved =
-                true;
-        }
-
-
-        if (
-            !moved
-        ) {
-            return;
-        }
-
-
-        std::cout
-            << "server tick | player="
-            << player_->id
-            << " | position="
-            << player_->position.x
-            << ","
-            << player_->position.y
-            << ","
-            << player_->position.plane
-            << " | remaining="
-            << player_
-                ->movementQueue
-                .size()
-            << "\n";
-
-
-        if (
-            auto transport =
-                transport_.lock()
-        ) {
-            const eld::protocol::PlayerPosition
-                position{
-                    .x =
-                        static_cast<std::uint16_t>(
-                            player_->position.x
-                        ),
-
-                    .y =
-                        static_cast<std::uint16_t>(
-                            player_->position.y
-                        ),
-
-                    .plane =
-                        static_cast<std::uint8_t>(
-                            player_->position.plane
-                        )
-                };
-
-
-            transport->send(
-                eld::protocol::encode(
-                    position
-                )
-            );
+        using namespace eld::protocol;
+        playerId_ = id;
+        state_ = State::Active;
+        if (transport_->send(encode(ServerHello{true, ProtocolVersion})) &&
+            transport_->send(encode(WorldJoined{id, tickMilliseconds}))) {
+            std::cout << "player joined | id=" << id << std::endl;
         }
     }
 
+    void Session::refuse(const char* reason)
+    {
+        using namespace eld::protocol;
+        state_ = State::Closing;
+        transport_->send(encode(ServerHello{false, ProtocolVersion}));
+        transport_->closeAfterWrites(reason);
+    }
+
+    void Session::close(const char* reason)
+    {
+        transport_->close(reason);
+    }
+
+    void Session::disconnected(const std::string& reason)
+    {
+        state_ = State::Closed;
+        pendingWalk_.reset();
+        if (playerId_) {
+            std::cout << "player disconnected | id=" << *playerId_ << " | " << reason << std::endl;
+        } else {
+            std::cout << "connection closed | " << reason << std::endl;
+        }
+    }
+
+    std::optional<WalkCommand> Session::takeWalk()
+    {
+        return std::exchange(pendingWalk_, std::nullopt);
+    }
+
+    void Session::sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const Player& player)
+    {
+        snapshot.lastWalkSequence = player.lastWalkSequence;
+        snapshot.walkOutcome = toWire(player.outcome);
+        snapshot.stepsTaken = static_cast<std::uint16_t>(player.stepsTaken);
+        transport_->send(eld::protocol::encode(snapshot));
+    }
 }

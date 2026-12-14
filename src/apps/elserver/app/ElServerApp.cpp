@@ -1,149 +1,67 @@
-#include "ElServerApp.h"
+#include "app/ElServerApp.h"
 
-#include "ServerRunLoop.h"
-
-#include <cstdint>
-#include <exception>
+#include <csignal>
 #include <iostream>
-#include <memory>
-#include <stdexcept>
+#include <utility>
 
-#include <asio.hpp>
-
-#include "TcpServer.h"
+#include "app/MultiplayerDemo.h"
+#include "app/ServerRunLoop.h"
 #include "assets/AssetManager.h"
 #include "game/ServerWorld.h"
-#include "session/Session.h"
-#include "world/Position.h"
-
+#include "map/RegionProvider.h"
+#include "TcpServer.h"
 
 namespace eld::elserver
 {
-
-    int ElServerApp::run()
+    int ElServerApp::run(std::uint16_t port, bool demo)
     {
         try {
-            constexpr std::uint16_t
-                GamePort =
-                    43594;
-
-
-            const eld::world::TilePosition
-                Spawn{
-                    3232,
-                    3232,
-                    0
-                };
-
-
-            // Server owns its own decoded Region instances.
-            eld::asset::AssetManager
-                assets;
-
-
-            ServerWorld
-                world(
-                    assets.maps,
-                    assets.locations
-                );
-
-
-            // Bootstrap only.
-            //
-            // This is NOT client-style player streaming.
-            // Later the server can load/cache regions using
-            // whatever policy we want.
-            world.loadAround(
-                Spawn,
-                1
-            );
-
-
-            if (
-                !world.regionAt(
-                    Spawn
-                )
-            ) {
-                throw std::runtime_error(
-                    "Server spawn region could not be loaded"
-                );
+            constexpr std::size_t MilestonePlayerLimit = 8;
+            const eld::world::TilePosition center{3232, 3232, 0};
+            eld::asset::AssetManager assets;
+            const eld::runtime::map::RegionProvider provider(assets.maps, assets.locations);
+            eld::world::World regions;
+            const auto regionIds = eld::world::World::desiredRegionIds(
+                eld::world::World::regionCoordAt(center));
+            for (const auto id : regionIds) {
+                try {
+                    regions.insertRegion(provider.load(id));
+                } catch (const std::exception& error) {
+                    std::cerr << "world | could not load region " << id << " | " << error.what() << '\n';
+                }
             }
 
-
-            std::cout
-                << "server world | ready | regions="
-                << world.loadedRegionCount()
-                << "\n";
-
-
-            asio::io_context
-                io;
-
-
-            ServerRunLoop
-                runLoop(
-                    io
-                );
-
-
-            eld::network::TcpServer
-                server(
-                    io,
-                    GamePort,
-
-                    [
-                        &world,
-                        &runLoop
-                    ](
-                        std::shared_ptr<
-                            eld::network::TcpSession
-                        > transport
-                    )
-                    {
-                        auto session =
-                            Session::attach(
-                                transport,
-                                world
-                            );
-
-
-                        runLoop.addSession(
-                            session
-                        );
+            std::vector<eld::world::TilePosition> spawns{center};
+            for (int y = -2; y <= 2; ++y) {
+                for (int x = -2; x <= 2; ++x) {
+                    if (x != 0 || y != 0) {
+                        spawns.push_back({center.x + x, center.y + y, center.plane});
                     }
-                );
+                }
+            }
+            if (demo) {
+                prepareMultiplayerDemo(regions, spawns);
+            }
+            ServerWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit);
+            asio::io_context io;
+            ServerRunLoop loop(io, world);
+            eld::network::TcpServer server(io, {asio::ip::address_v4::loopback(), port},
+                [&loop](auto transport) { loop.addConnection(std::move(transport)); });
 
-
-            std::cout
-                << "ElServer starting...\n";
-
-
+            asio::signal_set signals(io, SIGINT, SIGTERM);
+            signals.async_wait([&](const std::error_code& error, int) {
+                if (!error) {
+                    server.stop();
+                    loop.stop();
+                }
+            });
             server.start();
-
-
-            runLoop.start();
-
-
+            loop.start();
             io.run();
-
-
-            std::cout
-                << "ElServer shutdown.\n";
-
-
             return 0;
-        }
-        catch (
-            const std::exception& error
-        ) {
-            std::cerr
-                << "ElServer fatal | "
-                << error.what()
-                << "\n";
-
-
+        } catch (const std::exception& error) {
+            std::cerr << "ElServer fatal | " << error.what() << '\n';
             return 1;
         }
     }
-
 }

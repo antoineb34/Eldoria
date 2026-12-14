@@ -4,17 +4,10 @@
 
 namespace eld::client {
 
-enum class FacingDirection {
-    North,
-    NorthEast,
-    East,
-    SouthEast,
-    South,
-    SouthWest,
-    West,
-    NorthWest
-};
+using eld::world::FacingDirection;
 
+inline constexpr std::uint16_t PlayerIdleSequence = 808;
+inline constexpr std::uint16_t PlayerWalkSequence = 819;
 
 struct Player {
     eld::world::TilePosition tile{};

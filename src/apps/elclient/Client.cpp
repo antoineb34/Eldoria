@@ -374,10 +374,12 @@ float playerSupportHeight(
 }
 
 
-Client::Client(ClientSession& server)
-    : server_(server),
+Client::Client(ClientSession& server, bool online, const std::string& title)
+    : online_(online),
+      windowTitle_(title),
+      server_(server),
       sdl_(
-          "Eldoria",
+          title.c_str(),
           1000,
           700
       ),
@@ -418,7 +420,7 @@ Client::Client(ClientSession& server)
 }
 
 
-void Client::buildWorld()
+void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
 {
     worldScene_.reset();
 
@@ -439,19 +441,11 @@ void Client::buildWorld()
             );
 
 
-    const eld::world::TilePosition
-        initialPlayerTile{
-            centerCoord.x *
-                eld::world::World::RegionSize +
-                32,
-
-            centerCoord.y *
-                eld::world::World::RegionSize +
-                32,
-
-            0
-        };
-
+    const auto initialPlayerTile = spawn.value_or(eld::world::TilePosition{
+        centerCoord.x * eld::world::World::RegionSize + 32,
+        centerCoord.y * eld::world::World::RegionSize + 32,
+        0
+    });
 
     const auto initialStreaming =
         worldStreamer_.update(
@@ -473,14 +467,12 @@ void Client::buildWorld()
 
 
     const auto* centerRegion =
-        world_.region(
-            InitialRegionId
-        );
+        world_.regionAt(initialPlayerTile);
 
 
     if (!centerRegion) {
         throw std::runtime_error(
-            "Initial region 12850 failed to load"
+            "Player spawn region failed to load"
         );
     }
 
@@ -518,7 +510,7 @@ void Client::buildWorld()
         << "=========================\n\n";
 
 
-    spawnPlayer();
+    spawnPlayer(initialPlayerTile);
 }
 
 void Client::processEvents(
@@ -558,6 +550,13 @@ void Client::processEvents(
         }
 
 
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT &&
+            playerObjectIndex_ && !disconnected_) {
+            terrainClick_ = TerrainClick{
+                event.button.x, event.button.y, bool(SDL_GetModState() & SDL_KMOD_CTRL)
+            };
+        }
+
         if (
             event.type ==
             SDL_EVENT_QUIT
@@ -583,6 +582,11 @@ void Client::processEvents(
                 SDL_EVENT_KEY_DOWN &&
             !event.key.repeat
         ) {
+            const auto key = event.key.scancode;
+            // Online players use the fixed avatar and walking movement.
+            if (online_ && (key == SDL_SCANCODE_Y || key == SDL_SCANCODE_T || key == SDL_SCANCODE_R)) {
+                continue;
+            }
             switch (
                 event.key.scancode
             ) {
@@ -993,10 +997,10 @@ void Client::buildPlayerIdleAnimation(
 
 
     constexpr std::uint16_t idleSequenceId =
-        808;
+        PlayerIdleSequence;
 
     constexpr std::uint16_t walkSequenceId =
-        819;
+        PlayerWalkSequence;
 
     constexpr std::uint16_t runSequenceId =
         824;
@@ -1229,10 +1233,10 @@ void Client::setPlayerWalking(
 
 
     constexpr std::uint16_t idleSequenceId =
-        808;
+        PlayerIdleSequence;
 
     constexpr std::uint16_t walkSequenceId =
-        819;
+        PlayerWalkSequence;
 
     constexpr std::uint16_t runSequenceId =
         824;
@@ -1317,77 +1321,15 @@ void Client::setPlayerWalking(
 }
 
 
-void Client::reconcileServerPositions()
-{
-    const auto updates =
-        server_.takePositionUpdates();
-
-
-    for (
-        const auto& update :
-        updates
-    ) {
-        if (
-            update.kind ==
-            PositionUpdateKind::Confirmation
-        ) {
-            // The server confirmed a tile on our predicted route.
-            //
-            // Do not move the local player backward; prediction
-            // is intentionally allowed to remain visually ahead.
-            continue;
-        }
-
-
-        std::cout
-            << "prediction | correction"
-            << " | local="
-            << player_.tile.x
-            << ","
-            << player_.tile.y
-            << ","
-            << player_.tile.plane
-            << " | server="
-            << update.position.x
-            << ","
-            << update.position.y
-            << ","
-            << update.position.plane
-            << "\n";
-
-
-        if (
-            !playerController_.correctTo(
-                update.position
-            )
-        ) {
-            std::cout
-                << "prediction | correction failed"
-                << " | region unavailable"
-                << "\n";
-
-            continue;
-        }
-
-
-        setPlayerWalking(
-            false
-        );
-
-
-        syncPlayerRenderObject();
-    }
-}
-
-
 void Client::updatePlayerMovement(
     float dt
 )
 {
-    const auto movement =
-        playerController_.update(
-            dt
-        );
+    if (online_ && (disconnected_ || pendingCorrection_)) {
+        return;
+    }
+    const float walkDuration = joined_ ? joined_->tickMilliseconds / 1000.0f : 0.60f;
+    const auto movement = playerController_.update(dt, walkDuration);
 
 
     if (
@@ -1420,7 +1362,7 @@ void Client::updatePlayerMovement(
     // Previously we switched to idle here and immediately back
     // to walk/run, which restarted the animation every tile.
     if (
-        playerController_.continuePath()
+        online_ ? startOnlineStep() : playerController_.continuePath()
     ) {
         syncPlayerRenderObject();
         return;
@@ -1446,17 +1388,6 @@ Client::pickTerrainTile(
         return std::nullopt;
     }
 
-
-    const auto viewMatrix =
-        eld::render::buildViewMatrix(
-            scene_.camera
-        );
-
-
-    const auto projectionMatrix =
-        eld::render::buildProjectionMatrix(
-            scene_.camera
-        );
 
     // RESTORED KNOWN-GOOD PICKER INPUT.
     //
@@ -1497,6 +1428,21 @@ Client::pickTerrainTile(
             );
     }
 
+
+    if (online_) {
+        return terrainPicker_.pick(world_, scene_.camera, sceneOrigin_, mouseX, mouseY);
+    }
+
+    const auto viewMatrix =
+        eld::render::buildViewMatrix(
+            scene_.camera
+        );
+
+
+    const auto projectionMatrix =
+        eld::render::buildProjectionMatrix(
+            scene_.camera
+        );
 
     // projectPoint() currently matches the scaled SDL
     // coordinates directly. Do NOT mirror either axis.
@@ -2766,119 +2712,34 @@ void Client::drawClickCross()
 
 void Client::updateMouseSelection()
 {
-    float mouseX = 0.0f;
-    float mouseY = 0.0f;
-
-
-    const SDL_MouseButtonFlags buttons =
-        SDL_GetMouseState(
-            &mouseX,
-            &mouseY
-        );
-
-
-    const bool leftMouseDown =
-        (
-            buttons &
-            SDL_BUTTON_MASK(
-                SDL_BUTTON_LEFT
-            )
-        ) != 0;
-
-
-    if (
-        leftMouseDown &&
-        !leftMouseWasDown_
-    ) {
-        const auto pickedTile =
-            pickTerrainTile(
-                mouseX,
-                mouseY
-            );
-
-
-        const eld::world::Location*
-            pickedLocation =
-                nullptr;
-
-
-        if (pickedTile.has_value()) {
-            pickedLocation =
-                findInteractableLocationAt(
-                    *pickedTile
-                );
-        }
-
-
-        if (!pickedTile.has_value()) {
-            std::cout
-                << "clicked target = none\n";
-        }
-        else {
-            clickCrossActive_ =
-                true;
-
-            clickCrossRed_ =
-                pickedLocation !=
-                nullptr;
-
-            clickCrossX_ =
-                mouseX;
-
-            clickCrossY_ =
-                mouseY;
-
-            clickCrossStartMs_ =
-                static_cast<std::uint64_t>(
-                    SDL_GetTicks()
-                );
-
-
-            if (pickedLocation) {
-                std::cout
-                    << "clicked location = "
-                    << pickedLocation->id
-                    << " | tile="
-                    << pickedLocation->tile.x
-                    << ","
-                    << pickedLocation->tile.y
-                    << " | shape="
-                    << static_cast<int>(
-                        pickedLocation->shape
-                    )
-                    << "\n";
-            }
-            else {
-                std::cout
-                    << "clicked ground = "
-                    << pickedTile->x
-                    << ", "
-                    << pickedTile->y
-                    << ", plane "
-                    << pickedTile->plane
-                    << "\n";
-
-
-                const bool running =
-                    SDL_GetKeyboardState(
-                        nullptr
-                    )[SDL_SCANCODE_LCTRL] ||
-                    SDL_GetKeyboardState(
-                        nullptr
-                    )[SDL_SCANCODE_RCTRL];
-
-
-                walkPlayerTo(
-                    *pickedTile,
-                    running
-                );
-            }
-        }
+    const auto click = std::exchange(terrainClick_, std::nullopt);
+    if (!click) {
+        return;
     }
 
+    const auto pickedTile = pickTerrainTile(click->x, click->y);
+    if (!pickedTile) {
+        std::cout << "clicked target = none\n";
+        return;
+    }
 
-    leftMouseWasDown_ =
-        leftMouseDown;
+    const auto* location = findInteractableLocationAt(*pickedTile);
+    clickCrossActive_ = true;
+    clickCrossRed_ = location != nullptr;
+    clickCrossX_ = click->x;
+    clickCrossY_ = click->y;
+    clickCrossStartMs_ = SDL_GetTicks();
+
+    if (location) {
+        std::cout << "clicked location = " << location->id
+                  << " | tile=" << location->tile.x << ',' << location->tile.y
+                  << " | shape=" << static_cast<int>(location->shape) << '\n';
+        return;
+    }
+
+    std::cout << "clicked ground = " << pickedTile->x << ", " << pickedTile->y
+              << ", plane " << pickedTile->plane << '\n';
+    walkPlayerTo(*pickedTile, click->running);
 }
 
 void Client::syncCameraToPlayer()
@@ -2923,15 +2784,23 @@ void Client::syncPlayerRenderObject()
     }
 
 
+    auto& object = scene_.objects[*playerObjectIndex_];
+    object.visible = placePlayerObject(player_, playerGroundOffset_, object);
+}
+
+bool Client::placePlayerObject(
+    const Player& player, float groundOffset, eld::render::RenderObject& object
+)
+{
     const auto* playerRegion =
         regionAt(
-            player_.tile.x,
-            player_.tile.y
+            player.tile.x,
+            player.tile.y
         );
 
 
     if (!playerRegion) {
-        return;
+        return false;
     }
 
 
@@ -2945,8 +2814,8 @@ void Client::syncPlayerRenderObject()
 
     const eld::world::TerrainLayerPosition
         terrainPosition{
-            player_.tile.x,
-            player_.tile.y,
+            player.tile.x,
+            player.tile.y,
             sourcePlane
         };
 
@@ -2956,34 +2825,20 @@ void Client::syncPlayerRenderObject()
             terrainPosition
         )
     ) {
-        return;
+        return false;
     }
 
 
     const float groundHeight =
         playerSupportHeight(
             terrain,
-            player_.tile,
-            player_.local,
+            player.tile,
+            player.local,
             sourcePlane
         );
 
 
-    // IMPORTANT:
-    //
-    // All nine rendered regions were positioned relative to
-    // the original center map square. Keep the player in that
-    // same scene coordinate system even after crossing into
-    // another region.
-    const auto& sceneOrigin =
-        sceneOrigin_;
-
-
-    auto& object =
-        scene_.objects.at(
-            *playerObjectIndex_
-        );
-
+    const auto& sceneOrigin = sceneOrigin_;
 
     constexpr float eighthTurn =
         0.78539816339f;
@@ -2995,7 +2850,7 @@ void Client::syncPlayerRenderObject()
         3.14159265359f;
 
 
-    switch (player_.facing) {
+    switch (player.facing) {
     case FacingDirection::North:
         object.transform.rotation.y =
             halfTurn;
@@ -3043,22 +2898,23 @@ void Client::syncPlayerRenderObject()
 
     object.transform.position = {
         static_cast<float>(
-            player_.tile.x -
+            player.tile.x -
             sceneOrigin.x
         ) +
-            player_.local.x,
+            player.local.x,
 
         groundHeight +
-            playerGroundOffset_,
+            groundOffset,
 
         -(
             static_cast<float>(
-                player_.tile.y -
+                player.tile.y -
                 sceneOrigin.y
             ) +
-            player_.local.y
+            player.local.y
         )
     };
+    return true;
 }
 
 
@@ -3067,6 +2923,11 @@ void Client::walkPlayerTo(
     bool running
 )
 {
+
+    if (online_) {
+        submitOnlineWalk({destination});
+        return;
+    }
 
     playerController_.setRunning(
         running
@@ -3104,13 +2965,6 @@ void Client::walkPlayerTo(
             << " | steps="
             << result.tiles.size()
             << "\n";
-
-
-        server_.sendWalkRequest(
-            source,
-            result.tiles,
-            running
-        );
 
 
         break;
@@ -3208,6 +3062,13 @@ void Client::movePlayer(
 )
 {
 
+    if (online_) {
+        if (const auto& source = onlineMovement_.position()) {
+            submitOnlineWalk({{source->x + dx, source->y + dy, source->plane}, true});
+        }
+        return;
+    }
+
     playerController_.setRunning(
         false
     );
@@ -3245,59 +3106,18 @@ Client::regionAt(
 
 
 
-void Client::spawnPlayer()
+void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 {
-    const auto* spawnRegion =
-        world_.region(
-            InitialRegionId
-        );
-
-    if (!spawnRegion) {
-        return;
+    const auto& terrain = world_.regionAt(spawn)->terrain;
+    const auto localX = static_cast<std::size_t>(spawn.x - terrain.origin().x);
+    const auto localY = static_cast<std::size_t>(spawn.y - terrain.origin().y);
+    constexpr int sourcePlane = 0;
+    const auto terrainPosition = terrain.layerPosition(sourcePlane, localX, localY);
+    player_.tile = spawn;
+    if (!online_) {
+        player_.tile.plane = terrain.tile(terrainPosition).scenePlane;
     }
-
-    const auto& terrain =
-        spawnRegion->terrain;
-
-
-    // Middle-ish of the loaded 64x64 region.
-    constexpr std::size_t localX =
-        32;
-
-    constexpr std::size_t localY =
-        32;
-
-    constexpr std::size_t sourcePlane =
-        0;
-
-
-    const auto terrainPosition =
-        terrain.layerPosition(
-            sourcePlane,
-            localX,
-            localY
-        );
-
-
-    const auto& tile =
-        terrain.tile(
-            terrainPosition
-        );
-
-
-    player_.tile = {
-        terrainPosition.x,
-        terrainPosition.y,
-        static_cast<int>(
-            tile.scenePlane
-        )
-    };
-
-    player_.local = {
-        0.5f,
-        0.5f
-    };
-
+    player_.local = {0.5f, 0.5f};
 
     const float groundHeight =
         playerSupportHeight(
@@ -3330,7 +3150,7 @@ void Client::spawnPlayer()
         false;
 
 
-    if (appearance.has_value()) {
+    if (appearance.has_value() && !online_) {
 
         // === SWORD COMPARISON SETUP ===
         //
@@ -3600,7 +3420,9 @@ void Client::spawnPlayer()
                 << '\n';
         }
 
+    }
 
+    if (appearance.has_value()) {
         playerGroundOffset_ =
             playerGroundOffset(
                 *appearance
@@ -3716,7 +3538,11 @@ int Client::run()
         return 1;
     }
 
-    buildWorld();
+    if (online_) {
+        setOnlineTitle("Joining");
+    } else {
+        buildWorld();
+    }
 
     bool running = true;
 
@@ -3726,16 +3552,25 @@ int Client::run()
     auto previousFrame =
         Clock::now();
 
+    const auto joinDeadline = previousFrame + std::chrono::seconds(6);
     auto fpsStart =
         previousFrame;
 
     int fpsFrameCount = 0;
 
     while (running) {
+        if (online_ && !disconnected_) {
+            reconcileServerPositions();
+            if (!playerObjectIndex_ && Clock::now() >= joinDeadline) {
+                endOnlineSession("initial world synchronization timed out");
+            }
+        }
         processEvents(running);
+        if (!running) {
+            break;
+        }
 
-        const auto now =
-            Clock::now();
+        const auto now = Clock::now();
 
         float dt =
             std::chrono::duration<float>(
@@ -3779,26 +3614,19 @@ int Client::run()
         );
 
 
-        reconcileServerPositions();
+        if (!playerObjectIndex_) {
+            render();
+            SDL_Delay(16);
+            continue;
+        }
 
+        updatePlayerMovement(dt);
 
-        updatePlayerMovement(
-            dt
-        );
-
-        const auto streaming =
-            worldStreamer_.update(
-                player_.tile
-            );
-
-
-        worldScene_.applyStreaming(
-            world_,
-            streaming,
-            sceneOrigin_,
-            scene_
-        );
-
+        const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
+        const auto streaming = worldStreamer_.update(streamTile);
+        worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_);
+        correctLocalPlayer();
+        updateRemotePlayers(dt);
 
         for (
             const auto& failure :

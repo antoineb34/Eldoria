@@ -1,89 +1,52 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
+#include <optional>
 
-#include "Packet.h"
 #include "game/Player.h"
-
+#include "WorldPackets.h"
 
 namespace eld::network
 {
-
     class TcpSession;
-
 }
-
 
 namespace eld::elserver
 {
-
-    class ServerWorld;
-
-
     class Session
     {
     public:
-        static std::shared_ptr<Session> attach(
-            const std::shared_ptr<
-                eld::network::TcpSession
-            >& transport,
+        static std::shared_ptr<Session> attach(std::shared_ptr<eld::network::TcpSession> transport);
 
-            ServerWorld& world
-        );
+        bool awaitingAdmission() const noexcept { return state_ == State::JoinPending; }
+        bool active() const noexcept { return state_ == State::Active; }
+        bool closed() const noexcept { return state_ == State::Closed; }
+        std::optional<PlayerId> playerId() const noexcept { return playerId_; }
 
+        void checkHandshakeDeadline(std::chrono::steady_clock::time_point now);
+        void admit(PlayerId id, std::uint16_t tickMilliseconds);
+        void refuse(const char* reason);
+        void close(const char* reason);
 
-        void tick();
-
+        std::optional<WalkCommand> takeWalk();
+        void sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const Player& player);
 
     private:
         enum class State
         {
-            Handshake,
-            Connected
+            AwaitHello, JoinPending, Active, Closing, Closed
         };
 
+        explicit Session(std::shared_ptr<eld::network::TcpSession> transport);
+        void handlePacket(const eld::protocol::Packet& packet);
+        void disconnected(const std::string& reason);
 
-        Session(
-            const std::shared_ptr<
-                eld::network::TcpSession
-            >& transport,
-
-            ServerWorld& world
-        );
-
-
-        void handlePacket(
-            const eld::protocol::Packet& packet
-        );
-
-
-        void handleHello(
-            const eld::protocol::Packet& packet
-        );
-
-
-        void handleWalk(
-            const eld::protocol::Packet& packet
-        );
-
-
-        std::weak_ptr<
-            eld::network::TcpSession
-        >
-            transport_;
-
-
-        ServerWorld&
-            world_;
-
-
-        State
-            state_ =
-                State::Handshake;
-
-
-        std::unique_ptr<Player>
-            player_;
+        std::shared_ptr<eld::network::TcpSession> transport_;
+        std::chrono::steady_clock::time_point handshakeDeadline_;
+        State state_ = State::AwaitHello;
+        std::optional<PlayerId> playerId_;
+        std::optional<WalkCommand> pendingWalk_;
+        std::uint32_t lastReceivedSequence_ = 0;
     };
-
 }

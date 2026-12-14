@@ -1,305 +1,85 @@
 #include "TcpClient.h"
 
-#include <iostream>
-#include <span>
-#include <system_error>
+#include <stdexcept>
 #include <utility>
-
 
 namespace eld::network
 {
-
-    TcpClient::TcpClient()
-        : socket_(
-              io_
-          )
-    {
-    }
-
-
     TcpClient::~TcpClient()
     {
-        io_.stop();
+        stop();
+    }
 
+    void TcpClient::setPacketHandler(TcpSession::PacketHandler handler)
+    {
+        packetHandler_ = std::move(handler);
+    }
 
-        if (
-            worker_.joinable()
-        ) {
-            worker_.join();
+    void TcpClient::setCloseHandler(TcpSession::CloseHandler handler)
+    {
+        closeHandler_ = std::move(handler);
+    }
+
+    void TcpClient::connect(const std::string& host, std::uint16_t port)
+    {
+        if (session_ || io_.stopped()) {
+            throw std::logic_error("TcpClient already used");
         }
 
+        asio::ip::tcp::resolver resolver(io_);
+        asio::ip::tcp::socket socket(io_);
+        asio::connect(socket, resolver.resolve(host, std::to_string(port)));
 
-        std::error_code error;
-
-
-        socket_.close(
-            error
-        );
+        session_ = std::make_shared<TcpSession>(std::move(socket));
+        session_->setPacketHandler(std::move(packetHandler_));
+        session_->setCloseHandler([this](const std::string& reason) {
+            connected_ = false;
+            if (closeHandler_) {
+                closeHandler_(reason);
+            }
+        });
+        connected_ = true;
+        session_->start();
+        worker_ = std::thread([this] { io_.run(); });
     }
 
-
-    void TcpClient::setPacketHandler(
-        PacketHandler handler
-    )
+    bool TcpClient::send(std::vector<std::uint8_t> frame)
     {
-        packetHandler_ =
-            std::move(
-                handler
-            );
-    }
+        const auto size = frame.size();
+        if (!connected() || size == 0 || size > TcpSession::MaxQueuedBytes) {
+            return false;
+        }
 
+        if (postedBytes_.fetch_add(size) > TcpSession::MaxQueuedBytes - size) {
+            postedBytes_.fetch_sub(size);
+            if (connected_.exchange(false)) {
+                asio::post(io_, [this] { session_->close("client send queue limit"); });
+            }
+            return false;
+        }
+
+        asio::post(io_, [this, frame = std::move(frame)]() mutable {
+            postedBytes_.fetch_sub(frame.size());
+            session_->send(std::move(frame));
+        });
+        return true;
+    }
 
     bool TcpClient::connected() const noexcept
     {
-        return
-            connected_.load();
+        return connected_.load();
     }
 
-
-    void TcpClient::connect(
-        const std::string& host,
-        std::uint16_t port
-    )
+    void TcpClient::stop()
     {
-        asio::ip::tcp::resolver resolver(
-            io_
-        );
-
-
-        const auto endpoints =
-            resolver.resolve(
-                host,
-                std::to_string(
-                    port
-                )
-            );
-
-
-        asio::connect(
-            socket_,
-            endpoints
-        );
-
-
-        connected_.store(
-            true
-        );
-
-
-        std::cout
-            << "network | connected | "
-            << host
-            << ":"
-            << port
-            << "\n";
-
-
-        read();
-
-
-        worker_ =
-            std::thread(
-                [this]()
-                {
-                    io_.run();
-                }
-            );
-    }
-
-
-    void TcpClient::send(
-        std::vector<std::uint8_t> frame
-    )
-    {
-        if (
-            !connected()
-        ) {
-            return;
+        connected_ = false;
+        io_.stop();
+        if (worker_.joinable()) {
+            worker_.join();
         }
-
-
-        asio::post(
-            io_,
-
-            [
-                this,
-                frame =
-                    std::move(
-                        frame
-                    )
-            ]() mutable
-            {
-                const bool writeInProgress =
-                    !writeQueue_.empty();
-
-
-                writeQueue_.push_back(
-                    std::move(
-                        frame
-                    )
-                );
-
-
-                if (
-                    !writeInProgress
-                ) {
-                    writeNext();
-                }
-            }
-        );
-    }
-
-
-    void TcpClient::writeNext()
-    {
-        if (
-            writeQueue_.empty()
-        ) {
-            return;
+        if (session_) {
+            session_->setCloseHandler({});
+            session_->close("client shutdown");
         }
-
-
-        asio::async_write(
-            socket_,
-
-            asio::buffer(
-                writeQueue_.front()
-            ),
-
-            [this](
-                const std::error_code& error,
-                std::size_t bytesWritten
-            )
-            {
-                if (error) {
-                    std::cerr
-                        << "network | send failed | "
-                        << error.message()
-                        << "\n";
-
-
-                    connected_.store(
-                        false
-                    );
-
-
-                    return;
-                }
-
-
-                std::cout
-                    << "network | sent | bytes="
-                    << bytesWritten
-                    << "\n";
-
-
-                writeQueue_.pop_front();
-
-
-                if (
-                    !writeQueue_.empty()
-                ) {
-                    writeNext();
-                }
-            }
-        );
     }
-
-
-    void TcpClient::read()
-    {
-        socket_.async_read_some(
-            asio::buffer(
-                readBuffer_
-            ),
-
-            [this](
-                const std::error_code& error,
-                std::size_t bytesRead
-            )
-            {
-                if (error) {
-                    if (
-                        error !=
-                        asio::error::operation_aborted
-                    ) {
-                        std::cout
-                            << "network | disconnected";
-
-                        if (
-                            error !=
-                            asio::error::eof
-                        ) {
-                            std::cout
-                                << " | "
-                                << error.message();
-                        }
-
-                        std::cout
-                            << "\n";
-                    }
-
-
-                    connected_.store(
-                        false
-                    );
-
-
-                    return;
-                }
-
-
-                try {
-                    decoder_.append(
-                        std::span<const std::uint8_t>(
-                            readBuffer_.data(),
-                            bytesRead
-                        )
-                    );
-
-
-                    while (
-                        auto packet =
-                            decoder_.next()
-                    ) {
-                        if (
-                            packetHandler_
-                        ) {
-                            packetHandler_(
-                                *packet
-                            );
-                        }
-                    }
-                }
-                catch (
-                    const std::exception& exception
-                ) {
-                    std::cerr
-                        << "protocol | decode failed | "
-                        << exception.what()
-                        << "\n";
-
-
-                    connected_.store(
-                        false
-                    );
-
-
-                    std::error_code closeError;
-
-
-                    socket_.close(
-                        closeError
-                    );
-
-
-                    return;
-                }
-
-
-                read();
-            }
-        );
-    }
-
 }

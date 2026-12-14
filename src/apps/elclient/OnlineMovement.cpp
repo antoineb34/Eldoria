@@ -1,0 +1,89 @@
+#include "OnlineMovement.h"
+
+#include <limits>
+#include <utility>
+
+namespace eld::client
+{
+    std::optional<eld::protocol::WalkRequest> OnlineMovement::request(
+        std::vector<eld::world::TilePosition> route)
+    {
+        constexpr auto MaxCoordinate = std::numeric_limits<std::uint16_t>::max();
+        if (pending_ || !position_ || nextSequence_ == 0 || route.empty() ||
+            route.size() > eld::protocol::MaxWalkSteps) {
+            return std::nullopt;
+        }
+
+        const auto source = *position_;
+        eld::protocol::WalkRequest packet{
+            .sequence = nextSequence_,
+            .source = {static_cast<std::uint16_t>(source.x), static_cast<std::uint16_t>(source.y),
+                       static_cast<std::uint8_t>(source.plane)}
+        };
+        packet.steps.reserve(route.size());
+        auto previous = source;
+        for (const auto& tile : route) {
+            const auto dx = tile.x - previous.x;
+            const auto dy = tile.y - previous.y;
+            if (tile.plane != source.plane || tile.x < 0 || tile.x > MaxCoordinate ||
+                tile.y < 0 || tile.y > MaxCoordinate || dx < -1 || dx > 1 ||
+                dy < -1 || dy > 1 || (dx == 0 && dy == 0)) {
+                return std::nullopt;
+            }
+            packet.steps.push_back({static_cast<std::int8_t>(dx), static_cast<std::int8_t>(dy)});
+            previous = tile;
+        }
+
+        pending_ = Route{nextSequence_++, source, std::move(route)};
+        return packet;
+    }
+
+    OnlineMovement::Correction OnlineMovement::apply(
+        const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position)
+    {
+        position_ = position;
+        if (pending_ && snapshot.lastWalkSequence == pending_->sequence) {
+            active_ = std::move(pending_);
+            pending_.reset();
+        }
+        if (!active_ || active_->sequence != snapshot.lastWalkSequence) {
+            return Correction::None;
+        }
+
+        const auto steps = snapshot.stepsTaken;
+        using enum eld::protocol::WalkOutcome;
+        if (snapshot.walkOutcome == Rejected) {
+            active_.reset();
+            return Correction::Rejected;
+        }
+        if (snapshot.walkOutcome == Interrupted) {
+            active_.reset();
+            return Correction::Interrupted;
+        }
+
+        if (steps < active_->confirmed || steps > active_->tiles.size() ||
+            position != (steps == 0 ? active_->source : active_->tiles[steps - 1])) {
+            active_.reset();
+            return Correction::Diverged;
+        }
+        active_->confirmed = steps;
+        if (steps == active_->tiles.size()) {
+            active_.reset();
+        }
+        return Correction::None;
+    }
+
+    std::optional<eld::world::TilePosition> OnlineMovement::nextStep() const
+    {
+        if (pending_) {
+            if (position_ == pending_->source) {
+                return pending_->tiles.front();
+            }
+            return std::nullopt;
+        }
+        if (active_) {
+            return active_->tiles[active_->confirmed];
+        }
+        return std::nullopt;
+    }
+}

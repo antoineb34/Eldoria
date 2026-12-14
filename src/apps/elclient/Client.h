@@ -3,13 +3,16 @@
 #include <cstdint>
 
 #include <cstddef>
+#include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "assets/AssetManager.h"
 #include "CameraController.h"
 #include "Player.h"
 #include "PlayerController.h"
+#include "OnlineMovement.h"
 #include "WorldScene.h"
 #include "model/ModelData.h"
 #include "world/Region.h"
@@ -35,19 +38,19 @@ class ClientSession;
 
 class Client {
 public:
-    explicit Client(ClientSession& server);
+    Client(ClientSession& server, bool online, const std::string& title);
 
     int run();
 
 private:
-    void buildWorld();
+    void buildWorld(std::optional<eld::world::TilePosition> spawn = std::nullopt);
 
     const eld::world::Region* regionAt(
         int worldX,
         int worldY
     ) const;
 
-    void spawnPlayer();
+    void spawnPlayer(const eld::world::TilePosition& spawn);
     void movePlayer(int dx, int dy);
 
     void walkPlayerTo(
@@ -56,6 +59,7 @@ private:
     );
 
     void syncPlayerRenderObject();
+    bool placePlayerObject(const Player& player, float groundOffset, eld::render::RenderObject& object);
 
     void syncCameraToPlayer();
 
@@ -88,7 +92,43 @@ private:
     void updatePlayerMovement(float dt);
 
 
+    struct WalkIntent {
+        eld::world::TilePosition destination;
+        bool adjacentOnly = false;
+    };
+
+    struct RemotePlayer {
+        eld::world::TilePosition from;
+        eld::world::TilePosition to;
+        FacingDirection facing = FacingDirection::South;
+        std::size_t sceneSlot = 0;
+        float elapsed = 0.0f;
+        bool walking = false;
+        eld::render::AnimationPlayer animation;
+        double animationRemainder = 0.0;
+    };
+
     void reconcileServerPositions();
+    void applySnapshot(const eld::protocol::WorldSnapshot& snapshot);
+    void correctLocalPlayer();
+    void submitOnlineWalk(WalkIntent intent);
+    bool startOnlineStep();
+    void updateRemoteRoster(const std::vector<eld::protocol::PlayerState>& players);
+    void updateRemotePlayers(float dt);
+    void endOnlineSession(const std::string& reason);
+    void setOnlineTitle(const std::string& status);
+
+    bool online_;
+    std::string windowTitle_;
+    bool disconnected_ = false;
+    std::optional<eld::protocol::WorldJoined> joined_;
+    OnlineMovement onlineMovement_;
+    std::optional<WalkIntent> pendingIntent_;
+    std::optional<eld::protocol::PlayerState> pendingCorrection_;
+    std::map<std::uint32_t, RemotePlayer> remotePlayers_;
+    std::vector<std::size_t> freeRemoteSlots_;
+    eld::render::ModelHandle remoteFallbackModel_;
+    float remoteFallbackGroundOffset_ = 0.0f;
     void processEvents(bool& running);
     void update(float dt);
     eld::render::opengl::OpenGLRenderer::FrameStats render();
@@ -201,7 +241,12 @@ private:
     bool selectedTileInteractable_ =
         false;
 
-    bool leftMouseWasDown_ = false;
+    struct TerrainClick {
+        float x;
+        float y;
+        bool running;
+    };
+    std::optional<TerrainClick> terrainClick_;
 
     bool clickCrossActive_ = false;
     bool clickCrossRed_ = false;

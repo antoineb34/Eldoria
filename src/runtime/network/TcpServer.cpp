@@ -13,16 +13,10 @@ namespace eld::network
 
     TcpServer::TcpServer(
         asio::io_context& context,
-        std::uint16_t port,
+        asio::ip::tcp::endpoint endpoint,
         SessionHandler sessionHandler
     )
-        : acceptor_(
-              context,
-              asio::ip::tcp::endpoint(
-                  asio::ip::tcp::v4(),
-                  port
-              )
-          ),
+        : acceptor_(context, endpoint),
           sessionHandler_(
               std::move(
                   sessionHandler
@@ -44,12 +38,17 @@ namespace eld::network
     void TcpServer::start()
     {
         std::cout
-            << "network | listening on 0.0.0.0:"
-            << port()
-            << "\n";
+            << "network | listening on " << acceptor_.local_endpoint() << std::endl;
 
 
         acceptNext();
+    }
+
+
+    void TcpServer::stop()
+    {
+        std::error_code ignored;
+        acceptor_.close(ignored);
     }
 
 

@@ -1,85 +1,31 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <map>
 #include <optional>
-#include <unordered_map>
+#include <vector>
 
-#include "location/LocationLoader.h"
-#include "map/MapLoader.h"
-#include "map/RegionProvider.h"
-#include "world/Position.h"
-#include "world/Region.h"
-
+#include "game/Player.h"
+#include "world/World.h"
 
 namespace eld::elserver
 {
-
     class ServerWorld
     {
     public:
-        static constexpr int
-            RegionSize =
-                64;
+        ServerWorld(eld::world::World world, std::vector<eld::world::TilePosition> spawns,
+                    std::size_t playerLimit);
 
-
-        ServerWorld(
-            const eld::map::MapLoader& maps,
-            const eld::location::LocationLoader& locations
-        );
-
-
-        void loadAround(
-            const eld::world::TilePosition& center,
-            int radius
-        );
-
-
-        bool loaded(
-            std::uint16_t regionId
-        ) const;
-
-
-        std::size_t loadedRegionCount() const noexcept;
-
-
-        eld::world::Region* regionAt(
-            const eld::world::TilePosition& tile
-        );
-
-
-        const eld::world::Region* regionAt(
-            const eld::world::TilePosition& tile
-        ) const;
-
-
-        bool canMove(
-            const eld::world::TilePosition& from,
-            const eld::world::TilePosition& to
-        ) const;
-
+        std::optional<PlayerId> join();
+        void leave(PlayerId id);
+        void applyWalk(PlayerId id, WalkCommand command);
+        void advanceMovement();
+        const std::map<PlayerId, Player>& players() const noexcept { return players_; }
 
     private:
-        static std::optional<std::uint16_t>
-        regionIdAt(
-            const eld::world::TilePosition& tile
-        );
-
-
-        bool loadRegion(
-            std::uint16_t regionId
-        );
-
-
-        eld::runtime::map::RegionProvider
-            provider_;
-
-
-        std::unordered_map<
-            std::uint16_t,
-            eld::world::Region
-        >
-            regions_;
+        eld::world::World world_;
+        std::vector<eld::world::TilePosition> spawns_;
+        std::size_t playerLimit_;
+        PlayerId nextPlayerId_ = 1;
+        std::map<PlayerId, Player> players_;
     };
-
 }

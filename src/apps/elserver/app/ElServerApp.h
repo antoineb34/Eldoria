@@ -1,10 +1,12 @@
 #pragma once
 
-namespace eld::elserver {
+#include <cstdint>
 
-class ElServerApp {
-public:
-    int run();
-};
-
+namespace eld::elserver
+{
+    class ElServerApp
+    {
+    public:
+        int run(std::uint16_t port, bool demo);
+    };
 }

@@ -8,6 +8,6 @@ namespace eld::protocol
 
     inline constexpr std::uint16_t
         ProtocolVersion =
-            1;
+            2;
 
 }

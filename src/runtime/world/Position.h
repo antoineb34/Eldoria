@@ -20,6 +20,22 @@ namespace eld::world
             rotation);
     }
 
+    enum class FacingDirection : std::uint8_t
+    {
+        North, NorthEast, East, SouthEast, South, SouthWest, West, NorthWest
+    };
+
+    // The arguments describe an adjacent, nonzero move, with positive y north.
+    constexpr FacingDirection facingForStep(int dx, int dy) noexcept
+    {
+        constexpr FacingDirection directions[3][3] = {
+            {FacingDirection::SouthWest, FacingDirection::West, FacingDirection::NorthWest},
+            {FacingDirection::South, FacingDirection::South, FacingDirection::North},
+            {FacingDirection::SouthEast, FacingDirection::East, FacingDirection::NorthEast}
+        };
+        return directions[dx + 1][dy + 1];
+    }
+
     struct TilePosition
     {
         int x = 0;

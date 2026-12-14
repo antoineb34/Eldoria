@@ -1,0 +1,30 @@
+add_executable(eldoria_network_tests
+    ProtocolTests.cpp
+    TcpSessionTests.cpp
+)
+
+target_link_libraries(eldoria_network_tests PRIVATE
+    Catch2::Catch2WithMain
+    Eldoria::Network
+)
+
+include(Catch)
+catch_discover_tests(eldoria_network_tests)
+
+add_executable(eldoria_server_tests MultiplayerServerTests.cpp)
+target_link_libraries(eldoria_server_tests PRIVATE Catch2::Catch2WithMain eldoria_server)
+catch_discover_tests(eldoria_server_tests)
+
+add_executable(eldoria_online_movement_tests
+    OnlineMovementTests.cpp
+    ClientSessionTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/network/ClientSession.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/OnlineMovement.cpp
+)
+target_include_directories(eldoria_online_movement_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient
+)
+target_link_libraries(eldoria_online_movement_tests PRIVATE
+    Catch2::Catch2WithMain Eldoria::Network Eldoria::World
+)
+catch_discover_tests(eldoria_online_movement_tests)

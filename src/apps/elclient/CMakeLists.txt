@@ -3,6 +3,8 @@ add_executable(elclient
     network/ClientSession.cpp
     CameraController.cpp
     Client.cpp
+    ClientMultiplayer.cpp
+    OnlineMovement.cpp
     PlayerAppearanceBuilder.cpp
     PlayerController.cpp
     WorldScene.cpp
