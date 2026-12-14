@@ -313,9 +313,10 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         throw std::runtime_error("The workspace changed. Reopen it before saving");
     }
 
-    std::map<std::uint16_t, std::vector<std::uint8_t>> payloads;
+    const auto terrainPayloads = editor.terrainPayloads();
+    std::map<std::uint16_t, std::vector<std::uint8_t>> locationPayloads;
     for (const auto region : editor.changedRegions()) {
-        payloads.emplace(region, encodeLocationSpawns(editor.spawns(region)));
+        locationPayloads.emplace(region, encodeLocationSpawns(editor.spawns(region)));
     }
     std::string name;
     for (unsigned i = 1; i < 1'000'000; ++i) {
@@ -346,17 +347,26 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         ByteWriter versions(archive.get("map_version").payload);
         ByteWriter checksums(archive.get("map_crc").payload);
         std::set<std::uint16_t> changedFiles;
-        for (const auto& [region, bytes] : payloads) {
-            const auto file = base.findEntry(region)->locationFileId;
-            for (const auto& entry : base.entries()) {
-                if (entry.terrainFileId == file || (entry.locationFileId == file && entry.regionId != region)) {
-                    throw std::runtime_error("Region " + std::to_string(region) + " shares its native map file");
+        const auto applyPayloads = [&](const auto& payloads, bool terrain) {
+            for (const auto& [region, bytes] : payloads) {
+                const auto* owner = base.findEntry(region);
+                if (!owner) {
+                    throw std::runtime_error("Unknown native map region " + std::to_string(region));
                 }
+                const auto file = terrain ? owner->terrainFileId : owner->locationFileId;
+                for (const auto& entry : base.entries()) {
+                    if ((entry.terrainFileId == file && (!terrain || entry.regionId != region)) ||
+                        (entry.locationFileId == file && (terrain || entry.regionId != region))) {
+                        throw std::runtime_error("Region " + std::to_string(region) + " shares its native map file");
+                    }
+                }
+                changedFiles.insert(file);
+                updateMetadata(maps, archive, versions, checksums, file, bytes);
             }
-            changedFiles.insert(file);
-            updateMetadata(maps, archive, versions, checksums, file, bytes);
-        }
-        if (!payloads.empty()) {
+        };
+        applyPayloads(terrainPayloads, true);
+        applyPayloads(locationPayloads, false);
+        if (!changedFiles.empty()) {
             writeArchive(config, archive, versions, checksums);
         }
 
@@ -367,11 +377,20 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
             readbackArchive.get("map_crc").payload != checksums.data()) {
             throw std::runtime_error("Native map metadata differs after readback");
         }
-        for (const auto& [region, bytes] : payloads) {
-            const auto file = reopened.findEntry(region)->locationFileId;
+        for (const auto& [region, bytes] : locationPayloads) {
             if (reopened.locations(region) != editor.spawns(region)) {
                 throw std::runtime_error("Native placement readback differs in region " + std::to_string(region));
             }
+        }
+        for (const auto& [region, bytes] : terrainPayloads) {
+            const auto file = reopened.findEntry(region)->terrainFileId;
+            if (maps.get(file).getBytes(eld::cache::CompressionState::Decompressed) != bytes) {
+                throw std::runtime_error("Native terrain readback differs in region " + std::to_string(region));
+            }
+            // Decode even if this edited region is outside the loaded world window.
+            reopened.terrain(region);
+        }
+        for (const auto file : changedFiles) {
             const auto compressed = maps.get(file).getBytes(eld::cache::CompressionState::Compressed);
             const auto offset = std::size_t{file} * 4;
             const auto& table = checksums.data();

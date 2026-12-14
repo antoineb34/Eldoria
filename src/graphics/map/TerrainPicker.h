@@ -20,6 +20,8 @@ struct TerrainPickSurface {
 struct TerrainHit {
     eld::world::TilePosition tile;
     int sourcePlane;
+    // Absolute east, north and world elevation at the rendered triangle.
+    eld::math::Vec3 worldPosition;
 };
 
 class TerrainPicker {

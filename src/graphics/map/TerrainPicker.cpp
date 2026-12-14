@@ -67,8 +67,8 @@ std::optional<TerrainHit> TerrainPicker::pickLayer(
                     continue;
                 }
 
-                const auto tile = tileContaining(
-                    ray->origin + ray->direction * hit->depth, sceneOrigin, surface.effectivePlane);
+                const auto point = ray->origin + ray->direction * hit->depth;
+                const auto tile = tileContaining(point, sceneOrigin, surface.effectivePlane);
                 // TerrainBuilder's triangles lie within a single tile. At a seam,
                 // use the half-open tile that contains the hit and require its mesh.
                 const Vec3 interior = (a + b + c) * (1.0f / 3.0f) + surface.sceneOffset;
@@ -78,7 +78,8 @@ std::optional<TerrainHit> TerrainPicker::pickLayer(
 
                 const int layer = meshIndex < surface.meshSourcePlanes.size()
                     ? surface.meshSourcePlanes[meshIndex] : surface.effectivePlane;
-                target = TerrainHit{tile, layer};
+                target = TerrainHit{tile, layer,
+                    {sceneOrigin.x + point.x, sceneOrigin.y - point.z, point.y}};
                 nearestDepth = hit->depth;
             }
         }

@@ -412,6 +412,11 @@ Client::Client(ClientSession& server, bool online, const std::string& title,
           workspace && !online ? eld::runtime::map::SpawnSource{[this](std::uint16_t region) -> const auto& {
               return editor_ ? editor_->spawns(region) : assets_.maps.locations(region);
           }} : eld::runtime::map::SpawnSource{}
+#ifdef ELDORIA_HAS_TERRAIN_AUTHORING
+          , workspace && !online ? eld::runtime::map::TerrainSource{[this](std::uint16_t region) -> const auto& {
+              return editor_ ? editor_->terrain(region) : assets_.maps.terrain(region);
+          }} : eld::runtime::map::TerrainSource{}
+#endif
       ),
       playerController_(
           player_,
@@ -426,8 +431,13 @@ Client::Client(ClientSession& server, bool online, const std::string& title,
       launchSpawn_(launchSpawn)
 {
     if (workspace && !online_ && sdl_.valid()) {
+        std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrain;
+#ifdef ELDORIA_HAS_TERRAIN_AUTHORING
+        terrain = eld::runtime::map::makeTerrainAuthoring(assets_.maps, assets_.locations);
+#endif
         editor_ = std::make_unique<SceneryEditor>(sdl_.window(), sdl_.context(), std::move(*workspace),
-            assets_.maps, assets_.locations, world_, worldScene_, modelManager_, scene_, sceneOrigin_);
+            assets_.maps, assets_.locations, world_, worldScene_, modelManager_, scene_, sceneOrigin_,
+            assets_.floors, std::move(terrain));
     }
 }
 

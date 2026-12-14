@@ -1,6 +1,7 @@
 #include "WorldScene.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 #include "map/LocationBatchBuilder.h"
@@ -266,34 +267,67 @@ namespace eld::client
     void WorldScene::publishPlacementUpdate(eld::runtime::map::PlacementUpdate update, eld::world::World& world,
                                           const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
     {
+        struct PreparedTerrain {
+            RenderedRegion* region;
+            eld::render::OwnedModels models;
+            std::vector<int> layers;
+            eld::render::RenderObject object;
+        };
         std::vector<std::pair<RenderedRegion*, PreparedScenery>> prepared;
+        std::vector<PreparedTerrain> ground;
         std::size_t incoming = 0;
         std::size_t outgoing = 0;
         for (const auto& region : update.regions) {
+            if (!world.region(region.id)) {
+                throw std::invalid_argument("Authoring update replaces an unloaded region");
+            }
             const auto current = renderedRegions_.find(region.id);
-            if (current == renderedRegions_.end() || !update.scenery.contains(region.id)) {
+            if (current == renderedRegions_.end()) {
                 continue;
             }
-            auto scenery = prepareScenery(region, origin);
-            current->second.objectSlots.reserve(scenery.objects.size() + 1);
-            current->second.placements.reserve(scenery.objects.size() + 1);
-            incoming += scenery.objects.size();
-            outgoing += current->second.objectSlots.size();
-            prepared.emplace_back(&current->second, std::move(scenery));
+            if (update.terrain.contains(region.id)) {
+                PreparedTerrain terrain{&current->second, eld::render::OwnedModels(modelManager_), {}, {}};
+                auto resource = eld::graphics::TerrainBuilder{}.build(region.terrain, effectivePlane_, floors_,
+                                                                     textureSystem_, &terrain.layers);
+                terrain.object.visible = !resource.meshes.empty();
+                if (terrain.object.visible) {
+                    const auto local = region.terrain.origin();
+                    terrain.object.model = terrain.models.create(std::move(resource));
+                    terrain.object.transform.position = {float(local.x - origin.x), 0, float(origin.y - local.y)};
+                }
+                ground.push_back(std::move(terrain));
+            }
+            if (update.scenery.contains(region.id)) {
+                auto scenery = prepareScenery(region, origin);
+                current->second.objectSlots.reserve(scenery.objects.size() + 1);
+                current->second.placements.reserve(scenery.objects.size() + 1);
+                incoming += scenery.objects.size();
+                outgoing += current->second.objectSlots.size();
+                prepared.emplace_back(&current->second, std::move(scenery));
+            }
         }
         scene.objects.reserve(scene.objects.size() + incoming);
         freeObjectSlots_.reserve(freeObjectSlots_.size() + outgoing);
         for (auto& region : update.regions) {
             auto* current = world.region(region.id);
             current->collision = std::move(region.collision);
+            if (update.terrain.contains(region.id)) {
+                current->terrain = std::move(region.terrain);
+            }
             if (update.scenery.contains(region.id)) {
                 current->locations = std::move(region.locations);
             }
+        }
+        for (auto& terrain : ground) {
+            scene.objects[terrain.region->terrainSlot] = terrain.object;
+            terrain.region->terrainModels = std::move(terrain.models);
+            terrain.region->terrainLayers = std::move(terrain.layers);
         }
         for (auto& [region, scenery] : prepared) {
             installScenery(*region, std::move(scenery), scene);
         }
     }
+
 
     void WorldScene::setPlane(int plane, const eld::world::World& world,
                               const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
