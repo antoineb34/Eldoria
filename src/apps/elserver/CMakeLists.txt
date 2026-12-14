@@ -1,7 +1,6 @@
 add_library(eldoria_server STATIC
     app/ServerRunLoop.cpp
     session/Session.cpp
-    game/ServerWorld.cpp
 )
 
 target_include_directories(eldoria_server PUBLIC
@@ -10,7 +9,7 @@ target_include_directories(eldoria_server PUBLIC
 
 target_link_libraries(eldoria_server PUBLIC
     Eldoria::Network
-    Eldoria::World
+    Eldoria::Game
 )
 
 add_executable(elserver

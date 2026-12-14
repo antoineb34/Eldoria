@@ -1,0 +1,85 @@
+#pragma once
+
+#include <functional>
+
+#include <map>
+#include <optional>
+#include <vector>
+
+#include "GameplayContent.h"
+#include "GroundItem.h"
+#include "Player.h"
+#include "world/Pathfinder.h"
+#include "world/World.h"
+
+namespace eld::game
+{
+    class GameWorld
+    {
+    public:
+        // When supplied, returns a roll in [0, upperExclusive).
+        using RandomRoll = std::function<std::uint32_t(std::uint32_t upperExclusive)>;
+
+        GameWorld(eld::world::World world, std::vector<eld::world::TilePosition> spawns,
+                  std::size_t playerLimit, GameplayContent content = {}, RandomRoll random = {});
+
+        std::optional<PlayerId> join();
+        void leave(PlayerId id);
+        std::vector<CommandOutcome> advanceTick(std::vector<PlayerCommand> commands = {});
+        std::uint32_t tick() const noexcept { return tick_; }
+        const std::map<PlayerId, Player>& players() const noexcept { return players_; }
+        const std::map<WorldObjectId, WorldObject>& objects() const noexcept { return objects_; }
+        std::vector<GroundItemView> visibleGroundItems(PlayerId viewer) const;
+
+    private:
+        struct ChopEligibility
+        {
+            OutcomeCode code;
+            const TreeDefinition* tree = nullptr;
+            const ChopRate* rate = nullptr;
+        };
+
+        using Outcomes = std::vector<CommandOutcome>;
+
+        void processCommands(std::vector<PlayerCommand>& commands, Outcomes& outcomes);
+        OutcomeCode startWalk(Player& player, WalkCommand& command);
+        OutcomeCode startChop(PlayerId id, Player& player, const ChopCommand& command, Outcomes& outcomes);
+        OutcomeCode drop(PlayerId id, Player& player, const DropCommand& command, Outcomes& outcomes);
+        OutcomeCode startTake(PlayerId id, Player& player, const TakeCommand& command, Outcomes& outcomes);
+        OutcomeCode cancel(PlayerId id, Player& player, const CancelCommand& command, Outcomes& outcomes);
+        void startApproach(Player& player, CommandSequence sequence, InteractionTarget target, Approach approach);
+        void finishInteraction(PlayerId id, Player& player, OutcomeCode code, Outcomes& outcomes);
+        void finishTargetInteractions(InteractionTarget target, Outcomes& outcomes);
+        void advanceMovement(Outcomes& outcomes);
+        void advanceInteractions(Outcomes& outcomes);
+        void advanceChop(PlayerId id, Player& player, Outcomes& outcomes);
+        void advanceTake(PlayerId id, Player& player, Outcomes& outcomes);
+        void restoreTrees();
+        void expireGroundItems(Outcomes& outcomes);
+        ChopEligibility canChop(const Player& player, ObjectRef target) const;
+        OutcomeCode canTake(PlayerId id, const Player& player, const GroundItem* groundItem) const;
+        const GroundItem* findGroundItem(GroundItemId id) const;
+        std::optional<Approach> planTreeApproach(const Player& player, const WorldObject& object) const;
+        std::optional<world::PathResult> findApproachPath(
+            const world::TilePosition& source, const world::TilePosition& destination) const;
+        std::optional<world::TilePosition> reachableTreeEdge(
+            const world::TilePosition& standing, const WorldObject& object) const;
+        bool walkable(const world::TilePosition& tile) const;
+        std::uint32_t roll(std::uint32_t upperExclusive);
+
+        eld::world::World world_;
+        std::vector<eld::world::TilePosition> spawns_;
+        std::size_t playerLimit_;
+        GameplayContent content_;
+        RandomRoll random_;
+        Inventory startingInventory_;
+        world::Pathfinder pathfinder_;
+        PlayerId nextPlayerId_ = 1;
+        std::uint32_t tick_ = 0;
+        std::uint64_t nextInteractionOrder_ = 0;
+        std::uint32_t nextGroundItemId_ = 1;
+        std::map<PlayerId, Player> players_;
+        std::map<WorldObjectId, WorldObject> objects_;
+        std::map<GroundItemId, GroundItem> groundItems_;
+    };
+}

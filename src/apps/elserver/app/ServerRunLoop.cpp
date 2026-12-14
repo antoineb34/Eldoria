@@ -6,13 +6,13 @@
 #include <stdexcept>
 #include <utility>
 
-#include "game/ServerWorld.h"
+#include "game/GameWorld.h"
 #include "session/Session.h"
 #include "TcpSession.h"
 
 namespace eld::elserver
 {
-    ServerRunLoop::ServerRunLoop(asio::io_context& context, ServerWorld& world,
+    ServerRunLoop::ServerRunLoop(asio::io_context& context, game::GameWorld& world,
                                  std::chrono::milliseconds tickInterval)
         : world_(world), timer_(context), tickInterval_(tickInterval)
     {
@@ -57,9 +57,6 @@ namespace eld::elserver
             if (error) {
                 return;
             }
-            if (tickNumber_ == std::numeric_limits<std::uint32_t>::max()) {
-                throw std::runtime_error("Server tick counter exhausted");
-            }
             tick();
             nextTick_ += tickInterval_;
             const auto now = Clock::now();
@@ -72,7 +69,6 @@ namespace eld::elserver
 
     void ServerRunLoop::tick()
     {
-        ++tickNumber_;
         const auto now = Clock::now();
         for (const auto& session : sessions_) {
             session->checkHandshakeDeadline(now);
@@ -98,21 +94,22 @@ namespace eld::elserver
             }
         }
 
+        std::vector<game::PlayerCommand> commands;
+        commands.reserve(sessions_.size());
         for (const auto& session : sessions_) {
             if (auto command = session->takeWalk()) {
-                const auto id = *session->playerId();
-                const auto sequence = command->sequence;
-                world_.applyWalk(id, std::move(*command));
-                if (world_.players().at(id).outcome == WalkOutcome::Rejected) {
-                    std::cout << "walk rejected | player=" << id
-                              << " | sequence=" << sequence << std::endl;
-                }
+                commands.push_back({*session->playerId(), std::move(*command)});
             }
         }
-        world_.advanceMovement();
+        for (const auto& outcome : world_.advanceTick(std::move(commands))) {
+            if (outcome.code == game::OutcomeCode::InvalidWalk) {
+                std::cout << "walk rejected | player=" << outcome.player
+                          << " | sequence=" << outcome.sequence << std::endl;
+            }
+        }
 
         eld::protocol::WorldSnapshot snapshot;
-        snapshot.tick = tickNumber_;
+        snapshot.tick = world_.tick();
         snapshot.players.reserve(world_.players().size());
         for (const auto& [id, player] : world_.players()) {
             const auto& tile = player.position;

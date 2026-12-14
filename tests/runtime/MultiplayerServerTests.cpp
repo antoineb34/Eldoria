@@ -8,7 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "app/ServerRunLoop.h"
-#include "game/ServerWorld.h"
+#include "game/GameWorld.h"
 #include "HelloPackets.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
@@ -22,7 +22,7 @@ namespace
     using namespace std::chrono_literals;
     using asio::ip::tcp;
     using namespace eld::protocol;
-    using eld::elserver::ServerWorld;
+    using eld::game::GameWorld;
     using eld::elserver::ServerRunLoop;
     using eld::world::TilePosition;
 
@@ -38,7 +38,7 @@ namespace
         };
     }
 
-    ServerWorld testWorld()
+    GameWorld testWorld()
     {
         eld::world::World world;
         auto west = region(0);
@@ -53,7 +53,7 @@ namespace
     struct RunningServer
     {
         asio::io_context io;
-        ServerWorld world = testWorld();
+        GameWorld world = testWorld();
         ServerRunLoop loop{io, world, 40ms};
         eld::network::TcpServer server{io, {asio::ip::address_v4::loopback(), 0},
             [this](auto transport) { loop.addConnection(std::move(transport)); }};
@@ -147,29 +147,31 @@ TEST_CASE("Server world validates routes atomically using cross-region collision
     REQUIRE(id != other);
     CHECK_FALSE(world.join());
 
-    world.applyWalk(*id, {1, {63, 1, 0}, {{64, 1, 0}, {64, 2, 0}}});
-    world.applyWalk(*other, {1, {63, 5, 0}, {{64, 5, 0}}});
-    world.advanceMovement();
+    using eld::game::WalkCommand;
+    world.advanceTick({
+        {*id, WalkCommand{1, {63, 1, 0}, {{64, 1, 0}, {64, 2, 0}}}},
+        {*other, WalkCommand{1, {63, 5, 0}, {{64, 5, 0}}}},
+    });
     CHECK(world.players().at(*id).position == TilePosition{63, 1, 0});
-    CHECK(world.players().at(*id).outcome == eld::elserver::WalkOutcome::Rejected);
-    CHECK(world.players().at(*other).outcome == eld::elserver::WalkOutcome::Rejected);
+    CHECK(world.players().at(*id).outcome == eld::game::WalkOutcome::Rejected);
+    CHECK(world.players().at(*other).outcome == eld::game::WalkOutcome::Rejected);
 
-    world.applyWalk(*id, {2, {63, 1, 0}, {{64, 2, 0}}});
-    CHECK(world.players().at(*id).outcome == eld::elserver::WalkOutcome::Rejected);
-    world.applyWalk(*id, {3, {63, 1, 0}, {{64, 1, 0}, {63, 1, 0}, {62, 1, 0}}});
-    world.applyWalk(*other, {2, {63, 5, 0}, {{63, 6, 0}}});
-    world.advanceMovement();
+    world.advanceTick({{*id, WalkCommand{2, {63, 1, 0}, {{64, 2, 0}}}}});
+    CHECK(world.players().at(*id).outcome == eld::game::WalkOutcome::Rejected);
+    world.advanceTick({
+        {*id, WalkCommand{3, {63, 1, 0}, {{64, 1, 0}, {63, 1, 0}, {62, 1, 0}}}},
+        {*other, WalkCommand{2, {63, 5, 0}, {{63, 6, 0}}}},
+    });
     CHECK(world.players().at(*id).position == TilePosition{64, 1, 0});
     CHECK(world.players().at(*other).position == TilePosition{63, 6, 0});
-    world.advanceMovement();
+    world.advanceTick();
     CHECK(world.players().at(*id).position == TilePosition{63, 1, 0});
     CHECK(world.players().at(*id).stepsTaken == 2);
 
-    world.applyWalk(*id, {4, {64, 1, 0}, {{65, 1, 0}}});
-    world.advanceMovement();
+    world.advanceTick({{*id, WalkCommand{4, {64, 1, 0}, {{65, 1, 0}}}}});
     CHECK(world.players().at(*id).position == TilePosition{63, 1, 0});
     CHECK(world.players().at(*id).stepsTaken == 0);
-    CHECK(world.players().at(*id).outcome == eld::elserver::WalkOutcome::Rejected);
+    CHECK(world.players().at(*id).outcome == eld::game::WalkOutcome::Rejected);
 
     world.leave(*id);
     world.leave(*id);

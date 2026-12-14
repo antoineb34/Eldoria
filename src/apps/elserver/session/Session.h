@@ -22,15 +22,15 @@ namespace eld::elserver
         bool awaitingAdmission() const noexcept { return state_ == State::JoinPending; }
         bool active() const noexcept { return state_ == State::Active; }
         bool closed() const noexcept { return state_ == State::Closed; }
-        std::optional<PlayerId> playerId() const noexcept { return playerId_; }
+        std::optional<game::PlayerId> playerId() const noexcept { return playerId_; }
 
         void checkHandshakeDeadline(std::chrono::steady_clock::time_point now);
-        void admit(PlayerId id, std::uint16_t tickMilliseconds);
+        void admit(game::PlayerId id, std::uint16_t tickMilliseconds);
         void refuse(const char* reason);
         void close(const char* reason);
 
-        std::optional<WalkCommand> takeWalk();
-        void sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const Player& player);
+        std::optional<game::WalkCommand> takeWalk();
+        void sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const game::Player& player);
 
     private:
         enum class State
@@ -45,8 +45,8 @@ namespace eld::elserver
         std::shared_ptr<eld::network::TcpSession> transport_;
         std::chrono::steady_clock::time_point handshakeDeadline_;
         State state_ = State::AwaitHello;
-        std::optional<PlayerId> playerId_;
-        std::optional<WalkCommand> pendingWalk_;
+        std::optional<game::PlayerId> playerId_;
+        std::optional<game::WalkCommand> pendingWalk_;
         std::uint32_t lastReceivedSequence_ = 0;
     };
 }
