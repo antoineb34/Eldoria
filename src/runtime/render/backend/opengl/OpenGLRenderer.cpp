@@ -842,28 +842,44 @@ void main() {
 
         beginFrame(scene.camera, options);
 
+        const GLenum sceneDepthFunc = style_ == Style::UnlitPreview ? GL_LEQUAL : GL_LESS;
+        bool drawingOverlays = false;
         try
         {
-            const auto drawPass = [&](bool overlay) {
-                for (const auto& object : scene.objects) {
-                    if (!object.visible || object.overlay != overlay) {
-                        continue;
-                    }
-                    if (const auto* model = models_.find(object.model)) {
-                        drawModel(object.model, *model, object.transform);
-                    } else {
-                        ++stats_.staleModels;
-                    }
+            const auto drawObject = [&](const RenderObject& object) {
+                if (const auto* model = models_.find(object.model)) {
+                    drawModel(object.model, *model, object.transform);
+                } else {
+                    ++stats_.staleModels;
                 }
             };
-            drawPass(false);
-            glDepthFunc(GL_LEQUAL);
-            drawPass(true);
-            glDepthFunc(GL_LESS);
+            bool hasOverlays = false;
+            for (const auto& object : scene.objects) {
+                if (!object.visible) {
+                    continue;
+                }
+                if (object.overlay) {
+                    hasOverlays = true;
+                } else {
+                    drawObject(object);
+                }
+            }
+            if (hasOverlays) {
+                drawingOverlays = true;
+                glDepthFunc(GL_LEQUAL);
+                for (const auto& object : scene.objects) {
+                    if (object.visible && object.overlay) {
+                        drawObject(object);
+                    }
+                }
+                glDepthFunc(sceneDepthFunc);
+            }
         }
         catch (...)
         {
-            glDepthFunc(GL_LESS);
+            if (drawingOverlays) {
+                glDepthFunc(sceneDepthFunc);
+            }
             endFrame();
             throw;
         }
