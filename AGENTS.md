@@ -30,6 +30,8 @@
 
 ## Conventions
 
+- Follow the [coordinate system guide](docs/systems/coordinate-system.md)
+  for spatial code. Use explicit conversions at subsystem boundaries.
 - Prefer established project conventions. If a convention is inadequate,
   explain why before departing from it.
 - Use C++20 and follow the surrounding code. The reference implementations use

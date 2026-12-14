@@ -1,0 +1,286 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <cstdint>
+#include <numbers>
+#include <vector>
+
+#include "PacketDecoder.h"
+#include "PlayerController.h"
+#include "PlayerPackets.h"
+#include "WalkPackets.h"
+#include "map/LocationSpawnDecoder.h"
+#include "map/TerrainDecoder.h"
+#include "map/TerrainPicker.h"
+#include "render/scene/Transform.h"
+
+namespace {
+
+using eld::client::FacingDirection;
+using eld::world::Region;
+using eld::world::RegionCoord;
+using eld::world::Terrain;
+using eld::world::TerrainOrigin;
+using eld::world::Tile;
+using eld::world::TilePosition;
+using eld::world::World;
+
+struct Direction {
+    const char* name;
+    int dx;
+    int dy;
+    FacingDirection facing;
+};
+
+constexpr std::array Directions{
+    Direction{"north", 0, 1, FacingDirection::North},
+    Direction{"north-east", 1, 1, FacingDirection::NorthEast},
+    Direction{"east", 1, 0, FacingDirection::East},
+    Direction{"south-east", 1, -1, FacingDirection::SouthEast},
+    Direction{"south", 0, -1, FacingDirection::South},
+    Direction{"south-west", -1, -1, FacingDirection::SouthWest},
+    Direction{"west", -1, 0, FacingDirection::West},
+    Direction{"north-west", -1, 1, FacingDirection::NorthWest},
+};
+
+void addFlatRegion(World& world, const RegionCoord& region) {
+    constexpr auto size = World::RegionSize;
+    const TerrainOrigin origin{region.x * size, region.y * size};
+    world.insertRegion(Region{
+        World::regionId(region).value(),
+        Terrain{origin, size, size, 1, std::vector<float>((size + 1) * (size + 1)),
+                std::vector<Tile>(size * size)},
+        {},
+    });
+}
+
+TilePosition offset(TilePosition tile, const Direction& direction) {
+    return {tile.x + direction.dx, tile.y + direction.dy, tile.plane};
+}
+
+} // namespace
+
+TEST_CASE("Eight compass steps agree across pathfinding, movement and facing") {
+    World world;
+    addFlatRegion(world, {50, 50});
+    const TilePosition center{3232, 3232, 0};
+    const eld::world::Pathfinder pathfinder;
+
+    for (const auto& direction : Directions) {
+        CAPTURE(direction.name);
+        REQUIRE(world.canMove(center, offset(center, direction)));
+        eld::client::Player player{.tile = center};
+        eld::client::PlayerController controller(player, world, pathfinder);
+        const TilePosition target = offset(center, direction);
+        const auto walk = controller.walkTo(target);
+
+        CHECK(walk.source == center);
+        REQUIRE(walk.path.status == eld::world::PathStatus::Success);
+        REQUIRE(walk.path.tiles.size() == 1);
+        CHECK(walk.path.tiles.front() == target);
+        CHECK(player.facing == direction.facing);
+        const auto midway = controller.update(0.075f);
+        REQUIRE(midway.positionChanged);
+        CHECK(player.tile == center);
+        CHECK(player.local.x == Catch::Approx(0.5f + direction.dx * 0.25f));
+        CHECK(player.local.y == Catch::Approx(0.5f + direction.dy * 0.25f));
+        REQUIRE(controller.update(0.3f).stepCompleted);
+        CHECK(player.tile == target);
+        CHECK(player.local.x == 0.5f);
+        CHECK(player.local.y == 0.5f);
+    }
+}
+
+TEST_CASE("Native wall turns block the matching world edges") {
+    constexpr std::array wallDirections{
+        std::array{6, 0, 2, 4}, // Straight walls face west, north, east, south.
+        std::array{7, 1, 3, 5}, // Diagonal walls face NW, NE, SE, SW.
+    };
+    const TilePosition center{3232, 3232, 0};
+
+    for (std::size_t shape = 0; shape < wallDirections.size(); ++shape) {
+        for (std::size_t rotation = 0; rotation < wallDirections[shape].size(); ++rotation) {
+            CAPTURE(shape, rotation);
+            World world;
+            addFlatRegion(world, {50, 50});
+            auto& region = *world.regionAt(center);
+            const eld::world::Location wall{
+                .tile = center,
+                .shape = static_cast<std::uint8_t>(shape),
+                .rotation = static_cast<eld::world::QuarterTurn>(rotation),
+                .solid = true,
+            };
+            region.collision = eld::world::CollisionBuilder::build(region.terrain, {wall});
+            const auto& blocked = Directions.at(wallDirections[shape][rotation]);
+
+            CHECK_FALSE(world.canMove(center, offset(center, blocked)));
+            CHECK_FALSE(world.canMove(offset(center, blocked), center));
+            for (const auto& direction : Directions) {
+                CAPTURE(direction.name);
+                CHECK(region.collision.blocksOwnEdge(center, direction.dx, direction.dy)
+                      == (direction.dx == blocked.dx && direction.dy == blocked.dy));
+            }
+        }
+    }
+}
+
+TEST_CASE("Region seams preserve direction and consult both collision maps") {
+    World world;
+    for (const auto region : {RegionCoord{50, 50}, RegionCoord{51, 50},
+                              RegionCoord{50, 51}, RegionCoord{51, 51}}) {
+        addFlatRegion(world, region);
+    }
+    const TilePosition source{3263, 3263, 0};
+    const eld::world::Pathfinder pathfinder;
+
+    for (const int direction : {0, 1, 2}) {
+        CAPTURE(Directions[direction].name);
+        const auto target = offset(source, Directions[direction]);
+        REQUIRE(World::regionCoordAt(target) != World::regionCoordAt(source));
+        const auto route = pathfinder.findPath(world, source, target);
+        REQUIRE(route.status == eld::world::PathStatus::Success);
+        REQUIRE(route.tiles.size() == 1);
+        CHECK(route.tiles.front() == target);
+        CHECK(world.canMove(target, source));
+    }
+
+    const TilePosition east = offset(source, Directions[2]);
+    world.regionAt(east)->collision.blockEdge(east, -1, 0);
+    CHECK_FALSE(world.canMove(source, east));
+    CHECK_FALSE(world.canMove(east, source));
+    CHECK_FALSE(world.canMove(source, offset(source, Directions[1])));
+}
+
+TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
+    const RegionCoord region{50, 51};
+    const auto id = World::regionId(region);
+    REQUIRE(id == 12851);
+    CHECK(World::regionCoordFromId(*id) == region);
+    CHECK(World::regionCoordAt({3207, 3277, 2}) == region);
+    CHECK_FALSE(World::regionId(World::regionCoordAt({-1, 3277, 0})));
+
+    World world;
+    addFlatRegion(world, region);
+    const auto& terrain = world.region(*id)->terrain;
+    const eld::world::TerrainLayerPosition absolute{3207, 3277, 0};
+    CHECK(terrain.layerPosition(0, 7, 13) == absolute);
+    CHECK(terrain.contains(absolute));
+
+    std::vector<std::uint8_t> terrainBytes(eld::map::RegionTileCount * 2);
+    for (std::size_t byte = 0; byte < terrainBytes.size(); byte += 2) {
+        terrainBytes[byte] = 1;
+    }
+    constexpr auto first = 2 * (7 * 64 + 13);
+    constexpr auto upper = first + 2 * 64 * 64;
+    terrainBytes[first + 1] = 3;
+    terrainBytes[upper + 1] = 4;
+    const auto decoded = eld::map::TerrainDecoder{}.decode(terrainBytes, *id);
+    CHECK(decoded.tile(0, 7, 13).height == -24);
+    CHECK(decoded.tile(1, 7, 13).height == -56);
+    CHECK(decoded.tile(0, 13, 7).height == 0);
+
+    // ID delta 2 yields object 1. A two-byte smart stores placement + 1.
+    constexpr unsigned placementSmart = 32768 + (2 << 12) + (7 << 6) + 13 + 1;
+    const std::array<std::uint8_t, 6> locations{
+        2, static_cast<std::uint8_t>(placementSmart >> 8),
+        static_cast<std::uint8_t>(placementSmart), (10 << 2) | 3, 0, 0,
+    };
+    const auto objects = eld::map::LocationSpawnDecoder{}.decode(locations);
+    REQUIRE(objects.size() == 1);
+    CHECK(objects.front().x == 7);
+    CHECK(objects.front().y == 13);
+    CHECK(objects.front().plane == 2);
+    CHECK(objects.front().rotation == 3);
+}
+
+TEST_CASE("Wire tiles and signed movement steps keep their axis order") {
+    eld::protocol::WalkRequest request{.sourceX = 3207, .sourceY = 3277, .plane = 2};
+    for (const auto& direction : Directions) {
+        request.steps.push_back({static_cast<std::int8_t>(direction.dx),
+                                 static_cast<std::int8_t>(direction.dy)});
+    }
+
+    eld::protocol::PacketDecoder decoder;
+    decoder.append(eld::protocol::encode(request));
+    const auto frame = decoder.next();
+    REQUIRE(frame.has_value());
+    REQUIRE(frame->payload.size() == 8 + 2 * Directions.size());
+    CHECK(frame->payload[0] == 0x0c);
+    CHECK(frame->payload[1] == 0x87);
+    CHECK(frame->payload[2] == 0x0c);
+    CHECK(frame->payload[3] == 0xcd);
+
+    const auto walk = eld::protocol::decodeWalkRequest(*frame);
+    CHECK(walk.sourceX == request.sourceX);
+    CHECK(walk.sourceY == request.sourceY);
+    CHECK(walk.plane == request.plane);
+    REQUIRE(walk.steps.size() == Directions.size());
+    for (std::size_t index = 0; index < Directions.size(); ++index) {
+        CAPTURE(Directions[index].name);
+        CHECK(frame->payload[8 + 2 * index] == static_cast<std::uint8_t>(Directions[index].dx));
+        CHECK(frame->payload[9 + 2 * index] == static_cast<std::uint8_t>(Directions[index].dy));
+        CHECK(walk.steps[index].dx == Directions[index].dx);
+        CHECK(walk.steps[index].dy == Directions[index].dy);
+    }
+
+    REQUIRE_FALSE(decoder.next().has_value());
+    decoder.append(eld::protocol::encode(eld::protocol::PlayerPosition{3207, 3277, 2}));
+    const auto positionFrame = decoder.next();
+    REQUIRE(positionFrame.has_value());
+    const auto position = eld::protocol::decodePlayerPosition(*positionFrame);
+    CHECK(position.x == 3207);
+    CHECK(position.y == 3277);
+    CHECK(position.plane == 2);
+}
+
+TEST_CASE("Render-space facing turns a south-facing model to the expected axis") {
+    constexpr auto quarterTurn = std::numbers::pi_v<float> / 2.0f;
+    constexpr std::array<eld::math::Vec3, 4> expected{
+        eld::math::Vec3{0.0f, 0.0f, 1.0f},
+        eld::math::Vec3{1.0f, 0.0f, 0.0f},
+        eld::math::Vec3{0.0f, 0.0f, -1.0f},
+        eld::math::Vec3{-1.0f, 0.0f, 0.0f},
+    };
+    for (std::size_t turn = 0; turn < expected.size(); ++turn) {
+        CAPTURE(turn);
+        eld::render::Transform transform;
+        transform.rotation.y = static_cast<float>(turn) * quarterTurn;
+        const auto front = eld::render::buildModelMatrix(transform).transformPoint({0.0f, 0.0f, 1.0f});
+        CHECK(front.x == Catch::Approx(expected[turn].x).margin(0.00001));
+        CHECK(front.y == Catch::Approx(expected[turn].y).margin(0.00001));
+        CHECK(front.z == Catch::Approx(expected[turn].z).margin(0.00001));
+    }
+}
+
+TEST_CASE("OpenGL terrain picking keeps world directions when the camera rotates") {
+    World world;
+    addFlatRegion(world, {50, 50});
+    const TilePosition center{3232, 3232, 0};
+    const TerrainOrigin origin{3200, 3200};
+    const eld::graphics::TerrainPicker picker;
+
+    eld::render::Camera camera;
+    camera.position = {32.5f, 10.0f, -32.5f};
+    camera.rotation.x = -std::numbers::pi_v<float> / 2.0f;
+    camera.verticalFov = std::numbers::pi_v<float> / 2.0f;
+    camera.viewportWidth = 800;
+    camera.viewportHeight = 600;
+
+    // At height 10 over flat ground, a 90-degree vertical FOV gives 30 pixels per tile.
+    const auto checkDirections = [&](bool rotated) {
+        for (const auto& direction : Directions) {
+            CAPTURE(direction.name, rotated);
+            const int screenX = rotated ? direction.dy : direction.dx;
+            const int screenY = rotated ? direction.dx : -direction.dy;
+            const auto picked = picker.pick(world, camera, origin,
+                400.0f + 30.0f * screenX, 300.0f + 30.0f * screenY);
+            REQUIRE(picked.has_value());
+            CHECK(*picked == offset(center, direction));
+        }
+    };
+
+    checkDirections(false);
+    camera.rotation.y = std::numbers::pi_v<float> / 2.0f;
+    checkDirections(true);
+}
