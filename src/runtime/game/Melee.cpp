@@ -211,6 +211,14 @@ namespace eld::game
         const auto maxHit = static_cast<std::uint16_t>((strength + 320) / 640);
         const auto swing = rollSwing(PlayerRef{id, player.generation}, target, weapon->item,
                                      attack, defence, maxHit, npc->health);
+        if (swing.damage != 0) {
+            const auto contribution = std::ranges::find(npc->contributions, id, &Npc::Contribution::player);
+            if (contribution == npc->contributions.end()) {
+                npc->contributions.push_back({id, swing.damage});
+            } else {
+                contribution->damage += swing.damage;
+            }
+        }
         commitSwing(swing, npc->health);
         player.nextAttackTick = std::uint64_t{tick_} + weapon->attackTicks;
         if (swing.damage != 0) {
@@ -220,6 +228,10 @@ namespace eld::game
         }
 
         if (npc->health.current == 0) {
+            if (stats.loot) {
+                const auto winner = std::ranges::max_element(npc->contributions, {}, &Npc::Contribution::damage);
+                npc->pendingLoot = Npc::LootAward{winner->player, *stats.loot};
+            }
             npc->phase = LifePhase::Dying;
             npc->phaseUntilTick = std::uint64_t{tick_} + stats.deathTicks;
             npc->retaliatingTo.reset();

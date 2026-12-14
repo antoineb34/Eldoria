@@ -68,4 +68,9 @@ Respawn advances the life generation and publishes a life change so
 client movement and poses can reset. Positive incoming damage interrupts
 a pending pickup or a chop before work resolves for that tick.
 
+NPC contribution is ordered by each player's first damaging hit. Lethal
+damage freezes the highest contributor as owner of the authored award.
+Disappearance commits the pile through the existing ground store. A full
+store postpones publication and respawn while preserving the saved loot.
+
 Authority rule: ElServer executes gameplay authoritatively online. ElClient may only use limited game logic for prediction or UI presentation when explicitly planned.

@@ -89,6 +89,7 @@ namespace eld::game
         ChopEligibility canChop(const Player& player, ObjectRef target) const;
         OutcomeCode canTake(PlayerId id, const Player& player, const GroundItem* groundItem) const;
         const GroundItem* findGroundItem(GroundItemId id) const;
+        bool placeGroundItem(ItemStack stack, const world::TilePosition& tile, PlayerId owner);
         std::optional<Approach> planTreeApproach(const Player& player, const WorldObject& object) const;
         std::optional<world::PathResult> findApproachPath(
             const world::TilePosition& source, const world::TilePosition& destination,

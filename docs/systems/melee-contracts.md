@@ -80,3 +80,17 @@ Loot is generated once per defeated NPC life. The player with the highest
 applied damage receives owner priority, with first damaging contribution
 breaking ties. Use the existing visible-pile and Take workflow. The
 Bronze sword and Bones are the only new items in the playable profile.
+Loot is staged on defeat and published at disappearance through the same
+ground store as manual drops. If that store is full, the NPC waits for
+the saved pile to be published before respawning. The pending award retries
+before new commands and keeps its original owner. Visibility timers begin
+when the pile is placed. Returning home after disengagement resets health
+and the damage ledger for the next fight.
+
+The shared [native bindings](../../src/apps/OakwatchMelee.h) and authored
+[melee profile](../../src/apps/elserver/app/OakwatchMeleeContent.h) are
+ready for the combined adapter. The Goblin uses home `(3228,3234,0)` with
+a three-tile leash. The safe respawn is `(3232,3232,0)`, outside that
+leash. Activate the profile with the negotiated melee content revision
+`0x4f414b02`. The v3 woodcutting entry point still supplies its accepted
+catalog and behavior.

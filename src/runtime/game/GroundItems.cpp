@@ -35,16 +35,10 @@ namespace eld::game
         if (!stack) {
             return OutcomeCode::InvalidQuantity;
         }
-        const auto& settings = content_.groundItems;
-        if (nextGroundItemId_ == 0 || groundItems_.size() >= settings.maxPiles) {
+        // Allocate the pile before committing the inventory removal.
+        if (!placeGroundItem(*stack, player.position, id)) {
             return OutcomeCode::GroundCapacity;
         }
-        const auto groundId = static_cast<GroundItemId>(nextGroundItemId_);
-        const GroundItem item{{groundId, *stack, player.position}, id,
-            std::uint64_t{tick_} + settings.privateTicks, std::uint64_t{tick_} + settings.lifetimeTicks};
-        // Allocate the pile before committing the inventory removal.
-        groundItems_.emplace(groundId, item);
-        ++nextGroundItemId_;
         player.inventory = stagedInventory;
 
         if (player.interaction) {
@@ -56,6 +50,19 @@ namespace eld::game
             }
         }
         return OutcomeCode::Completed;
+    }
+
+    bool GameWorld::placeGroundItem(ItemStack stack, const world::TilePosition& tile, PlayerId owner)
+    {
+        const auto& settings = content_.groundItems;
+        if (nextGroundItemId_ == 0 || groundItems_.size() >= settings.maxPiles) {
+            return false;
+        }
+        const auto id = static_cast<GroundItemId>(nextGroundItemId_);
+        groundItems_.emplace(id, GroundItem{{id, stack, tile}, owner,
+            std::uint64_t{tick_} + settings.privateTicks, std::uint64_t{tick_} + settings.lifetimeTicks});
+        ++nextGroundItemId_;
+        return true;
     }
 
     OutcomeCode GameWorld::startTake(PlayerId id, Player& player, const TakeCommand& command,

@@ -71,6 +71,13 @@ namespace eld::game
                 throw std::invalid_argument("Invalid or duplicate NPC definition " +
                     std::to_string(static_cast<std::uint32_t>(npc.id)));
             }
+            if (npc.loot) {
+                const auto* item = findItem(npc.loot->item);
+                if (!item || !Inventory{}.canAdd(*item, npc.loot->quantity) || groundItems.maxPiles == 0) {
+                    throw std::invalid_argument("Invalid loot for NPC definition " +
+                        std::to_string(static_cast<std::uint32_t>(npc.id)));
+                }
+            }
         }
         if (npcSpawns.size() > std::numeric_limits<std::uint32_t>::max() ||
             std::ranges::any_of(npcSpawns, [&npcIds](const auto& spawn) {

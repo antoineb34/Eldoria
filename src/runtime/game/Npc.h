@@ -1,8 +1,10 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "Actor.h"
+#include "Inventory.h"
 #include "world/Position.h"
 
 namespace eld::game
@@ -24,6 +26,7 @@ namespace eld::game
         std::uint16_t wanderTicks = 0;
         std::uint16_t deathTicks = 2;
         std::uint16_t respawnTicks = 35;
+        std::optional<ItemStack> loot;
     };
 
     struct NpcSpawn
@@ -47,5 +50,18 @@ namespace eld::game
         std::optional<PlayerRef> retaliatingTo;
         std::uint64_t nextAttackTick = 0;
         bool returningHome = false;
+        struct Contribution
+        {
+            PlayerId player = 0;
+            std::uint32_t damage = 0;
+        };
+        struct LootAward
+        {
+            PlayerId owner = 0;
+            ItemStack stack;
+        };
+        // The first applied hit fixes an entry's position for loot ties.
+        std::vector<Contribution> contributions;
+        std::optional<LootAward> pendingLoot;
     };
 }

@@ -51,7 +51,8 @@ namespace eld::game
     void GameWorld::advanceNpcLifecycle()
     {
         for (auto& [id, npc] : npcs_) {
-            if (npc.phase == LifePhase::Alive || npc.phaseUntilTick > tick_) {
+            if (npc.phase == LifePhase::Alive ||
+                (npc.phase == LifePhase::Dying && npc.phaseUntilTick > tick_)) {
                 continue;
             }
             const auto& definition = *content_.findNpc(npc.definition);
@@ -59,7 +60,12 @@ namespace eld::game
                 npc.phase = LifePhase::WaitingRespawn;
                 npc.phaseUntilTick = std::uint64_t{tick_} + definition.respawnTicks;
                 combatEvents_.push_back(LifeChanged{tick_, npc.ref, npc.phase, npc.position});
-            } else if (npcTileFree(npc.home, id)) {
+            }
+            if (npc.pendingLoot &&
+                placeGroundItem(npc.pendingLoot->stack, npc.position, npc.pendingLoot->owner)) {
+                npc.pendingLoot.reset();
+            }
+            if (!npc.pendingLoot && npc.phaseUntilTick <= tick_ && npcTileFree(npc.home, id)) {
                 ++npc.ref.generation;
                 npc.phase = LifePhase::Alive;
                 npc.phaseUntilTick = 0;
@@ -70,6 +76,7 @@ namespace eld::game
                 npc.nextAttackTick = 0;
                 npc.retaliatingTo.reset();
                 npc.returningHome = false;
+                npc.contributions.clear();
                 combatEvents_.push_back(LifeChanged{tick_, npc.ref, npc.phase, npc.position});
             }
         }
@@ -141,6 +148,7 @@ namespace eld::game
         if (npc.position == npc.home) {
             npc.returningHome = false;
             npc.health.current = npc.health.maximum;
+            npc.contributions.clear();
             npc.nextWanderTick = std::uint64_t{tick_} + content_.findNpc(npc.definition)->wanderTicks;
         }
         return true;
