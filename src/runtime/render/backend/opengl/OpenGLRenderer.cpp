@@ -26,6 +26,9 @@ namespace eld::render::opengl
         constexpr eld::math::Vec3 AmbientLight{0.69f, 0.73f, 0.77f};
         constexpr eld::math::Vec3 SunlightColor{0.43f, 0.37f, 0.30f};
 
+        // Muted blue-grey haze keeps distant silhouettes and the original palette legible.
+        constexpr eld::math::Vec3 FogColor{0.31f, 0.40f, 0.455f};
+
         constexpr const char* PreviewVertexSource = R"GLSL(
 #version 330 core
 
@@ -179,6 +182,7 @@ void main() {
 
         out vec4 vColor;
         out vec3 vNormal;
+        out vec3 vWorldPosition;
         out vec2 vUV;
 
         uniform mat4 uModel;
@@ -192,6 +196,7 @@ void main() {
                 aNormal;
 
             vUV = aUV;
+            vWorldPosition = (uModel * vec4(aPosition, 1.0)).xyz;
 
             gl_Position =
                 uProjection *
@@ -209,6 +214,7 @@ void main() {
 
         in vec4 vColor;
         in vec3 vNormal;
+        in vec3 vWorldPosition;
         in vec2 vUV;
 
         out vec4 FragColor;
@@ -220,6 +226,8 @@ void main() {
         uniform vec3 uSunDirection;
         uniform vec3 uAmbientLight;
         uniform vec3 uSunlightColor;
+        uniform vec3 uCameraPosition;
+        uniform vec3 uFogColor;
         uniform int uAlphaMode;
 
         void main() {
@@ -291,7 +299,9 @@ void main() {
                     // Keep the existing terrain bake and gently tint its light.
                     lighting = mix(vec3(1.0), lighting, 0.25);
                 }
-                FragColor = vec4(surfaceColor.rgb * lighting, surfaceColor.a);
+                float fog = 0.66 * smoothstep(21.0, 105.0, distance(vWorldPosition, uCameraPosition));
+                vec3 color = mix(surfaceColor.rgb * lighting, uFogColor, fog);
+                FragColor = vec4(color, surfaceColor.a);
             } else {
                 FragColor = vec4(surfaceColor.rgb * brightness, surfaceColor.a);
             }
@@ -396,9 +406,12 @@ void main() {
             sunlightLocation_ = glGetUniformLocation(program_, "uSunDirection");
             ambientLightLocation_ = glGetUniformLocation(program_, "uAmbientLight");
             sunlightColorLocation_ = glGetUniformLocation(program_, "uSunlightColor");
+            cameraPositionLocation_ = glGetUniformLocation(program_, "uCameraPosition");
+            fogColorLocation_ = glGetUniformLocation(program_, "uFogColor");
             styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 &&
                 unlitLocation_ >= 0 && enhancedLocation_ >= 0 && sunlightLocation_ >= 0 &&
-                ambientLightLocation_ >= 0 && sunlightColorLocation_ >= 0;
+                ambientLightLocation_ >= 0 && sunlightColorLocation_ >= 0 &&
+                cameraPositionLocation_ >= 0 && fogColorLocation_ >= 0;
         }
 
         if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
@@ -760,7 +773,11 @@ void main() {
             static_cast<GLsizei>(
                 camera.viewportHeight));
 
-        const auto &color = options.clearColor;
+        const bool enhanced = style_ == Style::LitWorld &&
+            options.worldPreset == WorldPreset::EnhancedClassic;
+        const auto color = enhanced
+            ? eld::math::Vec4{FogColor.x, FogColor.y, FogColor.z, options.clearColor.w}
+            : options.clearColor;
         glClearColor(color.x, color.y, color.z, color.w);
         if (style_ == Style::UnlitPreview)
         {
@@ -779,13 +796,14 @@ void main() {
         else
         {
             setLitWorldCamera(camera);
-            const bool enhanced = options.worldPreset == WorldPreset::EnhancedClassic;
             glUniform1i(enhancedLocation_, enhanced);
             if (enhanced)
             {
                 glUniform3f(sunlightLocation_, SunDirection.x, SunDirection.y, SunDirection.z);
                 glUniform3f(ambientLightLocation_, AmbientLight.x, AmbientLight.y, AmbientLight.z);
                 glUniform3f(sunlightColorLocation_, SunlightColor.x, SunlightColor.y, SunlightColor.z);
+                glUniform3f(cameraPositionLocation_, camera.position.x, camera.position.y, camera.position.z);
+                glUniform3f(fogColorLocation_, FogColor.x, FogColor.y, FogColor.z);
             }
         }
 

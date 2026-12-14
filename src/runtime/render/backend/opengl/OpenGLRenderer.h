@@ -184,6 +184,8 @@ private:
     GLint sunlightLocation_ = -1;
     GLint ambientLightLocation_ = -1;
     GLint sunlightColorLocation_ = -1;
+    GLint cameraPositionLocation_ = -1;
+    GLint fogColorLocation_ = -1;
     GLint baseColorLocation_ = -1;
     GLint depthBiasLocation_ = -1;
 
