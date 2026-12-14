@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -126,6 +127,7 @@ private:
     struct ShadowRange {
         std::uint32_t firstIndex;
         std::uint32_t indexCount;
+        std::optional<std::uint32_t> maskMaterial;
     };
 
     struct GpuMesh {
@@ -166,6 +168,9 @@ private:
     GLuint shadowFramebuffer_ = 0;
     GLuint shadowTexture_ = 0;
     GLint shadowMvpLocation_ = -1;
+    GLint casterMaskedLocation_ = -1;
+    GLint casterHasTextureLocation_ = -1;
+    GLint casterTextureLocation_ = -1;
 
     eld::math::Mat4 shadowViewProjection_;
     GLint shadowsEnabledLocation_ = -1;
@@ -237,6 +242,7 @@ private:
     float previewDepthRange_ = 1.0f;
 
     void ensureMipmaps(GpuTexture& texture);
+    static void configureTextureSampler(const TextureSampler& sampler, bool pixelMipmaps);
 
     bool enhanced_ = false;
     bool pixelMipmaps_ = false;

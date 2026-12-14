@@ -17,17 +17,41 @@ constexpr const char* ShadowVertexSource = R"GLSL(
 #version 330 core
 
 layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec4 aColor;
+layout(location = 3) in vec2 aUv;
 uniform mat4 uShadowMvp;
+
+out vec2 vUv;
+out float vAlpha;
 
 void main() {
     gl_Position = uShadowMvp * vec4(aPosition, 1.0);
+    vUv = aUv;
+    vAlpha = aColor.a;
 }
 )GLSL";
 
 constexpr const char* ShadowFragmentSource = R"GLSL(
 #version 330 core
 
-void main() {}
+in vec2 vUv;
+in float vAlpha;
+
+uniform bool uMasked;
+uniform bool uHasTexture;
+uniform sampler2D uTexture;
+
+void main() {
+    if (uMasked) {
+        float alpha = vAlpha;
+        if (uHasTexture) {
+            alpha *= texture(uTexture, vUv).a;
+        }
+        if (alpha < 0.5) {
+            discard;
+        }
+    }
+}
 )GLSL";
 
 }
@@ -37,19 +61,23 @@ void OpenGLRenderer::prepareShadowMesh(
 ) {
     for (const auto& section : mesh.sections) {
         const auto& material = model.materials[section.materialIndex];
-        if (section.indexCount == 0 || material.unlit || material.alphaMode != AlphaMode::Opaque) {
+        if (section.indexCount == 0 || material.unlit || material.alphaMode == AlphaMode::Blended) {
             continue;
         }
 
+        // A textured cache face can be masked even when every texel is solid.
+        const auto maskMaterial = material.alphaMode == AlphaMode::Masked
+            ? std::optional{section.materialIndex} : std::nullopt;
         auto& ranges = gpuMesh.shadowRanges;
-        if (!ranges.empty() && ranges.back().firstIndex + ranges.back().indexCount == section.firstIndex) {
+        if (!ranges.empty() && ranges.back().maskMaterial == maskMaterial &&
+            ranges.back().firstIndex + ranges.back().indexCount == section.firstIndex) {
             ranges.back().indexCount += section.indexCount;
         } else {
-            ranges.push_back({section.firstIndex, section.indexCount});
+            ranges.push_back({section.firstIndex, section.indexCount, maskMaterial});
         }
     }
     if (mesh.sections.empty() && gpuMesh.indexCount > 0) {
-        gpuMesh.shadowRanges.push_back({0, static_cast<std::uint32_t>(gpuMesh.indexCount)});
+        gpuMesh.shadowRanges.push_back({0, static_cast<std::uint32_t>(gpuMesh.indexCount), std::nullopt});
     }
     if (gpuMesh.shadowRanges.empty()) {
         return;
@@ -71,6 +99,9 @@ void OpenGLRenderer::prepareShadowMesh(
 void OpenGLRenderer::initializeShadowMap() {
     shadowProgram_ = createProgram(ShadowVertexSource, ShadowFragmentSource);
     shadowMvpLocation_ = glGetUniformLocation(shadowProgram_, "uShadowMvp");
+    casterMaskedLocation_ = glGetUniformLocation(shadowProgram_, "uMasked");
+    casterHasTextureLocation_ = glGetUniformLocation(shadowProgram_, "uHasTexture");
+    casterTextureLocation_ = glGetUniformLocation(shadowProgram_, "uTexture");
 
     GLint drawFramebuffer = 0;
     GLint readFramebuffer = 0;
@@ -99,7 +130,8 @@ void OpenGLRenderer::initializeShadowMap() {
     const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
-    if (!complete || shadowMvpLocation_ < 0) {
+    if (!complete || shadowMvpLocation_ < 0 || casterMaskedLocation_ < 0 ||
+        casterHasTextureLocation_ < 0 || casterTextureLocation_ < 0) {
         destroyShadowMap();
         throw std::runtime_error("Could not initialize the Enhanced Classic shadow map");
     }
@@ -148,15 +180,24 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
     GLint drawFramebuffer = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shadowFramebuffer_);
+    // Classic walls can be single-sided and face away from the sun.
+    const bool restoreFaceCulling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
+    glDisable(GL_CULL_FACE);
     glViewport(0, 0, ShadowSize, ShadowSize);
     glDepthMask(GL_TRUE);
     glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(shadowProgram_);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(casterTextureLocation_, 0);
 
-    const auto restore = [drawFramebuffer] {
+    const auto restore = [drawFramebuffer, restoreFaceCulling] {
+        glBindTexture(GL_TEXTURE_2D, 0);
         glBindVertexArray(0);
         glUseProgram(0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+        if (restoreFaceCulling) {
+            glEnable(GL_CULL_FACE);
+        }
     };
     try {
         for (const auto& object : scene.objects) {
@@ -192,6 +233,16 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
                 }
                 glBindVertexArray(mesh.vao);
                 for (const auto& range : mesh.shadowRanges) {
+                    glUniform1i(casterMaskedLocation_, range.maskMaterial.has_value());
+                    if (range.maskMaterial) {
+                        const auto& material = model->materials[*range.maskMaterial];
+                        const bool hasTexture = material.texture && textures_.isValid(*material.texture);
+                        glUniform1i(casterHasTextureLocation_, hasTexture);
+                        if (hasTexture) {
+                            glBindTexture(GL_TEXTURE_2D, ensureTexture(*material.texture).id);
+                            configureTextureSampler(material.sampler, false);
+                        }
+                    }
                     const auto byteOffset = static_cast<std::uintptr_t>(range.firstIndex) * sizeof(std::uint32_t);
                     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(range.indexCount),
                                    GL_UNSIGNED_INT, reinterpret_cast<const void*>(byteOffset));

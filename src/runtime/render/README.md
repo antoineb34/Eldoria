@@ -77,8 +77,12 @@ ripples and a view-angle tint to the original texture sample.
 
 The shadow pass uses the same mesh buffers as the main pass. A 1024-square
 depth map covers a bounded area around the camera and fades at the edge.
-Opaque props and characters cast shadows. Terrain receives shadows and keeps
-its baked relief. Alpha-masked and blended materials do not cast shadows.
+Opaque and alpha-masked props and characters cast shadows. Native cache
+walls can be single-sided, so the depth pass accepts both windings. Masked
+casters use the world color pass's alpha cutoff and material sampler.
+This lets solid brick panels cover their full projected area while preserving
+holes in cutout textures. Terrain receives shadows and keeps its baked relief.
+Blended geometry stays in the color pass.
 Wireframe suspends the shadow pass. Separate counters describe its draw calls,
 triangle submissions and nominal 24-bit depth payload. The depth map is
 allocated on first use and retained until renderer teardown.

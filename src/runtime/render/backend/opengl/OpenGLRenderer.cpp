@@ -775,6 +775,17 @@ void main() {
         return texture;
     }
 
+    void OpenGLRenderer::configureTextureSampler(const TextureSampler &sampler, bool pixelMipmaps)
+    {
+        const GLint filter = sampler.filter == TextureFilter::Linear ? GL_LINEAR : GL_NEAREST;
+        const GLint wrapU = sampler.addressU == TextureAddressMode::Clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
+        const GLint wrapV = sampler.addressV == TextureAddressMode::Clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, pixelMipmaps ? GL_NEAREST_MIPMAP_LINEAR : filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapU);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapV);
+    }
+
     void OpenGLRenderer::ensureMipmaps(GpuTexture &texture)
     {
         if (texture.hasMipmaps)
@@ -1191,51 +1202,13 @@ void main() {
                 {
                     ++stats_.samplerConfigurations;
 
-                    const GLint filter =
-                        material.sampler.filter ==
-                                TextureFilter::Linear
-                            ? GL_LINEAR
-                            : GL_NEAREST;
-
-                    GLint minFilter = filter;
-                    if (pixelMipmaps_ && material.alphaMode == AlphaMode::Opaque &&
-                        material.sampler.filter == TextureFilter::Nearest)
+                    const bool usePixelMipmaps = pixelMipmaps_ && material.alphaMode == AlphaMode::Opaque &&
+                        material.sampler.filter == TextureFilter::Nearest;
+                    if (usePixelMipmaps)
                     {
                         ensureMipmaps(*gpuTexture);
-                        minFilter = GL_NEAREST_MIPMAP_LINEAR;
                     }
-
-                    const GLint wrapU =
-                        material.sampler.addressU ==
-                                TextureAddressMode::Clamp
-                            ? GL_CLAMP_TO_EDGE
-                            : GL_REPEAT;
-
-                    const GLint wrapV =
-                        material.sampler.addressV ==
-                                TextureAddressMode::Clamp
-                            ? GL_CLAMP_TO_EDGE
-                            : GL_REPEAT;
-
-                    glTexParameteri(
-                        GL_TEXTURE_2D,
-                        GL_TEXTURE_MIN_FILTER,
-                        minFilter);
-
-                    glTexParameteri(
-                        GL_TEXTURE_2D,
-                        GL_TEXTURE_MAG_FILTER,
-                        filter);
-
-                    glTexParameteri(
-                        GL_TEXTURE_2D,
-                        GL_TEXTURE_WRAP_S,
-                        wrapU);
-
-                    glTexParameteri(
-                        GL_TEXTURE_2D,
-                        GL_TEXTURE_WRAP_T,
-                        wrapV);
+                    configureTextureSampler(material.sampler, usePixelMipmaps);
                 }
 
                 glUniform1i(
