@@ -66,9 +66,9 @@ candidate. Menus and text input have priority over world input.
 
 ## Terrain controls
 
-The Terrain option appears in the same panel when the World terrain backend
-is in the build. Choose a brush and drag on the world view. Release to apply
-the preview or press Esc to discard it. The editor locks the source layer for
+The Terrain option appears in the same editor panel. Choose a brush and drag
+on the world view. Release to apply the preview or press Esc to discard it.
+The editor locks the source layer for
 the stroke. View plane continues to show the effective movement plane. F9,
 camera controls, Save, Undo and Redo work across both authoring tools.
 
@@ -155,11 +155,11 @@ shape, texture and lighting appear after commit.
   terrain and scenery models and swaps them into their existing scene slots.
   The backend then records the committed native edits. An unavailable or stale
   candidate leaves the world and history untouched.
-- World 004's millbank seam and Sacred Bridge and World 005's cliff are the
-  joint verification fixtures. Editor-side tests exercise a fixed millbank
-  candidate as well as mixed undo, redo and native revision publication. The
-  production brush, bridge rejection and seam visuals need the World backend
-  and a joint run in Alderfall.
+- The terrain suite uses the production backend to verify seams, protected
+  bridge footing, material changes, clipping and mixed command history. In
+  Alderfall, the World 004 millbank check applies a one-tick change and
+  compares both sides of the seam after undo, redo and cold reopening.
+  [World terrain architecture](terrain-authoring.md)
 
 ## Limits for review
 

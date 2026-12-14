@@ -30,5 +30,3 @@ target_link_libraries(
         OpenSSL::Crypto
         ZLIB::ZLIB
 )
-
-target_compile_definitions(eldoria_runtime_map PUBLIC ELDORIA_HAS_TERRAIN_AUTHORING)

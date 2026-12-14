@@ -470,12 +470,8 @@ SpawnSource PlacementEditor::spawnSource() const
 eld::world::Region PlacementEditor::buildRegion(std::uint16_t region, const SpawnSource& spawns,
                                                const eld::world::Terrain* loadedTerrain) const
 {
-#ifdef ELDORIA_HAS_TERRAIN_AUTHORING
     return builder_.build(region, maps_, definitions_, spawns, loadedTerrain,
                           [this](std::uint16_t id) -> const auto& { return terrain(id); });
-#else
-    return builder_.build(region, maps_, definitions_, spawns, loadedTerrain);
-#endif
 }
 
 const eld::map::TerrainData& PlacementEditor::terrain(std::uint16_t region) const
