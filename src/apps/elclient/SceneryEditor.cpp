@@ -379,6 +379,9 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
         return pending_.has_value() || ImGui::GetIO().WantCaptureMouse;
     }
     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (event.button.button == SDL_BUTTON_RIGHT) {
+            return true;
+        }
         if (event.button.button != SDL_BUTTON_LEFT) {
             return ImGui::GetIO().WantCaptureMouse && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
         }
@@ -432,9 +435,19 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
         return false;
     }
     const auto key = event.key.scancode;
-    if (key == SDL_SCANCODE_ESCAPE && pending_) {
-        cancel();
+    switch (key) {
+    case SDL_SCANCODE_ESCAPE:
+        if (pending_) {
+            cancel();
+        }
         return true;
+    case SDL_SCANCODE_I:
+    case SDL_SCANCODE_J:
+    case SDL_SCANCODE_K:
+    case SDL_SCANCODE_L:
+        return true;
+    default:
+        break;
     }
     if (capturesKeyboard()) {
         return true;
@@ -463,7 +476,6 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
     case SDL_SCANCODE_LEFTBRACKET: rotate(-1); return true;
     case SDL_SCANCODE_RIGHTBRACKET: rotate(1); return true;
     case SDL_SCANCODE_DELETE: eraseSelection(); return true;
-    case SDL_SCANCODE_I: case SDL_SCANCODE_J: case SDL_SCANCODE_K: case SDL_SCANCODE_L: return true;
     default: return false;
     }
 }

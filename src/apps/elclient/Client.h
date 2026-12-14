@@ -158,6 +158,7 @@ private:
     float remoteFallbackGroundOffset_ = 0.0f;
     void syncInterfaceSize();
     void invalidateMinimapMap();
+    void onEditorModeChanged();
     void processEvents(bool& running);
     void update(float dt);
     eld::render::opengl::OpenGLRenderer::FrameStats render();

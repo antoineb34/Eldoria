@@ -591,6 +591,20 @@ void Client::invalidateMinimapMap()
     minimapPlane_.reset();
 }
 
+void Client::onEditorModeChanged()
+{
+    pointerClicks_.clear();
+    pendingIntent_.reset();
+    interface_.closeMenu();
+    clickCrossActive_ = false;
+    invalidateMinimapMap();
+    if (editor_->active()) {
+        playerController_.correctTo(player_.tile);
+        syncPlayerRenderObject();
+        setPlayerWalking(false);
+    }
+}
+
 void Client::processEvents(
     bool& running
 )
@@ -611,14 +625,8 @@ void Client::processEvents(
         if (editor_) {
             const bool wasActive = editor_->active();
             if (editor_->input(event, interfaceTransform_, interface_.layout())) {
-                if (!wasActive && editor_->active()) {
-                    invalidateMinimapMap();
-                    playerController_.correctTo(player_.tile);
-                    syncPlayerRenderObject();
-                    setPlayerWalking(false);
-                    pointerClicks_.clear();
-                    interface_.closeMenu();
-                    clickCrossActive_ = false;
+                if (wasActive != editor_->active()) {
+                    onEditorModeChanged();
                 }
                 continue;
             }
@@ -1012,7 +1020,11 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     interfaceRenderer_.endFrame();
 
     if (editor_) {
+        const bool wasActive = editor_->active();
         editor_->draw(interfaceTransform_, interface_.layout());
+        if (wasActive != editor_->active()) {
+            onEditorModeChanged();
+        }
     }
 
     SDL_GL_SwapWindow(
