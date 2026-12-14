@@ -1,9 +1,11 @@
 #include "WorldScene.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "map/LocationBatchBuilder.h"
 #include "map/LocationBuilder.h"
+#include "map/ScenePicker.h"
 #include "map/TerrainBuilder.h"
 #include "map/TerrainPicker.h"
 #include "render/scene/RenderObject.h"
@@ -35,6 +37,42 @@ namespace eld::client
             }
         }
         return eld::graphics::TerrainPicker{}.pick(surfaces, scene.camera, sceneOrigin, mouseX, mouseY);
+    }
+
+
+    std::optional<PickedScenery> WorldScene::pickScenery(
+        const eld::render::RenderScene& scene, float viewportX, float viewportY
+    ) const {
+        const auto hit = eld::graphics::ScenePicker{}.pick(
+            scene, modelManager_, textureSystem_.resources(), viewportX, viewportY);
+        if (!hit) {
+            return std::nullopt;
+        }
+        for (const auto& [regionId, region] : renderedRegions_) {
+            const auto object = std::ranges::find(region.objectSlots, hit->objectIndex);
+            if (object == region.objectSlots.end()) {
+                continue;
+            }
+
+            const auto& placement = region.placements[object - region.objectSlots.begin()];
+            if (placement.direct) {
+                return PickedScenery{regionId, *placement.direct};
+            }
+            if (hit->meshIndex != 0) {
+                break;
+            }
+
+            auto range = std::ranges::upper_bound(
+                placement.ranges, hit->firstIndex, {}, &eld::graphics::LocationIndexRange::firstIndex);
+            if (range != placement.ranges.begin()) {
+                --range;
+                if (hit->firstIndex - range->firstIndex < range->indexCount) {
+                    return PickedScenery{regionId, range->locationIndex};
+                }
+            }
+            break;
+        }
+        return std::nullopt;
     }
 
 
@@ -155,7 +193,7 @@ namespace eld::client
         }
 
 
-        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_), 0};
+        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_), 0, {}};
         std::vector<eld::render::RenderObject> objects;
 
 
@@ -220,6 +258,7 @@ namespace eld::client
 
 
         objects.push_back(std::move(terrainObject));
+        rendered.placements.emplace_back();
 
 
         // ----------------------------------------------------
@@ -260,7 +299,8 @@ namespace eld::client
             locationBatchBuild.batches
         ) {
             const auto handle =
-                rendered.models.create(std::move(batch));
+                rendered.models.create(std::move(batch.model));
+            rendered.placements.push_back({std::nullopt, std::move(batch.placements)});
 
 
             eld::render::RenderObject
@@ -288,11 +328,13 @@ namespace eld::client
 
         // Preserve the variants drawn directly. Batches own their copied geometry.
         for (
-            auto object :
+            auto& placed :
             locationBatchBuild
                 .passthroughObjects
         ) {
+            auto& object = placed.object;
             variants.transfer(object.model, rendered.models);
+            rendered.placements.push_back({placed.locationIndex, {}});
 
             object.transform.position.x +=
                 sceneOffsetX;

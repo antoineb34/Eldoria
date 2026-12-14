@@ -142,10 +142,8 @@ LocationBuildResult LocationBuilder::build(
     );
 
 
-for (
-        const auto& location :
-        region.locations
-    ) {
+    for (std::size_t locationIndex = 0; locationIndex < region.locations.size(); ++locationIndex) {
+        const auto& location = region.locations[locationIndex];
         if (
             location.tile.plane !=
             static_cast<int>(
@@ -181,6 +179,10 @@ for (
         const auto shape =
             location.shape;
 
+        const auto addObject = [&](eld::render::RenderObject object) {
+            result.objects.push_back({locationIndex, std::move(object)});
+        };
+
 
         // ----------------------------------------------------
         // L-shaped wall:
@@ -202,7 +204,7 @@ for (
 
 
             if (first.has_value()) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *first,
                         baseTransform(
@@ -224,7 +226,7 @@ for (
 
 
             if (second.has_value()) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *second,
                         baseTransform(
@@ -283,7 +285,7 @@ for (
                 );
 
 
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         transform
@@ -362,7 +364,7 @@ for (
 
 
             if (shape == 6) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         inset
@@ -370,7 +372,7 @@ for (
                 );
             }
             else if (shape == 7) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         outset
@@ -380,6 +382,7 @@ for (
             else {
                 CameraDependentLocation
                     cameraLocation;
+                cameraLocation.locationIndex = locationIndex;
 
                 cameraLocation.scenePlane =
                     static_cast<std::uint8_t>(
@@ -446,7 +449,7 @@ for (
         }
 
 
-        result.objects.push_back(
+        addObject(
             objectFor(
                 *variant,
                 transform

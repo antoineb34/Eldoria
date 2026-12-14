@@ -8,6 +8,7 @@
 
 #include "floor/FloorLoader.h"
 #include "location/LocationLoader.h"
+#include "map/LocationBatchBuilder.h"
 #include "map/WorldStreamer.h"
 #include "model/ModelLoader.h"
 #include "model/ModelSystem.h"
@@ -21,6 +22,12 @@
 
 namespace eld::client
 {
+
+    struct PickedScenery
+    {
+        std::uint16_t regionId;
+        std::size_t locationIndex;
+    };
 
     class WorldScene
     {
@@ -63,10 +70,20 @@ namespace eld::client
             float mouseY
         ) const;
 
+        std::optional<PickedScenery> pickScenery(
+            const eld::render::RenderScene& scene, float viewportX, float viewportY
+        ) const;
+
         std::size_t renderedRegionCount() const noexcept;
 
 
     private:
+        struct SceneryPlacements
+        {
+            std::optional<std::size_t> direct;
+            std::vector<eld::graphics::LocationIndexRange> ranges;
+        };
+
         struct RenderedRegion
         {
             std::vector<std::size_t>
@@ -74,6 +91,7 @@ namespace eld::client
 
             eld::render::OwnedModels models;
             std::size_t terrainSlot;
+            std::vector<SceneryPlacements> placements;
         };
 
 

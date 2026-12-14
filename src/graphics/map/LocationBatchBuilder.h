@@ -1,21 +1,30 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <vector>
 
+#include "PlacedLocation.h"
 #include "render/model/ModelManager.h"
-#include "render/model/ModelResource.h"
-#include "render/scene/RenderObject.h"
 
 namespace eld::graphics {
 
+struct LocationIndexRange {
+    std::size_t locationIndex;
+    std::uint32_t firstIndex;
+    std::uint32_t indexCount;
+};
+
+struct LocationBatch {
+    eld::render::ModelResource model;
+    // Ranges describe triangle indices in the batch's single mesh.
+    std::vector<LocationIndexRange> placements;
+};
+
 struct LocationBatchBuildResult {
-    std::vector<eld::render::ModelResource>
-        batches;
-
-    std::vector<eld::render::RenderObject>
-        passthroughObjects;
-
+    std::vector<LocationBatch> batches;
+    std::vector<PlacedLocation> passthroughObjects;
     std::size_t sourceObjects = 0;
     std::size_t batchedObjects = 0;
     std::size_t batchSections = 0;
@@ -24,12 +33,7 @@ struct LocationBatchBuildResult {
 class LocationBatchBuilder {
 public:
     LocationBatchBuildResult build(
-        const std::vector<
-            eld::render::RenderObject
-        >& objects,
-
-        const eld::render::ModelManager&
-            models
+        std::span<const PlacedLocation> objects, const eld::render::ModelManager& models
     ) const;
 };
 

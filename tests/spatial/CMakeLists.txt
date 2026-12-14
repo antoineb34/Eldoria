@@ -1,5 +1,6 @@
 add_executable(eldoria_spatial_tests
     SpatialConventionTests.cpp
+    ScenePickingTests.cpp
     ../../src/apps/elclient/PlayerController.cpp
 )
 

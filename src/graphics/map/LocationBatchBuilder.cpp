@@ -31,6 +31,7 @@ struct BatchBucket {
 
     std::vector<std::uint32_t>
         indices;
+    std::vector<LocationIndexRange> placements;
 };
 
 
@@ -193,6 +194,7 @@ BatchBucket& findOrCreateBucket(
         material,
         depthBias,
         {},
+        {},
         {}
     });
 
@@ -208,7 +210,8 @@ void appendSectionGeometry(
     std::uint32_t firstIndex,
     std::uint32_t indexCount,
 
-    const eld::math::Mat4& transform
+    const eld::math::Mat4& transform,
+    std::size_t locationIndex
 ) {
     if (
         firstIndex >
@@ -229,6 +232,7 @@ void appendSectionGeometry(
     }
 
 
+    const auto batchFirst = static_cast<std::uint32_t>(bucket.indices.size());
     for (
         std::uint32_t i = 0;
         i < indexCount;
@@ -277,19 +281,28 @@ void appendSectionGeometry(
             destinationIndex
         );
     }
+
+    const auto appended = static_cast<std::uint32_t>(bucket.indices.size()) - batchFirst;
+    if (appended > 0) {
+        if (!bucket.placements.empty() && bucket.placements.back().locationIndex == locationIndex) {
+            bucket.placements.back().indexCount += appended;
+        } else {
+            bucket.placements.push_back({locationIndex, batchFirst, appended});
+        }
+    }
 }
 
 
 void appendObject(
     ChunkBatch& chunk,
 
-    const eld::render::RenderObject& object,
+    const PlacedLocation& placed,
 
     const eld::render::ModelResource& model
 ) {
     const auto transform =
         eld::render::buildModelMatrix(
-            object.transform
+            placed.object.transform
         );
 
 
@@ -318,7 +331,8 @@ void appendObject(
                 static_cast<std::uint32_t>(
                     mesh.indices.size()
                 ),
-                transform
+                transform,
+                placed.locationIndex
             );
 
             continue;
@@ -354,22 +368,22 @@ void appendObject(
                 mesh,
                 section.firstIndex,
                 section.indexCount,
-                transform
+                transform,
+                placed.locationIndex
             );
         }
     }
 }
 
 
-eld::render::ModelResource
+LocationBatch
 buildChunkModel(
     ChunkBatch& chunk,
 
     std::size_t& sectionCount
 ) {
-    eld::render::ModelResource
-        model;
-
+    LocationBatch batch;
+    auto& model = batch.model;
     eld::render::RenderMesh
         mesh;
 
@@ -433,6 +447,11 @@ buildChunkModel(
             bucket.depthBias
         });
 
+        for (auto placement : bucket.placements) {
+            placement.firstIndex += firstIndex;
+            batch.placements.push_back(placement);
+        }
+
         ++sectionCount;
     }
 
@@ -446,7 +465,7 @@ buildChunkModel(
     }
 
 
-    return model;
+    return batch;
 }
 
 }
@@ -454,9 +473,7 @@ buildChunkModel(
 
 LocationBatchBuildResult
 LocationBatchBuilder::build(
-    const std::vector<
-        eld::render::RenderObject
-    >& objects,
+    std::span<const PlacedLocation> objects,
 
     const eld::render::ModelManager&
         models
@@ -475,9 +492,10 @@ LocationBatchBuilder::build(
 
 
     for (
-        const auto& object :
+        const auto& placed :
         objects
     ) {
+        const auto& object = placed.object;
         if (
             !object.visible ||
             !models.isValid(
@@ -486,7 +504,7 @@ LocationBatchBuilder::build(
         ) {
             result.passthroughObjects
                 .push_back(
-                    object
+                    placed
                 );
 
             continue;
@@ -508,7 +526,7 @@ LocationBatchBuilder::build(
         ) {
             result.passthroughObjects
                 .push_back(
-                    object
+                    placed
                 );
 
             continue;
@@ -524,7 +542,7 @@ LocationBatchBuilder::build(
 
         appendObject(
             chunk,
-            object,
+            placed,
             model
         );
 
@@ -536,20 +554,20 @@ LocationBatchBuilder::build(
         auto& chunk :
         chunks
     ) {
-        auto model =
+        auto batch =
             buildChunkModel(
                 chunk,
                 result.batchSections
             );
 
         if (
-            model.meshes.empty()
+            batch.model.meshes.empty()
         ) {
             continue;
         }
 
         result.batches.push_back(
-            std::move(model)
+            std::move(batch)
         );
     }
 

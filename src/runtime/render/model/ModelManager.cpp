@@ -1,5 +1,7 @@
 #include "ModelManager.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -17,6 +19,8 @@ std::out_of_range invalidHandle(ModelHandle handle) {
 }
 
 ModelHandle ModelManager::create(ModelResource resource) {
+    resource.bounds.reset();
+    bool finiteGeometry = true;
     for (std::size_t meshIndex = 0; meshIndex < resource.meshes.size(); ++meshIndex) {
         const auto& mesh = resource.meshes[meshIndex];
         const auto fail = [meshIndex](const std::string& detail) {
@@ -31,6 +35,20 @@ ModelHandle ModelManager::create(ModelResource resource) {
                 fail("vertex index " + std::to_string(vertex) + " is outside the mesh");
             }
         }
+        for (const auto& vertex : mesh.vertices) {
+            const auto& point = vertex.position;
+            if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+                finiteGeometry = false;
+                continue;
+            }
+            if (!resource.bounds) {
+                resource.bounds = ModelBounds{point, point};
+            } else {
+                auto& [minimum, maximum] = *resource.bounds;
+                minimum = {std::min(minimum.x, point.x), std::min(minimum.y, point.y), std::min(minimum.z, point.z)};
+                maximum = {std::max(maximum.x, point.x), std::max(maximum.y, point.y), std::max(maximum.z, point.z)};
+            }
+        }
         for (std::size_t sectionIndex = 0; sectionIndex < mesh.sections.size(); ++sectionIndex) {
             const auto& section = mesh.sections[sectionIndex];
             if (section.firstIndex > mesh.indices.size() ||
@@ -43,6 +61,10 @@ ModelHandle ModelManager::create(ModelResource resource) {
                      std::to_string(section.materialIndex));
             }
         }
+    }
+
+    if (!finiteGeometry) {
+        resource.bounds.reset();
     }
 
     for (std::size_t index = 0; index < slots_.size(); ++index) {
