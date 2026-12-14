@@ -185,6 +185,7 @@ void main() {
         out vec3 vNormal;
         out vec3 vWorldPosition;
         out vec4 vShadowPosition;
+        uniform bool uEnhanced;
         uniform bool uShadowsEnabled;
         uniform mat4 uShadowMatrix;
         out vec2 vUV;
@@ -200,9 +201,11 @@ void main() {
                 aNormal;
 
             vUV = aUV;
-            vWorldPosition = (uModel * vec4(aPosition, 1.0)).xyz;
-            if (uShadowsEnabled) {
-                vShadowPosition = uShadowMatrix * vec4(vWorldPosition, 1.0);
+            if (uEnhanced) {
+                vWorldPosition = (uModel * vec4(aPosition, 1.0)).xyz;
+                if (uShadowsEnabled) {
+                    vShadowPosition = uShadowMatrix * vec4(vWorldPosition, 1.0);
+                }
             }
 
             gl_Position =
@@ -323,7 +326,7 @@ void main() {
                     // Keep the existing terrain bake and gently tint its light.
                     lighting = mix(vec3(1.0), lighting, 0.25);
                 }
-                if (uShadowsEnabled) {
+                if (uShadowsEnabled && diffuse > 0.0) {
                     // Preserve some sky fill, even at full shadow coverage.
                     float shade = 1.0 - sunlightVisibility(diffuse);
                     lighting = max(lighting - shade * sunlight * (uUnlit ? 0.68 : 0.78), vec3(0.0));
