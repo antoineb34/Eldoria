@@ -74,7 +74,7 @@ midifile revisions, plus Catch2 when tests are enabled. Git supplies the
 pinned ImGui revision through the submodule.
 
 From the root of a clean checkout, initialize dependencies, build, and run the
-cache smoke test with CTest.
+full CTest suite.
 
 ```bash
 git submodule update --init --recursive
@@ -83,20 +83,30 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Tests are opt-in. The cache smoke test needs no game data. To run the
-applications or dataset builder, place `main_file_cache.dat` and
-`main_file_cache.idx0` through `main_file_cache.idx4` under `cache/` and launch
-from the repository root. The GUI applications need a display, and ElClient
-uses OpenGL 3.3. For ElForge Debug builds, install JetBrains Mono at
-`/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-Regular.otf`. For a
-connected session, start ElServer before ElClient in separate terminals.
+Tests are opt-in. The CTest suite needs no game cache.
 
-```bash
-./build/bin/elforge
-./build/bin/elserver
-./build/bin/elclient
-./build/bin/eldoria_dataset_builder
-```
+## Launch
+
+Place your cache's `main_file_cache.dat` and `main_file_cache.idx0` through
+`main_file_cache.idx4` under `cache/`. Run the commands from the checkout
+root so the applications can find it. The GUI applications need a display,
+and ElClient uses OpenGL 3.3. For ElForge Debug builds, install JetBrains Mono
+at `/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-Regular.otf`.
+
+| Application | Command |
+| --- | --- |
+| ElServer | `./build/bin/elserver` |
+| ElClient online | `./build/bin/elclient --port 43594` |
+| ElClient offline | `./build/bin/elclient --offline` |
+| ElForge | `./build/bin/elforge` |
+| Dataset builder | `./build/bin/eldoria_dataset_builder` |
+
+Start ElServer in a separate terminal before launching the online client.
+ElServer listens on loopback by default. ElClient starts in Classic. Press
+**F6** to switch to Enhanced Classic. To start a local server and two clients
+using the same cache, run `./tools/run-multiplayer-demo.sh`.
+[Multiplayer walkthrough](docs/systems/multiplayer.md) ·
+[Coordinate system](docs/systems/coordinate-system.md)
 
 Individual targets:
 

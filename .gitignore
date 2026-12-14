@@ -18,6 +18,9 @@ Makefile
 install_manifest.txt
 compile_commands.json
 
+# Python bytecode
+__pycache__/
+
 # Cache files (binary game data, do not commit)
 /cache/
 

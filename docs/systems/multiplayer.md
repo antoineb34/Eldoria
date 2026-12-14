@@ -10,9 +10,10 @@ collision implementation on their independently loaded runtime regions.
 ElClient applies incoming typed messages on the SDL thread. It spawns
 from the first authoritative snapshot. While the SDL thread is busy, the
 receive queue can collapse consecutive snapshots with identical state. Roster
-and movement changes keep their order. Online clicks use the shared world
-terrain ray picker. Clicks and I/J/K/L send the same movement requests. The local avatar predicts at most one tile ahead
-from the latest authoritative tile. A sequence and route index identify
+and movement changes keep their order. Online and offline clicks pick from
+the terrain drawn by ElClient. Clicks and I/J/K/L use the same online movement
+requests. The local avatar predicts at most one tile ahead from the latest
+authoritative tile. A sequence and route index identify
 which tile the server accepted, including routes that revisit a tile.
 Rejection or interruption clears speculative movement and applies the
 authoritative tile. Remote actors interpolate received positions and own
@@ -39,14 +40,14 @@ format and [ElServer](../../src/apps/elserver/README.md) for tick ordering.
 
 ## Interactive desktop demonstration
 
-From the multiplayer checkout, build both apps and run the launcher in a
+From the repository checkout, build both apps and run the launcher in a
 terminal in your Fedora desktop session. By default it uses `build/bin`
 and the checkout's `cache/`. Pass the directory that contains your
 existing cache when it lives in another checkout.
 
 ```bash
 cmake --build build --target elserver elclient --parallel
-./tools/run-multiplayer-demo.sh /home/clizard34/projects/Eldoria
+./tools/run-multiplayer-demo.sh
 ```
 
 The launcher starts ElServer on a free loopback port and opens two SDL
