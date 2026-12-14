@@ -21,6 +21,11 @@ namespace eld::render::opengl
     namespace
     {
 
+        // Use the current world-space light convention for Enhanced Classic.
+        const eld::math::Vec3 SunDirection = eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized();
+        constexpr eld::math::Vec3 AmbientLight{0.69f, 0.73f, 0.77f};
+        constexpr eld::math::Vec3 SunlightColor{0.43f, 0.37f, 0.30f};
+
         constexpr const char* PreviewVertexSource = R"GLSL(
 #version 330 core
 
@@ -211,13 +216,17 @@ void main() {
         uniform sampler2D uTexture;
         uniform bool uHasTexture;
         uniform bool uUnlit;
+        uniform bool uEnhanced;
+        uniform vec3 uSunDirection;
+        uniform vec3 uAmbientLight;
+        uniform vec3 uSunlightColor;
         uniform int uAlphaMode;
 
         void main() {
             float brightness =
                 1.0;
 
-            if (!uUnlit)
+            if (!uEnhanced && !uUnlit)
             {
                 vec3 lightDirection =
                     normalize(
@@ -275,12 +284,17 @@ void main() {
                 discard;
             }
 
-            FragColor =
-                vec4(
-                    surfaceColor.rgb *
-                        brightness,
-                    surfaceColor.a
-                );
+            if (uEnhanced) {
+                float diffuse = max(dot(normalize(vNormal), uSunDirection), 0.0);
+                vec3 lighting = uAmbientLight + uSunlightColor * diffuse;
+                if (uUnlit) {
+                    // Keep the existing terrain bake and gently tint its light.
+                    lighting = mix(vec3(1.0), lighting, 0.25);
+                }
+                FragColor = vec4(surfaceColor.rgb * lighting, surfaceColor.a);
+            } else {
+                FragColor = vec4(surfaceColor.rgb * brightness, surfaceColor.a);
+            }
         }
     )";
 
@@ -378,7 +392,13 @@ void main() {
             viewLocation_ = glGetUniformLocation(program_, "uView");
             projectionLocation_ = glGetUniformLocation(program_, "uProjection");
             unlitLocation_ = glGetUniformLocation(program_, "uUnlit");
-            styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 && unlitLocation_ >= 0;
+            enhancedLocation_ = glGetUniformLocation(program_, "uEnhanced");
+            sunlightLocation_ = glGetUniformLocation(program_, "uSunDirection");
+            ambientLightLocation_ = glGetUniformLocation(program_, "uAmbientLight");
+            sunlightColorLocation_ = glGetUniformLocation(program_, "uSunlightColor");
+            styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 &&
+                unlitLocation_ >= 0 && enhancedLocation_ >= 0 && sunlightLocation_ >= 0 &&
+                ambientLightLocation_ >= 0 && sunlightColorLocation_ >= 0;
         }
 
         if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
@@ -759,6 +779,14 @@ void main() {
         else
         {
             setLitWorldCamera(camera);
+            const bool enhanced = options.worldPreset == WorldPreset::EnhancedClassic;
+            glUniform1i(enhancedLocation_, enhanced);
+            if (enhanced)
+            {
+                glUniform3f(sunlightLocation_, SunDirection.x, SunDirection.y, SunDirection.z);
+                glUniform3f(ambientLightLocation_, AmbientLight.x, AmbientLight.y, AmbientLight.z);
+                glUniform3f(sunlightColorLocation_, SunlightColor.x, SunlightColor.y, SunlightColor.z);
+            }
         }
 
         glActiveTexture(GL_TEXTURE0);

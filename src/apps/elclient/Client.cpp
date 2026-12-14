@@ -586,6 +586,18 @@ void Client::processEvents(
             switch (
                 event.key.scancode
             ) {
+            case SDL_SCANCODE_F6:
+            {
+                using Preset = eld::render::opengl::OpenGLRenderer::WorldPreset;
+                worldPreset_ = worldPreset_ == Preset::Classic
+                    ? Preset::EnhancedClassic : Preset::Classic;
+                const char* title = worldPreset_ == Preset::Classic
+                    ? "Eldoria - Classic" : "Eldoria - Enhanced Classic";
+                SDL_SetWindowTitle(sdl_.window(), title);
+                std::cout << title << '\n';
+                break;
+            }
+
             case SDL_SCANCODE_I:
                 movePlayer(
                     0,
@@ -797,7 +809,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         scene_,
         {
             .polygonMode = wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill,
-            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f}
+            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
+            .worldPreset = worldPreset_
         }
     );
 

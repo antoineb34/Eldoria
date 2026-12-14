@@ -218,6 +218,8 @@ private:
         scene_;
 
     bool wireframe_ = false;
+    eld::render::opengl::OpenGLRenderer::WorldPreset worldPreset_ =
+        eld::render::opengl::OpenGLRenderer::WorldPreset::Classic;
 
     eld::render::opengl::OpenGLRenderer renderer_;
 };

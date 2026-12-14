@@ -34,9 +34,15 @@ public:
         Wireframe
     };
 
+    enum class WorldPreset {
+        Classic,
+        EnhancedClassic
+    };
+
     struct FrameOptions {
         PolygonMode polygonMode = PolygonMode::Fill;
         eld::math::Vec4 clearColor;
+        WorldPreset worldPreset = WorldPreset::Classic;
     };
 
     struct FrameStats {
@@ -174,6 +180,10 @@ private:
     GLint hasTextureLocation_ = -1;
     GLint alphaModeLocation_ = -1;
     GLint unlitLocation_ = -1;
+    GLint enhancedLocation_ = -1;
+    GLint sunlightLocation_ = -1;
+    GLint ambientLightLocation_ = -1;
+    GLint sunlightColorLocation_ = -1;
     GLint baseColorLocation_ = -1;
     GLint depthBiasLocation_ = -1;
 
