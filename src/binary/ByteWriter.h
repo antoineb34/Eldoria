@@ -40,6 +40,10 @@ public:
         std::uint32_t value
     );
 
+    void writeU64(
+        std::uint64_t value
+    );
+
     void writeI8(
         std::int8_t value
     );

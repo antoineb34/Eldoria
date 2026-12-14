@@ -96,6 +96,13 @@ std::uint32_t ByteReader::readU32() {
     return value;
 }
 
+std::uint64_t ByteReader::readU64() {
+    requireReadable(sizeof(std::uint64_t));
+
+    const auto high = static_cast<std::uint64_t>(readU32());
+    return (high << 32) | readU32();
+}
+
 std::int8_t ByteReader::readI8() {
     return static_cast<std::int8_t>(
         readU8()
