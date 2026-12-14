@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <utility>
 
 #include "location/LocationLoader.h"
 #include "map/MapLoader.h"
@@ -10,6 +11,10 @@
 namespace eld::runtime::map {
 
 using SpawnSource = std::function<const eld::map::MapLocationData&(std::uint16_t)>;
+
+// Width east and length north in tiles for the supplied native turn.
+std::pair<int, int> locationFootprint(const eld::map::MapLocationSpawn& spawn,
+                                      const std::optional<eld::location::LocationData>& definition);
 
 class RegionBuilder {
 public:

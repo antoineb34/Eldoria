@@ -262,6 +262,41 @@ PlacementRevisions::PlacementRevisions(fs::path workspace, fs::path baseCache, c
         if (!input.eof()) {
             throw std::runtime_error("Invalid trailing placement identities in revision");
         }
+        const auto groupPath = root_ / revision_ / "groups.txt";
+        if (fs::exists(groupPath)) {
+            std::ifstream groupFile(groupPath);
+            std::string version, groupFingerprint;
+            std::size_t groupCount = 0;
+            if (!(groupFile >> version >> groupFingerprint >> nextGroupId_ >> groupCount) ||
+                version != "eldoria-placement-groups-1" || groupFingerprint != fingerprint_ ||
+                groupCount > 1'000'000) {
+                throw std::runtime_error("Invalid group sidecar header");
+            }
+            for (std::size_t index = 0; index < groupCount; ++index) {
+                std::uint64_t id = 0;
+                std::size_t count = 0;
+                PlacementGroup group{};
+                if (!(groupFile >> id >> std::quoted(group.name) >> group.pivot.x >> group.pivot.y >>
+                      group.pivot.sourcePlane >> count) || count < 2 || count > 1'000'000) {
+                    throw std::runtime_error("Invalid group sidecar record");
+                }
+                group.id = PlacementGroupId{id};
+                for (std::size_t member = 0; member < count; ++member) {
+                    std::uint64_t placementId = 0;
+                    if (!(groupFile >> placementId)) {
+                        throw std::runtime_error("A group has an incomplete membership list");
+                    }
+                    group.members.push_back(PlacementId{placementId});
+                }
+                if (!groups_.emplace(group.id, std::move(group)).second) {
+                    throw std::runtime_error("Duplicate group identity in revision");
+                }
+            }
+            groupFile >> std::ws;
+            if (!groupFile.eof()) {
+                throw std::runtime_error("Invalid trailing group records in revision");
+            }
+        }
     } else {
         fingerprint_ = fingerprint(cache_);
     }
@@ -371,12 +406,26 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
             out.close();
             sync(path);
         };
+        const auto savedFingerprint = fingerprint(destination);
         write(stage / "placements.txt", [&](auto& out) {
-            out << "eldoria-placement-1 " << fingerprint(destination) << ' ' << editor.nextId() << '\n';
+            out << "eldoria-placement-1 " << savedFingerprint << ' ' << editor.nextId() << '\n';
             for (const auto& [region, ids] : editor.identities()) {
                 out << region << ' ' << ids.size();
                 for (const auto id : ids) {
                     out << ' ' << static_cast<std::uint64_t>(id);
+                }
+                out << '\n';
+            }
+        });
+        write(stage / "groups.txt", [&](auto& out) {
+            out << "eldoria-placement-groups-1 " << savedFingerprint << ' '
+                << editor.nextGroupId() << ' ' << editor.groups().size() << '\n';
+            for (const auto& [id, group] : editor.groups()) {
+                out << static_cast<std::uint64_t>(id) << ' ' << std::quoted(group.name) << ' '
+                    << group.pivot.x << ' ' << group.pivot.y << ' ' << group.pivot.sourcePlane
+                    << ' ' << group.members.size();
+                for (const auto member : group.members) {
+                    out << ' ' << static_cast<std::uint64_t>(member);
                 }
                 out << '\n';
             }

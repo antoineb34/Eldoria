@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace eld::runtime::map {
 namespace {
@@ -28,12 +29,53 @@ std::uint16_t owningRegion(TilePosition tile)
     return *region;
 }
 
+using LayerPosition = eld::world::TerrainLayerPosition;
+
+// Native quarter turns are clockwise in east/north coordinates.
+std::pair<int, int> rotateOffset(int east, int north, int turns)
+{
+    switch (turns) {
+    case 1: return {north, -east};
+    case 2: return {-east, -north};
+    case 3: return {-north, east};
+    default: return {east, north};
+    }
+}
+
+void validatePivot(LayerPosition pivot)
+{
+    if (!World::regionId(World::regionCoordAt({pivot.x, pivot.y, 0})) ||
+        pivot.sourcePlane < 0 || pivot.sourcePlane >= static_cast<int>(eld::map::PlaneCount)) {
+        throw std::invalid_argument("The group pivot is outside the native map");
+    }
+}
+
+template<class ContainsPlacement>
+void validateGroups(const PlacementGroups& groups, ContainsPlacement contains)
+{
+    std::set<PlacementId> members;
+    for (const auto& [id, group] : groups) {
+        validatePivot(group.pivot);
+        if (id != group.id || id == PlacementGroupId{} || group.members.size() < 2 ||
+            group.name.empty() || group.name.size() > 64 || group.name.find_first_of("\r\n") != std::string::npos) {
+            throw std::invalid_argument("Invalid placement group");
+        }
+        for (const auto member : group.members) {
+            if (!contains(member) || !members.insert(member).second) {
+                throw std::invalid_argument("A group has a missing member or a member belongs to two groups");
+            }
+        }
+    }
+}
+
 } // namespace
 
 PlacementEditor::PlacementEditor(const eld::map::MapLoader& maps,
                                  const eld::location::LocationLoader& definitions,
-                                 PlacementIdentities identities, std::uint64_t nextId)
-    : maps_(maps), definitions_(definitions), identities_(std::move(identities)), nextId_(nextId)
+                                 PlacementIdentities identities, std::uint64_t nextId,
+                                 PlacementGroups groups, std::uint64_t nextGroupId)
+    : maps_(maps), definitions_(definitions), identities_(std::move(identities)),
+      groups_(std::move(groups)), nextGroupId_(nextGroupId), nextId_(nextId)
 {
     if (nextId_ < FirstNewId) {
         throw std::invalid_argument("Invalid next placement identity");
@@ -52,6 +94,10 @@ PlacementEditor::PlacementEditor(const eld::map::MapLoader& maps,
             }
         }
     }
+    if (nextGroupId_ == 0 || (!groups_.empty() && static_cast<std::uint64_t>(groups_.rbegin()->first) >= nextGroupId_)) {
+        throw std::invalid_argument("Invalid next group identity");
+    }
+    validateGroups(groups_, [&](PlacementId id) { return find(id).has_value(); });
 }
 
 const eld::map::MapLocationData& PlacementEditor::spawns(std::uint16_t region) const
@@ -119,9 +165,100 @@ eld::world::Location PlacementEditor::preview(const Placement& placement,
     return builder_.preview(placement.region, placement.spawn, spawns(placement.region), maps_, definitions_, terrain);
 }
 
-void PlacementEditor::transact(std::span<const PlacementChange> changes, const World& world,
+const PlacementGroup* PlacementEditor::groupFor(PlacementId id) const
+{
+    const auto found = std::ranges::find_if(groups_, [&](const auto& entry) {
+        return std::ranges::find(entry.second.members, id) != entry.second.members.end();
+    });
+    return found == groups_.end() ? nullptr : &found->second;
+}
+
+PlacementGroup PlacementEditor::makeGroup(std::string name, LayerPosition pivot,
+                                          std::vector<PlacementId> members) const
+{
+    return {PlacementGroupId{nextGroupId_}, std::move(name), pivot, std::move(members)};
+}
+
+PlacementEdit PlacementEditor::transform(std::span<const PlacementId> selection, LayerPosition origin,
+                                         LayerPosition target, int turns, bool duplicate) const
+{
+    validatePivot(origin);
+    validatePivot(target);
+    turns = ((turns % 4) + 4) % 4;
+    PlacementEdit edit;
+    std::map<PlacementId, PlacementId> copies;
+    auto nextId = nextId_;
+    for (const auto id : selection) {
+        const auto before = find(id);
+        if (!before) {
+            throw std::invalid_argument("A selected placement no longer exists");
+        }
+        auto after = *before;
+        const auto at = anchor(*before);
+        const auto definition = definitions_.find(before->spawn.id);
+        const auto [oldWidth, oldLength] = locationFootprint(before->spawn, definition);
+        after.spawn.rotation = static_cast<std::uint8_t>((after.spawn.rotation + turns) % 4);
+        const auto [width, length] = locationFootprint(after.spawn, definition);
+        // Rotate the footprint midpoint on a doubled grid, then recover its
+        // southwest anchor. This preserves rectangular and even-width pieces.
+        const auto [east, north] = rotateOffset(2 * (at.x - origin.x) + oldWidth - 1,
+                                               2 * (at.y - origin.y) + oldLength - 1, turns);
+        // Single-placement edits keep the native anchor on the cursor.
+        const int x = selection.size() == 1 ? target.x + at.x - origin.x : target.x + (east + 1 - width) / 2;
+        const int y = selection.size() == 1 ? target.y + at.y - origin.y : target.y + (north + 1 - length) / 2;
+        after = PlacementEditor::at(after, {x, y,
+                                           at.sourcePlane + target.sourcePlane - origin.sourcePlane});
+        const auto destination = anchor(after);
+        const auto last = World::regionCoordAt({destination.x + std::max(1, width) - 1,
+                                                destination.y + std::max(1, length) - 1, 0});
+        const auto first = World::regionCoordFromId(after.region);
+        for (int x = first.x; x <= last.x; ++x) {
+            for (int y = first.y; y <= last.y; ++y) {
+                const auto region = World::regionId({x, y});
+                if (!region || !maps_.contains(*region)) {
+                    throw std::invalid_argument("A selected footprint would leave the native map");
+                }
+            }
+        }
+        if (duplicate) {
+            if (nextId == std::numeric_limits<std::uint64_t>::max()) {
+                throw std::invalid_argument("No placement identities remain");
+            }
+            after.id = PlacementId{nextId++};
+            copies.emplace(id, after.id);
+        }
+        edit.placements.push_back({duplicate ? std::nullopt : before, after});
+    }
+
+    auto nextGroup = nextGroupId_;
+    for (const auto& [id, group] : groups_) {
+        if (!std::ranges::all_of(group.members, [&](PlacementId member) {
+                return std::ranges::find(selection, member) != selection.end();
+            })) {
+            continue;
+        }
+        auto after = group;
+        const auto [east, north] = rotateOffset(group.pivot.x - origin.x, group.pivot.y - origin.y, turns);
+        after.pivot = {target.x + east, target.y + north,
+                       group.pivot.sourcePlane + target.sourcePlane - origin.sourcePlane};
+        if (duplicate) {
+            if (nextGroup == std::numeric_limits<std::uint64_t>::max()) {
+                throw std::invalid_argument("No placement group identities remain");
+            }
+            after.id = PlacementGroupId{nextGroup++};
+            for (auto& member : after.members) {
+                member = copies.at(member);
+            }
+        }
+        edit.groups.push_back({duplicate ? std::nullopt : std::optional{group}, std::move(after)});
+    }
+    return edit;
+}
+
+void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
                                std::span<const TilePosition> protectedTiles, const Publish& publish)
 {
+    const auto& changes = edit.placements;
     std::map<PlacementId, const PlacementChange*> byIdentity;
     for (const auto& change : changes) {
         if ((!change.before && !change.after) || (change.before && find(change.before->id) != change.before) ||
@@ -134,6 +271,28 @@ void PlacementEditor::transact(std::span<const PlacementChange> changes, const W
             throw std::invalid_argument("A placement can change only once in an edit");
         }
     }
+
+    auto nextGroups = groups_;
+    std::set<PlacementGroupId> groupChanges;
+    for (const auto& change : edit.groups) {
+        const auto id = change.before ? change.before->id : change.after->id;
+        const auto current = groups_.find(id);
+        if (!groupChanges.insert(id).second ||
+            (change.before && (current == groups_.end() || current->second != *change.before)) ||
+            (!change.before && current != groups_.end()) ||
+            (change.after && change.after->id != id)) {
+            throw std::invalid_argument("A placement group changed before the edit could be applied");
+        }
+        if (change.after) {
+            nextGroups.insert_or_assign(id, *change.after);
+        } else {
+            nextGroups.erase(id);
+        }
+    }
+    validateGroups(nextGroups, [&](PlacementId id) {
+        const auto edit = byIdentity.find(id);
+        return edit == byIdentity.end() ? find(id).has_value() : edit->second->after.has_value();
+    });
 
     PlacementUpdate update;
     std::set<std::uint16_t> collision;
@@ -208,14 +367,21 @@ void PlacementEditor::transact(std::span<const PlacementChange> changes, const W
         return edited == nextSpawns.end() ? maps_.locations(region) : edited->second;
     };
     for (const auto region : collision) {
-        if (const auto* loaded = world.region(region)) {
-            update.regions.push_back(builder_.build(region, maps_, definitions_, source, &loaded->terrain));
-            for (const auto& tile : protectedTiles) {
-                const auto& map = update.regions.back().collision;
-                if (map.contains(tile) && map.blocked(tile)) {
-                    throw std::invalid_argument("Placement would block the player or playtest spawn");
-                }
+        const auto* loaded = world.region(region);
+        const bool protectsTile = std::ranges::any_of(protectedTiles, [&](TilePosition tile) {
+            return World::regionId(World::regionCoordAt(tile)) == region;
+        });
+        if (!loaded && !protectsTile) {
+            continue;
+        }
+        auto rebuilt = builder_.build(region, maps_, definitions_, source, loaded ? &loaded->terrain : nullptr);
+        for (const auto& tile : protectedTiles) {
+            if (rebuilt.collision.contains(tile) && rebuilt.collision.blocked(tile)) {
+                throw std::invalid_argument("Placement would block the player or playtest spawn");
             }
+        }
+        if (loaded) {
+            update.regions.push_back(std::move(rebuilt));
         }
     }
 
@@ -223,6 +389,7 @@ void PlacementEditor::transact(std::span<const PlacementChange> changes, const W
     editedSpawns_.swap(nextSpawns);
     identities_.swap(nextIdentities);
     changed_.swap(nextChanged);
+    groups_.swap(nextGroups);
 }
 
 void PlacementEditor::apply(PlacementChange change, const World& world,
@@ -234,24 +401,62 @@ void PlacementEditor::apply(PlacementChange change, const World& world,
 void PlacementEditor::applyTogether(std::vector<PlacementChange> changes, const World& world,
                                     std::span<const TilePosition> protectedTiles, const Publish& publish)
 {
-    std::erase_if(changes, [](const PlacementChange& change) { return change.before == change.after; });
-    if (changes.empty()) {
+    applyEdit({std::move(changes), {}}, world, protectedTiles, publish);
+}
+
+void PlacementEditor::applyEdit(PlacementEdit edit, const World& world,
+                                std::span<const TilePosition> protectedTiles, const Publish& publish)
+{
+    std::erase_if(edit.placements, [](const auto& change) { return change.before == change.after; });
+    std::erase_if(edit.groups, [](const auto& change) { return change.before == change.after; });
+    if (edit.placements.empty() && edit.groups.empty()) {
         return;
     }
     auto nextId = nextId_;
-    for (const auto& change : changes) {
+    std::set<PlacementId> removed;
+    for (const auto& change : edit.placements) {
         if (!change.before) {
             if (change.after->id != PlacementId{nextId} || nextId == std::numeric_limits<std::uint64_t>::max()) {
                 throw std::invalid_argument("Invalid new placement identity");
             }
             ++nextId;
         }
+        if (!change.after) {
+            removed.insert(change.before->id);
+        }
     }
+
+    auto nextGroupId = nextGroupId_;
+    for (const auto& change : edit.groups) {
+        if (!change.before) {
+            if (change.after->id != PlacementGroupId{nextGroupId} ||
+                nextGroupId == std::numeric_limits<std::uint64_t>::max()) {
+                throw std::invalid_argument("Invalid new placement group identity");
+            }
+            ++nextGroupId;
+        }
+    }
+    if (!removed.empty()) {
+        for (const auto& [id, group] : groups_) {
+            if (std::ranges::any_of(edit.groups, [&](const auto& change) {
+                    return change.before && change.before->id == id;
+                })) {
+                continue;
+            }
+            auto remaining = group;
+            if (std::erase_if(remaining.members, [&](PlacementId member) { return removed.contains(member); }) != 0) {
+                edit.groups.push_back({group, remaining.members.size() >= 2
+                    ? std::optional{std::move(remaining)} : std::nullopt});
+            }
+        }
+    }
+
     history_.reserve(history_.size() + 1);
-    transact(changes, world, protectedTiles, publish);
+    transact(edit, world, protectedTiles, publish);
     nextId_ = nextId;
+    nextGroupId_ = nextGroupId;
     history_.resize(cursor_);
-    history_.push_back(std::move(changes));
+    history_.push_back(std::move(edit));
     ++cursor_;
 }
 
@@ -260,7 +465,10 @@ void PlacementEditor::undo(const World& world, std::span<const TilePosition> pro
 {
     if (canUndo()) {
         auto inverse = history_[cursor_ - 1];
-        for (auto& change : inverse) {
+        for (auto& change : inverse.placements) {
+            std::swap(change.before, change.after);
+        }
+        for (auto& change : inverse.groups) {
             std::swap(change.before, change.after);
         }
         transact(inverse, world, protectedTiles, publish);

@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 #include <span>
+#include <string>
 
 #include "RegionBuilder.h"
 #include "world/World.h"
@@ -26,6 +27,28 @@ struct PlacementChange {
     std::optional<Placement> after;
 };
 
+enum class PlacementGroupId : std::uint64_t {};
+
+struct PlacementGroup {
+    PlacementGroupId id;
+    std::string name;
+    eld::world::TerrainLayerPosition pivot;
+    std::vector<PlacementId> members;
+    bool operator==(const PlacementGroup&) const = default;
+};
+
+using PlacementGroups = std::map<PlacementGroupId, PlacementGroup>;
+
+struct PlacementGroupChange {
+    std::optional<PlacementGroup> before;
+    std::optional<PlacementGroup> after;
+};
+
+struct PlacementEdit {
+    std::vector<PlacementChange> placements;
+    std::vector<PlacementGroupChange> groups;
+};
+
 struct PlacementUpdate {
     std::vector<eld::world::Region> regions;
     std::set<std::uint16_t> scenery;
@@ -36,7 +59,8 @@ public:
     using Publish = std::function<void(PlacementUpdate)>;
 
     PlacementEditor(const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
-                    PlacementIdentities identities = {}, std::uint64_t nextId = FirstNewId);
+                    PlacementIdentities identities = {}, std::uint64_t nextId = FirstNewId,
+                    PlacementGroups groups = {}, std::uint64_t nextGroupId = 1);
 
     const eld::map::MapLocationData& spawns(std::uint16_t region) const;
     std::optional<Placement> placementAt(std::uint16_t region, std::size_t index) const;
@@ -45,6 +69,14 @@ public:
     static Placement at(Placement placement, eld::world::TerrainLayerPosition anchor);
     static eld::world::TerrainLayerPosition anchor(const Placement& placement);
     eld::world::Location preview(const Placement& placement, const eld::world::Terrain& terrain) const;
+
+    const PlacementGroup* groupFor(PlacementId id) const;
+    PlacementGroup makeGroup(std::string name, eld::world::TerrainLayerPosition pivot,
+                             std::vector<PlacementId> members) const;
+    PlacementEdit transform(std::span<const PlacementId> selection, eld::world::TerrainLayerPosition origin,
+                            eld::world::TerrainLayerPosition target, int turns, bool duplicate) const;
+    void applyEdit(PlacementEdit edit, const eld::world::World& world,
+                   std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
 
     void apply(PlacementChange change, const eld::world::World& world,
                std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
@@ -62,10 +94,12 @@ public:
     const std::set<std::uint16_t>& changedRegions() const { return changed_; }
     const PlacementIdentities& identities() const { return identities_; }
     std::uint64_t nextId() const { return nextId_; }
+    const PlacementGroups& groups() const { return groups_; }
+    std::uint64_t nextGroupId() const { return nextGroupId_; }
     static constexpr std::uint64_t FirstNewId = std::uint64_t{1} << 63;
 
 private:
-    void transact(std::span<const PlacementChange> changes, const eld::world::World& world,
+    void transact(const PlacementEdit& edit, const eld::world::World& world,
                   std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
 
     const eld::map::MapLoader& maps_;
@@ -73,7 +107,9 @@ private:
     PlacementIdentities identities_;
     std::map<std::uint16_t, eld::map::MapLocationData> editedSpawns_;
     std::set<std::uint16_t> changed_;
-    std::vector<std::vector<PlacementChange>> history_;
+    PlacementGroups groups_;
+    std::uint64_t nextGroupId_;
+    std::vector<PlacementEdit> history_;
     std::size_t cursor_ = 0;
     std::uint64_t nextId_;
     RegionBuilder builder_;

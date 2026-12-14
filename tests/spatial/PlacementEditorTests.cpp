@@ -209,3 +209,114 @@ TEST_CASE("A building selection can move in one command and roll back as a unit"
     CHECK(editor.find(shell.id) == shell);
     CHECK(editor.find(furnishing.id) == furnishing);
 }
+
+TEST_CASE("Named placement groups rotate rectangular footprints across seams and reopen with their pivot")
+{
+    const Fixture fixture;
+    const eld::cache::Cache cache(fixture.root / "base");
+    const eld::map::MapLoader maps(cache);
+    const eld::location::LocationLoader definitions(cache);
+    const RegionProvider provider(maps, definitions);
+    World world;
+    world.insertRegion(provider.load(West));
+    world.insertRegion(provider.load(East));
+    PlacementEditor editor(maps, definitions);
+    const auto shell = *editor.placementAt(West, 0);
+    const auto roof = *editor.placementAt(West, 1);
+    const auto initialPivot = PlacementEditor::anchor(shell);
+    const auto furniture = editor.create(1, 10, {Seam - 2, Y + 2, 1});
+    const auto publish = [&](PlacementUpdate update) {
+        for (auto& region : update.regions) {
+            world.insertRegion(std::move(region));
+        }
+    };
+    editor.apply({std::nullopt, furniture}, world, {}, publish);
+    const auto cottage = editor.makeGroup("Test \"furnished cottage\"", initialPivot,
+                                          {shell.id, roof.id, furniture.id});
+    editor.applyEdit({{}, {{std::nullopt, cottage}}}, world, {}, publish);
+    REQUIRE(editor.groupFor(shell.id)->pivot == initialPivot);
+    CHECK(editor.groupFor(furniture.id)->members == cottage.members);
+
+    const eld::world::TerrainLayerPosition target{Seam + 3, Y + 2, 0};
+    const auto rotated = editor.transform(cottage.members, initialPivot, target, 1, false);
+    REQUIRE(rotated.placements.size() == 3);
+    CHECK(PlacementEditor::anchor(*rotated.placements[0].after) ==
+          eld::world::TerrainLayerPosition{Seam + 3, Y + 1, 0});
+    CHECK(PlacementEditor::anchor(*rotated.placements[2].after) ==
+          eld::world::TerrainLayerPosition{Seam + 5, Y + 1, 1});
+    CHECK(rotated.placements[2].after->spawn.rotation == 1);
+    const std::array protectedTiles{TilePosition{Seam + 3, Y + 1, 0}};
+    CHECK_THROWS(editor.applyEdit(rotated, world, protectedTiles, publish));
+    CHECK(editor.find(shell.id) == shell);
+    REQUIRE(editor.groupFor(shell.id)->pivot == initialPivot);
+    editor.applyEdit(rotated, world, {}, publish);
+    REQUIRE(editor.groupFor(shell.id)->pivot == target);
+    CHECK(world.region(East)->collision.blocked(protectedTiles.front()));
+
+    auto fullTurn = editor.transform(cottage.members, target, target, 4, false);
+    CHECK(fullTurn.placements[0].after == editor.find(shell.id));
+    const auto copies = editor.transform(cottage.members, target, {Seam + 7, Y + 10, 0}, -1, true);
+    REQUIRE(copies.groups.size() == 1);
+    const auto copied = *copies.groups.front().after;
+    CHECK(copied.id != cottage.id);
+    CHECK(copied.members[0] != shell.id);
+    editor.applyEdit(copies, world, {}, publish);
+    CHECK(editor.groups().size() == 2);
+
+    PlacementEdit removal;
+    for (const auto id : copied.members) {
+        removal.placements.push_back({editor.find(id), std::nullopt});
+    }
+    editor.applyEdit(removal, world, {}, publish);
+    CHECK(editor.groups().size() == 1);
+    editor.undo(world, {}, publish);
+    REQUIRE(editor.groupFor(copied.members[0]));
+    CHECK(*editor.groupFor(copied.members[0]) == copied);
+    editor.redo(world, {}, publish);
+    CHECK_FALSE(editor.find(copied.members[0]));
+
+    auto workspace = PlacementRevisions(fixture.root / "workspace", fixture.root / "base");
+    const auto revision = workspace.save(editor, world, {Seam + 1, Y + 1, 0});
+    const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
+    const eld::cache::Cache saved(reopened.cache());
+    const eld::map::MapLoader savedMaps(saved);
+    const eld::location::LocationLoader savedDefinitions(saved);
+    const PlacementEditor recovered(savedMaps, savedDefinitions, reopened.identities(), reopened.nextId(),
+                                    reopened.groups(), reopened.nextGroupId());
+    CHECK(recovered.groups() == editor.groups());
+    CHECK(recovered.find(furniture.id) == editor.find(furniture.id));
+    CHECK(reopened.nextGroupId() > static_cast<std::uint64_t>(copied.id));
+    CHECK(RegionProvider(savedMaps, savedDefinitions).load(East).collision == world.region(East)->collision);
+}
+
+TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted single-placement editor")
+{
+    const Fixture fixture;
+    const eld::cache::Cache cache(fixture.root / "base");
+    const eld::map::MapLoader maps(cache);
+    const eld::location::LocationLoader definitions(cache);
+    World world;
+    world.insertRegion(RegionProvider(maps, definitions).load(West));
+    PlacementEditor editor(maps, definitions);
+    const auto first = *editor.placementAt(West, 0);
+    const auto second = *editor.placementAt(West, 1);
+    const auto group = editor.makeGroup("Same-tile scenery", PlacementEditor::anchor(first), {first.id, second.id});
+    const auto publish = [](PlacementUpdate update) {
+        REQUIRE(update.scenery.empty());
+    };
+    editor.applyEdit({{}, {{std::nullopt, group}}}, world, {}, publish);
+    REQUIRE(editor.groupFor(first.id));
+    CHECK(editor.changedRegions().empty());
+    editor.undo(world, {}, publish);
+    CHECK_FALSE(editor.groupFor(first.id));
+    editor.redo(world, {}, publish);
+    REQUIRE(editor.groupFor(second.id));
+    CHECK(*editor.groupFor(second.id) == group);
+    auto workspace = PlacementRevisions(fixture.root / "workspace", fixture.root / "base");
+    const auto revision = workspace.save(editor, world, {Seam - 2, Y, 0});
+    const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
+    const eld::cache::Cache saved(reopened.cache());
+    const eld::map::MapLoader savedMaps(saved);
+    CHECK(savedMaps.locations(West) == maps.locations(West));
+    CHECK(reopened.groups().at(group.id) == group);
+}
