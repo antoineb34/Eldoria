@@ -132,7 +132,7 @@ namespace eld::elserver
                     tick, outcome.sequence, toWire(outcome.code)}};
             }
             return {outcome.player, protocol::CommandReceipt{
-                tick, outcome.sequence, toWire(outcome.code)}};
+                tick, outcome.sequence, toWire(outcome.code), outcome.relatedActionSequence}};
         }
     }
 

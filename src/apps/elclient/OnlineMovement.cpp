@@ -42,9 +42,21 @@ namespace eld::client
     }
 
     OnlineMovement::Correction OnlineMovement::apply(
-        const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position)
+        const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position,
+        std::uint32_t interactionSequence)
     {
         position_ = position;
+        const bool interruptPending = pending_ && pending_->sequence < interactionSequence;
+        const bool interruptActive = active_ && active_->sequence < interactionSequence;
+        if (interruptPending) {
+            pending_.reset();
+        }
+        if (interruptActive) {
+            active_.reset();
+        }
+        if (interruptPending || interruptActive) {
+            return Correction::Interrupted;
+        }
         if (pending_ && snapshot.lastWalkSequence == pending_->sequence) {
             active_ = std::move(pending_);
             pending_.reset();

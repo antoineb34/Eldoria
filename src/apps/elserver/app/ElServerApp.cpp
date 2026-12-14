@@ -1,5 +1,7 @@
 #include "app/ElServerApp.h"
 
+#include "../../OakwatchWoodcutting.h"
+
 #include <csignal>
 #include <iostream>
 #include <utility>
@@ -13,6 +15,34 @@
 
 namespace eld::elserver
 {
+    namespace
+    {
+        game::GameplayContent oakwatchContent(const world::World& world)
+        {
+            using namespace eld::app::oakwatch;
+            const auto* region = world.region(RegionId);
+            if (!region) {
+                throw std::runtime_error("Oakwatch gameplay region 12850 is unavailable");
+            }
+            treePlacement(*region);
+
+            const auto bronze = static_cast<game::ItemId>(BronzeAxe);
+            const auto iron = static_cast<game::ItemId>(IronAxe);
+            const auto steel = static_cast<game::ItemId>(SteelAxe);
+            const auto logs = static_cast<game::ItemId>(Logs);
+            const auto tree = static_cast<game::TreeId>(Tree);
+            game::GameplayContent content;
+            content.items = {{bronze, 1}, {iron, 1}, {steel, 1}, {logs, 1}};
+            content.axes = {{bronze, 1, 1}, {iron, 1, 2}, {steel, 6, 3}};
+            content.trees = {{tree, {logs, 1}, 250, 1, 2, 8, 8,
+                              {{bronze, 64, 200}, {iron, 96, 300}, {steel, 128, 400}}}};
+            content.treeSpawns = {{std::string(TreePlacementKey), tree, TreeAnchor, TreeWidth, TreeLength}};
+            content.startingItems = {{bronze, 1}};
+            content.groundItems.privateTicks = 6;
+            return content;
+        }
+    }
+
     int ElServerApp::run(std::uint16_t port, bool demo)
     {
         try {
@@ -42,9 +72,11 @@ namespace eld::elserver
             if (demo) {
                 prepareMultiplayerDemo(regions, spawns);
             }
-            game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit);
+            auto content = oakwatchContent(regions);
+            game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit, std::move(content));
             asio::io_context io;
-            ServerRunLoop loop(io, world);
+            ServerRunLoop loop(io, world, ServerRunLoop::DefaultTickInterval,
+                               app::oakwatch::CompatibilityId);
             eld::network::TcpServer server(io, {asio::ip::address_v4::loopback(), port},
                 [&loop](auto transport) { loop.addConnection(std::move(transport)); });
 

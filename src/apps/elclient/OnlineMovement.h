@@ -21,7 +21,8 @@ namespace eld::client
         std::optional<eld::protocol::WalkRequest> request(
             std::span<const eld::world::TilePosition> route) const;
         void predict(std::uint32_t sequence, std::vector<eld::world::TilePosition> route);
-        Correction apply(const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position);
+        Correction apply(const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position,
+                         std::uint32_t interactionSequence = 0);
         std::optional<eld::world::TilePosition> nextStep() const;
 
     private:

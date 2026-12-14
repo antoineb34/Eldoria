@@ -138,14 +138,14 @@ flowchart LR
    also need the two cardinal approaches clear. [Route and order](../../src/runtime/world/Pathfinder.cpp) ·
    [Edge flags](../../src/runtime/world/CollisionMap.h) ·
    [Seam checks](../../src/runtime/world/World.cpp)
-3. In the baseline protocol, a walk request carries absolute unsigned
-   X and Y, effective plane and signed `(dx,dy)` for each adjacent step.
-   The server adds each delta on the same axes, validates collision and
-   sends absolute position back. The Networking checkout reviewed at
-   `3cd466e` uses sequenced requests and authoritative snapshots carrying
-   absolute tiles and explicit facing. That protocol keeps the same axis
-   signs. [Walk requests](../../src/runtime/protocol/WalkPackets.cpp) ·
-   [Server movement](../../src/apps/elserver/game/ServerWorld.cpp)
+3. In protocol v3, a Walk request carries absolute unsigned X and Y, the
+   effective plane, and signed `(dx,dy)` for each adjacent step. The server
+   adds each delta on the same axes and validates collision. Its complete
+   tick view returns absolute tile positions and explicit facing. Chop and
+   Take send the rendered target's identity. The server computes the
+   approach route in absolute tiles using the same collision queries.
+   [Wire format](../../src/runtime/protocol/README.md) ·
+   [Gameplay contracts](gameplay-contracts.md)
 4. Interpolate between tile centers in horizontal world units, recover the
    tile with floor, and sample terrain height from the source surface for
    its effective plane. World north adds to tile Y and reduces scene Z.
@@ -154,10 +154,8 @@ flowchart LR
    [Movement interpolation](../../src/apps/elclient/PlayerController.cpp) ·
    [Scene placement](../../src/apps/elclient/Client.cpp)
 
-The baseline I/J/K/L debug steps move the client locally. Use clicks to check
-authoritative movement on that version. Networking's reviewed protocol-v2
-checkpoint sends both input paths through the online walk flow. The existing
-ray picker uses only submitted terrain meshes. Its unnormalized ray
+Online, ground clicks and I/J/K/L use the same authoritative Walk flow.
+The terrain ray picker uses only submitted terrain meshes. Its unnormalized ray
 parameter measures forward view depth, so the near and far clip bounds also
 apply away from the viewport center. The closest terrain hit uses the mesh's
 effective plane. At an exact shared edge, the mesh must contain the

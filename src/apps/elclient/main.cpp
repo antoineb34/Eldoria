@@ -1,4 +1,5 @@
 #include "Client.h"
+#include "../OakwatchWoodcutting.h"
 
 #include <charconv>
 #include <iostream>
@@ -34,7 +35,7 @@ int main(int argc, char** argv)
         }
     }
 
-    eld::client::ClientSession server;
+    eld::client::ClientSession server(eld::app::oakwatch::CompatibilityId);
     if (!offline) {
         try {
             server.connect("127.0.0.1", port);

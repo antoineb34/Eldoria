@@ -179,13 +179,17 @@ TEST_CASE("Deduplication and cancellation keep a due chop from executing")
     world.advanceTick({{player, ChopCommand{1, ref}}});
     const auto retry = world.advanceTick({{player, ChopCommand{1, ref}}, {player, ChopCommand{2, ref}}});
     CHECK(reported(retry, player, 1, OutcomePhase::Receipt, OutcomeCode::Duplicate));
-    CHECK(reported(retry, player, 2, OutcomePhase::Receipt, OutcomeCode::AlreadyActive));
+    CHECK(std::ranges::find(retry, CommandOutcome{
+        player, 2, OutcomePhase::Receipt, OutcomeCode::AlreadyActive, 1}) != retry.end());
     const auto& state = world.players().at(player);
     REQUIRE(state.interaction);
     CHECK(state.interaction->sequence == 1);
     CHECK(std::get<WoodcuttingAction>(state.interaction->action).nextAttemptTick == 3);
-    const auto outcomes = world.advanceTick({{player, CancelCommand{3, 2}}, {player, CancelCommand{4, 1}}});
-    CHECK(reported(outcomes, player, 3, OutcomePhase::Receipt, OutcomeCode::TargetUnavailable));
+    const auto outcomes = world.advanceTick({
+        {player, ChopCommand{3, ref}}, {player, CancelCommand{4, 2}}, {player, CancelCommand{5, 1}}});
+    CHECK(std::ranges::find(outcomes, CommandOutcome{
+        player, 3, OutcomePhase::Receipt, OutcomeCode::AlreadyActive, 1}) != outcomes.end());
+    CHECK(reported(outcomes, player, 4, OutcomePhase::Receipt, OutcomeCode::TargetUnavailable));
     CHECK(reported(outcomes, player, 1, OutcomePhase::Terminal, OutcomeCode::Cancelled));
     CHECK_FALSE(state.interaction);
     CHECK(quantity(state.inventory, Logs) == 0);

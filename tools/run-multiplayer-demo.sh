@@ -3,8 +3,16 @@ set -euo pipefail
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 build_dir=${ELDORIA_DEMO_BUILD_DIR:-"$repo_dir/build"}
-if (( $# > 1 )); then
-    printf 'Usage: %s [directory containing cache/]
+mode=movement
+server_options=(--demo)
+case ${1:-} in
+    --woodcutting) mode=woodcutting; server_options=(); shift ;;
+    --help|-h)
+        printf 'Usage: %s [--woodcutting] [directory containing cache/]\n' "$0"
+        exit 0 ;;
+esac
+if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
+    printf 'Usage: %s [--woodcutting] [directory containing cache/]
 ' "$0" >&2
     exit 1
 fi
@@ -68,7 +76,7 @@ for log in server player-a player-b; do
     : > "$log_dir/$log.log"
 done
 cd -- "$data_dir"
-"$build_dir/bin/elserver" --demo --port 0 >"$log_dir/server.log" 2>&1 &
+"$build_dir/bin/elserver" "${server_options[@]}" --port 0 >"$log_dir/server.log" 2>&1 &
 server_pid=$!
 wait_for_log "$log_dir/server.log" '^network \| listening on 127\.0\.0\.1:[0-9]+$' "$server_pid"
 port=$(sed -nE 's/^network \| listening on 127\.0\.0\.1:([0-9]+)$/\1/p' "$log_dir/server.log")
@@ -83,10 +91,16 @@ wait_for_log "$log_dir/player-b.log" '^online \| joined as player 2$' "$second_p
 
 printf 'Both clients joined on port %s. Logs: %s
 ' "$port" "$log_dir"
-printf 'In Player A, press L from spawn to see correction. I/J/K/L or left-click to walk.
-'
-printf 'Close Player B to see it disappear from Player A. Ctrl+C stops the demonstration.
-'
+if [[ $mode == woodcutting ]]; then
+    printf 'Click the oak east of spawn to chop. Right-click logs to drop, and click the pile to take.\n'
+    printf 'Use the Skills tab to see Woodcutting XP. Press F6 to switch the rendering preset.\n'
+else
+    printf 'In Player A, press L from spawn to see correction. I/J/K/L or left-click to walk.\n'
+fi
+printf 'Close Player B to see it disappear from Player A. Ctrl+C stops the demonstration.\n'
+printf 'Reconnect while Player A is open\n'
+printf '  (cd %q && %q --port %s --title %q)\n' \
+    "$data_dir" "$build_dir/bin/elclient" "$port" "Eldoria - Rejoined"
 
 wait "$first_pid"
 wait "$second_pid"

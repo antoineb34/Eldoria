@@ -6,6 +6,7 @@ add_executable(elclient
     interface/ItemIconRenderer.cpp
     interface/NativeCanvasAssets.cpp
     network/ClientSession.cpp
+    GameplayInterfaceAdapter.cpp
     CameraController.cpp
     Client.cpp
     ClientMultiplayer.cpp
@@ -30,4 +31,9 @@ target_link_libraries(elclient PRIVATE
 
 set_target_properties(elclient PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+)
+
+file(GENERATE
+    OUTPUT "$<TARGET_FILE_DIR:elclient>/animation_bindings.csv"
+    INPUT "${PROJECT_SOURCE_DIR}/content/animation_bindings.csv"
 )

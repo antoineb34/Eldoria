@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 #include <cstddef>
@@ -25,6 +26,8 @@
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "model/ModelSystem.h"
+#include "model/WoodcuttingPresentation.h"
+#include "GameplayTick.h"
 #include "texture/TextureSystem.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
@@ -113,7 +116,11 @@ private:
     };
 
     void reconcileServerPositions();
-    void applySnapshot(const eld::protocol::WorldSnapshot& snapshot);
+    void applySnapshot(const eld::protocol::WorldSnapshot& snapshot, std::uint32_t interactionSequence);
+    void presentGameplayScene();
+    std::optional<WorldTarget> pickGameplayTarget(
+        const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
+    std::optional<eld::graphics::ChopFrame> chopFrame(std::uint32_t playerId) const;
     void correctLocalPlayer();
     void submitOnlineWalk(WalkIntent intent);
     bool startOnlineStep();
@@ -279,6 +286,11 @@ private:
     CanvasRenderer interfaceRenderer_;
     ClassicInterface interface_;
     GameplayInput gameplay_;
+    eld::graphics::WoodcuttingPresentation woodcutting_;
+    std::optional<eld::protocol::GameplayTick> confirmedGameplay_;
+    std::chrono::steady_clock::time_point gameplayReceived_;
+    bool gameplaySceneDirty_ = false;
+    bool playerChopPresented_ = false;
 };
 
 }

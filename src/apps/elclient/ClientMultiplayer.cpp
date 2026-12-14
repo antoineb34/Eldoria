@@ -1,5 +1,8 @@
 #include "Client.h"
 
+#include "../OakwatchWoodcutting.h"
+#include "GameplayInterfaceAdapter.h"
+
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -25,11 +28,15 @@ namespace eld::client
 
     void Client::reconcileServerPositions()
     {
-        for (const auto& message : server_.takeMessages()) {
+        for (auto& message : server_.takeMessages()) {
             if (const auto* join = std::get_if<eld::protocol::WorldJoined>(&message)) {
                 joined_ = *join;
-            } else if (const auto* tick = std::get_if<eld::protocol::GameplayTick>(&message)) {
-                applySnapshot(tick->world);
+            } else if (auto* tick = std::get_if<eld::protocol::GameplayTick>(&message)) {
+                confirmedGameplay_ = std::move(*tick);
+                gameplayReceived_ = std::chrono::steady_clock::now();
+                applySnapshot(confirmedGameplay_->world, confirmedGameplay_->owner.action.sequence);
+                applyGameplayUpdate(toGameplayUpdate(*confirmedGameplay_, eld::app::oakwatch::nativeItem));
+                gameplaySceneDirty_ = true;
             } else {
                 endOnlineSession(std::get<Disconnected>(message).reason);
                 return;
@@ -42,13 +49,89 @@ namespace eld::client
         }
     }
 
-    void Client::applySnapshot(const eld::protocol::WorldSnapshot& snapshot)
+    void Client::presentGameplayScene()
+    {
+        gameplaySceneDirty_ = false;
+        if (!online_) {
+            return;
+        }
+        std::vector<ConfirmedTree> trees;
+        std::vector<VisibleGroundPile> piles;
+        if (confirmedGameplay_) {
+            trees.reserve(confirmedGameplay_->objects.size());
+            for (const auto& object : confirmedGameplay_->objects) {
+                trees.push_back({
+                    {object.ref.id, object.ref.revision}, object.placementKey,
+                    tilePosition(object.anchor), object.stage == eld::protocol::ObjectStage::Depleted,
+                });
+            }
+            piles.reserve(confirmedGameplay_->groundItems.size());
+            for (const auto& pile : confirmedGameplay_->groundItems) {
+                piles.push_back({pile.groundItemId, pile.stack.itemId, pile.stack.quantity, tilePosition(pile.tile)});
+            }
+        }
+        worldScene_.presentConfirmed(trees, piles, assets_.items, world_, sceneOrigin_, scene_);
+    }
+
+    std::optional<WorldTarget> Client::pickGameplayTarget(
+        const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel
+    ) const {
+        if (!confirmedGameplay_) {
+            return std::nullopt;
+        }
+        const auto target = worldScene.pickTarget(scene, pixel.x, pixel.y);
+        if (!target) {
+            return std::nullopt;
+        }
+        if (const auto* pile = std::get_if<PickedGroundPile>(&*target)) {
+            return PileTarget{pile->id, eld::app::oakwatch::nativeItem(pile->itemId)};
+        }
+        if (const auto* tree = std::get_if<WorldObjectRef>(&*target)) {
+            const auto object = std::ranges::find_if(confirmedGameplay_->objects, [tree](const auto& object) {
+                return object.ref.id == tree->id && object.ref.revision == tree->revision;
+            });
+            if (object != confirmedGameplay_->objects.end()) {
+                const bool ready = object->stage == eld::protocol::ObjectStage::Ready;
+                return LocationTarget{{tree->id, tree->revision},
+                    ready ? eld::app::oakwatch::ReadyLocation : eld::app::oakwatch::StumpLocation, ready};
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<eld::graphics::ChopFrame> Client::chopFrame(std::uint32_t playerId) const
+    {
+        if (!confirmedGameplay_ || !joined_) {
+            return std::nullopt;
+        }
+        const auto& tick = *confirmedGameplay_;
+        const auto pose = std::ranges::find(tick.actors.entries, playerId, &eld::protocol::ActorPose::playerId);
+        if (pose == tick.actors.entries.end() || !pose->chop) {
+            return std::nullopt;
+        }
+        const auto player = std::ranges::find(tick.world.players, playerId,
+                                             &eld::protocol::PlayerState::playerId);
+        if (player == tick.world.players.end()) {
+            return std::nullopt;
+        }
+        const auto& chop = *pose->chop;
+        const auto elapsed = std::min(std::chrono::steady_clock::now() - gameplayReceived_,
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::milliseconds(joined_->tickMilliseconds)));
+        return woodcutting_.sample(eld::graphics::ConfirmedChopPose{
+            chop.actionSequence, chop.axeItemId, chop.startTick, static_cast<FacingDirection>(player->facing)},
+            tick.world.tick, joined_->tickMilliseconds,
+            static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+    }
+
+    void Client::applySnapshot(const eld::protocol::WorldSnapshot& snapshot,
+                               std::uint32_t interactionSequence)
     {
         const auto self = std::ranges::find(
             snapshot.players, joined_->selfId, &eld::protocol::PlayerState::playerId);
         const auto tile = tilePosition(self->tile);
         const auto previous = onlineMovement_.position();
-        const auto correction = onlineMovement_.apply(snapshot, tile);
+        const auto correction = onlineMovement_.apply(snapshot, tile, interactionSequence);
 
         if (!previous) {
             buildWorld(tile);
@@ -142,8 +225,9 @@ namespace eld::client
 
     bool Client::startOnlineStep()
     {
-        if (pendingCorrection_ || playerController_.moving() ||
-            onlineMovement_.position() != player_.tile) {
+        if (pendingCorrection_ || playerController_.moving()
+            || onlineMovement_.position() != player_.tile
+            || (confirmedGameplay_ && confirmedGameplay_->owner.action.sequence != 0)) {
             return false;
         }
         if (const auto next = onlineMovement_.nextStep();
@@ -208,6 +292,15 @@ namespace eld::client
             remote.elapsed = std::min(remote.elapsed + dt, interval);
             const float progress = remote.elapsed / interval;
             const bool walking = remote.from != remote.to && progress < 1.0f;
+            if (!walking) {
+                if (const auto frame = chopFrame(id)) {
+                    auto& object = scene_.objects[remote.sceneSlot];
+                    object.model = frame->model;
+                    const Player pose{remote.to, {0.5f, 0.5f}, frame->facing};
+                    object.visible = placePlayerObject(pose, frame->groundOffset, object);
+                    continue;
+                }
+            }
             if (!remote.animation.sequence() || walking != remote.walking) {
                 remote.walking = walking;
                 const auto sequence = walking ? PlayerWalkSequence : PlayerIdleSequence;
@@ -257,6 +350,8 @@ namespace eld::client
         interface_.message(reason);
         pendingIntent_.reset();
         pendingCorrection_.reset();
+        confirmedGameplay_.reset();
+        gameplaySceneDirty_ = true;
         updateRemoteRoster({});
         if (playerObjectIndex_) {
             scene_.objects[*playerObjectIndex_].visible = false;

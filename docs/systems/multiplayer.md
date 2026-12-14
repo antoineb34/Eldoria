@@ -38,9 +38,11 @@ world is small.
 ## Gameplay protocol
 
 Protocol v3 checks the Eldoria gameplay content ID before the server
-admits a player. The movement demonstration uses its own temporary
-content identity. Each connection allocates one sequence for Walk, Chop,
-Take, Drop and Cancel. The server executor runs socket intake and the
+admits a player. The server reports an explicit reason when it refuses an incompatible
+protocol or gameplay content ID. Oakwatch and the original movement demo
+share the authored content ID. Visual cache variants can connect when they
+supply the required authored placement. Each connection uses one sequence
+for Walk, Chop, Take, Drop and Cancel. The server executor runs socket intake and the
 simulation timer. The timer drains the bounded ingress queue in the
 order receive callbacks delivered commands. The session supplies the
 actor's ID. Disconnect discards that session's pending commands and the
@@ -57,13 +59,31 @@ from the server. A manual walk predicts against the sequence returned by
 the same session allocator. Both paths use absolute east x, north y and
 the effective movement plane.
 
-The Networking checkout runs the existing movement demonstration on v3.
-The woodcutting integration applies the Gameplay world's recipient view
-and connects the Interface and Graphics adapters to complete ticks.
-See the [wire format](../../src/runtime/protocol/README.md) and
+The Interface and Graphics adapters receive those complete ticks from
+ElClient's SDL thread. The session resets local inventory and menus on
+disconnect. See the [wire format](../../src/runtime/protocol/README.md),
+[gameplay contracts](gameplay-contracts.md), and
 [coordinate system](coordinate-system.md).
 
-## Interactive desktop demonstration
+## Two-client Oakwatch woodcutting demonstration
+
+With ElClient and ElServer built and the Oakwatch cache in the checkout,
+run the launcher from a terminal in your Fedora desktop session.
+
+```bash
+./tools/run-multiplayer-demo.sh --woodcutting
+```
+
+The launcher starts a private loopback server and two named client windows.
+Each player starts with a Bronze axe. Click the oak east of spawn to walk
+into range and chop. The Inventory and Skills tabs show the awarded log and
+Woodcutting XP. Right-click the log to Drop it, then click the rendered pile
+to Take it. The other player can take an unclaimed pile after its private
+interval. Choose Cancel from a world context menu or walk away to interrupt
+chopping. Press F6 for Enhanced Classic and again for Classic. The launcher
+prints the port and logs for reconnect and troubleshooting.
+
+## Movement demonstration
 
 From the repository checkout, build both apps and run the launcher in a
 terminal in your Fedora desktop session. By default it uses `build/bin`

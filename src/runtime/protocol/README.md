@@ -37,8 +37,8 @@ Client cache revisions and visual bindings are independent.
 The client waits for ServerHello, WorldJoined and its first complete tick
 before it can submit a command. A reconnect starts a fresh connection,
 player ID and command sequence and receives a fresh authoritative view.
-The stand-alone movement fixture uses its own compatibility ID while
-the authored Oakwatch gameplay catalog is prepared for integration.
+The integrated Oakwatch catalog uses content ID `0x4f414b01`, including in
+the movement demonstration.
 
 | Direction | Opcode | Payload fields in order |
 | --- | --- | --- |

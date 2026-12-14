@@ -69,6 +69,8 @@ namespace eld::game
         CommandSequence sequence = 0;
         OutcomePhase phase = OutcomePhase::Receipt;
         OutcomeCode code = OutcomeCode::Accepted;
+        // A repeated interaction retains the initiating command's sequence.
+        CommandSequence relatedActionSequence = 0;
 
         bool operator==(const CommandOutcome&) const = default;
     };

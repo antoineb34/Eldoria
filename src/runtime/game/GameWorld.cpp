@@ -139,7 +139,9 @@ namespace eld::game
                         return cancel(id, state, intent, outcomes);
                     }
                 }();
-                outcomes.push_back({id, sequence, OutcomePhase::Receipt, code});
+                const auto relatedAction = code == OutcomeCode::AlreadyActive
+                    ? player->second.interaction->sequence : CommandSequence{};
+                outcomes.push_back({id, sequence, OutcomePhase::Receipt, code, relatedAction});
             }, command.intent);
         }
     }

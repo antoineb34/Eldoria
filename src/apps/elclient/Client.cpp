@@ -1,7 +1,10 @@
 #include "Client.h"
+#include "../OakwatchWoodcutting.h"
+#include "GameplayInterfaceAdapter.h"
 #include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include "render/animation/ModelAnimator.h"
 #include "PlayerAppearanceBuilder.h"
@@ -415,8 +418,27 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           eld::render::opengl::OpenGLRenderer::Style::LitWorld
       ),
       interface_(assets_, textureSystem_, textureManager_),
-      gameplay_(std::move(gameplay))
+      gameplay_(std::move(gameplay)),
+      woodcutting_(modelManager_)
 {
+    if (online_ && !gameplay_.pickWorldTarget) {
+        gameplay_.pickWorldTarget = [this](const WorldScene& worldScene,
+                                           const eld::render::RenderScene& scene,
+                                           const eld::world::TerrainOrigin&, InterfacePoint pixel) {
+            return pickGameplayTarget(worldScene, scene, pixel);
+        };
+    }
+    if (online_ && !gameplay_.submit) {
+        gameplay_.submit = [this](const GameplayIntent& intent) {
+            if (!server_.sendGameplay(toGameplayRequest(intent))) {
+                return false;
+            }
+            if (std::holds_alternative<ChopIntent>(intent) || std::holds_alternative<TakeIntent>(intent)) {
+                pendingIntent_.reset();
+            }
+            return true;
+        };
+    }
 }
 
 void Client::applyGameplayUpdate(const ConfirmedGameplayUpdate& update)
@@ -497,11 +519,18 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     // Runtime World -> RenderScene bridge
     // --------------------------------------------------------
 
-    worldScene_.buildLoadedRegions(
-        world_,
-        sceneOrigin_,
-        scene_
-    );
+    if (online_) {
+        using namespace eld::app::oakwatch;
+        const auto* oakwatch = world_.region(RegionId);
+        if (!oakwatch || !assets_.locations.contains(StumpLocation)) {
+            throw std::runtime_error("Oakwatch tree and stump bindings are unavailable in this cache");
+        }
+        worldScene_.setTreeBindings({{std::string(TreePlacementKey), {RegionId, treePlacement(*oakwatch)},
+                                      TreeAnchor, ReadyLocation, StumpLocation}});
+        const std::array piles{GroundItemSceneBinding{Logs, NativeLogs.nativeItem}};
+        worldScene_.setGroundItemBindings(piles);
+    }
+    worldScene_.buildLoadedRegions(world_, sceneOrigin_, scene_, initialPlayerTile.plane);
 
 
     std::cout
@@ -1124,6 +1153,27 @@ void Client::updatePlayerAnimation(
 {
     if (!playerObjectIndex_.has_value()) {
         return;
+    }
+
+    if (joined_ && !playerController_.moving() && onlineMovement_.position() == player_.tile) {
+        if (const auto frame = chopFrame(joined_->selfId)) {
+            auto& object = scene_.objects[*playerObjectIndex_];
+            Player pose = player_;
+            pose.facing = frame->facing;
+            object.model = frame->model;
+            object.visible = placePlayerObject(pose, frame->groundOffset, object);
+            playerChopPresented_ = true;
+            return;
+        }
+    }
+
+    if (std::exchange(playerChopPresented_, false)) {
+        auto& object = scene_.objects[*playerObjectIndex_];
+        object.model = remoteFallbackModel_;
+        playerGroundOffset_ = remoteFallbackGroundOffset_;
+        const bool walking = playerController_.moving();
+        playerWalking_ = !walking;
+        setPlayerWalking(walking);
     }
 
 
@@ -2429,6 +2479,22 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
         buildPlayerIdleAnimation(
             *appearance
         );
+        if (online_) {
+            const auto* dataDirectory = SDL_GetBasePath();
+            if (!dataDirectory) {
+                throw std::runtime_error("Could not locate ElClient data: " + std::string{SDL_GetError()});
+            }
+            const auto bindings = std::filesystem::path{dataDirectory} / "animation_bindings.csv";
+            const eld::animation::presentation::AnimationPresentationCatalog catalog(bindings);
+            woodcutting_.clear();
+            for (const auto& axe : eld::app::oakwatch::NativeAxes) {
+                if (!woodcutting_.prepare(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
+                                         assets_.models, assets_.sequences, modelSystem_)) {
+                    throw std::runtime_error("Missing Oakwatch axe presentation for item "
+                                             + std::to_string(axe.nativeItem));
+                }
+            }
+        }
 
         if (!playerAnimationModels_.empty()) {
             playerModel =
@@ -2614,7 +2680,10 @@ int Client::run()
 
         const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
         const auto streaming = worldStreamer_.update(streamTile);
-        worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_);
+        worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, streamTile.plane);
+        if (gameplaySceneDirty_ || !streaming.loaded.empty() || !streaming.unloaded.empty()) {
+            presentGameplayScene();
+        }
         correctLocalPlayer();
         updateRemotePlayers(dt);
 

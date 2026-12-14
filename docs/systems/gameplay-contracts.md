@@ -9,7 +9,7 @@ animation. ElServer supplies the authenticated player and runs the simulation.
 
 | Intent | Payload |
 | --- | --- |
-| Walk | Nonzero session sequence, authoritative source tile, adjacent route steps. Current protocol v2 walk acknowledgments continue to describe manual walks. |
+| Walk | Nonzero session sequence, authoritative source tile, adjacent route steps. Protocol v3 walk acknowledgments describe manual walks. |
 | Chop | Nonzero session sequence and `ObjectRef { id, revision }`. |
 | Take | Nonzero session sequence and `GroundItemId`. Takes the full pile. |
 | Drop | Nonzero session sequence, zero-based inventory slot, expected inventory revision, and positive quantity. |
@@ -33,15 +33,15 @@ approach route, and walk progress remains independent of interaction receipts.
 
 Use `OutcomePhase::Receipt` for individual commands and `Terminal` for the end
 of an approach or woodcutting action. A successful drop is a `Completed`
-receipt. `AlreadyActive` acknowledges a repeated valid Chop or Take. The
-original interaction sequence and deadline still identify the active action.
+receipt. `AlreadyActive` acknowledges a repeated valid Chop or Take. Its receipt carries the original action sequence, captured when the command runs.
+The repeated command leaves the original deadline intact.
 Hidden, expired, and consumed piles share `TargetUnavailable`. Drop requests
 can return `StaleInventory`, `InvalidSlot`, `InvalidQuantity`, or `GroundCapacity`.
 
 Publish consistent state after a whole server tick. Initial state includes
 current objects, visible piles, actor poses, and private player state. Preserve
-receipts and changed gameplay state when coalescing transport snapshots. The
-actual packet schema and compatibility mechanism are integration decisions.
+receipts and changed gameplay state when coalescing transport snapshots. See the [multiplayer protocol](multiplayer.md#gameplay-protocol) for admission
+and the ordered tick view.
 
 ## Coordinates and presentation
 
@@ -57,7 +57,7 @@ presentation bindings. The simulation tick governs rewards and the client's
 animation clock governs playback. Interface uses the private state and outcome
 codes for inventory, skills, and feedback.
 
-## Integration checkpoint
+## Application wiring
 
 Headless callers use `eld::game::GameWorld::advanceTick` with an ordered
 batch of `PlayerCommand` values from [Command.h](../../src/runtime/game/Command.h).
@@ -67,5 +67,11 @@ recipient's piles with `visibleGroundItems(player)`. Select the public pose
 and the recipient's private player state from `players()`. Resolve item and
 placement keys through agreed content bindings.
 
-ElServer's existing movement protocol remains the online entry point until
-the combined integration review.
+ElServer binds the Oakwatch oak at absolute tile `(3235, 3230, 0)` to
+native tree 1278 and stump 1342. Each player starts with a Bronze axe. A
+successful chop awards one log and 25 XP. The stump lasts eight server ticks
+(4.8 seconds), and a dropped pile stays private to its owner for six ticks
+(3.6 seconds). The shared [Oakwatch bindings](../../src/apps/OakwatchWoodcutting.h)
+keep protocol content ID `0x4f414b01` and semantic item IDs separate from cache
+item, scenery and animation IDs. Client and server validate the authored tree
+placement before using it.
