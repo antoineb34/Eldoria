@@ -32,7 +32,8 @@ public:
 
 private:
     using Placement = eld::runtime::map::Placement;
-    using PlacementChange = eld::runtime::map::PlacementChange;
+    using PlacementGroup = eld::runtime::map::PlacementGroup;
+    using PlacementEdit = eld::runtime::map::PlacementEdit;
     using PlacementId = eld::runtime::map::PlacementId;
     using LayerPosition = eld::world::TerrainLayerPosition;
 
@@ -44,10 +45,13 @@ private:
     };
 
     struct PendingPlacement {
-        std::optional<Placement> before;
-        Placement placement;
+        enum class Action { Transform, Duplicate, Asset, Pivot };
+        Action action = Action::Transform;
+        std::optional<Placement> asset;
+        LayerPosition pivot;
         int offsetX = 0;
         int offsetY = 0;
+        int turns = 0;
         std::optional<InterfacePoint> dragStart;
     };
 
@@ -57,7 +61,16 @@ private:
     void rotate(int direction);
     void eraseSelection();
     void save();
-    void transact(const PlacementChange& change);
+    void transact(PlacementEdit edit);
+    void select(const std::optional<Placement>& picked, bool additive, bool individual);
+    std::vector<PlacementId> selectedIds() const;
+    const PlacementGroup* selectedGroup() const;
+    std::optional<LayerPosition> selectionPivot() const;
+    void makeGroup();
+    void ungroup();
+    void choosePivot();
+    bool validateCandidate(const PlacementEdit& edit);
+    void appendPivot(LayerPosition pivot);
     void undo(bool redo);
     void publish(eld::runtime::map::PlacementUpdate update);
     void cancel();
@@ -83,9 +96,10 @@ private:
     bool active_ = false;
     bool overlayDirty_ = true;
     int sourceLayer_ = -1;
-    std::optional<PlacementId> selection_;
+    std::vector<PlacementId> selection_;
     std::optional<PendingPlacement> pending_;
-    std::optional<Placement> candidate_;
+    std::optional<PlacementEdit> candidate_;
+    std::optional<LayerPosition> candidateTarget_;
     std::optional<InterfacePoint> pointer_;
     bool pointerChanged_ = false;
     bool candidateValid_ = false;

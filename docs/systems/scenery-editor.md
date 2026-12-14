@@ -28,7 +28,11 @@ revision, launch with `--revision revision-NNNNNN`.
 | Control | Action |
 | --- | --- |
 | F9 | Switch between Edit and Play |
-| Left-click a model | Select that placement |
+| Left-click a model | Select the placement or its saved group |
+| Shift-click | Add or remove a placement or group from the current selection |
+| Alt-click | Select an individual group member |
+| Ctrl+G / Ctrl+Shift+G | Group the selected placements or ungroup the current group |
+| P | Pick a new tile-center pivot for the saved group |
 | Drag the selected model, or G then click terrain | Move on the tile grid |
 | Middle mouse, wheel | Orbit, zoom |
 | [ and ] | Rotate one native quarter turn |
@@ -37,6 +41,20 @@ revision, launch with `--revision revision-NNNNNN`.
 | Esc | Dismiss the active move or placement preview |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+S | Publish a verified cache revision |
+
+For a saved group, use the group list to select all members, including ones
+hidden behind a roof. Move, turn, duplicate, and delete act on the whole
+active selection. Ungroup leaves its placements in the scene. An individual
+member can be edited without moving the group pivot. Deleting members
+removes their memberships and dissolves groups with fewer than two members.
+Undo and redo restore both placements and group metadata in one history entry.
+
+Group pivots use the center of an absolute terrain tile on a source layer.
+Turns rotate each rectangular footprint's midpoint around the pivot in
+native clockwise quarter turns, then recover the southwest anchor. Keep
+each member's layer offset from the pivot when moving between source
+layers. Loose multi-selections use the first selected tile as a temporary
+pivot. A single object's rotation keeps its original native anchor.
 
 The view-plane selector controls the effective plane drawn in the editor. The
 source-layer selector is optional. Auto uses the exact source layer picked
@@ -84,13 +102,27 @@ candidate. Menus and text input have priority over world input.
   and the playtest spawn. Files are synced and `LATEST` changes atomically.
   Any older complete revision is still selectable after interruption.
   The sidecar is provisional. A stock loader uses the native cache without it.
-- `PlacementEditor::applyTogether` prepares the command boundary for grouped
-  building moves. The test moves two existing members and proves one-step
-  undo and rejection of the entire move when one member blocks the protected
-  spawn. The next interaction increment is a persistent explicit selection
-  of shell, roof, furniture and decorations, with a grid pivot and relative
-  tile and source-layer offsets. Baked terrain clipping and bridge support
-  need separate authoring decisions before they can move with a structure.
+- A single placement edit or a group plan uses the same authoring transaction.
+  The plan holds all placement changes and group metadata changes. Validate
+  memberships and the complete proposed collision maps before publication,
+  including protected playtest spawns outside the loaded window. The preview
+  draws the transformed members, footprints and pivot without publishing
+  any of those region changes. Existing overlap is an advisory because
+  native structures intentionally overlap. A footprint leaving the native
+  map or blocking a protected tile rejects the whole operation.
+- The optional `groups.txt` sidecar records named group identities, pivots,
+  membership, and the next group ID. It is bound to the saved cache
+  fingerprint and written within the same staged revision. The original
+  placement sidecar and all native cache formats stay compatible with the
+  accepted single-object build. Use the grouped editor to preserve group
+  metadata when saving another revision. Reopening a revision that predates
+  groups starts with an empty group list.
+- World 004 is the terrain peer fixture. World owns terrain samples and the
+  support policy. The editor plans one shared native publication for a
+  future mixed edit. Group moves carry authored member placements.
+  Embedded furnishings travel with a shell and loose furnishings travel
+  if selected as members. Terrain grading and baked wall clipping are site
+  data and require a future mixed terrain and placement operation.
 
 ## Limits for review
 
@@ -101,9 +133,10 @@ Layer views inspect renderable source surfaces, and normal Play follows the
 current runtime movement plane. Location footprint and collision come from
 the native definition and flags. Large decorative models can extend beyond
 those tiles, including the Alderfall trial's nonblocking building details.
-Terrain, gameplay entities, online authoring, and persistent house group
-metadata are beyond this milestone.
+The editing commands in this checkpoint apply to scenery. Mixed terrain
+and group edits require the future World support and publication work.
 
-For integration, Engineering can review the isolated editor branch against
-the Graphics and Interface checkpoints above. This stays at the personal
-acceptance gate before any integration into dev.
+Engineering has the immutable single-placement checkpoint
+`editor-single-placement-accepted` at `5f8de5b`. Grouped editing uses the
+same Graphics and Interface checkpoints and has a separate personal
+acceptance gate.

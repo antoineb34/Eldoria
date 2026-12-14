@@ -51,7 +51,8 @@ SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
                              eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
                              eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin)
     : window_(window), workspace_(std::move(workspace)),
-      placements_(maps, definitions, workspace_.identities(), workspace_.nextId()),
+      placements_(maps, definitions, workspace_.identities(), workspace_.nextId(),
+                  workspace_.groups(), workspace_.nextGroupId()),
       definitions_(definitions), world_(world), worldScene_(worldScene), scene_(scene),
       origin_(origin), overlayModels_(models), revision_(workspace_.revision())
 {
@@ -136,6 +137,7 @@ void SceneryEditor::cancel()
 {
     pending_.reset();
     candidate_.reset();
+    candidateTarget_.reset();
     candidateStatus_.clear();
     candidateValid_ = false;
     overlayDirty_ = true;
@@ -143,13 +145,109 @@ void SceneryEditor::cancel()
 
 std::optional<SceneryEditor::Placement> SceneryEditor::selected() const
 {
-    return selection_ ? placements_.find(*selection_) : std::nullopt;
+    for (const auto id : selection_) {
+        if (auto placement = placements_.find(id)) {
+            return placement;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<SceneryEditor::PlacementId> SceneryEditor::selectedIds() const
+{
+    auto result = selection_;
+    std::erase_if(result, [&](PlacementId id) { return !placements_.find(id); });
+    return result;
+}
+
+const SceneryEditor::PlacementGroup* SceneryEditor::selectedGroup() const
+{
+    const auto ids = selectedIds();
+    const auto* group = ids.empty() ? nullptr : placements_.groupFor(ids.front());
+    if (group && ids.size() == group->members.size() && std::ranges::is_permutation(ids, group->members)) {
+        return group;
+    }
+    return nullptr;
+}
+
+std::optional<SceneryEditor::LayerPosition> SceneryEditor::selectionPivot() const
+{
+    if (const auto* group = selectedGroup()) {
+        return group->pivot;
+    }
+    if (const auto placement = selected()) {
+        return PlacementEditor::anchor(*placement);
+    }
+    return std::nullopt;
+}
+
+void SceneryEditor::select(const std::optional<Placement>& picked, bool additive, bool individual)
+{
+    if (!picked) {
+        if (!additive) {
+            selection_.clear();
+        }
+        overlayDirty_ = true;
+        return;
+    }
+    const auto* group = individual ? nullptr : placements_.groupFor(picked->id);
+    const std::vector<PlacementId> unit = group ? group->members : std::vector{picked->id};
+    if (!additive) {
+        selection_ = unit;
+    } else if (std::ranges::all_of(unit, [&](PlacementId id) {
+                   return std::ranges::find(selection_, id) != selection_.end();
+               })) {
+        std::erase_if(selection_, [&](PlacementId id) { return std::ranges::find(unit, id) != unit.end(); });
+    } else {
+        for (const auto id : unit) {
+            if (std::ranges::find(selection_, id) == selection_.end()) {
+                selection_.push_back(id);
+            }
+        }
+    }
+    overlayDirty_ = true;
+}
+
+void SceneryEditor::makeGroup()
+{
+    const auto ids = selectedIds();
+    if (ids.size() < 2) {
+        status_ = "Shift-click at least two placements.";
+        return;
+    }
+    if (std::ranges::any_of(ids, [this](PlacementId id) { return placements_.groupFor(id); })) {
+        status_ = "Ungroup existing members before making a new group.";
+        return;
+    }
+    const auto initial = *selected();
+    const auto definition = definitions_.find(initial.spawn.id);
+    auto name = definition && definition->name != "null" ? definition->name : std::string{"Scenery"};
+    name = name.substr(0, 48) + " group";
+    auto group = placements_.makeGroup(std::move(name), PlacementEditor::anchor(initial), ids);
+    transact({{}, {{std::nullopt, std::move(group)}}});
+}
+
+void SceneryEditor::ungroup()
+{
+    if (const auto* group = selectedGroup()) {
+        transact({{}, {{*group, std::nullopt}}});
+    }
+}
+
+void SceneryEditor::choosePivot()
+{
+    if (const auto* group = selectedGroup()) {
+        cancel();
+        pending_ = PendingPlacement{.action = PendingPlacement::Action::Pivot, .pivot = group->pivot};
+        status_ = "Click a terrain tile to set the group pivot.";
+    }
 }
 
 void SceneryEditor::startMove()
 {
-    if (const auto placement = selected()) {
-        pending_ = PendingPlacement{placement, *placement};
+    if (const auto pivot = selectionPivot()) {
+        cancel();
+        pending_ = PendingPlacement{.pivot = *pivot};
         updateCandidate(pointer_);
         status_ = "Choose a destination tile and click to move.";
     }
@@ -157,12 +255,9 @@ void SceneryEditor::startMove()
 
 void SceneryEditor::duplicate()
 {
-    if (const auto placement = selected()) {
-        const auto next = placements_.create(placement->spawn.id, placement->spawn.type,
-                                             PlacementEditor::anchor(*placement));
-        auto copy = *placement;
-        copy.id = next.id;
-        pending_ = PendingPlacement{std::nullopt, copy};
+    if (const auto pivot = selectionPivot()) {
+        cancel();
+        pending_ = PendingPlacement{.action = PendingPlacement::Action::Duplicate, .pivot = *pivot};
         updateCandidate(pointer_);
         status_ = "Choose a destination tile and click to duplicate.";
     }
@@ -170,22 +265,35 @@ void SceneryEditor::duplicate()
 
 void SceneryEditor::rotate(int direction)
 {
-    const auto turn = [direction](Placement placement) {
-        placement.spawn.rotation = static_cast<std::uint8_t>((placement.spawn.rotation + direction + 4) % 4);
-        return placement;
-    };
     if (pending_) {
-        pending_->placement = turn(pending_->placement);
-        updateCandidate(pointer_);
-    } else if (const auto placement = selected()) {
-        transact({placement, turn(*placement)});
+        if (pending_->action != PendingPlacement::Action::Pivot) {
+            pending_->turns = (pending_->turns + direction + 4) % 4;
+            candidateTarget_.reset();
+            updateCandidate(pointer_);
+        }
+    } else if (const auto pivot = selectionPivot()) {
+        try {
+            auto edit = placements_.transform(selectedIds(), *pivot, *pivot, direction, false);
+            if (validateCandidate(edit)) {
+                transact(std::move(edit));
+            } else {
+                status_ = candidateStatus_;
+                candidateStatus_.clear();
+            }
+        } catch (const std::exception& error) {
+            status_ = error.what();
+        }
     }
 }
 
 void SceneryEditor::eraseSelection()
 {
-    if (const auto placement = selected()) {
-        transact({placement, std::nullopt});
+    PlacementEdit edit;
+    for (const auto id : selectedIds()) {
+        edit.placements.push_back({placements_.find(id), std::nullopt});
+    }
+    if (!edit.placements.empty()) {
+        transact(std::move(edit));
     }
 }
 
@@ -194,14 +302,30 @@ void SceneryEditor::publish(eld::runtime::map::PlacementUpdate update)
     worldScene_.publishPlacementUpdate(std::move(update), world_, origin_, scene_);
 }
 
-void SceneryEditor::transact(const PlacementChange& change)
+void SceneryEditor::transact(PlacementEdit edit)
 {
     try {
-        placements_.apply(change, world_, protectedTiles_, [this](auto update) { publish(std::move(update)); });
-        selection_ = change.after ? std::optional{change.after->id} : std::nullopt;
-        status_ = "Edit applied.";
+        const bool updatesPlacements = !edit.placements.empty();
+        std::vector<PlacementId> result;
+        for (const auto& change : edit.placements) {
+            if (change.after) {
+                result.push_back(change.after->id);
+            }
+        }
+        const bool grouped = !edit.groups.empty() || edit.placements.size() > 1;
+        placements_.applyEdit(std::move(edit), world_, protectedTiles_, [this](auto update) {
+            publish(std::move(update));
+        });
+        if (updatesPlacements && !result.empty()) {
+            selection_ = std::move(result);
+        }
+        status_ = grouped ? "Group edit applied." : "Edit applied.";
+        if (grouped) {
+            std::cout << "scenery editor | " << status_ << '\n';
+        }
         cancel();
     } catch (const std::exception& error) {
+        candidateStatus_.clear();
         status_ = error.what();
     }
 }
@@ -282,18 +406,22 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
             std::cout << "scenery editor | selected " << picked->spawn.id << " | region " << picked->region
                       << " | tile " << int{picked->spawn.x} << ',' << int{picked->spawn.y} << '\n';
         }
-        if (picked && selection_ == picked->id) {
+        const auto modifiers = SDL_GetModState();
+        const bool additive = modifiers & SDL_KMOD_SHIFT;
+        const bool individual = modifiers & SDL_KMOD_ALT;
+        if (picked && !additive && !individual && std::ranges::find(selection_, picked->id) != selection_.end()) {
             if (const auto terrain = worldScene_.pickPlacementTerrain(scene_, origin_, pointer_->x, pointer_->y)) {
                 const auto anchor = PlacementEditor::anchor(*picked);
+                const auto pivot = *selectionPivot();
                 const auto* region = world_.region(picked->region);
                 const auto resolved = placements_.preview(*picked, region->terrain);
                 const int x = std::clamp(terrain->tile.x - anchor.x, 0, std::max(0, resolved.footprintWidth - 1));
                 const int y = std::clamp(terrain->tile.y - anchor.y, 0, std::max(0, resolved.footprintLength - 1));
-                pending_ = PendingPlacement{picked, *picked, -x, -y, pointer_};
+                pending_ = PendingPlacement{.pivot = pivot, .offsetX = pivot.x - anchor.x - x,
+                                            .offsetY = pivot.y - anchor.y - y, .dragStart = pointer_};
             }
         } else {
-            selection_ = picked ? std::optional{picked->id} : std::nullopt;
-            overlayDirty_ = true;
+            select(picked, additive, individual);
         }
         return true;
     }
@@ -317,6 +445,13 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
     if (event.key.mod & SDL_KMOD_CTRL) {
         switch (key) {
         case SDL_SCANCODE_D: duplicate(); return true;
+        case SDL_SCANCODE_G:
+            if (event.key.mod & SDL_KMOD_SHIFT) {
+                ungroup();
+            } else {
+                makeGroup();
+            }
+            return true;
         case SDL_SCANCODE_S: save(); return true;
         case SDL_SCANCODE_Z: undo(bool(event.key.mod & SDL_KMOD_SHIFT)); return true;
         default: return false;
@@ -324,12 +459,55 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
     }
     switch (key) {
     case SDL_SCANCODE_G: startMove(); return true;
+    case SDL_SCANCODE_P: choosePivot(); return true;
     case SDL_SCANCODE_LEFTBRACKET: rotate(-1); return true;
     case SDL_SCANCODE_RIGHTBRACKET: rotate(1); return true;
     case SDL_SCANCODE_DELETE: eraseSelection(); return true;
     case SDL_SCANCODE_I: case SDL_SCANCODE_J: case SDL_SCANCODE_K: case SDL_SCANCODE_L: return true;
     default: return false;
     }
+}
+
+bool SceneryEditor::validateCandidate(const PlacementEdit& edit)
+{
+    candidateStatus_ = "Click or release to place.";
+    bool valid = true;
+    for (const auto& change : edit.placements) {
+        if (!change.after) {
+            continue;
+        }
+        const auto& placement = *change.after;
+        const auto* region = world_.region(placement.region);
+        if (!region) {
+            candidateStatus_ = "A destination region is outside the loaded world.";
+            return false;
+        }
+        const auto anchor = PlacementEditor::anchor(placement);
+        const auto& tile = region->terrain.tile(anchor);
+        if ((!tile.surface.underlay && !tile.surface.overlay) ||
+            (edit.placements.size() == 1 && tile.scenePlane != worldScene_.plane())) {
+            candidateStatus_ = "A destination has no usable terrain on its source layer.";
+            return false;
+        }
+        const auto location = placements_.preview(placement, region->terrain);
+        CollisionBuilder::visit(location, [&](TilePosition blocked) {
+            const auto* target = world_.regionAt(blocked);
+            if (!target || std::ranges::find(protectedTiles_, blocked) != protectedTiles_.end()) {
+                valid = false;
+                candidateStatus_ = "A footprint leaves the loaded world or covers a protected tile.";
+            } else if (valid && target->collision.blocked(blocked)) {
+                candidateStatus_ = "Overlaps existing collision.";
+            }
+        }, [](TilePosition, int, int) {});
+        if (valid && location.footprintWidth * location.footprintLength > 1 &&
+            (*std::ranges::max_element(location.groundHeights) - *std::ranges::min_element(location.groundHeights)) > 0.5f) {
+            candidateStatus_ = "Steep site. Check that the models sit on the ground.";
+        }
+        if (!valid) {
+            break;
+        }
+    }
+    return valid;
 }
 
 void SceneryEditor::updateCandidate(std::optional<InterfacePoint> point)
@@ -341,66 +519,56 @@ void SceneryEditor::updateCandidate(std::optional<InterfacePoint> point)
         std::hypot(point->x - pending_->dragStart->x, point->y - pending_->dragStart->y) < 4.0f) {
         candidateValid_ = false;
         candidate_.reset();
+        candidateTarget_.reset();
         overlayDirty_ = true;
         return;
     }
     const auto terrain = point ? worldScene_.pickPlacementTerrain(scene_, origin_, point->x, point->y) : std::nullopt;
     if (!terrain) {
         candidate_.reset();
+        candidateTarget_.reset();
         candidateValid_ = false;
         candidateStatus_ = "Point at a visible terrain tile.";
         overlayDirty_ = true;
         return;
     }
-    const auto x = terrain->tile.x + pending_->offsetX;
-    const auto y = terrain->tile.y + pending_->offsetY;
-    const int layer = sourceLayer_ >= 0 ? sourceLayer_ : terrain->sourcePlane;
+    const LayerPosition target{terrain->tile.x + pending_->offsetX, terrain->tile.y + pending_->offsetY,
+                               sourceLayer_ >= 0 ? sourceLayer_ : terrain->sourcePlane};
+    if (candidateTarget_ == target) {
+        return;
+    }
+    candidateTarget_ = target;
+    overlayDirty_ = true;
     try {
-        const auto next = PlacementEditor::at(pending_->placement, {x, y, layer});
-        if (candidate_ == next) {
-            return;
-        }
-        candidate_ = next;
-        overlayDirty_ = true;
-        candidateValid_ = false;
-        const auto* region = world_.region(next.region);
-        if (!region) {
-            candidateStatus_ = "Destination region is outside the loaded world.";
-            return;
-        }
-        const auto& tile = region->terrain.tile({x, y, layer});
-        if (tile.scenePlane != worldScene_.plane() || (!tile.surface.underlay && !tile.surface.overlay)) {
-            candidateStatus_ = "No terrain on that source layer in the current view.";
-            return;
-        }
-        const auto location = placements_.preview(next, region->terrain);
-        candidateValid_ = true;
-        candidateStatus_ = "Click or release to place.";
-        CollisionBuilder::visit(location, [&](TilePosition tile) {
-            const auto* target = world_.regionAt(tile);
-            if (!target || std::ranges::find(protectedTiles_, tile) != protectedTiles_.end()) {
-                candidateValid_ = false;
-                candidateStatus_ = "Footprint crosses the loaded boundary or covers a protected tile.";
-            } else if (candidateValid_ && target->collision.blocked(tile)) {
-                candidateStatus_ = "Overlaps existing collision.";
+        if (pending_->action == PendingPlacement::Action::Pivot) {
+            const auto* group = selectedGroup();
+            if (!group) {
+                cancel();
+                return;
             }
-        }, [](TilePosition, int, int) {});
-        if (candidateValid_ && location.footprintWidth * location.footprintLength > 1 &&
-            (*std::ranges::max_element(location.groundHeights) - *std::ranges::min_element(location.groundHeights)) > 0.5f) {
-            candidateStatus_ = "Steep site. Check that the model sits on the ground.";
+            auto next = *group;
+            next.pivot = target;
+            candidate_ = PlacementEdit{{}, {{*group, std::move(next)}}};
+        } else if (pending_->asset) {
+            auto placement = PlacementEditor::at(*pending_->asset, target);
+            placement.spawn.rotation = static_cast<std::uint8_t>(pending_->turns);
+            candidate_ = PlacementEdit{{{std::nullopt, placement}}, {}};
+        } else {
+            candidate_ = placements_.transform(selectedIds(), pending_->pivot, target, pending_->turns,
+                pending_->action == PendingPlacement::Action::Duplicate);
         }
+        candidateValid_ = validateCandidate(*candidate_);
     } catch (const std::exception& error) {
         candidate_.reset();
         candidateValid_ = false;
         candidateStatus_ = error.what();
-        overlayDirty_ = true;
     }
 }
 
 void SceneryEditor::acceptCandidate()
 {
     if (pending_ && candidateValid_ && candidate_) {
-        transact({pending_->before, candidate_});
+        transact(*candidate_);
     }
 }
 
@@ -450,6 +618,26 @@ void SceneryEditor::appendFootprint(const eld::world::Location& location, int so
     overlays_.push_back({.model = overlayModels_.create(std::move(resource)), .transform = {}, .overlay = true});
 }
 
+void SceneryEditor::appendPivot(LayerPosition pivot)
+{
+    const auto* region = world_.regionAt({pivot.x, pivot.y, 0});
+    if (!region || region->terrain.tile(pivot).scenePlane != worldScene_.plane()) {
+        return;
+    }
+    eld::render::ModelResource resource;
+    auto& mesh = resource.meshes.emplace_back();
+    const auto center = surfacePoint(pivot.x, pivot.y, pivot.sourcePlane, 0.5f, 0.5f)
+        + Vec3{0, 0.04f, 0};
+    constexpr Vec4 blue{0.28f, 0.78f, 1, 1};
+    for (const auto& size : {Vec3{0.45f, 0, 0.055f}, Vec3{0.055f, 0, 0.45f}}) {
+        quad(mesh, {center + Vec3{-size.x, 0, -size.z}, center + Vec3{size.x, 0, -size.z},
+                    center + Vec3{size.x, 0, size.z}, center + Vec3{-size.x, 0, size.z}}, blue);
+    }
+    resource.materials.push_back({.doubleSided = true, .unlit = true});
+    mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
+    overlays_.push_back({.model = overlayModels_.create(std::move(resource)), .transform = {}, .overlay = true});
+}
+
 void SceneryEditor::rebuildOverlays()
 {
     overlays_.clear();
@@ -457,29 +645,41 @@ void SceneryEditor::rebuildOverlays()
     if (!active_) {
         return;
     }
-    auto placement = candidate_ ? candidate_ : selected();
-    if (!placement) {
-        return;
-    }
-    const auto* region = world_.region(placement->region);
-    if (!region) {
-        return;
-    }
-    const auto location = placements_.preview(*placement, region->terrain);
-    if (location.tile.plane != worldScene_.plane()) {
-        return;
-    }
-    const bool ghost = candidate_.has_value();
+    const bool ghost = candidate_ && !candidate_->placements.empty();
     const auto highlight = ghost
         ? (candidateValid_ ? Vec4{0.32f, 1, 0.68f, 0.72f} : Vec4{1, 0.25f, 0.2f, 0.72f})
         : Vec4{1, 0.84f, 0.38f, 1};
-    auto objects = worldScene_.placementOverlay(location, origin_, overlayModels_, highlight, ghost);
-    if (ghost && objects.empty()) {
-        candidateValid_ = false;
-        candidateStatus_ = "This shape has no rendered model on the current layer.";
+    const auto append = [&](const Placement& placement) {
+        const auto* region = world_.region(placement.region);
+        if (!region) {
+            return;
+        }
+        const auto location = placements_.preview(placement, region->terrain);
+        if (location.tile.plane != worldScene_.plane()) {
+            return;
+        }
+        auto objects = worldScene_.placementOverlay(location, origin_, overlayModels_, highlight, ghost);
+        if (ghost && objects.empty()) {
+            candidateValid_ = false;
+            candidateStatus_ = "A shape has no rendered model on its destination layer.";
+        }
+        appendFootprint(location, placement.spawn.plane, {highlight.x, highlight.y, highlight.z, 0.42f});
+        overlays_.insert(overlays_.end(), objects.begin(), objects.end());
+    };
+    if (ghost) {
+        for (const auto& change : candidate_->placements) {
+            append(*change.after);
+        }
+    } else {
+        for (const auto id : selectedIds()) {
+            append(*placements_.find(id));
+        }
     }
-    appendFootprint(location, placement->spawn.plane, {highlight.x, highlight.y, highlight.z, 0.42f});
-    overlays_.insert(overlays_.end(), objects.begin(), objects.end());
+    if (selectedIds().size() > 1) {
+        if (const auto pivot = candidateTarget_ ? candidateTarget_ : selectionPivot()) {
+            appendPivot(*pivot);
+        }
+    }
 }
 
 void SceneryEditor::update()
@@ -517,12 +717,39 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
         if (ImGui::Button("Save")) { save(); }
         ImGui::TextUnformatted(revision_.empty() ? "Base workspace" : revision_.c_str());
         ImGui::Separator();
+        if (!placements_.groups().empty()) {
+            ImGui::SetNextItemWidth(-1);
+            const auto* activeGroup = selectedGroup();
+            if (ImGui::BeginCombo("##groups", activeGroup ? activeGroup->name.c_str() : "Saved groups")) {
+                for (const auto& [id, group] : placements_.groups()) {
+                    ImGui::PushID(static_cast<int>(static_cast<std::uint64_t>(id)));
+                    const auto label = group.name + " #" + std::to_string(static_cast<std::uint64_t>(id));
+                    if (ImGui::Selectable(label.c_str(), activeGroup && activeGroup->id == id)) {
+                        cancel();
+                        selection_ = group.members;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
         if (const auto placement = selected()) {
             const auto anchor = PlacementEditor::anchor(*placement);
             const auto definition = definitions_.find(placement->spawn.id);
-            ImGui::TextWrapped("%s #%u", definition ? definition->name.c_str() : "Scenery", placement->spawn.id);
-            ImGui::Text("Tile %d, %d   Layer %d", anchor.x, anchor.y, anchor.sourcePlane);
-            ImGui::Text("Shape %u   Turn %u", placement->spawn.type, placement->spawn.rotation);
+            if (const auto* group = selectedGroup()) {
+                ImGui::Text("%zu members", group->members.size());
+                ImGui::Text("Pivot %d, %d  L%d", group->pivot.x, group->pivot.y, group->pivot.sourcePlane);
+                if (ImGui::Button("Set pivot")) { choosePivot(); }
+                ImGui::SameLine();
+                if (ImGui::Button("Ungroup")) { ungroup(); }
+            } else if (selectedIds().size() > 1) {
+                ImGui::Text("%zu placements", selectedIds().size());
+                if (ImGui::Button("Group selected")) { makeGroup(); }
+            } else {
+                ImGui::TextWrapped("%s #%u", definition ? definition->name.c_str() : "Scenery", placement->spawn.id);
+                ImGui::Text("Tile %d, %d   Layer %d", anchor.x, anchor.y, anchor.sourcePlane);
+                ImGui::Text("Shape %u   Turn %u", placement->spawn.type, placement->spawn.rotation);
+            }
             if (ImGui::Button("Move")) { startMove(); }
             ImGui::SameLine();
             if (ImGui::Button("Duplicate")) { duplicate(); }
@@ -551,6 +778,7 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
         ImGui::SetNextItemWidth(90);
         if (ImGui::Combo("Source layer", &source, "Auto\0" "0\0" "1\0" "2\0" "3\0")) {
             sourceLayer_ = source - 1;
+            candidateTarget_.reset();
             updateCandidate(pointer_);
         }
         ImGui::Separator();
@@ -573,9 +801,10 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
                     const auto& entry = *filteredCatalog_[index];
                     if (ImGui::Selectable(entry.label.c_str())) {
                         const auto anchor = protectedTiles_.front();
-                        pending_ = PendingPlacement{std::nullopt, placements_.create(entry.definition, entry.shape,
-                            {anchor.x, anchor.y, sourceLayer_ >= 0 ? sourceLayer_ : worldScene_.plane()})};
-                        candidate_.reset();
+                        cancel();
+                        pending_ = PendingPlacement{.action = PendingPlacement::Action::Asset,
+                            .asset = placements_.create(entry.definition, entry.shape,
+                                {anchor.x, anchor.y, sourceLayer_ >= 0 ? sourceLayer_ : worldScene_.plane()})};
                         updateCandidate(pointer_);
                         status_ = "Click a terrain tile to place the asset.";
                     }

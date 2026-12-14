@@ -397,14 +397,10 @@ Location resolveClipping(std::uint16_t regionId, const MapLocationSpawn& spawn,
         location.interactable = std::ranges::any_of(definition->actions, [](const auto& action) {
             return !action.empty();
         });
-        if (spawn.type == 10 || spawn.type == 11) {
-            location.footprintWidth = definition->width;
-            location.footprintLength = definition->length;
-            if (spawn.rotation % 2 != 0) {
-                std::swap(location.footprintWidth, location.footprintLength);
-            }
-        }
     }
+    const auto [width, length] = locationFootprint(spawn, definition);
+    location.footprintWidth = width;
+    location.footprintLength = length;
     return location;
 }
 
@@ -426,6 +422,18 @@ Location resolveLocation(std::uint16_t regionId, const MapLocationSpawn& spawn,
 }
 
 } // namespace
+
+std::pair<int, int> locationFootprint(const eld::map::MapLocationSpawn& spawn,
+                                      const std::optional<eld::location::LocationData>& definition)
+{
+    if (!definition || (spawn.type != 10 && spawn.type != 11)) {
+        return {1, 1};
+    }
+    if (spawn.rotation % 2 != 0) {
+        return {definition->length, definition->width};
+    }
+    return {definition->width, definition->length};
+}
 
 eld::world::Location RegionBuilder::preview(
     std::uint16_t regionId, const MapLocationSpawn& spawn, const eld::map::MapLocationData& otherSpawns,
