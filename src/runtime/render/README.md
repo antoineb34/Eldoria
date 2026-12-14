@@ -61,6 +61,13 @@ remaining GL objects. Frame statistics count submitted geometry before GPU
 clipping and report the payload bytes of resident uploads. Draw-path texture
 binds include texture zero. Upload bytes exclude driver overhead and CPU heap.
 
+The lit-world colour pass tests each published model's local bounds in
+the scene camera. A region batch uses the same bounds as any other model.
+Only bounds wholly outside a camera plane are skipped before upload and
+submission. The shadow pass selects casters using its own light volume,
+so a model outside the camera can still cast a shadow into the view.
+Preview keeps its separate projection and section depth bias.
+
 ## ElClient world presets
 
 Classic is the startup preset. F6 switches to the experimental Enhanced

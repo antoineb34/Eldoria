@@ -119,7 +119,7 @@ private:
     void drawModel(
         ModelHandle handle,
         const ModelResource& model,
-        const Transform& transform
+        const eld::math::Mat4& modelMatrix
     );
 
     void endFrame();
