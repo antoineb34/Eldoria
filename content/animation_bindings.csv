@@ -6155,3 +6155,6 @@ npc,54,special_attack,,430,false,820,500,,target
 npc,55,special_attack,,430,false,820,500,,target
 npc,941,cast,,429,false,820,500,,target
 # END AUTO-IMPORTED HISTORICAL NPC ORCHESTRATION
+item,1351,use,879,,,,,Woodcut
+item,1349,use,877,,,,,Woodcut
+item,1353,use,875,,,,,Woodcut

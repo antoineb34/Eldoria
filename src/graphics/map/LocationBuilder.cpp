@@ -40,40 +40,6 @@ std::uint8_t modelTypeForShape(
 }
 
 
-eld::render::Transform baseTransform(
-    const eld::world::Region& region,
-    const eld::world::Location& location
-) {
-    const auto origin =
-        region.terrain.origin();
-
-
-    eld::render::Transform transform;
-
-
-    transform.position = {
-        location.position.x -
-            origin.x,
-
-        location.position.y,
-
-        -(
-            location.position.z -
-            origin.y)
-    };
-
-
-    transform.scale = {
-        ModelScale,
-        ModelScale,
-        -ModelScale
-    };
-
-
-    return transform;
-}
-
-
 eld::render::RenderObject objectFor(
     eld::render::ModelHandle model,
     eld::render::Transform transform
@@ -123,6 +89,43 @@ void applySceneOffset(
 }
 
 
+eld::render::Transform locationRenderTransform(
+    const eld::world::Region& region,
+    const eld::world::Location& location
+) {
+    const auto origin =
+        region.terrain.origin();
+
+
+    eld::render::Transform transform;
+
+
+    transform.position = {
+        location.position.x -
+            origin.x,
+
+        location.position.y,
+
+        -(
+            location.position.z -
+            origin.y)
+    };
+
+
+    transform.scale = {
+        ModelScale,
+        ModelScale,
+        -ModelScale
+    };
+
+    if (location.shape == 11) {
+        applyYaw(transform, EighthTurnRadians);
+    }
+
+    return transform;
+}
+
+
 LocationBuildResult LocationBuilder::build(
     const eld::world::Region& region,
     std::size_t scenePlane,
@@ -142,10 +145,8 @@ LocationBuildResult LocationBuilder::build(
     );
 
 
-for (
-        const auto& location :
-        region.locations
-    ) {
+    for (std::size_t locationIndex = 0; locationIndex < region.locations.size(); ++locationIndex) {
+        const auto& location = region.locations[locationIndex];
         if (
             location.tile.plane !=
             static_cast<int>(
@@ -181,6 +182,10 @@ for (
         const auto shape =
             location.shape;
 
+        const auto addObject = [&](eld::render::RenderObject object) {
+            result.objects.push_back({locationIndex, std::move(object)});
+        };
+
 
         // ----------------------------------------------------
         // L-shaped wall:
@@ -202,10 +207,10 @@ for (
 
 
             if (first.has_value()) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *first,
-                        baseTransform(
+                        locationRenderTransform(
                             region,
                             location
                         )
@@ -224,10 +229,10 @@ for (
 
 
             if (second.has_value()) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *second,
-                        baseTransform(
+                        locationRenderTransform(
                             region,
                             location
                         )
@@ -268,7 +273,7 @@ for (
                 shape == 5
             ) {
                 auto transform =
-                    baseTransform(
+                    locationRenderTransform(
                         region,
                         location
                     );
@@ -283,7 +288,7 @@ for (
                 );
 
 
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         transform
@@ -317,7 +322,7 @@ for (
 
 
             auto inset =
-                baseTransform(
+                locationRenderTransform(
                     region,
                     location
                 );
@@ -339,7 +344,7 @@ for (
 
 
             auto outset =
-                baseTransform(
+                locationRenderTransform(
                     region,
                     location
                 );
@@ -362,7 +367,7 @@ for (
 
 
             if (shape == 6) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         inset
@@ -370,7 +375,7 @@ for (
                 );
             }
             else if (shape == 7) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         outset
@@ -380,6 +385,7 @@ for (
             else {
                 CameraDependentLocation
                     cameraLocation;
+                cameraLocation.locationIndex = locationIndex;
 
                 cameraLocation.scenePlane =
                     static_cast<std::uint8_t>(
@@ -430,28 +436,7 @@ for (
         }
 
 
-        auto transform =
-            baseTransform(
-                region,
-                location
-            );
-
-
-        // Classic shape 11 gets an additional 45 degree yaw.
-        if (shape == 11) {
-            applyYaw(
-                transform,
-                EighthTurnRadians
-            );
-        }
-
-
-        result.objects.push_back(
-            objectFor(
-                *variant,
-                transform
-            )
-        );
+        addObject(objectFor(*variant, locationRenderTransform(region, location)));
     }
 
 

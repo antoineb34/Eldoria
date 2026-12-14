@@ -3,6 +3,7 @@ add_library(eldoria_graphics STATIC
 
     map/TerrainBuilder.cpp
     map/TerrainPicker.cpp
+    map/ScenePicker.cpp
     map/ClassicTerrainLighting.cpp
     map/ClassicTerrainShape.cpp
     map/LocationBuilder.cpp
@@ -12,6 +13,7 @@ add_library(eldoria_graphics STATIC
     model/InventoryModel.cpp
     model/ModelBuilder.cpp
     model/ModelSystem.cpp
+    model/WoodcuttingPresentation.cpp
 
     texture/TextureBuilder.cpp
     texture/TextureSystem.cpp

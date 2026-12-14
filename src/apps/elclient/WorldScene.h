@@ -2,12 +2,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
 #include <unordered_map>
 #include <vector>
 
 #include "floor/FloorLoader.h"
+#include "item/ItemLoader.h"
 #include "location/LocationLoader.h"
+#include "map/LocationBatchBuilder.h"
 #include "map/WorldStreamer.h"
 #include "model/ModelLoader.h"
 #include "model/ModelSystem.h"
@@ -21,6 +28,57 @@
 
 namespace eld::client
 {
+
+    struct PickedScenery
+    {
+        std::uint16_t regionId;
+        std::size_t locationIndex;
+    };
+
+    struct WorldObjectRef
+    {
+        std::uint32_t id;
+        std::uint64_t revision;
+    };
+
+    struct ConfirmedTree
+    {
+        WorldObjectRef ref;
+        std::string_view placementKey;
+        eld::world::TilePosition anchor;
+        bool depleted;
+    };
+
+    struct VisibleGroundPile
+    {
+        std::uint32_t id;
+        std::uint32_t itemId;
+        std::uint32_t quantity;
+        eld::world::TilePosition tile;
+    };
+
+    struct TreeSceneBinding
+    {
+        std::string placementKey;
+        PickedScenery placement;
+        eld::world::TilePosition anchor;
+        std::uint16_t readyDefinition;
+        std::uint16_t stumpDefinition;
+    };
+
+    struct PickedGroundPile
+    {
+        std::uint32_t id;
+        std::uint32_t itemId;
+    };
+
+    struct GroundItemSceneBinding
+    {
+        std::uint32_t itemId;
+        std::uint16_t nativeItem;
+    };
+
+    using SceneTarget = std::variant<PickedScenery, WorldObjectRef, PickedGroundPile>;
 
     class WorldScene
     {
@@ -44,7 +102,7 @@ namespace eld::client
         void buildLoadedRegions(
             const eld::world::World& world,
             const eld::world::TerrainOrigin& sceneOrigin,
-            eld::render::RenderScene& scene
+            eld::render::RenderScene& scene, int effectivePlane = 0
         );
 
 
@@ -52,7 +110,7 @@ namespace eld::client
             const eld::world::World& world,
             const eld::runtime::map::WorldStreamingResult& streaming,
             const eld::world::TerrainOrigin& sceneOrigin,
-            eld::render::RenderScene& scene
+            eld::render::RenderScene& scene, int effectivePlane = 0
         );
 
 
@@ -63,10 +121,48 @@ namespace eld::client
             float mouseY
         ) const;
 
+        // Configure authored bindings before building a scene for this cache.
+        void setTreeBindings(std::vector<TreeSceneBinding> bindings);
+        void setGroundItemBindings(std::span<const GroundItemSceneBinding> bindings);
+        // Apply the complete tree and recipient-visible pile view after region streaming.
+        void presentConfirmed(
+            std::span<const ConfirmedTree> trees, std::span<const VisibleGroundPile> piles,
+            const eld::item::ItemLoader& items, const eld::world::World& world,
+            const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
+        );
+
+        std::optional<SceneTarget> pickTarget(
+            const eld::render::RenderScene& scene, float viewportX, float viewportY
+        ) const;
+
         std::size_t renderedRegionCount() const noexcept;
 
 
     private:
+        struct LiveTree
+        {
+            WorldObjectRef ref;
+            std::uint16_t region;
+            std::size_t locationIndex;
+            bool depleted;
+            std::size_t slot;
+            eld::render::OwnedModels models;
+        };
+
+        struct LivePile
+        {
+            std::uint16_t region;
+            std::size_t slot;
+            std::uint16_t modelVariant;
+            std::uint32_t itemId;
+        };
+
+        struct SceneryPlacements
+        {
+            std::optional<std::size_t> direct;
+            std::vector<eld::graphics::LocationIndexRange> ranges;
+        };
+
         struct RenderedRegion
         {
             std::vector<std::size_t>
@@ -74,6 +170,7 @@ namespace eld::client
 
             eld::render::OwnedModels models;
             std::size_t terrainSlot;
+            std::vector<SceneryPlacements> placements;
         };
 
 
@@ -82,6 +179,9 @@ namespace eld::client
             eld::render::RenderScene& scene
         );
 
+
+        void releaseObject(std::size_t slot, eld::render::RenderScene& scene);
+        void retirePileModels();
 
         void loadRegion(
             const eld::world::Region& region,
@@ -126,6 +226,13 @@ namespace eld::client
         // keeps all unrelated RenderScene indices stable.
         std::vector<std::size_t>
             freeObjectSlots_;
+        int effectivePlane_ = 0;
+        std::map<std::string, TreeSceneBinding, std::less<>> treeBindings_;
+        std::map<std::uint32_t, LiveTree> trees_;
+        std::map<std::uint32_t, std::uint16_t> itemBindings_;
+        eld::render::OwnedModels pileOwners_;
+        std::map<std::uint16_t, eld::render::ModelHandle> pileModels_;
+        std::map<std::uint32_t, LivePile> piles_;
     };
 
 }

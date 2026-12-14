@@ -27,6 +27,8 @@ public:
     std::optional<eld::render::TextureHandle> find(
         std::uint16_t textureId);
 
+    const eld::render::TextureManager& resources() const noexcept { return manager_; }
+
 private:
     const eld::texture::TextureLoader& loader_;
     eld::render::TextureManager& manager_;

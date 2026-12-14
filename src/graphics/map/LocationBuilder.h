@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "PlacedLocation.h"
+
 #include "location/LocationLoader.h"
 #include "model/ModelLoader.h"
 #include "model/ModelSystem.h"
@@ -12,8 +14,11 @@
 
 namespace eld::graphics {
 
+eld::render::Transform locationRenderTransform(const eld::world::Region& region, const eld::world::Location& location);
+
 struct CameraDependentLocation {
     std::uint8_t scenePlane = 0;
+    std::size_t locationIndex = 0;
 
     eld::render::RenderObject inset;
     eld::render::RenderObject outset;
@@ -21,7 +26,7 @@ struct CameraDependentLocation {
 
 
 struct LocationBuildResult {
-    std::vector<eld::render::RenderObject> objects;
+    std::vector<PlacedLocation> objects;
 
     // Classic shape-8 wall decorations select one of two
     // placements depending on camera orientation.
