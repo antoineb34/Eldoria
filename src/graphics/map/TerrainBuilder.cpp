@@ -22,6 +22,7 @@ namespace eld::graphics::terrain
         std::optional<
             eld::render::TextureHandle>
             texture;
+        eld::render::MaterialSurface surface = eld::render::MaterialSurface::Default;
     };
 
     struct TileAppearance
@@ -120,6 +121,26 @@ namespace eld::graphics::terrain
                 *floorId);
         }
 
+        eld::render::MaterialSurface surfaceFor(const eld::floor::FloorData *floor)
+        {
+            using Surface = eld::render::MaterialSurface;
+            if (floor == nullptr || !floor->textureId)
+            {
+                return Surface::Default;
+            }
+
+            // Floor textures for water, water_fountain and gungywater in the 317 cache.
+            switch (*floor->textureId)
+            {
+            case 1:
+            case 17:
+            case 25:
+                return Surface::Water;
+            default:
+                return Surface::Default;
+            }
+        }
+
         std::optional<
             eld::render::TextureHandle>
         textureFor(
@@ -165,6 +186,7 @@ namespace eld::graphics::terrain
             textureFor(
                 underlay,
                 textures);
+        appearance.underlay.surface = surfaceFor(underlay);
 
         appearance.overlay.color =
             floorColor(
@@ -174,6 +196,7 @@ namespace eld::graphics::terrain
             textureFor(
                 overlay,
                 textures);
+        appearance.overlay.surface = surfaceFor(overlay);
 
         if (
             tile.surface.overlay
@@ -327,7 +350,8 @@ namespace eld::graphics::terrain
         std::uint32_t materialFor(
             eld::render::ModelResource &model,
             const std::optional<
-                eld::render::TextureHandle> &texture)
+                eld::render::TextureHandle> &texture,
+            eld::render::MaterialSurface surface)
         {
             for (
                 std::size_t i = 0;
@@ -335,8 +359,8 @@ namespace eld::graphics::terrain
                 ++i)
             {
                 if (
-                    model.materials[i].texture ==
-                    texture)
+                    model.materials[i].texture == texture &&
+                    model.materials[i].surface == surface)
                 {
                     return static_cast<std::uint32_t>(
                         i);
@@ -347,6 +371,7 @@ namespace eld::graphics::terrain
 
             material.texture =
                 texture;
+            material.surface = surface;
 
             material.alphaMode =
                 eld::render::AlphaMode::Opaque;
@@ -718,7 +743,8 @@ namespace eld::graphics::terrain
             section.materialIndex =
                 materialFor(
                     model,
-                    surface.texture);
+                    surface.texture,
+                    surface.surface);
 
             mesh.sections.push_back(
                 section);

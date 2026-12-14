@@ -49,6 +49,7 @@ public:
         eld::math::Vec4 clearColor;
         WorldPreset worldPreset = WorldPreset::Classic;
         WorldTextureFilter worldTextureFilter = WorldTextureFilter::PixelMipmaps;
+        float waterTimeSeconds = 0.0f;
     };
 
     struct FrameStats {
@@ -195,6 +196,8 @@ private:
     GLint sunlightColorLocation_ = -1;
     GLint cameraPositionLocation_ = -1;
     GLint fogColorLocation_ = -1;
+    GLint waterLocation_ = -1;
+    GLint waterTimeLocation_ = -1;
     GLint baseColorLocation_ = -1;
     GLint depthBiasLocation_ = -1;
 
@@ -204,6 +207,7 @@ private:
 
     void ensureMipmaps(GpuTexture& texture);
 
+    bool enhanced_ = false;
     bool pixelMipmaps_ = false;
     FrameStats stats_{};
 

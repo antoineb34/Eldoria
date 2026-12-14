@@ -835,7 +835,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
             .polygonMode = wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill,
             .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
             .worldPreset = worldPreset_,
-            .worldTextureFilter = worldTextureFilter_
+            .worldTextureFilter = worldTextureFilter_,
+            .waterTimeSeconds = static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f
         }
     );
 

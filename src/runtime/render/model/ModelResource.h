@@ -32,6 +32,11 @@ struct RenderVertex {
     };
 };
 
+enum class MaterialSurface : std::uint8_t {
+    Default,
+    Water
+};
+
 struct RenderMaterial {
     eld::math::Vec4 baseColor{
         1.0f,
@@ -50,6 +55,7 @@ struct RenderMaterial {
 
     // Lighting is already baked into vertex colors.
     bool unlit = false;
+    MaterialSurface surface = MaterialSurface::Default;
 };
 
 struct RenderMeshSection {

@@ -228,6 +228,8 @@ void main() {
         uniform vec3 uSunlightColor;
         uniform vec3 uCameraPosition;
         uniform vec3 uFogColor;
+        uniform bool uWater;
+        uniform float uWaterTime;
         uniform int uAlphaMode;
 
         void main() {
@@ -300,8 +302,18 @@ void main() {
                     lighting = mix(vec3(1.0), lighting, 0.25);
                 }
                 float fog = 0.66 * smoothstep(21.0, 105.0, distance(vWorldPosition, uCameraPosition));
-                vec3 color = mix(surfaceColor.rgb * lighting, uFogColor, fog);
-                FragColor = vec4(color, surfaceColor.a);
+                vec3 color = surfaceColor.rgb * lighting;
+                if (uWater) {
+                    // World-space bands cross tile boundaries without sliding the old texels.
+                    vec2 point = vWorldPosition.xz;
+                    float ripple = sin(dot(point, vec2(2.9, 1.4)) + uWaterTime * 0.78539816) *
+                                   cos(dot(point, vec2(-1.1, 3.5)) - uWaterTime * 1.57079633);
+                    vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+                    float grazing = 1.0 - clamp(viewDirection.y, 0.0, 1.0);
+                    color = mix(color * (1.035 + 0.095 * ripple),
+                                vec3(0.43, 0.53, 0.60), 0.12 + 0.17 * grazing * grazing);
+                }
+                FragColor = vec4(mix(color, uFogColor, fog), surfaceColor.a);
             } else {
                 FragColor = vec4(surfaceColor.rgb * brightness, surfaceColor.a);
             }
@@ -408,10 +420,13 @@ void main() {
             sunlightColorLocation_ = glGetUniformLocation(program_, "uSunlightColor");
             cameraPositionLocation_ = glGetUniformLocation(program_, "uCameraPosition");
             fogColorLocation_ = glGetUniformLocation(program_, "uFogColor");
+            waterLocation_ = glGetUniformLocation(program_, "uWater");
+            waterTimeLocation_ = glGetUniformLocation(program_, "uWaterTime");
             styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 &&
                 unlitLocation_ >= 0 && enhancedLocation_ >= 0 && sunlightLocation_ >= 0 &&
                 ambientLightLocation_ >= 0 && sunlightColorLocation_ >= 0 &&
-                cameraPositionLocation_ >= 0 && fogColorLocation_ >= 0;
+                cameraPositionLocation_ >= 0 && fogColorLocation_ >= 0 &&
+                waterLocation_ >= 0 && waterTimeLocation_ >= 0;
         }
 
         if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
@@ -803,10 +818,9 @@ void main() {
             static_cast<GLsizei>(
                 camera.viewportHeight));
 
-        const bool enhanced = style_ == Style::LitWorld &&
-            options.worldPreset == WorldPreset::EnhancedClassic;
-        pixelMipmaps_ = enhanced && options.worldTextureFilter == WorldTextureFilter::PixelMipmaps;
-        const auto color = enhanced
+        enhanced_ = style_ == Style::LitWorld && options.worldPreset == WorldPreset::EnhancedClassic;
+        pixelMipmaps_ = enhanced_ && options.worldTextureFilter == WorldTextureFilter::PixelMipmaps;
+        const auto color = enhanced_
             ? eld::math::Vec4{FogColor.x, FogColor.y, FogColor.z, options.clearColor.w}
             : options.clearColor;
         glClearColor(color.x, color.y, color.z, color.w);
@@ -827,14 +841,15 @@ void main() {
         else
         {
             setLitWorldCamera(camera);
-            glUniform1i(enhancedLocation_, enhanced);
-            if (enhanced)
+            glUniform1i(enhancedLocation_, enhanced_);
+            if (enhanced_)
             {
                 glUniform3f(sunlightLocation_, SunDirection.x, SunDirection.y, SunDirection.z);
                 glUniform3f(ambientLightLocation_, AmbientLight.x, AmbientLight.y, AmbientLight.z);
                 glUniform3f(sunlightColorLocation_, SunlightColor.x, SunlightColor.y, SunlightColor.z);
                 glUniform3f(cameraPositionLocation_, camera.position.x, camera.position.y, camera.position.z);
                 glUniform3f(fogColorLocation_, FogColor.x, FogColor.y, FogColor.z);
+                glUniform1f(waterTimeLocation_, options.waterTimeSeconds);
             }
         }
 
@@ -1058,6 +1073,10 @@ void main() {
                 glUniform1i(
                     alphaModeLocation_,
                     0);
+                if (enhanced_)
+                {
+                    glUniform1i(waterLocation_, GL_FALSE);
+                }
 
                 glDisable(
                     GL_BLEND);
@@ -1217,6 +1236,10 @@ void main() {
                 if (!preview)
                 {
                     glUniform1i(unlitLocation_, material.unlit);
+                    if (enhanced_)
+                    {
+                        glUniform1i(waterLocation_, material.surface == MaterialSurface::Water);
+                    }
                 }
 
                 const std::uintptr_t
