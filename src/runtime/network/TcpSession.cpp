@@ -30,7 +30,9 @@ namespace eld::network
 
     void TcpSession::start()
     {
-        read();
+        if (!closed_) {
+            read();
+        }
     }
 
     bool TcpSession::send(std::vector<std::uint8_t> frame)

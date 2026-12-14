@@ -26,12 +26,13 @@ namespace eld::network
 
         TcpServer(
             asio::io_context& context,
-            std::uint16_t port,
+            asio::ip::tcp::endpoint endpoint,
             SessionHandler sessionHandler
         );
 
 
         void start();
+        void stop();
 
 
         std::uint16_t port() const;

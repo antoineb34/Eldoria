@@ -1,24 +1,25 @@
-add_executable(elserver
-    main.cpp
-
-    app/ElServerApp.cpp
+add_library(eldoria_server STATIC
     app/ServerRunLoop.cpp
     session/Session.cpp
     game/ServerWorld.cpp
 )
 
-target_include_directories(elserver PRIVATE
+target_include_directories(eldoria_server PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(elserver PRIVATE
-    Eldoria::Assets
-    Eldoria::Game
+target_link_libraries(eldoria_server PUBLIC
     Eldoria::Network
     Eldoria::World
-    Eldoria::MapRuntime
 )
 
-set_target_properties(elserver PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+add_executable(elserver
+    main.cpp
+    app/ElServerApp.cpp
+)
+
+target_link_libraries(elserver PRIVATE
+    eldoria_server
+    Eldoria::Assets
+    Eldoria::MapRuntime
 )
