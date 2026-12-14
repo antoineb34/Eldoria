@@ -15,6 +15,7 @@ add_executable(elclient
     PlayerAppearanceBuilder.cpp
     PlayerController.cpp
     WorldScene.cpp
+    WorldSceneNpc.cpp
 )
 
 target_include_directories(elclient PRIVATE

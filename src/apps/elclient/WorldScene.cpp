@@ -26,25 +26,6 @@ namespace eld::client
                 (location.shape == 10 || location.shape == 11);
         }
 
-        std::optional<float> pileSupportHeight(
-            const eld::world::Terrain& terrain, eld::world::TilePosition tile, eld::world::TileLocalPosition local
-        ) {
-            std::optional<float> highest;
-            for (std::size_t i = 0; i < terrain.sourcePlaneCount(); ++i) {
-                const eld::world::TerrainLayerPosition layer{tile.x, tile.y, static_cast<int>(i)};
-                if (!terrain.contains(layer)) {
-                    continue;
-                }
-                const auto& cell = terrain.tile(layer);
-                if (cell.scenePlane != tile.plane || (!cell.surface.underlay && !cell.surface.overlay)) {
-                    continue;
-                }
-                const float height = terrain.heightAt(layer, local);
-                highest = highest ? std::max(*highest, height) : height;
-            }
-            return highest;
-        }
-
         const eld::item::ItemData* pileDefinition(
             const eld::item::ItemLoader& items, std::uint16_t nativeItem, std::uint32_t quantity
         ) {
@@ -66,6 +47,25 @@ namespace eld::client
         }
     }
 
+
+    std::optional<float> WorldScene::supportHeight(
+        const eld::world::Terrain& terrain, eld::world::TilePosition tile, eld::world::TileLocalPosition local
+    ) {
+        std::optional<float> highest;
+        for (std::size_t i = 0; i < terrain.sourcePlaneCount(); ++i) {
+            const eld::world::TerrainLayerPosition layer{tile.x, tile.y, static_cast<int>(i)};
+            if (!terrain.contains(layer)) {
+                continue;
+            }
+            const auto& cell = terrain.tile(layer);
+            if (cell.scenePlane != tile.plane || (!cell.surface.underlay && !cell.surface.overlay)) {
+                continue;
+            }
+            const float height = terrain.heightAt(layer, local);
+            highest = highest ? std::max(*highest, height) : height;
+        }
+        return highest;
+    }
 
     std::optional<eld::world::TilePosition> WorldScene::pickTerrainTile(
         const eld::render::RenderScene& scene,
@@ -95,6 +95,16 @@ namespace eld::client
             scene, modelManager_, textureSystem_.resources(), viewportX, viewportY);
         if (!hit) {
             return std::nullopt;
+        }
+        for (const auto& [id, npc] : npcs_) {
+            if (npc.slot == hit->objectIndex) {
+                const auto& state = npc.confirmed;
+                const auto& appearance = npcAppearances_.at(state.cacheDefinition);
+                if (state.dying || !appearance->clickable) {
+                    return std::nullopt;
+                }
+                return PickedNpc{id, state.generation, state.cacheDefinition};
+            }
         }
         for (const auto& [id, tree] : trees_) {
             if (tree.slot == hit->objectIndex) {
@@ -183,6 +193,8 @@ namespace eld::client
     {
         trees_.clear();
         piles_.clear();
+        npcs_.clear();
+        npcAppearances_.clear();
         pileOwners_.clear();
         pileModels_.clear();
         renderedRegions_.clear();
@@ -462,7 +474,7 @@ namespace eld::client
 
         auto& rendered =
             it->second;
-        freeObjectSlots_.reserve(freeObjectSlots_.size() + rendered.objectSlots.size() + trees_.size() + piles_.size());
+        freeObjectSlots_.reserve(freeObjectSlots_.size() + rendered.objectSlots.size() + trees_.size() + piles_.size() + npcs_.size());
         for (const auto slot : rendered.objectSlots) {
             releaseObject(slot, scene);
         }
@@ -475,6 +487,14 @@ namespace eld::client
         };
         std::erase_if(trees_, retireRegionObject);
         std::erase_if(piles_, retireRegionObject);
+        std::erase_if(npcs_, [&](const auto& entry) {
+            const auto npcRegion = eld::world::World::regionCoordAt(entry.second.confirmed.tile);
+            if (eld::world::World::regionId(npcRegion) != regionId) {
+                return false;
+            }
+            releaseObject(entry.second.slot, scene);
+            return true;
+        });
         retirePileModels();
 
         renderedRegions_.erase(
@@ -727,7 +747,7 @@ namespace eld::client
                 const auto local = eld::world::TileLocalPosition{
                     0.1f + (static_cast<float>(i % columns) + 0.5f) * spacing,
                     0.1f + (static_cast<float>(i / columns) + 0.5f) * spacing};
-                const auto height = pileSupportHeight(region->terrain, pile.tile, local);
+                const auto height = supportHeight(region->terrain, pile.tile, local);
                 const auto binding = itemBindings_.find(pile.itemId);
                 const auto* definition = binding == itemBindings_.end()
                     ? nullptr : pileDefinition(items, binding->second, pile.quantity);
