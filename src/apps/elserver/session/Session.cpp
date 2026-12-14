@@ -276,13 +276,13 @@ namespace eld::elserver
 
         const eld::world::TilePosition source{
             static_cast<int>(
-                request.sourceX
+                request.source.x
             ),
             static_cast<int>(
-                request.sourceY
+                request.source.y
             ),
             static_cast<int>(
-                request.plane
+                request.source.plane
             )
         };
 
@@ -297,12 +297,6 @@ namespace eld::elserver
             << source.plane
             << " | steps="
             << request.steps.size()
-            << " | running="
-            << (
-                request.running
-                    ? "true"
-                    : "false"
-            )
             << "\n";
 
 
@@ -461,10 +455,6 @@ namespace eld::elserver
                     tile
                 );
         }
-
-
-        player_->running =
-            request.running;
 
 
         std::cout

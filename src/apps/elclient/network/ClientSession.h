@@ -38,6 +38,7 @@ namespace eld::client
     {
     public:
         ClientSession();
+        ~ClientSession();
 
 
         void connect(
@@ -85,6 +86,8 @@ namespace eld::client
             const eld::world::TilePosition& position
         );
 
+
+        std::uint32_t nextWalkSequence_ = 1;
 
         eld::network::TcpClient
             transport_;

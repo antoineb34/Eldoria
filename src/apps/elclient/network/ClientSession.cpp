@@ -31,6 +31,12 @@ namespace eld::client
     }
 
 
+    ClientSession::~ClientSession()
+    {
+        transport_.stop();
+    }
+
+
     void ClientSession::connect(
         const std::string& host,
         std::uint16_t port
@@ -461,27 +467,14 @@ namespace eld::client
         }
 
 
-        eld::protocol::WalkRequest
-            request{
-                .sourceX =
-                    static_cast<std::uint16_t>(
-                        source.x
-                    ),
-
-                .sourceY =
-                    static_cast<std::uint16_t>(
-                        source.y
-                    ),
-
-                .plane =
-                    static_cast<std::uint8_t>(
-                        source.plane
-                    ),
-
-                .running =
-                    running
-            };
-
+        eld::protocol::WalkRequest request{
+            .sequence = nextWalkSequence_++,
+            .source = {
+                static_cast<std::uint16_t>(source.x),
+                static_cast<std::uint16_t>(source.y),
+                static_cast<std::uint8_t>(source.plane)
+            }
+        };
 
         request.steps.reserve(
             path.size()
@@ -564,12 +557,12 @@ namespace eld::client
         std::cout
             << "protocol | send WalkRequest"
             << " | source="
-            << request.sourceX
+            << request.source.x
             << ","
-            << request.sourceY
+            << request.source.y
             << ","
             << static_cast<unsigned>(
-                request.plane
+                request.source.plane
             )
             << " | destination="
             << previous.x

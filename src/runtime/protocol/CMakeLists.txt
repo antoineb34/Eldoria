@@ -6,6 +6,7 @@ add_library(
     HelloPackets.cpp
     WalkPackets.cpp
     PlayerPackets.cpp
+    WorldPackets.cpp
 )
 
 add_library(

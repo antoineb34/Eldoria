@@ -20,6 +20,7 @@ namespace eld::protocol
 
 
         std::optional<Packet> next();
+        bool hasPendingBytes() const noexcept { return !buffer_.empty(); }
 
 
     private:
