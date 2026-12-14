@@ -606,6 +606,7 @@ void Client::processEvents(
             const bool wasActive = editor_->active();
             if (editor_->input(event, interfaceTransform_, interface_.layout())) {
                 if (!wasActive && editor_->active()) {
+                    invalidateMinimapMap();
                     playerController_.correctTo(player_.tile);
                     syncPlayerRenderObject();
                     setPlayerWalking(false);
@@ -982,8 +983,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     SDL_GetMouseState(&mouseX, &mouseY);
     const auto pointer = interfaceTransform_.windowToDrawable({mouseX, mouseY});
     std::optional<ClassicMinimapProjection> minimap;
-    if (playerObjectIndex_ && !disconnected_ && !pendingCorrection_ &&
-        scene_.objects[*playerObjectIndex_].visible) {
+    if ((!editor_ || !editor_->active()) && playerObjectIndex_ && !disconnected_ &&
+        !pendingCorrection_ && scene_.objects[*playerObjectIndex_].visible) {
         if (minimapPlane_ != player_.tile.plane) {
             minimapMap_ = eld::graphics::buildClassicMinimapMap(
                 world_, player_.tile.plane, assets_.floors, assets_.textures,

@@ -124,6 +124,9 @@ candidate. Menus and text input have priority over world input.
   if selected as members. Terrain grading and baked wall clipping are site
   data and require a future mixed terrain and placement operation.
 
+The minimap is hidden in Edit mode. Returning to Play rebuilds it from the
+current committed scenery, including moves, undo, and redo.
+
 ## Limits for review
 
 The browser lists native definitions with editor-supported model shapes.
