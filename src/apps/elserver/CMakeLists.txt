@@ -16,6 +16,7 @@ target_link_libraries(eldoria_server PUBLIC
 add_executable(elserver
     main.cpp
     app/ElServerApp.cpp
+    app/MultiplayerDemo.cpp
 )
 
 target_link_libraries(elserver PRIVATE

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+build_dir=${ELDORIA_DEMO_BUILD_DIR:-"$repo_dir/build"}
+if (( $# > 1 )); then
+    printf 'Usage: %s [directory containing cache/]
+' "$0" >&2
+    exit 1
+fi
+data_dir=$(cd -- "${1:-$repo_dir}" && pwd)
+build_dir=$(cd -- "$build_dir" && pwd)
+
+for binary in elserver elclient; do
+    if [[ ! -x "$build_dir/bin/$binary" ]]; then
+        printf 'Build elserver and elclient first (cmake --build "%s" --target elserver elclient).
+' "$build_dir" >&2
+        exit 1
+    fi
+done
+for suffix in dat idx0 idx1 idx2 idx3 idx4; do
+    if [[ ! -r "$data_dir/cache/main_file_cache.$suffix" ]]; then
+        printf 'Missing %s/cache/main_file_cache.%s
+' "$data_dir" "$suffix" >&2
+        exit 1
+    fi
+done
+
+log_dir=${ELDORIA_DEMO_LOG_DIR:-}
+if [[ -z "$log_dir" ]]; then
+    log_dir=$(mktemp -d "${TMPDIR:-/tmp}/eldoria-multiplayer.XXXXXX")
+else
+    mkdir -p -- "$log_dir"
+    log_dir=$(cd -- "$log_dir" && pwd)
+fi
+cleanup() {
+    local pid
+    while IFS= read -r pid; do
+        if [[ -n "$pid" ]]; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    done <<< "$(jobs -pr)"
+    wait 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+wait_for_log() {
+    local log=$1 pattern=$2 pid=$3
+    local attempts
+    for (( attempts=0; attempts<600; ++attempts )); do
+        if grep -Eq -- "$pattern" "$log"; then
+            return 0
+        fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            break
+        fi
+        sleep 0.1
+    done
+    printf 'Demo process did not become ready. Last lines from %s
+' "$log" >&2
+    tail -n 20 "$log" >&2
+    return 1
+}
+
+for log in server player-a player-b; do
+    : > "$log_dir/$log.log"
+done
+cd -- "$data_dir"
+"$build_dir/bin/elserver" --demo --port 0 >"$log_dir/server.log" 2>&1 &
+server_pid=$!
+wait_for_log "$log_dir/server.log" '^network \| listening on 127\.0\.0\.1:[0-9]+$' "$server_pid"
+port=$(sed -nE 's/^network \| listening on 127\.0\.0\.1:([0-9]+)$/\1/p' "$log_dir/server.log")
+
+"$build_dir/bin/elclient" --port "$port" --title "Eldoria - Player A" >"$log_dir/player-a.log" 2>&1 &
+first_pid=$!
+wait_for_log "$log_dir/player-a.log" '^online \| joined as player 1$' "$first_pid"
+
+"$build_dir/bin/elclient" --port "$port" --title "Eldoria - Player B" >"$log_dir/player-b.log" 2>&1 &
+second_pid=$!
+wait_for_log "$log_dir/player-b.log" '^online \| joined as player 2$' "$second_pid"
+
+printf 'Both clients joined on port %s. Logs: %s
+' "$port" "$log_dir"
+printf 'In Player A, press L from spawn to see correction. I/J/K/L or left-click to walk.
+'
+printf 'Close Player B to see it disappear from Player A. Ctrl+C stops the demonstration.
+'
+
+wait "$first_pid"
+wait "$second_pid"

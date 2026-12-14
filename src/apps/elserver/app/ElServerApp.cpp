@@ -4,6 +4,7 @@
 #include <iostream>
 #include <utility>
 
+#include "app/MultiplayerDemo.h"
 #include "app/ServerRunLoop.h"
 #include "assets/AssetManager.h"
 #include "game/ServerWorld.h"
@@ -12,7 +13,7 @@
 
 namespace eld::elserver
 {
-    int ElServerApp::run(std::uint16_t port)
+    int ElServerApp::run(std::uint16_t port, bool demo)
     {
         try {
             constexpr std::size_t MilestonePlayerLimit = 8;
@@ -37,6 +38,9 @@ namespace eld::elserver
                         spawns.push_back({center.x + x, center.y + y, center.plane});
                     }
                 }
+            }
+            if (demo) {
+                prepareMultiplayerDemo(regions, spawns);
             }
             ServerWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit);
             asio::io_context io;

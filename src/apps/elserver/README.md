@@ -17,3 +17,6 @@ The milestone starts with an eight-player admission limit and one walking
 step per 600 ms tick. The current region and spawn selection define a small
 test area. They can be replaced by a world admission and loading policy when
 the playable area expands. The protocol limit comes from frame size.
+
+See the [interactive demonstration](../../../docs/systems/multiplayer.md#interactive-desktop-demonstration)
+for the two-client launcher and the opt-in movement correction fixture.

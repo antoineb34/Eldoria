@@ -13,5 +13,5 @@ list(APPEND CMAKE_MODULE_PATH
     ${catch2_SOURCE_DIR}/extras
 )
 
-add_subdirectory(storage/cache)
 add_subdirectory(runtime)
+add_subdirectory(storage/cache)
