@@ -18,6 +18,12 @@ namespace eld::game
         return match == trees.end() ? nullptr : &*match;
     }
 
+    const EquipmentDefinition* GameplayContent::findEquipment(ItemId id) const noexcept
+    {
+        const auto match = std::ranges::find(equipment, id, &EquipmentDefinition::item);
+        return match == equipment.end() ? nullptr : &*match;
+    }
+
     void GameplayContent::validate() const
     {
         if (maxApproachSteps <= 0 || startingWoodcuttingExperience > SkillBook::MaximumExperience) {
@@ -31,6 +37,16 @@ namespace eld::game
             if (item.id == ItemId{} || item.stackLimit == 0 || !itemIds.insert(item.id).second) {
                 throw std::invalid_argument("Invalid or duplicate gameplay item " +
                     std::to_string(static_cast<std::uint32_t>(item.id)));
+            }
+        }
+        std::set<ItemId> equipmentIds;
+        for (const auto& definition : equipment) {
+            const auto* item = findItem(definition.item);
+            if (!item || item->stackLimit != 1 || definition.requiredAttack == 0 ||
+                definition.requiredAttack > SkillBook::MaximumLevel || definition.attackTicks == 0 ||
+                !equipmentIds.insert(definition.item).second) {
+                throw std::invalid_argument("Invalid or duplicate melee equipment " +
+                    std::to_string(static_cast<std::uint32_t>(definition.item)));
             }
         }
         std::set<ItemId> axeIds;

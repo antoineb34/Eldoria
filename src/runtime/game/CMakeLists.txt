@@ -1,4 +1,5 @@
 add_library(eldoria_game STATIC
+    Equipment.cpp
     GameWorld.cpp
     GameplayContent.cpp
     GroundItems.cpp

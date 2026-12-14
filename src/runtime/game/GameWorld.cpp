@@ -135,6 +135,10 @@ namespace eld::game
                         return drop(id, state, intent, outcomes);
                     } else if constexpr (std::is_same_v<Intent, TakeCommand>) {
                         return startTake(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, EquipCommand>) {
+                        return equip(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, UnequipCommand>) {
+                        return unequip(id, state, intent, outcomes);
                     } else {
                         return cancel(id, state, intent, outcomes);
                     }

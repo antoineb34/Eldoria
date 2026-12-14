@@ -50,6 +50,7 @@ namespace eld::game
         WalkOutcome outcome = WalkOutcome::None;
         std::size_t stepsTaken = 0;
         Inventory inventory;
+        Equipment equipment;
         SkillBook skills;
         CommandSequence lastCommandSequence = 0;
         std::optional<Interaction> interaction;

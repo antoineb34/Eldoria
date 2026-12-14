@@ -5,6 +5,7 @@
 #include <variant>
 #include <vector>
 
+#include "Equipment.h"
 #include "WorldObject.h"
 #include "world/Position.h"
 
@@ -47,10 +48,27 @@ namespace eld::game
         GroundItemId target{};
     };
 
+    struct EquipCommand
+    {
+        CommandSequence sequence = 0;
+        std::size_t slot = 0;
+        std::uint64_t inventoryRevision = 0;
+        std::uint64_t equipmentRevision = 0;
+    };
+
+    struct UnequipCommand
+    {
+        CommandSequence sequence = 0;
+        EquipmentSlot slot = EquipmentSlot::Weapon;
+        std::uint64_t inventoryRevision = 0;
+        std::uint64_t equipmentRevision = 0;
+    };
+
     struct PlayerCommand
     {
         PlayerId player = 0;
-        std::variant<WalkCommand, ChopCommand, DropCommand, TakeCommand, CancelCommand> intent;
+        std::variant<WalkCommand, ChopCommand, DropCommand, TakeCommand, CancelCommand,
+                     EquipCommand, UnequipCommand> intent;
     };
 
     enum class OutcomeCode
@@ -58,7 +76,8 @@ namespace eld::game
         Accepted, Completed, AlreadyActive, Duplicate, InvalidSequence, UnknownPlayer,
         InvalidWalk, StaleTarget, TargetUnavailable, WrongPlane, NoRoute, InterruptedRoute,
         TreeLevelRequired, AxeRequired, AxeLevelRequired, InventoryFull, StaleInventory,
-        InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced
+        InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced,
+        StaleEquipment, NotEquippable, EquipmentLevelRequired
     };
 
     enum class OutcomePhase { Receipt, Terminal };

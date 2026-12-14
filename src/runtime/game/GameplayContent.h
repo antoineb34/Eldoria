@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "Equipment.h"
 #include "Inventory.h"
 #include "SkillBook.h"
 #include "WorldObject.h"
@@ -54,8 +55,10 @@ namespace eld::game
         Experience startingWoodcuttingExperience = 0;
         int maxApproachSteps = 32;
         GroundItemSettings groundItems;
+        std::vector<EquipmentDefinition> equipment;
 
         const ItemDefinition* findItem(ItemId id) const noexcept;
+        const EquipmentDefinition* findEquipment(ItemId id) const noexcept;
         const TreeDefinition* findTree(TreeId id) const noexcept;
         void validate() const;
     };

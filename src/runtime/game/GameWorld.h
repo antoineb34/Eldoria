@@ -42,6 +42,8 @@ namespace eld::game
         using Outcomes = std::vector<CommandOutcome>;
 
         void processCommands(std::vector<PlayerCommand>& commands, Outcomes& outcomes);
+        OutcomeCode equip(PlayerId id, Player& player, const EquipCommand& command, Outcomes& outcomes);
+        OutcomeCode unequip(PlayerId id, Player& player, const UnequipCommand& command, Outcomes& outcomes);
         OutcomeCode startWalk(Player& player, WalkCommand& command);
         OutcomeCode startChop(PlayerId id, Player& player, const ChopCommand& command, Outcomes& outcomes);
         OutcomeCode drop(PlayerId id, Player& player, const DropCommand& command, Outcomes& outcomes);

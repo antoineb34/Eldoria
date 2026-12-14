@@ -39,4 +39,11 @@ Game does not own static data loading, spatial world representation, packet lang
 
 The module depends on Eldoria::World for spatial queries.
 
+The [melee contracts](../../../docs/systems/melee-contracts.md) describe the
+first combat profile. Equipment has a separate revision from inventory.
+Weapon transfers check both revisions, stage any exchange in the bag, and
+publish the bag and equipment together. A completed transfer ends the
+foreground interaction. The accepted woodcutting configuration still uses
+carried axes for chopping.
+
 Authority rule: ElServer executes gameplay authoritatively online. ElClient may only use limited game logic for prediction or UI presentation when explicitly planned.
