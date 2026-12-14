@@ -30,7 +30,7 @@ def relative(root, name):
     return actual
 
 
-def validate(manifest):
+def validate(manifest, registration=False):
     target = manifest["target"]
     if manifest.get("schema") != 1 or target["format"] != "classic-cache-static-v1":
         raise ValueError("Expected schema 1 and the classic-cache-static-v1 target")
@@ -47,17 +47,20 @@ def validate(manifest):
         fronts = ("+x", "-x", "+z", "-z")
     if coordinates["front"] not in fronts:
         raise ValueError("Declare the horizontal front axis in source coordinates")
-    placement = manifest["placement"]
-    if (not integer(placement["region"], 0, 65535) or placement["plane"] != 0 or
-            not integer(placement["turn"], 0, 3) or type(placement["solid"]) is not bool):
-        raise ValueError("This target stages a plane-zero static location with a classic quarter turn")
-    x, y = placement["tile"]
+    placement = (manifest.get("scenery") if registration else None) or manifest["placement"]
     width, length = placement["footprint"]
-    if not all(integer(value, 1, 64) for value in (width, length)) or not all(integer(value, 0, 63) for value in (x, y)):
-        raise ValueError("Invalid location footprint or region-local tile")
-    w, n = (length, width) if placement["turn"] % 2 else (width, length)
-    if x + w > 64 or y + n > 64:
-        raise ValueError("Rotated placement footprint spans a region boundary")
+    if not all(integer(value, 1, 64) for value in (width, length)) or type(placement["solid"]) is not bool:
+        raise ValueError("Invalid static scenery footprint or collision flag")
+    if not registration:
+        if (not integer(placement["region"], 0, 65535) or placement["plane"] != 0 or
+                not integer(placement["turn"], 0, 3)):
+            raise ValueError("This target stages a plane-zero static location with a classic quarter turn")
+        x, y = placement["tile"]
+        if not all(integer(value, 0, 63) for value in (x, y)):
+            raise ValueError("Invalid region-local tile")
+        w, n = (length, width) if placement["turn"] % 2 else (width, length)
+        if x + w > 64 or y + n > 64:
+            raise ValueError("Rotated placement footprint spans a region boundary")
     offset = placement["offset_tiles"]
     if len(offset) != 3 or not finite(offset) or any(not -32767 <= round(128 * value) <= 32767 for value in offset):
         raise ValueError("Invalid placement offset in east, north, up tile units")
@@ -73,9 +76,9 @@ def validate(manifest):
     return asset, target, placement
 
 
-def read_input(path):
+def read_input(path, registration=False):
     manifest = json.loads(path.read_text())
-    asset, target, placement = validate(manifest)
+    asset, target, placement = validate(manifest, registration)
     root = path.parent
     geometry = manifest["geometry"]
     aliases = {alias: relative(root, name) for alias, name in geometry.get("materials", {}).items()}
@@ -211,6 +214,8 @@ def main(argv=None):
             sub.add_argument(f"--{name}", required=True, type=Path)
         if command == "stage":
             sub.add_argument("--output", required=True, type=Path)
+    from registration import add_commands
+    add_commands(commands)
     args = parser.parse_args(argv)
     try:
         if args.command == "fingerprint":
@@ -220,8 +225,10 @@ def main(argv=None):
                 plan, _, _, _ = prepare(args.manifest.resolve(), args.bridge, args.cache, Path(root))
                 del plan["all_spawns"]
                 print(json.dumps(plan, indent=2))
-        else:
+        elif args.command == "stage":
             stage(args)
+        else:
+            args.run(args)
     except (OSError, ValueError, KeyError, OverflowError, TypeError, struct.error) as error:
         parser.exit(1, f"Asset pipeline: {error}\n")
 

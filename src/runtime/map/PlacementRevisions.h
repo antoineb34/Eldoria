@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "PlacementEditor.h"
@@ -23,7 +24,12 @@ public:
     std::string save(const PlacementEditor& editor,
                      const eld::world::World& world, eld::world::TilePosition spawn);
 
+    // Adopts a validated static registration against the current workspace head.
+    std::string adoptRegistration(const std::filesystem::path& registration,
+                                  std::optional<eld::world::TilePosition> baseSpawn);
+
 private:
+    std::string publish(const std::function<void(const std::filesystem::path&)>& prepare);
     std::filesystem::path root_;
     std::filesystem::path cache_;
     std::string fingerprint_;

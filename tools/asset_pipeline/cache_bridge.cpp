@@ -15,8 +15,12 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <zlib.h>
+
+#include "binary/ByteWriter.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -133,17 +137,83 @@ void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& i
         mapId, {std::move(payload), eld::binary::CompressionType::Gzip});
 }
 
-void stage(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
+// Registration and the original review staging use the same native model and archive writers.
+std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
+                             std::optional<std::uint16_t> expected)
+{
     auto mesh = readBytes(input / "model.bin");
     eld::model::ModelDecoder{}.decode(mesh);
-    const auto modelId = cache.open(IndexId::Models).create(
-        {std::move(mesh), eld::binary::CompressionType::Gzip});
-    cache.open(IndexId::Config).update(
-        2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
-    if (fs::exists(input / "textures.bin")) {
-        cache.open(IndexId::Config).update(
-            6, {readBytes(input / "textures.bin"), eld::binary::CompressionType::None});
+    auto models = cache.open(IndexId::Models);
+    std::uint16_t modelId;
+    if (!expected) {
+        modelId = models.create({std::move(mesh), eld::binary::CompressionType::Gzip});
+    } else {
+        // The native version trailer is outside the gzip stream. Keep on-demand metadata in sync.
+        using eld::binary::ByteWriter;
+        auto configs = cache.open(IndexId::Config);
+        auto update = eld::archive::load(configs, 5);
+        const auto& modelVersion = update.get("model_version");
+        const auto& modelCrc = update.get("model_crc");
+        const auto& modelIndex = update.get("model_index");
+        ByteWriter versions(modelVersion.payload), checksums(modelCrc.payload), flags(modelIndex.payload);
+        const auto versionOffset = std::size_t{*expected} * 2;
+        const auto crcOffset = std::size_t{*expected} * 4;
+        if (versions.size() % 2 || checksums.size() % 4 ||
+            (versionOffset + 2 <= versions.size() &&
+             (versions.data()[versionOffset] || versions.data()[versionOffset + 1]))) {
+            throw std::runtime_error("Model update tables are malformed or the new model ID is reserved");
+        }
+        auto body = eld::binary::compress(mesh, eld::binary::CompressionType::Gzip);
+        const auto crc = crc32_z(0, body.data(), body.size());
+        body.push_back(0);
+        body.push_back(1);
+        modelId = models.create({std::move(body), eld::binary::CompressionType::None});
+        if (modelId != *expected) {
+            throw std::runtime_error("Model allocation changed between planning and registration");
+        }
+        versions.resize(std::max(versions.size(), versionOffset + 2));
+        checksums.resize(std::max(checksums.size(), crcOffset + 4));
+        flags.resize(std::max(flags.size(), std::size_t{modelId} + 1));
+        versions.setU16(versionOffset, 1);
+        checksums.setU32(crcOffset, static_cast<std::uint32_t>(crc));
+
+        ByteWriter table, data;
+        table.writeU16(static_cast<std::uint16_t>(update.count()));
+        for (const auto& member : update.list()) {
+            const auto& bytes = member.id == modelVersion.id ? versions.data()
+                : member.id == modelCrc.id ? checksums.data()
+                : member.id == modelIndex.id ? flags.data() : member.payload;
+            table.writeU32(member.nameHash);
+            table.writeU24(bytes.size());
+            table.writeU24(bytes.size());
+            data.writeBytes(bytes);
+        }
+        ByteWriter archive;
+        archive.writeU24(table.size() + data.size());
+        archive.writeU24(table.size() + data.size());
+        archive.writeBytes(table.data());
+        archive.writeBytes(data.data());
+        configs.update(5, {archive.takeData(), eld::binary::CompressionType::None});
     }
+    auto configs = cache.open(IndexId::Config);
+    configs.update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
+    if (fs::exists(input / "textures.bin")) {
+        configs.update(6, {readBytes(input / "textures.bin"), eld::binary::CompressionType::None});
+    }
+    return modelId;
+}
+
+void modelPayload(const eld::cache::Cache& cache, std::uint16_t modelId, const fs::path& output) {
+    const auto bytes = cache.open(IndexId::Models).get(modelId).getBytes();
+    std::ofstream file(output, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (!file) {
+        throw std::runtime_error("Could not write native model readback");
+    }
+}
+
+void stage(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
+    const auto modelId = installScenery(cache, input, std::nullopt);
     installMap(cache, mapId, input / "map.bin");
     std::cout << modelId << '\n';
 }
@@ -165,16 +235,20 @@ int main(int argc, char** argv) {
             placement(cache, arg, id(argv[4]));
         } else if (command == "model" && argc == 4) {
             model(cache, arg);
+        } else if (command == "model-payload" && argc == 5) {
+            modelPayload(cache, arg, argv[4]);
         } else if (command == "texture" && argc == 5) {
             texture(cache, arg, argv[4]);
-        } else if (command == "extract" && argc == 5 && (arg == 2 || arg == 6)) {
+        } else if (command == "extract" && argc == 5 && (arg == 2 || arg == 5 || arg == 6)) {
             extract(cache, arg, argv[4]);
-        } else if ((command == "stage" || command == "stage-map") && argc == 5) {
+        } else if ((command == "stage" || command == "stage-map" || command == "register") && argc == 5) {
             if (!fs::is_regular_file(cachePath / ".asset-pipeline-copy")) {
                 throw std::runtime_error("Native writes require a marked staging copy");
             }
             if (command == "stage-map") {
                 installMap(cache, arg, argv[4]);
+            } else if (command == "register") {
+                std::cout << installScenery(cache, argv[4], arg) << '\n';
             } else {
                 stage(cache, arg, argv[4]);
             }

@@ -18,6 +18,7 @@ int main(int argc, char** argv)
     std::filesystem::path cache = "cache";
     std::filesystem::path editorWorkspace;
     std::string requestedRevision;
+    std::filesystem::path staticRegistration;
     std::optional<eld::world::TilePosition> spawn;
     for (int index = 1; index < argc; ++index) {
         const std::string_view arg(argv[index]);
@@ -38,6 +39,8 @@ int main(int argc, char** argv)
             cache = argv[++index];
         } else if (arg == "--editor-workspace" && index + 1 < argc) {
             editorWorkspace = argv[++index];
+        } else if (arg == "--adopt-static-scenery" && index + 1 < argc) {
+            staticRegistration = argv[++index];
         } else if (arg == "--revision" && index + 1 < argc) {
             requestedRevision = argv[++index];
         } else if (arg == "--spawn" && index + 2 < argc) {
@@ -54,13 +57,14 @@ int main(int argc, char** argv)
             spawn = location;
         } else {
             std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR]\n"
-                         "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n";
+                         "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n"
+                         "  Static registration: --adopt-static-scenery STAGE (offline workspace)\n";
             return 1;
         }
     }
 
     if ((!editorWorkspace.empty() && (!offline || !allowOffline)) ||
-        (!requestedRevision.empty() && editorWorkspace.empty()) || (spawn && !offline)) {
+        ((!requestedRevision.empty() || !staticRegistration.empty()) && editorWorkspace.empty()) || (spawn && !offline)) {
         std::cerr << "ElClient: the editor workspace and custom spawn require explicit --offline mode\n";
         return 1;
     }
@@ -82,6 +86,10 @@ int main(int argc, char** argv)
         std::optional<eld::runtime::map::PlacementRevisions> workspace;
         if (!editorWorkspace.empty()) {
             workspace.emplace(editorWorkspace, cache, requestedRevision);
+            if (!staticRegistration.empty()) {
+                std::cout << workspace->adoptRegistration(staticRegistration, spawn) << '\n';
+                return 0;
+            }
             cache = workspace->cache();
             if (!spawn && !workspace->revision().empty()) {
                 std::ifstream info(cache.parent_path() / "spawn.txt");

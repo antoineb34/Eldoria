@@ -71,11 +71,11 @@ def pack_archive(files):
 def add_textures(files, inputs, threshold):
     index_key = name_hash("index.dat")
     index = bytearray(files[index_key])
-    options = iter(number for number in range(65536) if name_hash(f"{number}.dat") not in files)
+    options = iter(range(65536))
     textures, images = {}, {}
     for name, source in sorted(inputs.items()):
-        texture_id = next(options, None)
-        if texture_id is None or len(index) > 65535:
+        texture_id = next((value for value in options if name_hash(f"{value}.dat") not in files), None)
+        if texture_id is None or len(index) > 65535 or len(files) >= 65535:
             raise ValueError("Indexed texture archive has no addressable capacity")
         with Image.open(source) as image:
             size = image.size
@@ -110,6 +110,8 @@ def place_record(files, name, model_id, placement):
     if (len(index) != 2 + count * 2 or index[:2] != data[:2] or
             sum(size for (size,) in struct.iter_unpack(">H", index[2:])) != len(data) - 2):
         raise ValueError("Native location archive counts disagree")
+    if count == 65535:
+        raise ValueError("Native location archive has no free definition ID")
     width, depth = placement["footprint"]
     x, north, lift = placement["offset_tiles"]
     native_offset = (round(x * 128), round(-lift * 128), round(north * 128))
@@ -180,19 +182,21 @@ def copy_cache(source, destination):
     return pad
 
 
-def verify(bridge, cache, plan, meshes, images, scratch):
+def verify_model_and_textures(bridge, cache, model_id, textures, meshes, images, scratch):
     records = defaultdict(list)
-    for line in invoke(bridge, "model", cache, plan["model_id"]).splitlines():
+    for line in invoke(bridge, "model", cache, model_id).splitlines():
         record, *values = line.split(",")
         records[record].append(tuple(map(int, values)))
     if tuple(records[record] for record in ("v", "f", "m")) != meshes:
         raise ValueError("Native vertex, face, or projection readback differs from encoded model")
     for name, expected in images.items():
-        meta = plan["textures"][name]
+        meta = textures[name]
         path = scratch / "native-texture.rgba"
         dimensions = invoke(bridge, "texture", cache, meta["id"], path)
         if tuple(map(int, dimensions.split(","))) != meta["size"] or path.read_bytes() != expected:
             raise ValueError(f"Native texture {name} differs from its indexed representation")
+def verify(bridge, cache, plan, meshes, images, scratch):
+    verify_model_and_textures(bridge, cache, plan["model_id"], plan["textures"], meshes, images, scratch)
     map_id, spawns = read_region(bridge, cache, plan["placement"]["region"])
     if map_id != plan["map_id"] or Counter(spawns) != Counter(plan["all_spawns"]):
         raise ValueError("Native region readback differs from the baseline plus new placement")
