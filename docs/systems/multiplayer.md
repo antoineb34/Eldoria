@@ -35,8 +35,33 @@ presentation identifier independent of asset source. The current full
 roster sidesteps per-client interest and delta state while the playable
 world is small.
 
-See [protocol v2](../../src/runtime/protocol/README.md) for the wire
-format and [ElServer](../../src/apps/elserver/README.md) for tick ordering.
+## Gameplay protocol
+
+Protocol v3 checks the Eldoria gameplay content ID before the server
+admits a player. The movement demonstration uses its own temporary
+content identity. Each connection allocates one sequence for Walk, Chop,
+Take, Drop and Cancel. The server executor runs socket intake and the
+simulation timer. The timer drains the bounded ingress queue in the
+order receive callbacks delivered commands. The session supplies the
+actor's ID. Disconnect discards that session's pending commands and the
+next tick removes its player. A reconnect receives a fresh identity
+and current world view.
+
+The server sends public actor poses and visible objects and piles paired
+with one recipient's private inventory, Woodcutting state and outcomes.
+The client socket thread stages the complete view through TickComplete,
+then the SDL thread applies it. Consecutive identical views can collapse
+when neither carries events. Changes in observable state and command
+receipts keep their order. An interaction takes its movement and facing
+from the server. A manual walk predicts against the sequence returned by
+the same session allocator. Both paths use absolute east x, north y and
+the effective movement plane.
+
+The Networking checkout runs the existing movement demonstration on v3.
+The woodcutting integration applies the Gameplay world's recipient view
+and connects the Interface and Graphics adapters to complete ticks.
+See the [wire format](../../src/runtime/protocol/README.md) and
+[coordinate system](coordinate-system.md).
 
 ## Interactive desktop demonstration
 

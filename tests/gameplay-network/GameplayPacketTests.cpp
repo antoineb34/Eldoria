@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "GameplayTick.h"
+#include "HelloPackets.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
 
@@ -76,6 +77,10 @@ TEST_CASE("Woodcutting intents encode exact identity and revision fields")
     CHECK_THROWS(encode(DropRequest{3, 0, 0, 0}));
     CHECK_THROWS(encode(CancelActionRequest{4, 0}));
     CHECK_THROWS(encode(ContentHello{}));
+    CHECK(decodeJoinRefusal(unpack(encode(JoinRefusal::IncompatibleContent))) ==
+        JoinRefusal::IncompatibleContent);
+    CHECK_THROWS(encode(static_cast<JoinRefusal>(2)));
+    CHECK_THROWS(decodeJoinRefusal(Packet{static_cast<std::uint8_t>(ServerOpcode::JoinRefusal), {2}}));
 }
 
 TEST_CASE("Gameplay ticks assemble visibility pages and private state atomically")

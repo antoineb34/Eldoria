@@ -184,6 +184,9 @@ namespace eld::protocol
 
     std::vector<std::uint8_t> encode(JoinRefusal reason)
     {
+        if (reason > JoinRefusal::WorldUnavailable) {
+            throw std::invalid_argument("Unknown admission refusal reason");
+        }
         binary::ByteWriter writer;
         writer.writeU8(static_cast<std::uint8_t>(reason));
         return framePacket(static_cast<std::uint8_t>(ServerOpcode::JoinRefusal), writer.data());
