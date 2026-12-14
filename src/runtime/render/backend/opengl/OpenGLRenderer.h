@@ -136,8 +136,7 @@ private:
         GLuint ebo = 0;
 
         GLsizei indexCount = 0;
-        eld::math::Vec3 shadowCenter;
-        float shadowRadius = 0.0f;
+        std::optional<ModelBounds> shadowBounds;
         std::vector<ShadowRange> shadowRanges;
     };
 

@@ -84,6 +84,10 @@ ripples and a view-angle tint to the original texture sample.
 
 The shadow pass uses the same mesh buffers as the main pass. A 1024-square
 depth map covers a bounded area around the camera and fades at the edge.
+Casters use their bounds in the orthographic light volume. Models wholly
+outside the light volume are skipped before upload, and bounds for
+individual meshes refine multi-mesh models. The camera frustum does not
+limit the set of casters.
 Opaque and alpha-masked props and characters cast shadows. Native cache
 walls can be single-sided, so the depth pass accepts both windings. Masked
 casters use the world color pass's alpha cutoff and material sampler.
