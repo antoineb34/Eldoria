@@ -181,12 +181,23 @@ Engineering on the revision boundary before adding any shared interface or
 new cache ownership. Older cache revisions must remain reopenable after a
 failed import.
 
+## Static scenery registration
+
+The existing pilot can register an approved static package into a private
+cache without adding a spawn. The shared scenery registry identifies immutable
+source revisions. Native bindings are recorded in the editor revision and
+verified on subsequent imports. The first workspace revision uses an explicit
+playtest spawn. Registration into an existing workspace keeps its spawn,
+placement and group identities. Open the published revision in the offline
+editor to use the native asset browser. Ordinary ElClient opens the same saved
+cache directly. [Commands and registry](../../tools/asset_pipeline/README.md#register-approved-static-scenery-in-an-editor-workspace)
+
 ## Remaining production gaps
 
 | Priority | Gap and completion condition | Owners |
 | --- | --- | --- |
-| First static commission | A repeatable import against the receiving World revision, with dry planning, registration, owned placement, save/reopen and route evidence. The pilot currently stages one scenery definition in a review cache, and Editor places already registered definitions. Turn this handoff into a tested path before batch publishing. Port the pilot camera driver to the current client and verify distinct matched views. | Assets, World, Editor, Engineering |
-| Stable publication | A durable registry and release mapping with duplicate and dependency checks, collision-free allocation across multiple assets, validation on rebase and a clean rollback. The manifest's stable key and the scenery editor's placement IDs provide different parts of this. Confirm artifact retention and promote the isolated pilot to the agreed dev integration baseline. | Engineering, Assets, World |
+| Static delivery | Commission-by-commission World clearance and artistic acceptance. Use the registered definition in the offline editor, then verify play from the saved cache. Adopt any future batch UX around the same locked publication boundary. | Assets, World, Editor |
+| Static integration and retention | Promote the tested static registration branch to the agreed dev baseline. Keep the reviewed registry in source control and preserve an independent durable copy of large editable asset packages. | Engineering, Assets |
 | Inventory and equipment | A reusable native item registration target with real gameplay-to-native bindings, per-item icon poses, supported worn models and slot metadata. Replace fixture aliases with an agreed catalog path and demonstrate live icon, equip and action through the current milestone build. | Gameplay, Interface, Graphics, Assets |
 | Rigged assets and effects | A reusable, validated export and registration path for skin groups, skeletons, frame banks, sequences, NPCs and any needed effects. Bind authored clips to agreed authoritative events and verify in live client play. Limit scope to actions and effects an active milestone needs. | Assets, Graphics, Gameplay, Engineering |
 | Editor usability | A reversible, target-checked ElForge handoff using the same manifest, command and report contract, with native preview and a tested route to the existing scenery revision writer. | Editor, Engineering, Assets |

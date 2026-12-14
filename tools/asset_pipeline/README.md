@@ -89,3 +89,62 @@ The fingerprint command supplies the exact base-cache must-match value for a pac
 `build_woodcutting_probe.sh BUILD_DIR OUTPUT` builds a separate read-only probe. Run it with `CACHE REGION AXE_ID [AXE_ID ...]`. It lists native chop-capable scenery, named stump candidates, ready placements and existing ElForge Woodcut preset bindings. It checks inventory and equipped models, resolves all clip frames and requires changing axe geometry in male and female avatar previews. Item, location, model and sequence IDs are distinct namespaces.
 
 `compare_locations.py --cache CACHE --bridge BRIDGE --region REGION --plane PLANE --tile X Y --ready LOCATION_ID --replacement LOCATION_ID --output OUTPUT` substitutes exactly one existing native spawn in a new disposable cache. It reports the old and new resolved footprint and blocked tile count, preserves turn and verifies the full edited location stream. Its output works with `capture.py` for a matched ready/depleted render. The fixture demonstrates static stage presentation and stock decode. Server interaction, state replication, authoritative clip timing and client stage transitions require a gameplay milestone integration run.
+
+## Register approved static scenery in an editor workspace
+
+Use the same bridge and pilot with a build that includes the scenery editor
+publisher. The [shared scenery registry](../../content/scenery/registry.json)
+records approved package identities. Keep the approved editable sources at
+their retained artifact location.
+
+```sh
+tools/asset_pipeline/build_bridge.sh build "$work/cache-bridge"
+
+# Print the digest to review when approving an immutable registry revision.
+python3 -B "$tool/pipeline.py" package-digest --manifest "$package/manifest.json"
+
+# Run once with --plan to inspect the allocation without creating a workspace
+# revision. Omit it to register. --spawn is required for a new workspace.
+python3 -B "$tool/pipeline.py" register --registry content/scenery/registry.json \
+  --manifest "$package/manifest.json" --bridge "$work/cache-bridge" \
+  --editor "$PWD/build/bin/elclient" --cache "$stock" \
+  --workspace "$work/alderfall" --spawn 5214 5174
+
+build/bin/elclient --offline --cache "$stock" --editor-workspace "$work/alderfall"
+```
+
+In Edit (F9), search for the asset's native label. Pick shape 10, place it,
+save, and use F9 to play. The saved cache can also open directly through
+`--offline --cache <workspace>/revision-NNNNNN/cache --spawn X Y`.
+
+A registration manifest can replace the review `placement` object with
+`scenery` containing `footprint`, `solid` and `offset_tiles`. The registration
+digest covers the native definition, geometry, source files, style brief,
+coordinates and target capabilities. It is independent of the test instance
+and destination cache. The original `stage` command still accepts a review
+placement and requires its original target cache fingerprint.
+
+Registry revisions are immutable. The registry's `current` entry is the
+preferred approved revision. Select a historical approved revision by supplying
+its exact package. In the same workspace, an exact repeat validates its
+installed native references and returns `already-registered`. An approved new
+revision appends new native IDs and retains earlier bindings and placements.
+Use the same editor workspace when continuing the same lineage.
+
+Registration encodes the same model, texture and location payloads as the
+pilot. It updates model version and CRC metadata and leaves map payloads
+byte-identical. The editor adopts the private staged cache under its existing
+workspace lock and publishes a native cache plus a sealed binding sidecar.
+The unchanged placement and group identities and the prior spawn are carried
+forward. Regular editor saves inherit the binding sidecar. Concurrent plans
+can conflict and should be retried against the new head. The publisher
+rejects a stale parent, invalid dependencies or different staged fingerprint
+before advancing the workspace head.
+
+To run the native registration tests, set `ELDORIA_SCENERY_BASE` to the World
+005 2× cache directory, `ELDORIA_SCENERY_FIXTURE` to the retained source
+package, `ELDORIA_SCENERY_BRIDGE` to the compiled bridge and
+`ELDORIA_SCENERY_EDITOR` to the built ElClient, then run the unit test
+discovery command above. The suite uses fresh workspaces and covers repeated
+registration, a new immutable revision, invalid approval, failure after
+staging, and two publishers competing for one head.
