@@ -5,13 +5,13 @@
 #include <variant>
 #include <vector>
 
+#include "Actor.h"
 #include "Equipment.h"
 #include "WorldObject.h"
 #include "world/Position.h"
 
 namespace eld::game
 {
-    using PlayerId = std::uint32_t;
     using CommandSequence = std::uint32_t;
     enum class GroundItemId : std::uint32_t {};
 

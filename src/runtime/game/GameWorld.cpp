@@ -50,6 +50,8 @@ namespace eld::game
             objects_.emplace(id, WorldObject{{id, 1}, spawn});
         }
 
+        spawnNpcs();
+
         if (!random_) {
             random_ = [engine = std::mt19937(std::random_device{}())](std::uint32_t upperExclusive) mutable {
                 return std::uniform_int_distribution<std::uint32_t>(0, upperExclusive - 1)(engine);
@@ -100,8 +102,10 @@ namespace eld::game
         ++tick_;
         restoreTrees();
         expireGroundItems(outcomes);
+        advanceNpcLifecycle();
         processCommands(commands, outcomes);
         advanceMovement(outcomes);
+        advanceNpcMovement();
         advanceInteractions(outcomes);
         return outcomes;
     }

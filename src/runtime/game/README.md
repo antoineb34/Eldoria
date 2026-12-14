@@ -46,4 +46,9 @@ publish the bag and equipment together. A completed transfer ends the
 foreground interaction. The accepted woodcutting configuration still uses
 carried axes for chopping.
 
+An authored NPC spawn defines a home tile and a definition ID. GameWorld
+assigns the live ID, uses the existing world clipping for one-tile movement,
+and bounds idle wandering around home. The NPC keeps its ID across
+respawns and increments its life generation before becoming available.
+
 Authority rule: ElServer executes gameplay authoritatively online. ElClient may only use limited game logic for prediction or UI presentation when explicitly planned.

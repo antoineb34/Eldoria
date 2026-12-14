@@ -29,6 +29,7 @@ namespace eld::game
         std::uint32_t tick() const noexcept { return tick_; }
         const std::map<PlayerId, Player>& players() const noexcept { return players_; }
         const std::map<WorldObjectId, WorldObject>& objects() const noexcept { return objects_; }
+        const std::map<NpcId, Npc>& npcs() const noexcept { return npcs_; }
         std::vector<GroundItemView> visibleGroundItems(PlayerId viewer) const;
 
     private:
@@ -57,6 +58,11 @@ namespace eld::game
         void advanceChop(PlayerId id, Player& player, Outcomes& outcomes);
         void advanceTake(PlayerId id, Player& player, Outcomes& outcomes);
         void restoreTrees();
+        void spawnNpcs();
+        void advanceNpcLifecycle();
+        void advanceNpcMovement();
+        void moveNpc(Npc& npc, const world::TilePosition& next);
+        bool npcTileFree(const world::TilePosition& tile, NpcId except) const;
         void expireGroundItems(Outcomes& outcomes);
         ChopEligibility canChop(const Player& player, ObjectRef target) const;
         OutcomeCode canTake(PlayerId id, const Player& player, const GroundItem* groundItem) const;
@@ -82,6 +88,7 @@ namespace eld::game
         std::uint32_t nextGroundItemId_ = 1;
         std::map<PlayerId, Player> players_;
         std::map<WorldObjectId, WorldObject> objects_;
+        std::map<NpcId, Npc> npcs_;
         std::map<GroundItemId, GroundItem> groundItems_;
     };
 }

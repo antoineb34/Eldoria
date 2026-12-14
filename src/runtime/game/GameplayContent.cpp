@@ -1,6 +1,7 @@
 #include "GameplayContent.h"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <stdexcept>
 
@@ -22,6 +23,12 @@ namespace eld::game
     {
         const auto match = std::ranges::find(equipment, id, &EquipmentDefinition::item);
         return match == equipment.end() ? nullptr : &*match;
+    }
+
+    const NpcDefinition* GameplayContent::findNpc(NpcDefinitionId id) const noexcept
+    {
+        const auto match = std::ranges::find(npcDefinitions, id, &NpcDefinition::id);
+        return match == npcDefinitions.end() ? nullptr : &*match;
     }
 
     void GameplayContent::validate() const
@@ -48,6 +55,24 @@ namespace eld::game
                 throw std::invalid_argument("Invalid or duplicate melee equipment " +
                     std::to_string(static_cast<std::uint32_t>(definition.item)));
             }
+        }
+        std::set<NpcDefinitionId> npcIds;
+        for (const auto& npc : npcDefinitions) {
+            if (npc.id == NpcDefinitionId{} || !npcIds.insert(npc.id).second ||
+                npc.maxHealth == 0 || npc.defenceLevel == 0 ||
+                npc.attackRoll == std::numeric_limits<std::uint32_t>::max() ||
+                npc.attackTicks == 0 || npc.retaliationDelayTicks == 0 ||
+                npc.wanderRadius > npc.leashRadius || (npc.wanderRadius != 0 && npc.wanderTicks == 0) ||
+                npc.deathTicks == 0 || npc.respawnTicks == 0) {
+                throw std::invalid_argument("Invalid or duplicate NPC definition " +
+                    std::to_string(static_cast<std::uint32_t>(npc.id)));
+            }
+        }
+        if (npcSpawns.size() > std::numeric_limits<std::uint32_t>::max() ||
+            std::ranges::any_of(npcSpawns, [&npcIds](const auto& spawn) {
+                return !npcIds.contains(spawn.definition);
+            })) {
+            throw std::invalid_argument("Invalid NPC spawn definition");
         }
         std::set<ItemId> axeIds;
         for (const auto& axe : axes) {
