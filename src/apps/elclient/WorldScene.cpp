@@ -1,9 +1,11 @@
 #include "WorldScene.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "map/LocationBatchBuilder.h"
 #include "map/LocationBuilder.h"
+#include "map/ScenePicker.h"
 #include "map/TerrainBuilder.h"
 #include "map/TerrainPicker.h"
 #include "render/scene/RenderObject.h"
@@ -11,10 +13,7 @@
 
 namespace eld::client
 {
-    namespace
-    {
-        constexpr int TerrainScenePlane = 0;
-    }
+
 
 
     std::optional<eld::world::TilePosition> WorldScene::pickTerrainTile(
@@ -23,6 +22,14 @@ namespace eld::client
         float mouseX,
         float mouseY
     ) const {
+        const auto hit = pickPlacementTerrain(scene, sceneOrigin, mouseX, mouseY);
+        return hit ? std::optional{hit->tile} : std::nullopt;
+    }
+
+    std::optional<eld::graphics::TerrainHit> WorldScene::pickPlacementTerrain(
+        const eld::render::RenderScene& scene, const eld::world::TerrainOrigin& sceneOrigin,
+        float mouseX, float mouseY) const
+    {
         std::vector<eld::graphics::TerrainPickSurface> surfaces;
         surfaces.reserve(renderedRegions_.size());
         for (const auto& [id, region] : renderedRegions_) {
@@ -31,10 +38,46 @@ namespace eld::client
                 continue;
             }
             if (const auto* model = modelManager_.find(object.model)) {
-                surfaces.push_back({*model, object.transform.position, TerrainScenePlane});
+                surfaces.push_back({*model, object.transform.position, effectivePlane_, region.terrainLayers});
             }
         }
-        return eld::graphics::TerrainPicker{}.pick(surfaces, scene.camera, sceneOrigin, mouseX, mouseY);
+        return eld::graphics::TerrainPicker{}.pickLayer(surfaces, scene.camera, sceneOrigin, mouseX, mouseY);
+    }
+
+
+    std::optional<PickedScenery> WorldScene::pickScenery(
+        const eld::render::RenderScene& scene, float viewportX, float viewportY
+    ) const {
+        const auto hit = eld::graphics::ScenePicker{}.pick(
+            scene, modelManager_, textureSystem_.resources(), viewportX, viewportY);
+        if (!hit) {
+            return std::nullopt;
+        }
+        for (const auto& [regionId, region] : renderedRegions_) {
+            const auto object = std::ranges::find(region.objectSlots, hit->objectIndex);
+            if (object == region.objectSlots.end()) {
+                continue;
+            }
+
+            const auto& placement = region.placements[object - region.objectSlots.begin()];
+            if (placement.direct) {
+                return PickedScenery{regionId, *placement.direct};
+            }
+            if (hit->meshIndex != 0) {
+                break;
+            }
+
+            auto range = std::ranges::upper_bound(
+                placement.ranges, hit->firstIndex, {}, &eld::graphics::LocationIndexRange::firstIndex);
+            if (range != placement.ranges.begin()) {
+                --range;
+                if (hit->firstIndex - range->firstIndex < range->indexCount) {
+                    return PickedScenery{regionId, range->locationIndex};
+                }
+            }
+            break;
+        }
+        return std::nullopt;
     }
 
 
@@ -155,166 +198,141 @@ namespace eld::client
         }
 
 
-        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_), 0};
-        std::vector<eld::render::RenderObject> objects;
+        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_),
+                                eld::render::OwnedModels(modelManager_), 0, {}, {}};
+        const auto origin = region.terrain.origin();
+        auto terrain = eld::graphics::TerrainBuilder{}.build(region.terrain, effectivePlane_, floors_,
+                                                             textureSystem_, &rendered.terrainLayers);
+        auto scenery = prepareScenery(region, sceneOrigin);
+        if (terrain.meshes.empty()) {
+            rendered.terrainSlot = placeObject({.visible = false}, scene);
+        } else {
+            const auto handle = rendered.terrainModels.create(std::move(terrain));
+            eld::render::RenderObject object{.model = handle, .transform = {}};
+            object.transform.position = {float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
+            rendered.terrainSlot = placeObject(object, scene);
+        }
+        rendered.objectSlots.push_back(rendered.terrainSlot);
+        rendered.placements.emplace_back();
+        auto& entry = renderedRegions_.emplace(region.id, std::move(rendered)).first->second;
+        installScenery(entry, std::move(scenery), scene);
+    }
 
-
-        const auto& origin =
-            region
-                .terrain
-                .origin();
-
-
-        const float sceneOffsetX =
-            static_cast<float>(
-                origin.x -
-                sceneOrigin.x
-            );
-
-
-        const float sceneOffsetZ =
-            -static_cast<float>(
-                origin.y -
-                sceneOrigin.y
-            );
-
-
-        // ----------------------------------------------------
-        // Terrain
-        // ----------------------------------------------------
-
-        eld::graphics::TerrainBuilder
-            terrainBuilder;
-
-
-        auto terrainModel =
-            terrainBuilder.build(
-                region.terrain,
-                TerrainScenePlane,
-                floors_,
-                textureSystem_
-            );
-
-
-        const auto terrainHandle =
-            rendered.models.create(std::move(terrainModel));
-
-
-        eld::render::RenderObject
-            terrainObject;
-
-
-        terrainObject.model =
-            terrainHandle;
-
-
-        terrainObject.transform.position = {
-            sceneOffsetX,
-            0.0f,
-            sceneOffsetZ
-        };
-
-
-        terrainObject.visible =
-            true;
-
-
-        objects.push_back(std::move(terrainObject));
-
-
-        // ----------------------------------------------------
-        // Locations
-        // ----------------------------------------------------
-
-        eld::graphics::LocationBuilder
-            locationBuilder;
+    WorldScene::PreparedScenery WorldScene::prepareScenery(
+        const eld::world::Region& region, const eld::world::TerrainOrigin& sceneOrigin) const
+    {
+        PreparedScenery result{eld::render::OwnedModels(modelManager_), {}, {}};
         eld::render::OwnedModels variants(modelManager_);
-
-
-        auto locationBuild =
-            locationBuilder.build(
-                region,
-                TerrainScenePlane,
-                locations_,
-                models_,
-                modelSystem_,
-                variants
-            );
-
-
-        eld::graphics::LocationBatchBuilder
-            locationBatchBuilder;
-
-
-        auto locationBatchBuild =
-            locationBatchBuilder.build(
-                locationBuild.objects,
-                modelManager_
-            );
-
-
-        // Location batches create new ModelResources owned by
-        // this rendered Region.
-        for (
-            auto& batch :
-            locationBatchBuild.batches
-        ) {
-            const auto handle =
-                rendered.models.create(std::move(batch));
-
-
-            eld::render::RenderObject
-                object;
-
-
-            object.model =
-                handle;
-
-
-            object.transform.position = {
-                sceneOffsetX,
-                0.0f,
-                sceneOffsetZ
-            };
-
-
-            object.visible =
-                true;
-
-
-            objects.push_back(std::move(object));
+        const auto origin = region.terrain.origin();
+        const eld::math::Vec3 offset{float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
+        auto locations = eld::graphics::LocationBuilder{}.build(region, effectivePlane_, locations_,
+                                                               models_, modelSystem_, variants);
+        auto batches = eld::graphics::LocationBatchBuilder{}.build(locations.objects, modelManager_);
+        for (auto& batch : batches.batches) {
+            eld::render::RenderObject object{.model = result.models.create(std::move(batch.model)), .transform = {}};
+            object.transform.position = offset;
+            result.objects.push_back(object);
+            result.placements.push_back({std::nullopt, std::move(batch.placements)});
         }
-
-
-        // Preserve the variants drawn directly. Batches own their copied geometry.
-        for (
-            auto object :
-            locationBatchBuild
-                .passthroughObjects
-        ) {
-            variants.transfer(object.model, rendered.models);
-
-            object.transform.position.x +=
-                sceneOffsetX;
-
-            object.transform.position.z +=
-                sceneOffsetZ;
-
-
-            objects.push_back(std::move(object));
+        for (auto& placed : batches.passthroughObjects) {
+            variants.transfer(placed.object.model, result.models);
+            placed.object.transform.position = placed.object.transform.position + offset;
+            result.objects.push_back(placed.object);
+            result.placements.push_back({placed.locationIndex, {}});
         }
+        return result;
+    }
 
-
-        variants.clear();
-
-        // Prepare all allocations before publishing objects to the scene.
-        rendered.objectSlots.reserve(objects.size());
-        scene.objects.reserve(scene.objects.size() + objects.size());
-        auto entry = renderedRegions_.emplace(region.id, std::move(rendered)).first;
-        for (auto& object : objects) {
-            entry->second.objectSlots.push_back(placeObject(std::move(object), scene));
+    void WorldScene::installScenery(RenderedRegion& region, PreparedScenery scenery, eld::render::RenderScene& scene)
+    {
+        region.objectSlots.reserve(1 + scenery.objects.size());
+        region.placements.reserve(1 + scenery.objects.size());
+        scene.objects.reserve(scene.objects.size() + scenery.objects.size());
+        freeObjectSlots_.reserve(freeObjectSlots_.size() + region.objectSlots.size());
+        for (std::size_t index = 1; index < region.objectSlots.size(); ++index) {
+            const auto slot = region.objectSlots[index];
+            scene.objects[slot].visible = false;
+            freeObjectSlots_.push_back(slot);
         }
-        entry->second.terrainSlot = entry->second.objectSlots.front();
+        region.objectSlots.resize(1);
+        region.placements.resize(1);
+        region.sceneryModels = std::move(scenery.models);
+        for (std::size_t index = 0; index < scenery.objects.size(); ++index) {
+            region.objectSlots.push_back(placeObject(scenery.objects[index], scene));
+            region.placements.push_back(std::move(scenery.placements[index]));
+        }
+    }
+
+    void WorldScene::publishPlacementUpdate(eld::runtime::map::PlacementUpdate update, eld::world::World& world,
+                                          const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+    {
+        std::vector<std::pair<RenderedRegion*, PreparedScenery>> prepared;
+        std::size_t incoming = 0;
+        std::size_t outgoing = 0;
+        for (const auto& region : update.regions) {
+            const auto current = renderedRegions_.find(region.id);
+            if (current == renderedRegions_.end() || !update.scenery.contains(region.id)) {
+                continue;
+            }
+            auto scenery = prepareScenery(region, origin);
+            current->second.objectSlots.reserve(scenery.objects.size() + 1);
+            current->second.placements.reserve(scenery.objects.size() + 1);
+            incoming += scenery.objects.size();
+            outgoing += current->second.objectSlots.size();
+            prepared.emplace_back(&current->second, std::move(scenery));
+        }
+        scene.objects.reserve(scene.objects.size() + incoming);
+        freeObjectSlots_.reserve(freeObjectSlots_.size() + outgoing);
+        for (auto& region : update.regions) {
+            auto* current = world.region(region.id);
+            current->collision = std::move(region.collision);
+            if (update.scenery.contains(region.id)) {
+                current->locations = std::move(region.locations);
+            }
+        }
+        for (auto& [region, scenery] : prepared) {
+            installScenery(*region, std::move(scenery), scene);
+        }
+    }
+
+    void WorldScene::setPlane(int plane, const eld::world::World& world,
+                              const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+    {
+        if (plane != effectivePlane_) {
+            while (!renderedRegions_.empty()) {
+                unloadRegion(renderedRegions_.begin()->first, scene);
+            }
+            effectivePlane_ = plane;
+            buildLoadedRegions(world, origin, scene);
+        }
+    }
+
+    std::vector<eld::render::RenderObject> WorldScene::placementOverlay(
+        const eld::world::Location& location, const eld::world::TerrainOrigin& origin,
+        eld::render::OwnedModels& owner, const eld::math::Vec4& tint, bool ghost) const
+    {
+        eld::render::OwnedModels source(modelManager_);
+        auto build = eld::graphics::LocationBuilder{}.build(origin, std::span(&location, 1),
+            effectivePlane_, locations_, models_, modelSystem_, source);
+        std::vector<eld::render::RenderObject> result;
+        for (auto& instance : build.objects) {
+            auto resource = modelManager_.get(instance.object.model);
+            for (auto& material : resource.materials) {
+                material.unlit = true;
+                if (ghost) {
+                    material.alphaMode = eld::render::AlphaMode::Blended;
+                }
+            }
+            for (auto& mesh : resource.meshes) {
+                for (auto& vertex : mesh.vertices) {
+                    vertex.color = {tint.x, tint.y, tint.z, vertex.color.w * tint.w};
+                }
+            }
+            instance.object.model = owner.create(std::move(resource));
+            instance.object.overlay = true;
+            result.push_back(instance.object);
+        }
+        return result;
     }
 
 

@@ -32,23 +32,19 @@ LocationData LocationLoader::loadData(std::uint16_t id) const {
     throw std::out_of_range("Location does not exist");
   }
 
-  for (std::uint16_t currentId = 0; currentId < id; ++currentId) {
-    const auto size = indexReader.readU16();
-
-    if (!dataReader.canRead(size)) {
-      throw std::runtime_error("Location asset exceeds data file");
+  if (offsets_.size() <= static_cast<std::size_t>(id) + 1) {
+    indexReader.skip((offsets_.size() - 1) * 2);
+    while (offsets_.size() <= static_cast<std::size_t>(id) + 1) {
+      const auto size = indexReader.readU16();
+      const auto offset = offsets_.back();
+      if (size > dataFile.payload.size() - offset) {
+        throw std::runtime_error("Location asset exceeds data file");
+      }
+      offsets_.push_back(offset + size);
     }
-
-    dataReader.readBytes(size);
   }
-
-  const auto size = indexReader.readU16();
-
-  if (!dataReader.canRead(size)) {
-    throw std::runtime_error("Location asset exceeds data file");
-  }
-
-  const std::vector<std::uint8_t> data = dataReader.readBytes(size);
+  const auto offset = offsets_[id];
+  const auto data = std::span(dataFile.payload).subspan(offset, offsets_[id + 1] - offset);
 
   try {
     LocationData asset = decoder_.decode(data);

@@ -74,9 +74,17 @@ struct RenderMesh {
     std::vector<RenderMeshSection> sections;
 };
 
+struct ModelBounds {
+    eld::math::Vec3 minimum;
+    eld::math::Vec3 maximum;
+};
+
 struct ModelResource {
     std::vector<RenderMesh> meshes;
     std::vector<RenderMaterial> materials;
+
+    // ModelManager computes local bounds before publishing the resource.
+    std::optional<ModelBounds> bounds;
 };
 
 }

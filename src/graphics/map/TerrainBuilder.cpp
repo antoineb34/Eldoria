@@ -912,7 +912,8 @@ namespace eld::graphics
         const eld::world::Terrain &terrain,
         std::size_t scenePlane,
         const eld::floor::FloorLoader &floors,
-        eld::graphics::TextureSystem &textures) const
+        eld::graphics::TextureSystem &textures,
+        std::vector<int>* meshSourcePlanes) const
     {
         if (
             scenePlane >=
@@ -923,7 +924,9 @@ namespace eld::graphics
         }
 
         eld::render::ModelResource model;
-        eld::render::RenderMesh mesh;
+        if (meshSourcePlanes) {
+            meshSourcePlanes->clear();
+        }
 
         // Terrain storage is organized by source layer.
         //
@@ -935,6 +938,7 @@ namespace eld::graphics
             terrain.sourcePlaneCount();
             ++sourcePlane)
         {
+            eld::render::RenderMesh mesh;
             for (
                 std::size_t x = 0;
                 x < terrain.width();
@@ -982,14 +986,14 @@ namespace eld::graphics
                         *appearance);
                 }
             }
+            if (!mesh.indices.empty()) {
+                terrain::batchSections(model, mesh);
+                model.meshes.push_back(std::move(mesh));
+                if (meshSourcePlanes) {
+                    meshSourcePlanes->push_back(static_cast<int>(sourcePlane));
+                }
+            }
         }
-
-        terrain::batchSections(
-            model,
-            mesh);
-
-        model.meshes.push_back(
-            std::move(mesh));
 
         return model;
     }

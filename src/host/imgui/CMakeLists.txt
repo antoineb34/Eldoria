@@ -7,6 +7,7 @@ add_library(eldoria_host_imgui STATIC
     ../../../libs/imgui/imgui_widgets.cpp
 
     ../../../libs/imgui/backends/imgui_impl_sdl3.cpp
+    ../../../libs/imgui/backends/imgui_impl_opengl3.cpp
     ../../../libs/imgui/backends/imgui_impl_sdlrenderer3.cpp
 )
 

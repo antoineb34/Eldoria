@@ -14,10 +14,23 @@ struct TerrainPickSurface {
     const eld::render::ModelResource& model;
     eld::math::Vec3 sceneOffset;
     int effectivePlane;
+    std::span<const int> meshSourcePlanes{};
+};
+
+struct TerrainHit {
+    eld::world::TilePosition tile;
+    int sourcePlane;
 };
 
 class TerrainPicker {
 public:
+    std::optional<TerrainHit> pickLayer(
+        std::span<const TerrainPickSurface> surfaces,
+        const eld::render::Camera& camera,
+        const eld::world::TerrainOrigin& sceneOrigin,
+        float mouseX,
+        float mouseY
+    ) const;
     std::optional<eld::world::TilePosition> pick(
         std::span<const TerrainPickSurface> surfaces,
         const eld::render::Camera& camera,

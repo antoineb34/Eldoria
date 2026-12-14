@@ -41,11 +41,9 @@ std::uint8_t modelTypeForShape(
 
 
 eld::render::Transform baseTransform(
-    const eld::world::Region& region,
+    eld::world::TerrainOrigin origin,
     const eld::world::Location& location
 ) {
-    const auto origin =
-        region.terrain.origin();
 
 
     eld::render::Transform transform;
@@ -132,6 +130,19 @@ LocationBuildResult LocationBuilder::build(
     eld::graphics::ModelSystem& modelSystem,
     eld::render::OwnedModels& modelsOwner
 ) const {
+    return build(region.terrain.origin(), region.locations, scenePlane, definitions, models, modelSystem, modelsOwner);
+}
+
+LocationBuildResult LocationBuilder::build(
+    eld::world::TerrainOrigin origin,
+    std::span<const eld::world::Location> placements,
+    std::size_t scenePlane,
+
+    const eld::location::LocationLoader& definitions,
+    eld::model::ModelLoader& models,
+    eld::graphics::ModelSystem& modelSystem,
+    eld::render::OwnedModels& modelsOwner
+) const {
     LocationBuildResult result;
 
 
@@ -142,10 +153,8 @@ LocationBuildResult LocationBuilder::build(
     );
 
 
-for (
-        const auto& location :
-        region.locations
-    ) {
+    for (std::size_t locationIndex = 0; locationIndex < placements.size(); ++locationIndex) {
+        const auto& location = placements[locationIndex];
         if (
             location.tile.plane !=
             static_cast<int>(
@@ -181,6 +190,10 @@ for (
         const auto shape =
             location.shape;
 
+        const auto addObject = [&](eld::render::RenderObject object) {
+            result.objects.push_back({locationIndex, std::move(object)});
+        };
+
 
         // ----------------------------------------------------
         // L-shaped wall:
@@ -202,11 +215,11 @@ for (
 
 
             if (first.has_value()) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *first,
                         baseTransform(
-                            region,
+                            origin,
                             location
                         )
                     )
@@ -224,11 +237,11 @@ for (
 
 
             if (second.has_value()) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *second,
                         baseTransform(
-                            region,
+                            origin,
                             location
                         )
                     )
@@ -269,7 +282,7 @@ for (
             ) {
                 auto transform =
                     baseTransform(
-                        region,
+                        origin,
                         location
                     );
 
@@ -283,7 +296,7 @@ for (
                 );
 
 
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         transform
@@ -318,7 +331,7 @@ for (
 
             auto inset =
                 baseTransform(
-                    region,
+                    origin,
                     location
                 );
 
@@ -340,7 +353,7 @@ for (
 
             auto outset =
                 baseTransform(
-                    region,
+                    origin,
                     location
                 );
 
@@ -362,7 +375,7 @@ for (
 
 
             if (shape == 6) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         inset
@@ -370,7 +383,7 @@ for (
                 );
             }
             else if (shape == 7) {
-                result.objects.push_back(
+                addObject(
                     objectFor(
                         *variant,
                         outset
@@ -380,6 +393,7 @@ for (
             else {
                 CameraDependentLocation
                     cameraLocation;
+                cameraLocation.locationIndex = locationIndex;
 
                 cameraLocation.scenePlane =
                     static_cast<std::uint8_t>(
@@ -432,7 +446,7 @@ for (
 
         auto transform =
             baseTransform(
-                region,
+                origin,
                 location
             );
 
@@ -446,7 +460,7 @@ for (
         }
 
 
-        result.objects.push_back(
+        addObject(
             objectFor(
                 *variant,
                 transform

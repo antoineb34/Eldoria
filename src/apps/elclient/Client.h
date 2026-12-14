@@ -4,11 +4,14 @@
 
 #include <cstddef>
 #include <map>
+#include <memory>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "assets/AssetManager.h"
+#include "interface/CanvasRenderer.h"
 #include "CameraController.h"
 #include "Player.h"
 #include "PlayerController.h"
@@ -20,6 +23,7 @@
 #include "world/World.h"
 #include "world/Pathfinder.h"
 #include "map/WorldStreamer.h"
+#include "map/PlacementRevisions.h"
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "model/ModelSystem.h"
@@ -34,10 +38,15 @@
 namespace eld::client {
 
 class ClientSession;
+class SceneryEditor;
 
 class Client {
 public:
-    Client(ClientSession& server, bool online, const std::string& title);
+    Client(ClientSession& server, bool online, const std::string& title,
+           const std::filesystem::path& cache,
+           std::optional<eld::runtime::map::PlacementRevisions> workspace,
+           std::optional<eld::world::TilePosition> launchSpawn);
+    ~Client();
 
     int run();
 
@@ -128,6 +137,7 @@ private:
     std::vector<std::size_t> freeRemoteSlots_;
     eld::render::ModelHandle remoteFallbackModel_;
     float remoteFallbackGroundOffset_ = 0.0f;
+    void syncInterfaceSize();
     void processEvents(bool& running);
     void update(float dt);
     eld::render::opengl::OpenGLRenderer::FrameStats render();
@@ -269,6 +279,12 @@ private:
 
     void showGraphicsPreset() const;
     eld::render::opengl::OpenGLRenderer renderer_;
+    std::unique_ptr<SceneryEditor> editor_;
+    std::optional<eld::world::TilePosition> launchSpawn_;
+    eld::world::TilePosition playtestSpawn_;
+    ClassicLayout interfaceLayout_;
+    CanvasTransform interfaceTransform_;
+    CanvasRenderer interfaceRenderer_;
 };
 
 }

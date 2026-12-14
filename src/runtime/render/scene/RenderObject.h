@@ -9,6 +9,7 @@ struct RenderObject {
     ModelHandle model;
     Transform transform;
     bool visible = true;
+    bool overlay = false;
 };
 
 }

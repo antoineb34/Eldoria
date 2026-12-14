@@ -1,5 +1,6 @@
 #include <glad/gl.h>
 #include "Client.h"
+#include "SceneryEditor.h"
 #include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
 #include <exception>
@@ -373,20 +374,24 @@ float playerSupportHeight(
 }
 
 
-Client::Client(ClientSession& server, bool online, const std::string& title)
+Client::Client(ClientSession& server, bool online, const std::string& title,
+               const std::filesystem::path& cache,
+               std::optional<eld::runtime::map::PlacementRevisions> workspace,
+               std::optional<eld::world::TilePosition> launchSpawn)
     : online_(online),
       windowTitle_(title),
       server_(server),
       sdl_(
           title.c_str(),
-          1000,
-          700
+          ClassicLayout::Width,
+          ClassicLayout::Height
       ),
+      assets_(cache),
+      playerModels_(modelManager_),
       textureSystem_(
           assets_.textures,
           textureManager_
       ),
-      playerModels_(modelManager_),
       modelSystem_(
           assets_.models,
           textureSystem_,
@@ -403,7 +408,10 @@ Client::Client(ClientSession& server, bool online, const std::string& title)
       worldStreamer_(
           world_,
           assets_.maps,
-          assets_.locations
+          assets_.locations,
+          workspace && !online ? eld::runtime::map::SpawnSource{[this](std::uint16_t region) -> const auto& {
+              return editor_ ? editor_->spawns(region) : assets_.maps.locations(region);
+          }} : eld::runtime::map::SpawnSource{}
       ),
       playerController_(
           player_,
@@ -414,9 +422,16 @@ Client::Client(ClientSession& server, bool online, const std::string& title)
           modelManager_,
           textureManager_,
           eld::render::opengl::OpenGLRenderer::Style::LitWorld
-      )
+      ),
+      launchSpawn_(launchSpawn)
 {
+    if (workspace && !online_ && sdl_.valid()) {
+        editor_ = std::make_unique<SceneryEditor>(sdl_.window(), sdl_.context(), std::move(*workspace),
+            assets_.maps, assets_.locations, world_, worldScene_, modelManager_, scene_, sceneOrigin_);
+    }
 }
+
+Client::~Client() = default;
 
 
 void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
@@ -509,7 +524,22 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
         << "=========================\n\n";
 
 
+    playtestSpawn_ = initialPlayerTile;
     spawnPlayer(initialPlayerTile);
+    if (editor_) {
+        editor_->setPlaytestTiles(player_.tile, playtestSpawn_);
+    }
+}
+
+void Client::syncInterfaceSize()
+{
+    int width = 0;
+    int height = 0;
+    int drawableWidth = 0;
+    int drawableHeight = 0;
+    SDL_GetWindowSize(sdl_.window(), &width, &height);
+    SDL_GetWindowSizeInPixels(sdl_.window(), &drawableWidth, &drawableHeight);
+    interfaceTransform_.resize(width, height, drawableWidth, drawableHeight);
 }
 
 void Client::processEvents(
@@ -524,6 +554,33 @@ void Client::processEvents(
             &event
         )
     ) {
+        if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            syncInterfaceSize();
+        }
+        if (editor_) {
+            const bool wasActive = editor_->active();
+            if (editor_->input(event, interfaceTransform_, interfaceLayout_)) {
+                if (!wasActive && editor_->active()) {
+                    playerController_.correctTo(player_.tile);
+                    syncPlayerRenderObject();
+                    setPlayerWalking(false);
+                    terrainClick_.reset();
+                    clickCrossActive_ = false;
+                }
+                continue;
+            }
+        }
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL) {
+            const auto point = event.type == SDL_EVENT_MOUSE_WHEEL
+                ? InterfacePoint{event.wheel.mouse_x, event.wheel.mouse_y}
+                : InterfacePoint{event.button.x, event.button.y};
+            if (!interfaceTransform_.valid() ||
+                !interfaceTransform_.viewportPixel(interfaceLayout_.world,
+                    interfaceTransform_.windowToDrawable(point))) {
+                continue;
+            }
+        }
+
         const auto cameraEvent =
             cameraController_.handleEvent(
                 event,
@@ -844,6 +901,17 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     using PolygonMode = Renderer::PolygonMode;
     const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic
         ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
+    if (!interfaceTransform_.valid() || scene_.camera.viewportWidth == 0 ||
+        scene_.camera.viewportHeight == 0) {
+        return {};
+    }
+    interfaceRenderer_.beginWorld(scene_.camera.viewportWidth, scene_.camera.viewportHeight);
+    const auto committedObjectCount = scene_.objects.size();
+    if (editor_) {
+        editor_->update();
+        const auto& overlays = editor_->overlays();
+        scene_.objects.insert(scene_.objects.end(), overlays.begin(), overlays.end());
+    }
     const auto stats = renderer_.render(
         scene_,
         {
@@ -856,7 +924,20 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         }
     );
 
+    scene_.objects.resize(committedObjectCount);
     drawClickCross();
+
+    interfaceRenderer_.beginFrame(interfaceTransform_);
+    interfaceRenderer_.fill({0, 0, ClassicLayout::Width, ClassicLayout::Height}, 0x382f26ff);
+    interfaceRenderer_.fill(interfaceLayout_.chat, 0xb0a08aff);
+    interfaceRenderer_.fill(interfaceLayout_.chatControls, 0x25221dff);
+    interfaceRenderer_.fill(interfaceLayout_.sidebar, 0x27241fff);
+    interfaceRenderer_.fill(interfaceLayout_.minimap, 0x201f1bff);
+    interfaceRenderer_.drawWorld(interfaceLayout_.world);
+    interfaceRenderer_.endFrame();
+    if (editor_) {
+        editor_->draw(interfaceTransform_, interfaceLayout_);
+    }
 
     SDL_GL_SwapWindow(
         sdl_.window()
@@ -1378,17 +1459,7 @@ std::optional<eld::world::TilePosition> Client::pickTerrainTile(
     float mouseX,
     float mouseY
 ) const {
-    int windowWidth = 0;
-    int windowHeight = 0;
-    if (!SDL_GetWindowSize(sdl_.window(), &windowWidth, &windowHeight)
-        || windowWidth <= 0 || windowHeight <= 0) {
-        return std::nullopt;
-    }
-
-    // SDL reports logical window pixels. The camera uses drawable pixels.
-    const float drawableX = mouseX * static_cast<float>(scene_.camera.viewportWidth) / windowWidth;
-    const float drawableY = mouseY * static_cast<float>(scene_.camera.viewportHeight) / windowHeight;
-    return worldScene_.pickTerrainTile(scene_, sceneOrigin_, drawableX, drawableY);
+    return worldScene_.pickTerrainTile(scene_, sceneOrigin_, mouseX, mouseY);
 }
 
 const eld::world::Location*
@@ -2359,7 +2430,15 @@ void Client::updateMouseSelection()
         return;
     }
 
-    const auto pickedTile = pickTerrainTile(click->x, click->y);
+    if (!interfaceTransform_.valid()) {
+        return;
+    }
+    const auto point = interfaceTransform_.viewportPixel(interfaceLayout_.world,
+        interfaceTransform_.windowToDrawable({click->x, click->y}));
+    if (!point) {
+        return;
+    }
+    const auto pickedTile = pickTerrainTile(point->x, point->y);
     if (!pickedTile) {
         std::cout << "clicked target = none\n";
         return;
@@ -2368,8 +2447,8 @@ void Client::updateMouseSelection()
     const auto* location = findInteractableLocationAt(*pickedTile);
     clickCrossActive_ = true;
     clickCrossRed_ = location != nullptr;
-    clickCrossX_ = click->x;
-    clickCrossY_ = click->y;
+    clickCrossX_ = point->x;
+    clickCrossY_ = point->y;
     clickCrossStartMs_ = SDL_GetTicks();
 
     if (location) {
@@ -3183,7 +3262,7 @@ int Client::run()
     if (online_) {
         setOnlineTitle("Joining");
     } else {
-        buildWorld();
+        buildWorld(launchSpawn_);
     }
 
     bool running = true;
@@ -3207,6 +3286,7 @@ int Client::run()
                 endOnlineSession("initial world synchronization timed out");
             }
         }
+        syncInterfaceSize();
         processEvents(running);
         if (!running) {
             break;
@@ -3225,23 +3305,12 @@ int Client::run()
             dt = 0.1f;
         }
 
-        int width = 0;
-        int height = 0;
-
-
-        SDL_GetWindowSizeInPixels(
-            sdl_.window(),
-            &width,
-            &height
-        );
-
-
-        cameraController_.setViewport(
-            scene_.camera,
-            width,
-            height
-        );
-
+        const auto viewport = interfaceTransform_.drawable(interfaceLayout_.world);
+        if (!interfaceTransform_.valid() || viewport.width <= 0 || viewport.height <= 0) {
+            SDL_Delay(16);
+            continue;
+        }
+        cameraController_.setViewport(scene_.camera, viewport.width, viewport.height);
 
         const bool* keys =
             SDL_GetKeyboardState(
@@ -3249,10 +3318,11 @@ int Client::run()
             );
 
 
+        const bool neutralKeys[SDL_SCANCODE_COUNT]{};
         cameraController_.update(
             scene_.camera,
             dt,
-            keys
+            editor_ && editor_->capturesKeyboard() ? neutralKeys : keys
         );
 
 
@@ -3262,7 +3332,12 @@ int Client::run()
             continue;
         }
 
-        updatePlayerMovement(dt);
+        if (!editor_ || !editor_->active()) {
+            updatePlayerMovement(dt);
+        }
+        if (editor_) {
+            editor_->setPlaytestTiles(player_.tile, playtestSpawn_);
+        }
 
         const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
         const auto streaming = worldStreamer_.update(streamTile);
@@ -3339,7 +3414,9 @@ int Client::run()
 
         syncCameraToPlayer();
 
-        updateMouseSelection();
+        if (!editor_ || !editor_->active()) {
+            updateMouseSelection();
+        }
 
         const auto stats = render();
 

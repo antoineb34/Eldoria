@@ -82,246 +82,44 @@ namespace eld::world
             }
 
 
-            // ------------------------------------------------
-            // Location clipping.
-            // ------------------------------------------------
+            for (const auto& location : locations) {
+                addLocation(collision, location);
+            }
+            return collision;
+        }
 
-            for (
-                const auto& location :
-                locations
-            ) {
-                if (!location.solid) {
-                    continue;
-                }
-
-
-                const int rotation =
-                    static_cast<int>(
-                        location.rotation
-                    ) & 3;
-
-
-                // --------------------------------------------
-                // Straight wall.
-                // --------------------------------------------
-
-                if (location.shape == 0) {
-                    switch (rotation) {
-                    case 0:
-                        collision.blockEdge(
-                            location.tile,
-                            -1,
-                            0
-                        );
-                        break;
-
-                    case 1:
-                        collision.blockEdge(
-                            location.tile,
-                            0,
-                            1
-                        );
-                        break;
-
-                    case 2:
-                        collision.blockEdge(
-                            location.tile,
-                            1,
-                            0
-                        );
-                        break;
-
-                    case 3:
-                        collision.blockEdge(
-                            location.tile,
-                            0,
-                            -1
-                        );
-                        break;
-                    }
-
-                    continue;
-                }
-
-
-                // --------------------------------------------
-                // Diagonal wall.
-                //
-                // Shapes 1 and 3 use diagonal clipping.
-                // --------------------------------------------
-
-                if (
-                    location.shape == 1 ||
-                    location.shape == 3
-                ) {
-                    switch (rotation) {
-                    case 0:
-                        collision.blockEdge(
-                            location.tile,
-                            -1,
-                            1
-                        );
-                        break;
-
-                    case 1:
-                        collision.blockEdge(
-                            location.tile,
-                            1,
-                            1
-                        );
-                        break;
-
-                    case 2:
-                        collision.blockEdge(
-                            location.tile,
-                            1,
-                            -1
-                        );
-                        break;
-
-                    case 3:
-                        collision.blockEdge(
-                            location.tile,
-                            -1,
-                            -1
-                        );
-                        break;
-                    }
-
-                    continue;
-                }
-
-
-                // --------------------------------------------
-                // Corner / L wall.
-                // --------------------------------------------
-
+        // Occupancy and wall edges drive both runtime clipping and editor previews.
+        template<class BlockTile, class BlockEdge>
+        static void visit(const Location& location, BlockTile blockTile, BlockEdge blockEdge)
+        {
+            if (!location.solid) {
+                return;
+            }
+            constexpr int cardinal[4][2] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
+            constexpr int diagonal[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+            const int turn = quarterTurns(location.rotation) & 3;
+            if (location.shape == 1 || location.shape == 3) {
+                blockEdge(location.tile, diagonal[turn][0], diagonal[turn][1]);
+            } else if (location.shape == 0 || location.shape == 2) {
+                blockEdge(location.tile, cardinal[turn][0], cardinal[turn][1]);
                 if (location.shape == 2) {
-                    switch (rotation) {
-                    case 0:
-                        collision.blockEdge(
-                            location.tile,
-                            -1,
-                            0
-                        );
-
-                        collision.blockEdge(
-                            location.tile,
-                            0,
-                            1
-                        );
-                        break;
-
-                    case 1:
-                        collision.blockEdge(
-                            location.tile,
-                            0,
-                            1
-                        );
-
-                        collision.blockEdge(
-                            location.tile,
-                            1,
-                            0
-                        );
-                        break;
-
-                    case 2:
-                        collision.blockEdge(
-                            location.tile,
-                            1,
-                            0
-                        );
-
-                        collision.blockEdge(
-                            location.tile,
-                            0,
-                            -1
-                        );
-                        break;
-
-                    case 3:
-                        collision.blockEdge(
-                            location.tile,
-                            0,
-                            -1
-                        );
-
-                        collision.blockEdge(
-                            location.tile,
-                            -1,
-                            0
-                        );
-                        break;
-                    }
-
-                    continue;
+                    const auto& next = cardinal[(turn + 1) & 3];
+                    blockEdge(location.tile, next[0], next[1]);
                 }
-
-
-                // Wall decorations 4..8 do not occupy a
-                // walking tile themselves.
-                if (
-                    location.shape >= 4 &&
-                    location.shape <= 8
-                ) {
-                    continue;
-                }
-
-
-                // Type 22 is floor decoration. Classic clients
-                // apply extra rules depending on interaction
-                // metadata, so leave it alone for this first
-                // movement-collision pass.
-                if (location.shape == 22) {
-                    continue;
-                }
-
-
-                // Type 9 and normal game objects occupy tiles.
-                if (
-                    location.shape == 9 ||
-                    (
-                        location.shape >= 10 &&
-                        location.shape <= 21
-                    )
-                ) {
-                    const int width =
-                        std::max(
-                            1,
-                            location.footprintWidth
-                        );
-
-                    const int length =
-                        std::max(
-                            1,
-                            location.footprintLength
-                        );
-
-
-                    for (
-                        int dx = 0;
-                        dx < width;
-                        ++dx
-                    ) {
-                        for (
-                            int dy = 0;
-                            dy < length;
-                            ++dy
-                        ) {
-                            collision.blockTile({
-                                location.tile.x + dx,
-                                location.tile.y + dy,
-                                location.tile.plane
-                            });
-                        }
+            } else if (location.shape >= 9 && location.shape <= 21) {
+                for (int dx = 0; dx < std::max(1, location.footprintWidth); ++dx) {
+                    for (int dy = 0; dy < std::max(1, location.footprintLength); ++dy) {
+                        blockTile(TilePosition{location.tile.x + dx, location.tile.y + dy, location.tile.plane});
                     }
                 }
             }
+        }
 
-
-            return collision;
+        static void addLocation(CollisionMap& collision, const Location& location)
+        {
+            visit(location,
+                  [&](TilePosition tile) { collision.blockTile(tile); },
+                  [&](TilePosition tile, int dx, int dy) { collision.blockEdge(tile, dx, dy); });
         }
     };
-
 }

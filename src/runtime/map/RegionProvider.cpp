@@ -1,15 +1,19 @@
 #include "RegionProvider.h"
 
+#include <utility>
+
 
 namespace eld::runtime::map
 {
 
     RegionProvider::RegionProvider(
         const eld::map::MapLoader& maps,
-        const eld::location::LocationLoader& locations
+        const eld::location::LocationLoader& locations,
+            SpawnSource source
     )
         : maps_(maps),
-          locations_(locations)
+          locations_(locations),
+          source_(std::move(source))
     {
     }
 
@@ -23,7 +27,7 @@ namespace eld::runtime::map
             builder_.build(
                 regionId,
                 maps_,
-                locations_
+                locations_, source_
             );
     }
 

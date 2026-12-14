@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <vector>
 
 #include "floor/FloorLoader.h"
 #include "render/model/ModelResource.h"
@@ -19,7 +20,8 @@ public:
         const eld::world::Terrain& terrain,
         std::size_t scenePlane,
         const eld::floor::FloorLoader& floors,
-        TextureSystem& textures
+        TextureSystem& textures,
+        std::vector<int>* meshSourcePlanes = nullptr
     ) const;
 };
 

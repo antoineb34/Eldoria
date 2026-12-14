@@ -1,5 +1,7 @@
 add_executable(eldoria_spatial_tests
     SpatialConventionTests.cpp
+    ScenePickingTests.cpp
+    PlacementEditorTests.cpp
     ../../src/apps/elclient/PlayerController.cpp
 )
 
@@ -11,6 +13,7 @@ target_link_libraries(eldoria_spatial_tests PRIVATE
     Eldoria::Assets
     Eldoria::Graphics
     Eldoria::Protocol
+    Eldoria::MapRuntime
     Catch2::Catch2WithMain
 )
 

@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <iostream>
+#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -13,6 +14,10 @@ int main(int argc, char** argv)
     bool allowOffline = true;
     bool offline = false;
     std::string title = "Eldoria";
+    std::filesystem::path cache = "cache";
+    std::filesystem::path editorWorkspace;
+    std::string requestedRevision;
+    std::optional<eld::world::TilePosition> spawn;
     for (int index = 1; index < argc; ++index) {
         const std::string_view arg(argv[index]);
         if (arg == "--offline") {
@@ -28,12 +33,36 @@ int main(int argc, char** argv)
             allowOffline = false;
         } else if (arg == "--title" && index + 1 < argc) {
             title = argv[++index];
+        } else if (arg == "--cache" && index + 1 < argc) {
+            cache = argv[++index];
+        } else if (arg == "--editor-workspace" && index + 1 < argc) {
+            editorWorkspace = argv[++index];
+        } else if (arg == "--revision" && index + 1 < argc) {
+            requestedRevision = argv[++index];
+        } else if (arg == "--spawn" && index + 2 < argc) {
+            eld::world::TilePosition location;
+            const auto parse = [](std::string_view value, int& number) {
+                const auto end = value.data() + value.size();
+                const auto result = std::from_chars(value.data(), end, number);
+                return result.ec == std::errc{} && result.ptr == end && number >= 0 && number < 16384;
+            };
+            if (!parse(argv[++index], location.x) || !parse(argv[++index], location.y)) {
+                std::cerr << "ElClient: invalid spawn tile\n";
+                return 1;
+            }
+            spawn = location;
         } else {
-            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE]\n";
+            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR]\n"
+                         "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n";
             return 1;
         }
     }
 
+    if ((!editorWorkspace.empty() && (!offline || !allowOffline)) ||
+        (!requestedRevision.empty() && editorWorkspace.empty()) || (spawn && !offline)) {
+        std::cerr << "ElClient: the editor workspace and custom spawn require explicit --offline mode\n";
+        return 1;
+    }
     eld::client::ClientSession server;
     if (!offline) {
         try {
@@ -49,7 +78,20 @@ int main(int argc, char** argv)
     }
 
     try {
-        eld::client::Client client(server, !offline, title);
+        std::optional<eld::runtime::map::PlacementRevisions> workspace;
+        if (!editorWorkspace.empty()) {
+            workspace.emplace(editorWorkspace, cache, requestedRevision);
+            cache = workspace->cache();
+            if (!spawn && !workspace->revision().empty()) {
+                std::ifstream info(cache.parent_path() / "spawn.txt");
+                eld::world::TilePosition tile;
+                if (!(info >> tile.x >> tile.y >> tile.plane)) {
+                    throw std::runtime_error("Invalid playtest spawn in editor revision");
+                }
+                spawn = tile;
+            }
+        }
+        eld::client::Client client(server, !offline, title, cache, std::move(workspace), spawn);
         return client.run();
     } catch (const std::exception& error) {
         std::cerr << "ElClient fatal | " << error.what() << '\n';

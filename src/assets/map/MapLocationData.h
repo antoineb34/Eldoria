@@ -12,6 +12,8 @@ struct MapLocationSpawn {
   std::uint8_t y = 0;
   std::uint8_t type = 0;
   std::uint8_t rotation = 0;
+
+  bool operator==(const MapLocationSpawn&) const = default;
 };
 
 using MapLocationData = std::vector<MapLocationSpawn>;

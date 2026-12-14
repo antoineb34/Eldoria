@@ -3,6 +3,7 @@ add_library(eldoria_graphics STATIC
 
     map/TerrainBuilder.cpp
     map/TerrainPicker.cpp
+    map/ScenePicker.cpp
     map/ClassicTerrainLighting.cpp
     map/ClassicTerrainShape.cpp
     map/LocationBuilder.cpp

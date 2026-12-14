@@ -16,9 +16,12 @@ namespace eld::runtime::map
     public:
         RegionProvider(
             const eld::map::MapLoader& maps,
-            const eld::location::LocationLoader& locations
+            const eld::location::LocationLoader& locations,
+            SpawnSource source = {}
         );
 
+
+        bool contains(std::uint16_t regionId) const { return maps_.contains(regionId); }
 
         eld::world::Region load(
             std::uint16_t regionId
@@ -31,6 +34,8 @@ namespace eld::runtime::map
 
         const eld::location::LocationLoader&
             locations_;
+
+        SpawnSource source_;
 
         RegionBuilder
             builder_;
