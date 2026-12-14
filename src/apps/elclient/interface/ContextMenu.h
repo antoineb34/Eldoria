@@ -12,9 +12,12 @@
 
 namespace eld::client {
 
+enum class WalkSource { Viewport, Minimap };
+
 struct WalkSelection {
     eld::world::TilePosition destination;
     bool running;
+    WalkSource source = WalkSource::Viewport;
 };
 
 struct ExamineSelection {

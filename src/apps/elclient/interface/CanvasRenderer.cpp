@@ -232,6 +232,13 @@ GLuint CanvasRenderer::upload(const eld::image::ImageData& image) {
     return texture;
 }
 
+void CanvasRenderer::updatePixels(GLuint texture, const eld::image::ImageData& image) {
+    flush();
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, image.width, image.height,
+                    GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+}
+
 void CanvasRenderer::flush() {
     if (!vertices_.empty()) {
         glBindTexture(GL_TEXTURE_2D, batchTexture_);

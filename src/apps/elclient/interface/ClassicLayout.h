@@ -28,9 +28,11 @@ struct InterfaceRect {
 struct ClassicLayout {
     static constexpr int Width = 765;
     static constexpr int Height = 503;
+    static constexpr int MinimapWidth = 172;
+    static constexpr int MinimapHeight = 156;
 
     InterfaceRect world{4, 4, 512, 334};
-    InterfaceRect minimap{550, 4, 172, 156};
+    InterfaceRect minimap{550, 4, MinimapWidth, MinimapHeight};
     InterfaceRect sidebar{553, 205, 190, 261};
     InterfaceRect chat{17, 357, 479, 96};
     InterfaceRect chatControls{0, 453, 496, 50};

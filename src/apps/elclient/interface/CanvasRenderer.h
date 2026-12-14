@@ -35,6 +35,7 @@ public:
     void clearClip();
     void endFrame();
     GLuint upload(const eld::image::ImageData& image);
+    void updatePixels(GLuint texture, const eld::image::ImageData& image);
 
 private:
     struct Vertex {

@@ -14,6 +14,7 @@
 #include "floor/FloorLoader.h"
 #include "item/ItemLoader.h"
 #include "location/LocationLoader.h"
+#include "map/ClassicMinimapMap.h"
 #include "map/LocationBatchBuilder.h"
 #include "map/WorldStreamer.h"
 #include "model/ModelLoader.h"
@@ -136,6 +137,7 @@ namespace eld::client
         ) const;
 
         std::size_t renderedRegionCount() const noexcept;
+        std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery() const;
 
 
     private:
