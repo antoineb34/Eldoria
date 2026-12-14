@@ -27,6 +27,16 @@ namespace eld::protocol
     };
 
 
+    enum class JoinRefusal : std::uint8_t
+    {
+        IncompatibleContent,
+        WorldUnavailable
+    };
+
+    std::vector<std::uint8_t> encode(JoinRefusal reason);
+    JoinRefusal decodeJoinRefusal(const Packet& packet);
+    const char* joinRefusalMessage(JoinRefusal reason);
+
     std::vector<std::uint8_t> encode(
         const ClientHello& packet
     );

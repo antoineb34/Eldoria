@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "WalkPackets.h"
@@ -17,7 +18,9 @@ namespace eld::client
         const std::optional<eld::world::TilePosition>& position() const noexcept { return position_; }
         bool awaitingReply() const noexcept { return pending_.has_value(); }
 
-        std::optional<eld::protocol::WalkRequest> request(std::vector<eld::world::TilePosition> route);
+        std::optional<eld::protocol::WalkRequest> request(
+            std::span<const eld::world::TilePosition> route) const;
+        void predict(std::uint32_t sequence, std::vector<eld::world::TilePosition> route);
         Correction apply(const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position);
         std::optional<eld::world::TilePosition> nextStep() const;
 
@@ -33,6 +36,5 @@ namespace eld::client
         std::optional<eld::world::TilePosition> position_;
         std::optional<Route> pending_;
         std::optional<Route> active_;
-        std::uint32_t nextSequence_ = 1;
     };
 }

@@ -98,6 +98,13 @@ void ByteWriter::writeU32(
     );
 }
 
+void ByteWriter::writeU64(
+    std::uint64_t value
+) {
+    writeU32(static_cast<std::uint32_t>(value >> 32));
+    writeU32(static_cast<std::uint32_t>(value));
+}
+
 void ByteWriter::writeI8(
     std::int8_t value
 ) {

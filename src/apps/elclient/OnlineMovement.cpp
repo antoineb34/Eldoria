@@ -6,17 +6,16 @@
 namespace eld::client
 {
     std::optional<eld::protocol::WalkRequest> OnlineMovement::request(
-        std::vector<eld::world::TilePosition> route)
+        std::span<const eld::world::TilePosition> route) const
     {
         constexpr auto MaxCoordinate = std::numeric_limits<std::uint16_t>::max();
-        if (pending_ || !position_ || nextSequence_ == 0 || route.empty() ||
+        if (pending_ || !position_ || route.empty() ||
             route.size() > eld::protocol::MaxWalkSteps) {
             return std::nullopt;
         }
 
         const auto source = *position_;
         eld::protocol::WalkRequest packet{
-            .sequence = nextSequence_,
             .source = {static_cast<std::uint16_t>(source.x), static_cast<std::uint16_t>(source.y),
                        static_cast<std::uint8_t>(source.plane)}
         };
@@ -34,8 +33,12 @@ namespace eld::client
             previous = tile;
         }
 
-        pending_ = Route{nextSequence_++, source, std::move(route)};
         return packet;
+    }
+
+    void OnlineMovement::predict(std::uint32_t sequence, std::vector<eld::world::TilePosition> route)
+    {
+        pending_ = Route{sequence, position_.value(), std::move(route)};
     }
 
     OnlineMovement::Correction OnlineMovement::apply(

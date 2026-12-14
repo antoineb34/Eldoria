@@ -6,6 +6,9 @@
 
 #include <asio.hpp>
 
+#include "ProtocolVersion.h"
+#include "session/GameplayIngress.h"
+
 namespace eld::network
 {
     class TcpSession;
@@ -27,7 +30,8 @@ namespace eld::elserver
         static constexpr std::chrono::milliseconds DefaultTickInterval{600};
 
         ServerRunLoop(asio::io_context& context, game::GameWorld& world,
-                      std::chrono::milliseconds tickInterval = DefaultTickInterval);
+                      std::chrono::milliseconds tickInterval = DefaultTickInterval,
+                      std::uint32_t contentCompatibilityId = protocol::MovementDemoCompatibilityId);
 
         void addConnection(std::shared_ptr<eld::network::TcpSession> transport);
         void start();
@@ -41,6 +45,8 @@ namespace eld::elserver
         asio::steady_timer timer_;
         std::chrono::milliseconds tickInterval_;
         Clock::time_point nextTick_;
+        GameplayIngress ingress_;
         std::vector<std::shared_ptr<Session>> sessions_;
+        std::uint32_t contentCompatibilityId_;
         };
 }

@@ -1,24 +1,29 @@
 #include "app/ServerRunLoop.h"
 
 #include <algorithm>
-#include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <utility>
 
 #include "game/GameWorld.h"
+#include "GameplayGateway.h"
 #include "session/Session.h"
 #include "TcpSession.h"
 
 namespace eld::elserver
 {
     ServerRunLoop::ServerRunLoop(asio::io_context& context, game::GameWorld& world,
-                                 std::chrono::milliseconds tickInterval)
-        : world_(world), timer_(context), tickInterval_(tickInterval)
+                                 std::chrono::milliseconds tickInterval,
+                                 std::uint32_t contentCompatibilityId)
+        : world_(world), timer_(context), tickInterval_(tickInterval),
+          contentCompatibilityId_(contentCompatibilityId)
     {
         if (tickInterval_.count() <= 0 ||
             tickInterval_.count() > std::numeric_limits<std::uint16_t>::max()) {
             throw std::invalid_argument("Invalid server tick interval");
+        }
+        if (contentCompatibilityId_ == 0) {
+            throw std::invalid_argument("Gameplay world requires a content compatibility ID");
         }
     }
 
@@ -29,7 +34,7 @@ namespace eld::elserver
             transport->close("connection limit");
             return;
         }
-        sessions_.push_back(Session::attach(std::move(transport)));
+        sessions_.push_back(Session::attach(std::move(transport), ingress_, contentCompatibilityId_));
     }
 
     void ServerRunLoop::start()
@@ -90,38 +95,14 @@ namespace eld::elserver
             if (const auto player = world_.join()) {
                 session->admit(*player, static_cast<std::uint16_t>(tickInterval_.count()));
             } else {
-                session->refuse("world has no free spawn");
+                session->refuse(protocol::JoinRefusal::WorldUnavailable);
             }
         }
 
-        std::vector<game::PlayerCommand> commands;
-        commands.reserve(sessions_.size());
-        for (const auto& session : sessions_) {
-            if (auto command = session->takeWalk()) {
-                commands.push_back({*session->playerId(), std::move(*command)});
-            }
-        }
-        for (const auto& outcome : world_.advanceTick(std::move(commands))) {
-            if (outcome.code == game::OutcomeCode::InvalidWalk) {
-                std::cout << "walk rejected | player=" << outcome.player
-                          << " | sequence=" << outcome.sequence << std::endl;
-            }
-        }
-
-        eld::protocol::WorldSnapshot snapshot;
-        snapshot.tick = world_.tick();
-        snapshot.players.reserve(world_.players().size());
-        for (const auto& [id, player] : world_.players()) {
-            const auto& tile = player.position;
-            snapshot.players.push_back({
-                id,
-                {static_cast<std::uint16_t>(tile.x), static_cast<std::uint16_t>(tile.y),
-                 static_cast<std::uint8_t>(tile.plane)},
-                static_cast<eld::protocol::Facing>(player.facing)});
-        }
+        const auto events = advanceGameplayTick(world_, ingress_.take());
         for (const auto& session : sessions_) {
             if (session->active()) {
-                session->sendSnapshot(snapshot, world_.players().at(*session->playerId()));
+                session->sendGameplayTick(makeGameplayView(world_, *session->playerId(), events));
             }
         }
     }

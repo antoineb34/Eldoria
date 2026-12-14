@@ -1,19 +1,24 @@
 #include "network/ClientSession.h"
 
-#include <algorithm>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "HelloPackets.h"
 #include "Opcodes.h"
-#include "ProtocolVersion.h"
 
 namespace eld::client
 {
-    ClientSession::ClientSession()
+    ClientSession::ClientSession(std::uint32_t compatibilityId)
+        : compatibilityId_(compatibilityId)
     {
+        if (compatibilityId_ == 0) {
+            throw std::invalid_argument("Gameplay client requires a content compatibility ID");
+        }
         transport_.setPacketHandler([this](const auto& packet) { handlePacket(packet); });
         transport_.setCloseHandler([this](const auto& reason) {
+            gameplayReady_ = false;
             const std::scoped_lock lock(mutex_);
             messages_.push_back(Disconnected{reason});
         });
@@ -26,23 +31,35 @@ namespace eld::client
 
     void ClientSession::connect(const std::string& host, std::uint16_t port)
     {
+        using namespace eld::protocol;
         transport_.connect(host, port);
-        if (!transport_.send(eld::protocol::encode(
-                eld::protocol::ClientHello{eld::protocol::ProtocolVersion}))) {
-            throw std::runtime_error("could not send ClientHello");
+        if (!transport_.send(encode(ClientHello{ProtocolVersion})) ||
+            !transport_.send(encode(ContentHello{compatibilityId_}))) {
+            throw std::runtime_error("could not send gameplay handshake");
         }
     }
 
     void ClientSession::stop()
     {
         transport_.stop();
+        gameplayReady_ = false;
     }
 
-    bool ClientSession::sendWalk(const eld::protocol::WalkRequest& request)
+    std::optional<std::uint32_t> ClientSession::sendGameplay(eld::protocol::GameplayRequest request)
     {
+        const auto last = lastSentSequence_.load();
+        if (!gameplayReady_ || last == std::numeric_limits<std::uint32_t>::max()) {
+            return std::nullopt;
+        }
+        const auto sequence = last + 1;
+        eld::protocol::setCommandSequence(request, sequence);
         auto frame = eld::protocol::encode(request);
-        lastSentSequence_ = request.sequence;
-        return transport_.send(std::move(frame));
+        lastSentSequence_ = sequence;
+        if (!transport_.send(std::move(frame))) {
+            gameplayReady_ = false;
+            return std::nullopt;
+        }
+        return sequence;
     }
 
     std::deque<ServerMessage> ClientSession::takeMessages()
@@ -56,62 +73,77 @@ namespace eld::client
         constexpr std::size_t MaxPendingMessages = 64;
         const std::scoped_lock lock(mutex_);
         if (!messages_.empty()) {
-            auto* previous = std::get_if<eld::protocol::WorldSnapshot>(&messages_.back());
-            const auto* next = std::get_if<eld::protocol::WorldSnapshot>(&message);
-            // Slow world or renderer startup can accumulate idle ticks. Changes in
-            // roster, positions, and movement outcomes keep their place in the queue.
-            if (previous && next && previous->players == next->players &&
-                previous->lastWalkSequence == next->lastWalkSequence &&
-                previous->walkOutcome == next->walkOutcome &&
-                previous->stepsTaken == next->stepsTaken) {
-                previous->tick = next->tick;
+            const auto* previous = std::get_if<eld::protocol::GameplayTick>(&messages_.back());
+            const auto* next = std::get_if<eld::protocol::GameplayTick>(&message);
+            if (previous && next && eld::protocol::sameGameplayState(*previous, *next)) {
+                messages_.back() = std::move(message);
                 return;
             }
         }
         if (messages_.size() == MaxPendingMessages) {
             throw std::runtime_error("client receive queue limit");
         }
+        const bool complete = std::holds_alternative<eld::protocol::GameplayTick>(message);
         messages_.push_back(std::move(message));
+        if (complete) {
+            gameplayReady_ = true;
+        }
     }
 
     void ClientSession::handlePacket(const eld::protocol::Packet& packet)
     {
         using namespace eld::protocol;
         const auto opcode = static_cast<ServerOpcode>(packet.opcode);
-        if (state_ == State::AwaitHello && opcode == ServerOpcode::Hello) {
-            const auto reply = decodeServerHello(packet);
-            if (reply.protocolVersion != ProtocolVersion) {
-                throw std::runtime_error("incompatible protocol version");
+        if (state_ == State::AwaitHello) {
+            if (opcode == ServerOpcode::JoinRefusal) {
+                throw std::runtime_error(joinRefusalMessage(decodeJoinRefusal(packet)));
             }
-            if (!reply.accepted) {
-                throw std::runtime_error("server declined admission");
+            const auto hello = decodeServerHello(packet);
+            if (hello.protocolVersion != ProtocolVersion) {
+                throw std::runtime_error("incompatible server protocol version");
+            }
+            if (!hello.accepted) {
+                throw std::runtime_error("server refused admission");
             }
             state_ = State::AwaitJoin;
             return;
         }
-        if (state_ == State::AwaitJoin && opcode == ServerOpcode::WorldJoined) {
+        if (state_ == State::AwaitJoin) {
             const auto join = decodeWorldJoined(packet);
             selfId_ = join.selfId;
-            state_ = State::AwaitSnapshot;
+            state_ = State::Ticks;
             enqueue(join);
             return;
         }
-        if ((state_ == State::AwaitSnapshot || state_ == State::Active) &&
-            opcode == ServerOpcode::WorldSnapshot) {
-            auto snapshot = decodeWorldSnapshot(packet);
-            if (snapshot.tick <= lastTick_ ||
-                snapshot.lastWalkSequence < lastWalkSequence_ ||
-                snapshot.lastWalkSequence > lastSentSequence_.load() ||
-                std::ranges::find(snapshot.players, selfId_, &PlayerState::playerId) ==
-                    snapshot.players.end()) {
-                throw std::runtime_error("WorldSnapshot has invalid tick, acknowledgment, or self ID");
-            }
-            state_ = State::Active;
-            lastTick_ = snapshot.tick;
-            lastWalkSequence_ = snapshot.lastWalkSequence;
-            enqueue(std::move(snapshot));
-            return;
+        if (auto tick = tickDecoder_.accept(packet)) {
+            acceptTick(std::move(*tick));
         }
-        throw std::runtime_error("unexpected server opcode " + std::to_string(packet.opcode));
+    }
+
+    void ClientSession::acceptTick(eld::protocol::GameplayTick tick)
+    {
+        using namespace eld::protocol;
+        const auto lastSent = lastSentSequence_.load();
+        if (tick.owner.playerId != selfId_ || tick.owner.action.sequence > lastSent ||
+            tick.world.lastWalkSequence < lastWalkSequence_ ||
+            tick.world.lastWalkSequence > lastSent) {
+            throw std::runtime_error("Gameplay tick has an invalid recipient or acknowledgment");
+        }
+        for (const auto& event : tick.events) {
+            const auto sequence = std::visit([](const auto& outcome) {
+                using Event = std::decay_t<decltype(outcome)>;
+                if constexpr (std::is_same_v<Event, CommandReceipt>) {
+                    return outcome.sequence;
+                } else {
+                    return outcome.actionSequence;
+                }
+            }, event);
+            if (sequence > lastSent) {
+                throw std::runtime_error("Gameplay outcome references an unsent command");
+            }
+        }
+
+        lastWalkSequence_ = tick.world.lastWalkSequence;
+        enqueue(std::move(tick));
     }
 }

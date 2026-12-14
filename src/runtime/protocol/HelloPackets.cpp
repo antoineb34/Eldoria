@@ -182,4 +182,36 @@ namespace eld::protocol
         return result;
     }
 
+    std::vector<std::uint8_t> encode(JoinRefusal reason)
+    {
+        if (reason > JoinRefusal::WorldUnavailable) {
+            throw std::invalid_argument("Unknown admission refusal reason");
+        }
+        binary::ByteWriter writer;
+        writer.writeU8(static_cast<std::uint8_t>(reason));
+        return framePacket(static_cast<std::uint8_t>(ServerOpcode::JoinRefusal), writer.data());
+    }
+
+    JoinRefusal decodeJoinRefusal(const Packet& packet)
+    {
+        if (packet.opcode != static_cast<std::uint8_t>(ServerOpcode::JoinRefusal) ||
+            packet.payload.size() != 1) {
+            throw std::runtime_error("JoinRefusal has an invalid opcode or length");
+        }
+        binary::ByteReader reader(packet.payload);
+        const auto reason = static_cast<JoinRefusal>(reader.readU8());
+        if (reason > JoinRefusal::WorldUnavailable) {
+            throw std::runtime_error("Unknown admission refusal reason");
+        }
+        return reason;
+    }
+
+    const char* joinRefusalMessage(JoinRefusal reason)
+    {
+        switch (reason) {
+            case JoinRefusal::IncompatibleContent: return "incompatible gameplay content";
+            case JoinRefusal::WorldUnavailable: return "world has no free spawn";
+        }
+        throw std::invalid_argument("Unknown admission refusal reason");
+    }
 }

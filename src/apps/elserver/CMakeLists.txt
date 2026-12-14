@@ -1,6 +1,8 @@
 add_library(eldoria_server STATIC
     app/ServerRunLoop.cpp
     session/Session.cpp
+    session/GameplayIngress.cpp
+    app/GameplayGateway.cpp
 )
 
 target_include_directories(eldoria_server PUBLIC

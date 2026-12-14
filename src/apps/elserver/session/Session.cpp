@@ -1,41 +1,31 @@
 #include "session/Session.h"
 
 #include <iostream>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 
-#include "HelloPackets.h"
 #include "Opcodes.h"
 #include "ProtocolVersion.h"
 #include "TcpSession.h"
-#include "WalkPackets.h"
+#include "session/GameplayIngress.h"
 
 namespace eld::elserver
 {
-    namespace
+    Session::Session(std::shared_ptr<eld::network::TcpSession> transport,
+                     GameplayIngress& ingress, std::uint32_t compatibilityId)
+        : transport_(std::move(transport)), ingress_(ingress), compatibilityId_(compatibilityId),
+          handshakeDeadline_(std::chrono::steady_clock::now() + std::chrono::seconds(5))
     {
-        eld::protocol::WalkOutcome toWire(game::WalkOutcome outcome)
-        {
-            switch (outcome) {
-                case game::WalkOutcome::None: return eld::protocol::WalkOutcome::None;
-                case game::WalkOutcome::Accepted: return eld::protocol::WalkOutcome::Accepted;
-                case game::WalkOutcome::Rejected: return eld::protocol::WalkOutcome::Rejected;
-                case game::WalkOutcome::Interrupted: return eld::protocol::WalkOutcome::Interrupted;
-            }
-            throw std::logic_error("Invalid server movement outcome");
+        if (compatibilityId_ == 0) {
+            throw std::invalid_argument("Gameplay session requires a content compatibility ID");
         }
     }
 
-    Session::Session(std::shared_ptr<eld::network::TcpSession> transport)
-        : transport_(std::move(transport)),
-          handshakeDeadline_(std::chrono::steady_clock::now() + std::chrono::seconds(5))
+    std::shared_ptr<Session> Session::attach(
+        std::shared_ptr<eld::network::TcpSession> transport,
+        GameplayIngress& ingress, std::uint32_t compatibilityId)
     {
-    }
-
-    std::shared_ptr<Session> Session::attach(std::shared_ptr<eld::network::TcpSession> transport)
-    {
-        auto session = std::shared_ptr<Session>(new Session(std::move(transport)));
+        auto session = std::shared_ptr<Session>(new Session(std::move(transport), ingress, compatibilityId));
         const std::weak_ptr<Session> weakSession = session;
         session->transport_->setPacketHandler([weakSession](const auto& packet) {
             if (const auto active = weakSession.lock()) {
@@ -55,48 +45,52 @@ namespace eld::elserver
         using namespace eld::protocol;
         const auto opcode = static_cast<ClientOpcode>(packet.opcode);
         if (state_ == State::AwaitHello && opcode == ClientOpcode::Hello) {
-            if (decodeClientHello(packet).protocolVersion == ProtocolVersion) {
-                state_ = State::JoinPending;
+            if (decodeClientHello(packet).protocolVersion != ProtocolVersion) {
+                state_ = State::Closing;
+                transport_->send(encode(ServerHello{false, ProtocolVersion}));
+                transport_->closeAfterWrites("incompatible protocol version");
             } else {
-                refuse("incompatible protocol version");
+                state_ = State::AwaitContent;
             }
             return;
         }
 
-        if (!active() || opcode != ClientOpcode::Walk) {
-            throw std::runtime_error("unexpected client opcode " + std::to_string(packet.opcode));
+        if (state_ == State::AwaitContent && opcode == ClientOpcode::ContentHello) {
+            if (decodeContentHello(packet).compatibilityId != compatibilityId_) {
+                refuse(JoinRefusal::IncompatibleContent);
+            } else {
+                state_ = State::JoinPending;
+            }
+            return;
         }
 
-        const auto request = decodeWalkRequest(packet);
-        if (pendingWalk_ || lastReceivedSequence_ == std::numeric_limits<std::uint32_t>::max() ||
-            request.sequence != lastReceivedSequence_ + 1) {
-            throw std::runtime_error("invalid or overlapping WalkRequest sequence");
+        if (!active()) {
+            throw std::runtime_error("unexpected pre-admission opcode " + std::to_string(packet.opcode));
         }
-
-        game::WalkCommand command;
-        command.sequence = request.sequence;
-        command.source = {request.source.x, request.source.y, request.source.plane};
-        command.route.reserve(request.steps.size());
-        auto tile = command.source;
-        for (const auto& step : request.steps) {
-            tile.x += step.dx;
-            tile.y += step.dy;
-            command.route.push_back(tile);
+        switch (ingress_.enqueue(*playerId_, decodeGameplayRequest(packet))) {
+            case GameplayIngress::Result::Enqueued: return;
+            case GameplayIngress::Result::InvalidSequence:
+                throw std::runtime_error("gameplay command sequence gap");
+            case GameplayIngress::Result::Full:
+                close("gameplay command queue limit");
+                return;
         }
-        pendingWalk_ = std::move(command);
-        lastReceivedSequence_ = request.sequence;
     }
 
     void Session::checkHandshakeDeadline(std::chrono::steady_clock::time_point now)
     {
-        if (state_ == State::AwaitHello && now >= handshakeDeadline_) {
+        if ((state_ == State::AwaitHello || state_ == State::AwaitContent) &&
+            now >= handshakeDeadline_) {
             close("handshake timed out");
         }
     }
 
-    void Session::admit(game::PlayerId id, std::uint16_t tickMilliseconds)
+    void Session::admit(std::uint32_t id, std::uint16_t tickMilliseconds)
     {
         using namespace eld::protocol;
+        if (!awaitingAdmission()) {
+            throw std::logic_error("Gameplay session is not awaiting admission");
+        }
         playerId_ = id;
         state_ = State::Active;
         if (transport_->send(encode(ServerHello{true, ProtocolVersion})) &&
@@ -105,12 +99,12 @@ namespace eld::elserver
         }
     }
 
-    void Session::refuse(const char* reason)
+    void Session::refuse(eld::protocol::JoinRefusal reason)
     {
         using namespace eld::protocol;
         state_ = State::Closing;
-        transport_->send(encode(ServerHello{false, ProtocolVersion}));
-        transport_->closeAfterWrites(reason);
+        transport_->send(encode(reason));
+        transport_->closeAfterWrites(joinRefusalMessage(reason));
     }
 
     void Session::close(const char* reason)
@@ -121,24 +115,27 @@ namespace eld::elserver
     void Session::disconnected(const std::string& reason)
     {
         state_ = State::Closed;
-        pendingWalk_.reset();
         if (playerId_) {
+            ingress_.discard(*playerId_);
             std::cout << "player disconnected | id=" << *playerId_ << " | " << reason << std::endl;
         } else {
             std::cout << "connection closed | " << reason << std::endl;
         }
     }
 
-    std::optional<game::WalkCommand> Session::takeWalk()
+    bool Session::sendGameplayTick(const eld::protocol::GameplayTick& tick)
     {
-        return std::exchange(pendingWalk_, std::nullopt);
-    }
-
-    void Session::sendSnapshot(eld::protocol::WorldSnapshot& snapshot, const game::Player& player)
-    {
-        snapshot.lastWalkSequence = player.lastWalkSequence;
-        snapshot.walkOutcome = toWire(player.outcome);
-        snapshot.stepsTaken = static_cast<std::uint16_t>(player.stepsTaken);
-        transport_->send(eld::protocol::encode(snapshot));
+        if (!active()) {
+            return false;
+        }
+        if (tick.owner.playerId != playerId_) {
+            throw std::logic_error("Gameplay tick recipient does not match its owner state");
+        }
+        try {
+            return transport_->send(eld::protocol::encodeGameplayTick(tick));
+        } catch (const std::length_error&) {
+            close("gameplay tick exceeds transport budget");
+            return false;
+        }
     }
 }

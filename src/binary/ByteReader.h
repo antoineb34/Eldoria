@@ -22,6 +22,7 @@ public:
     std::uint16_t readU16();
     std::uint32_t readU24();
     std::uint32_t readU32();
+    std::uint64_t readU64();
 
     std::int8_t readI8();
     std::int16_t readI16();

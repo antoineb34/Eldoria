@@ -1,0 +1,14 @@
+add_executable(eldoria_gameplay_network_tests
+    GameplayIngressTests.cpp
+    GameplayPacketTests.cpp
+    GameplaySessionTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/network/ClientSession.cpp
+)
+target_include_directories(eldoria_gameplay_network_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient
+)
+target_link_libraries(eldoria_gameplay_network_tests PRIVATE
+    Catch2::Catch2WithMain eldoria_server
+)
+include(Catch)
+catch_discover_tests(eldoria_gameplay_network_tests)

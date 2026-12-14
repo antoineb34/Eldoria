@@ -10,6 +10,7 @@
 #include "app/ServerRunLoop.h"
 #include "game/GameWorld.h"
 #include "HelloPackets.h"
+#include "GameplayTick.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
 #include "ProtocolVersion.h"
@@ -70,6 +71,7 @@ namespace
         RunningServer& server;
         tcp::socket socket{server.io};
         PacketDecoder decoder;
+        GameplayTickDecoder tickDecoder;
         std::deque<Packet> packets;
         bool disconnected = false;
 
@@ -120,14 +122,25 @@ namespace
         WorldJoined join()
         {
             send(ClientHello{ProtocolVersion});
+            send(ContentHello{MovementDemoCompatibilityId});
             CHECK(decodeServerHello(next()).accepted);
             return decodeWorldJoined(next());
+        }
+
+        GameplayTick nextTick()
+        {
+            for (std::size_t frame = 0; frame < MaxGameplayTickFrames; ++frame) {
+                if (auto tick = tickDecoder.accept(next())) {
+                    return std::move(*tick);
+                }
+            }
+            throw std::runtime_error("Expected gameplay tick did not arrive");
         }
 
         WorldSnapshot snapshot(const auto& matches)
         {
             for (int sample = 0; sample < 20; ++sample) {
-                auto snapshot = decodeWorldSnapshot(next());
+                auto snapshot = nextTick().world;
                 if (matches(snapshot)) {
                     return snapshot;
                 }
@@ -183,14 +196,14 @@ TEST_CASE("Server distributes authoritative joins movement rejection and removal
     RunningServer server;
     Peer first(server);
     const auto firstId = first.join().selfId;
-    const auto alone = decodeWorldSnapshot(first.next());
+    const auto alone = first.nextTick().world;
     REQUIRE(alone.players.size() == 1);
     CHECK(alone.players[0].playerId == firstId);
 
     Peer second(server);
     const auto secondId = second.join().selfId;
     REQUIRE(secondId > firstId);
-    const auto secondInitial = decodeWorldSnapshot(second.next());
+    const auto secondInitial = second.nextTick().world;
     REQUIRE(secondInitial.players.size() == 2);
 
     first.send(WalkRequest{1, {63, 1, 0}, {{1, 0}}});
@@ -223,14 +236,14 @@ TEST_CASE("Server distributes authoritative joins movement rejection and removal
 
     Peer reconnect(server);
     CHECK(reconnect.join().selfId > secondId);
-    CHECK(decodeWorldSnapshot(reconnect.next()).players.size() == 2);
+    CHECK(reconnect.nextTick().world.players.size() == 2);
 }
 
 TEST_CASE("Server refuses incompatible and out-of-phase peers without admitting players")
 {
     RunningServer server;
     Peer oldClient(server);
-    oldClient.send(ClientHello{1});
+    oldClient.send(ClientHello{2});
     const auto refusal = decodeServerHello(oldClient.next());
     CHECK_FALSE(refusal.accepted);
     CHECK(refusal.protocolVersion == ProtocolVersion);

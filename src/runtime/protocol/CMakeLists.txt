@@ -6,6 +6,9 @@ add_library(
     HelloPackets.cpp
     WalkPackets.cpp
     WorldPackets.cpp
+    InteractionPackets.cpp
+    GameplayStatePackets.cpp
+    GameplayTick.cpp
 )
 
 add_library(

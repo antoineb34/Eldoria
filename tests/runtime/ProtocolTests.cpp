@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "binary/ByteReader.h"
+#include "binary/ByteWriter.h"
 #include "HelloPackets.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
@@ -121,4 +123,21 @@ TEST_CASE("World join and roster carry explicit identities and movement progress
         packet->payload[8] = 255;
         CHECK_THROWS(decodeWorldSnapshot(*packet));
     }
+}
+
+TEST_CASE("Wide revision fields preserve byte order and reject truncation")
+{
+    constexpr std::uint64_t revision = 0xfedcba9876543210ULL;
+    eld::binary::ByteWriter writer;
+    writer.writeU64(revision);
+    REQUIRE(writer.data() == std::vector<std::uint8_t>{
+        0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10});
+
+    eld::binary::ByteReader reader(writer.data());
+    CHECK(reader.readU64() == revision);
+    CHECK(reader.atEnd());
+
+    eld::binary::ByteReader truncated(std::span(writer.data()).first(7));
+    CHECK_THROWS(truncated.readU64());
+    CHECK(truncated.position() == 0);
 }
