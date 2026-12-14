@@ -7,9 +7,8 @@ The fixture launcher and its scripted input are review-only. [Visual review pack
 
 ## Engineering
 
-Visual approval is pending for the fidelity pass on
-`interface/client-interaction`. Review the current branch head and capture
-packet before scheduling combined integration. The pass uses the existing input
+The visual fidelity pass at `4204ff3` is approved and integrated into
+the first woodcutting milestone. The pass uses the existing input
 router, gameplay contracts and shared picking entry point. At 765×503 the
 viewport still starts at `(4,4)` and measures `512×334`. For larger drawables,
 size and position come from the same integer-scaled canvas transform that
@@ -48,8 +47,8 @@ state. Live gameplay acceptance is pending. [Coordinate conventions](../../syste
   Cancel carries the initiating action sequence.
 - Resolve semantic item IDs to cache item IDs through the agreed compatibility
   binding. Keep Widget IDs and layout data in Interface. Reset the private view
-  and close menus on disconnect. The existing v2 application path supplies
-  movement while the gameplay session is pending. [Interface payloads](../../../src/apps/elclient/interface/GameplayPresentation.h) · [Client adapter boundary](../../../src/apps/elclient/Client.h)
+  and close menus on disconnect. The live v3 session handles movement and
+  gameplay intents through the same command sequence allocator. [Interface payloads](../../../src/apps/elclient/interface/GameplayPresentation.h) · [Client adapter boundary](../../../src/apps/elclient/Client.h)
 
 ## Graphics
 
@@ -58,11 +57,10 @@ state. Live gameplay acceptance is pending. [Coordinate conventions](../../syste
   and the Graphics scene picker for rendered targets. Preserve Classic and
   Enhanced Classic, and use the same world rectangle for composition and picking
   after a resize.
-- Resolve `WorldScene::pickScenery`'s region and location index through the
-  current authored placement mapping. Supply the authoritative object ID and
-  revision, cache definition, and whether chopping is currently available.
-  Resolve hits on managed ground-pile geometry to the currently visible pile ID
-  and its display item. Keep scene-slot and mesh identifiers inside Graphics.
+- Use `WorldScene::pickTarget` for rendered targets. Supply the authoritative
+  object ID and revision, cache definition, and whether chopping is currently
+  available. Resolve hits on managed ground-pile geometry to the currently
+  visible pile ID and its display item. Keep scene-slot and mesh identifiers inside Graphics.
   The fixture's tree hotspot is only for visual review. [Viewport transform](../../../src/apps/elclient/interface/ClassicLayout.h) · [Coordinate conventions](../../systems/coordinate-system.md)
 
 ## Combined acceptance after approval

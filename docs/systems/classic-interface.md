@@ -44,39 +44,26 @@ visual item variant. Quantity text comes from the confirmed slot and uses the sm
 font with the original yellow and black treatment. Icon lighting uses the
 shared model colors with a per-vertex approximation of the 317 lighting.
 
-## Pre-integration contracts
+## Online gameplay
 
-Gameplay owns the 28 private slots, inventory revision, Woodcutting
-level, XP in tenths, active interaction and outcomes under the published
-Gameplay contract. `Client::applyGameplayUpdate` accepts one complete
-post-tick view and its ordered outcomes on the SDL thread. Inventory and
-skills update before messages. The first view initializes the display,
-with XP gain and level-up feedback starting on later confirmed views.
-A disconnect clears the confirmed private view and closes the menu.
+Gameplay owns the inventory, its revision, Woodcutting level and XP,
+active interaction, and outcomes. The client applies each complete
+protocol-v3 gameplay tick on the SDL thread. The adapter fills the
+confirmed player view from the recipient's private state and presents
+the ordered command receipts and outcomes. Inventory and Skills update
+before gameplay feedback. The first view initializes the display.
+Disconnect clears the confirmed private view and closes the menu.
 
-The Graphics adapter supplies a visible exact object reference with
-its current revision or a ground-pile ID. It receives the active scene,
-origin and viewport-local drawable pixel. Walking continues through
-the existing shared terrain picker. Object and pile selection use the
-Graphics adapter when it is connected, with no alternate object-picking
-implementation in Interface.
+The Graphics adapter passes a viewport-local drawable pixel to
+`WorldScene::pickTarget`. It resolves the rendered hit to a confirmed
+object reference or visible pile ID. Walk here uses the shared terrain
+picker. Examine displays the cache description locally.
 
-The Networking adapter provides the Gameplay input sink and delivers
-confirmed views. Interface sends typed Chop, Take, Drop and Cancel
-intents, with command sequences allocated by the session. The adapter maps gameplay content to cache item and location
-definitions for the active client presentation. Examine
-presents cache descriptions locally and Walk here uses the existing
-walk path. Protocol v2 supplies movement only. Combined integration
-will connect the owners' adapters and choose the wire schema.
-
-For the integration handoff, assemble each update from Networking's completed
-`GameplayTick`. Use the private `OwnerState` to populate the confirmed slots,
-revision, skill values and active sequence, and translate the tick's command
-receipts and terminal outcomes to presentation outcomes. Convert the typed
-intents to the matching Networking requests and assign sequences in the session.
-The object and inventory revisions retain all 64 bits at this boundary.
-Resolve `WorldScene::pickScenery` through Graphics' placement and pile identity
-mapping before building a world menu.
+Interface sends typed Chop, Take, Drop and Cancel intents. The session
+assigns command sequences from the same allocator as Walk. The
+application translates semantic gameplay item IDs to their cache
+definitions for display and preserves the full 64-bit object and
+inventory revisions. [Gameplay protocol](multiplayer.md#gameplay-protocol)
 
 ## Visual review
 
