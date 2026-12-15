@@ -12,12 +12,18 @@
 
 namespace eld::cache {
 
+enum class FileIdAllocationPolicy : std::uint8_t {
+    Reuse,
+    Append
+};
+
 class Writer {
 public:
     std::uint16_t createFile(
         const std::filesystem::path& dataPath,
         const Index& index,
-        FileData data
+        FileData data,
+        FileIdAllocationPolicy policy = FileIdAllocationPolicy::Reuse
     ) const;
 
     void updateFile(
@@ -32,8 +38,9 @@ private:
         FileData data
     ) const;
 
-    std::uint16_t findAvailableFileId(
-        const Index& index
+    std::uint16_t selectFileId(
+        const Index& index,
+        FileIdAllocationPolicy policy
     ) const;
 
     IndexEntry readEntry(

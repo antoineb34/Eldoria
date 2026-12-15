@@ -65,7 +65,8 @@ std::size_t calculateSectorCount(
 std::uint16_t Writer::createFile(
     const std::filesystem::path& dataPath,
     const Index& index,
-    FileData data
+    FileData data,
+    FileIdAllocationPolicy policy
 ) const {
     std::vector<std::uint8_t> bytes =
         prepareBytes(
@@ -73,8 +74,9 @@ std::uint16_t Writer::createFile(
         );
 
     const std::uint16_t fileId =
-        findAvailableFileId(
-            index
+        selectFileId(
+            index,
+            policy
         );
 
     std::fstream dataStream(
@@ -246,8 +248,9 @@ std::vector<std::uint8_t> Writer::prepareBytes(
     return bytes;
 }
 
-std::uint16_t Writer::findAvailableFileId(
-    const Index& index
+std::uint16_t Writer::selectFileId(
+    const Index& index,
+    FileIdAllocationPolicy policy
 ) const {
     std::ifstream stream(
         index.path,
@@ -349,7 +352,10 @@ std::uint16_t Writer::findAvailableFileId(
 
         validateEntry(entry);
 
-        if (isEmptyEntry(entry)) {
+        if (
+            policy == FileIdAllocationPolicy::Reuse &&
+            isEmptyEntry(entry)
+        ) {
             return static_cast<std::uint16_t>(
                 fileId
             );

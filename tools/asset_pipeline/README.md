@@ -6,7 +6,7 @@ Use the [Eldoria asset production workflow](../../docs/systems/asset-production.
 
 ## Run from the repository root
 
-Use a CMake build of dev baseline `719d76a8e260148235e3a8e070d7e70837fe25cd`. The standalone bridge links the existing cache, asset and runtime libraries. Requirements are a C++20 compiler, Python 3.10 or later with Pillow, SDL3 development headers, OpenGL and a software-capable graphics driver.
+Use a CMake build from the same checkout as the standalone bridge, which links the cache, asset and runtime libraries. Requirements are a C++20 compiler, Python 3.10 or later with Pillow, SDL3 development headers, OpenGL and a software-capable graphics driver.
 
 ```sh
 tool=tools/asset_pipeline
@@ -25,7 +25,7 @@ python3 -B "$tool/capture.py" --client "$build/bin/elclient" --baseline "$stock"
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$tool/tests" -v
 ```
 
-The fingerprint command supplies the exact base-cache must-match value for a package. Use `plan` to inspect proposed IDs, format losses and placement before copying. `stage` writes a new output directory after validation. A failed attempt keeps its partial cache private. The stock cache and alternate stage directories can coexist. Re-stage from the copied `source/manifest.json` to test independent replay. The classic DAT may end in a short sector. The tool pads only its private copy to a full sector and temporarily reserves empty model index slots so original IDs and unallocated slots stay intact.
+The fingerprint command supplies the exact base-cache must-match value for a package. Use `plan` to inspect proposed IDs, format losses and placement before copying. `stage` writes a new output directory after validation. A failed attempt keeps its partial cache private. The stock cache and alternate stage directories can coexist. Re-stage from the copied `source/manifest.json` to test independent replay. The classic DAT may end in a short sector, so the tool pads its private copy to a full sector. Staging and registration use `Store::create` with `FileIdAllocationPolicy::Append`, which places the new model after the last index slot and preserves existing records and gaps. Creation defaults to `Reuse` for other callers and fills the first empty slot when one exists.
 
 ## Package contract
 

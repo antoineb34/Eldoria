@@ -37,7 +37,8 @@ public:
     std::size_t count() const;
 
     std::uint16_t create(
-        FileData data
+        FileData data,
+        FileIdAllocationPolicy policy = FileIdAllocationPolicy::Reuse
     );
 
     void update(

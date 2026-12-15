@@ -24,6 +24,7 @@
 
 namespace {
 namespace fs = std::filesystem;
+using eld::cache::FileIdAllocationPolicy;
 using eld::cache::IndexId;
 
 std::uint16_t id(std::string_view input) {
@@ -146,7 +147,8 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
     auto models = cache.open(IndexId::Models);
     std::uint16_t modelId;
     if (!expected) {
-        modelId = models.create({std::move(mesh), eld::binary::CompressionType::Gzip});
+        modelId = models.create({std::move(mesh), eld::binary::CompressionType::Gzip},
+                                FileIdAllocationPolicy::Append);
     } else {
         // The native version trailer is outside the gzip stream. Keep on-demand metadata in sync.
         using eld::binary::ByteWriter;
@@ -167,7 +169,8 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
         const auto crc = crc32_z(0, body.data(), body.size());
         body.push_back(0);
         body.push_back(1);
-        modelId = models.create({std::move(body), eld::binary::CompressionType::None});
+        modelId = models.create({std::move(body), eld::binary::CompressionType::None},
+                                FileIdAllocationPolicy::Append);
         if (modelId != *expected) {
             throw std::runtime_error("Model allocation changed between planning and registration");
         }

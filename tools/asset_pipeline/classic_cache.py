@@ -1,7 +1,6 @@
 """Static classic cache packaging and readback through the native bridge."""
 
 from collections import Counter, defaultdict
-from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -149,25 +148,6 @@ def pack_spawns(spawns):
         stream.append(0)
     stream.append(0)
     return bytes(stream)
-
-
-@contextmanager
-def reserve_model_holes(path):
-    """Use Store::create's append path without claiming previously empty IDs."""
-    original = path.read_bytes()
-    if len(original) % 6 or len(original) // 6 >= 65536:
-        raise ValueError("Unsupported model index length")
-    empty = bytes(6)
-    positions = [offset for offset in range(0, len(original), 6) if original[offset:offset + 6] == empty]
-    try:
-        with path.open("r+b") as stream:
-            for offset in positions:
-                stream.seek(offset)
-                stream.write(b"\0\0\1\0\0\1")
-        yield len(original) // 6
-    finally:
-        with path.open("r+b") as stream:
-            stream.write(original)
 
 
 def copy_cache(source, destination):

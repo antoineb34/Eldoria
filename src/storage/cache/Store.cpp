@@ -138,12 +138,14 @@ std::size_t Store::count() const {
 }
 
 std::uint16_t Store::create(
-    FileData data
+    FileData data,
+    FileIdAllocationPolicy policy
 ) {
     return writer_.createFile(
         dataPath_,
         index_,
-        std::move(data)
+        std::move(data),
+        policy
     );
 }
 
