@@ -92,7 +92,6 @@ IdentityKitView::build(const eld::identity_kit::IdentityKitData &definition,
   }
 
   eld::model::ModelData combined;
-  combined.id = definition.id;
 
   bool foundModel = false;
 

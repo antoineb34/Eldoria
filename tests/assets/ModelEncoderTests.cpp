@@ -45,7 +45,7 @@ ModelData triangle() {
     return data;
 }
 
-void checkModel(const ModelData& expected, const ModelData& actual, std::uint16_t id = 0) {
+void checkModel(const ModelData& expected, const ModelData& actual) {
     const auto vertexFields = [](const Vertex& vertex) {
         return std::tie(vertex.x, vertex.y, vertex.z, vertex.skin);
     };
@@ -56,7 +56,6 @@ void checkModel(const ModelData& expected, const ModelData& actual, std::uint16_
     const auto mappingFields = [](const TextureMapping& mapping) {
         return std::tie(mapping.originVertex, mapping.uVertex, mapping.vVertex);
     };
-    CHECK(actual.id == id);
     CHECK(std::ranges::equal(expected.vertices, actual.vertices, {}, vertexFields, vertexFields));
     CHECK(std::ranges::equal(expected.faces, actual.faces, {}, faceFields, faceFields));
     CHECK(std::ranges::equal(expected.textureMappings, actual.textureMappings, {}, mappingFields, mappingFields));
@@ -101,8 +100,7 @@ TEST_CASE("ModelEncoder canonicalizes native defaults and leaves the ID to the c
         1, 0xc0, 0,
         0, 1, 0, 0, 0, 0, 42, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0
     };
-    auto decoded = ModelDecoder{}.decode(native);
-    decoded.id = 65535;
+    const auto decoded = ModelDecoder{}.decode(native);
     REQUIRE(decoded.vertices.size() == 1);
     Bytes canonical(FooterSize + 1, 0);
     canonical[2] = 1;
@@ -348,7 +346,7 @@ TEST_CASE("ModelEncoder payloads read back through the cache and ModelStore", "[
     for (const auto id : {uncompressedId, compressedId}) {
         CAPTURE(id);
         CHECK(files.get(id).getBytes() == payload);
-        checkModel(source, models.get(id), id);
+        checkModel(source, models.data(id));
     }
     CHECK(files.get(compressedId).getCompressionType() == CompressionType::Gzip);
 }
@@ -366,8 +364,7 @@ TEST_CASE("ModelEncoder round trips every native model in the cache fixture", "[
     const ModelEncoder encoder;
     for (const auto& entry : entries) {
         CAPTURE(entry.fileId);
-        auto source = decoder.decode(files.get(entry.fileId).getBytes());
-        source.id = entry.fileId;
+        const auto source = decoder.decode(files.get(entry.fileId).getBytes());
         const auto payload = encoder.encode(source);
         checkModel(source, decoder.decode(payload));
         REQUIRE(encoder.encode(source) == payload);

@@ -519,9 +519,10 @@ ModelStore -> ModelData -> ModelBuilder -> ModelLibrary
                               shared_ptr<const render::Model> -> RenderObject
 ```
 
-The store reads native assets by ID. The builder converts decoded geometry and
-materials into render data. The library keeps one shared model per native ID
-and builds independent models for modified source data. OpenGL tracks uploads
+The store owns native model IDs and decodes their payloads into `ModelData`.
+The builder converts decoded geometry and materials into render data. The
+library weakly caches published models by ID and builds independent models
+for modified source data. OpenGL tracks uploads
 with weak references and releases them after the last CPU owner goes away.
 [Runtime rendering](../src/render/README.md)
 

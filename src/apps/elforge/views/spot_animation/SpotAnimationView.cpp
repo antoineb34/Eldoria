@@ -51,7 +51,6 @@ SpotAnimationView::buildAnimationSource(
         return std::nullopt;
     }
 
-    model->id = definition.id;
     return model;
 }
 

@@ -859,14 +859,11 @@ void ModelViewPanel::renderWorkspaceModelCard(
     );
 
 
-    centeredText(
-        "#" +
-            std::to_string(
-                model.id
-            ),
-        29.0f,
-        false
-    );
+    const int selectionId = state.selection.definitionId >= 0
+        ? state.selection.definitionId : state.selection.fileId;
+    if (selectionId >= 0) {
+        centeredText("#" + std::to_string(selectionId), 29.0f, false);
+    }
 
 
     const std::string geometryFull =

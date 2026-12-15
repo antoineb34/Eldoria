@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -222,10 +223,13 @@ void writeSelection(
 
 void writeModel(
     std::ostream& out,
-    const eld::model::ModelData& model
+    const eld::model::ModelData& model,
+    std::optional<std::uint16_t> modelId
 ) {
     out << "[Model]\n";
-    out << "ID: " << model.id << "\n";
+    if (modelId) {
+        out << "ID: " << *modelId << "\n";
+    }
     out << "Vertices: "
         << model.vertices.size()
         << "\n";
@@ -1021,10 +1025,17 @@ bool dumpActiveAsset(
         }
 
         if (state.activeModel.has_value()) {
+            std::optional<std::uint16_t> modelId;
+            if (state.selection.type == CacheTreeNodeType::Model && state.selection.fileId >= 0) {
+                modelId = static_cast<std::uint16_t>(state.selection.fileId);
+            } else if (state.activeInterface) {
+                modelId = state.activeInterface->modelId;
+            }
             out << "\n";
             writeModel(
                 out,
-                *state.activeModel
+                *state.activeModel,
+                modelId
             );
         }
 

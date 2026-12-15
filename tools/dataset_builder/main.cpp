@@ -555,7 +555,7 @@ static void exportDataset(
              modelIds) {
 
             const auto& model =
-                assets.models.get(modelId);
+                assets.models.data(modelId);
 
             const auto found =
                 references.find(modelId);
@@ -611,7 +611,7 @@ static void exportDataset(
              modelIds) {
 
             const auto& model =
-                assets.models.get(modelId);
+                assets.models.data(modelId);
 
             for (std::size_t i = 0;
                  i < model.vertices.size();
@@ -680,7 +680,7 @@ static void exportDataset(
              modelIds) {
 
             const auto& model =
-                assets.models.get(modelId);
+                assets.models.data(modelId);
 
             for (std::size_t i = 0;
                  i < model.faces.size();

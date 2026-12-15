@@ -24,12 +24,12 @@ constexpr int MaxSmart = 16383;
 constexpr std::uint8_t PerFacePriority = 255;
 constexpr std::size_t FooterSize = 18;
 
-std::invalid_argument invalidModel(const ModelData& data, const std::string& reason) {
-    return std::invalid_argument("Cannot encode model " + std::to_string(data.id) + ": " + reason);
+std::invalid_argument invalidModel(const std::string& reason) {
+    return std::invalid_argument("Cannot encode model: " + reason);
 }
 
 template<class Element>
-bool hasSkins(const ModelData& data, const std::vector<Element>& elements, std::string_view section) {
+bool hasSkins(const std::vector<Element>& elements, std::string_view section) {
     if (elements.empty()) {
         return false;
     }
@@ -38,7 +38,7 @@ bool hasSkins(const ModelData& data, const std::vector<Element>& elements, std::
     if (std::ranges::any_of(elements, [present](const Element& element) {
         return element.skin.has_value() != present;
     })) {
-        throw invalidModel(data, std::string(section) + " skins must be present for every element or absent");
+        throw invalidModel(std::string(section) + " skins must be present for every element or absent");
     }
     return present;
 }
@@ -77,7 +77,7 @@ ByteWriter encodeAxis(
     for (std::size_t i = 0; i < data.vertices.size(); ++i) {
         const float value = data.vertices[i].*coordinate;
         if (!std::isfinite(value) || std::abs(value) > CoordinateBound || std::trunc(value) != value) {
-            throw invalidModel(data, "invalid " + std::string(1, axis) +
+            throw invalidModel("invalid " + std::string(1, axis) +
                 " coordinate at vertex " + std::to_string(i));
         }
         int first = static_cast<int>(value);
@@ -110,7 +110,7 @@ ByteWriter encodeAxis(
             predecessors.push_back(bestPrevious);
         }
         if (std::ranges::all_of(sizes, [=](int size) { return size == Unreachable; })) {
-            throw invalidModel(data, std::string(1, axis) +
+            throw invalidModel(std::string(1, axis) +
                 " coordinate delta or stream length exceeds native limits at vertex " + std::to_string(i));
         }
         previousSizes.swap(sizes);
@@ -140,7 +140,7 @@ ByteWriter encodeAxis(
 
 std::uint8_t faceInfo(const ModelData& data, const Face& face, std::size_t index) {
     const auto invalidFace = [&](const char* reason) {
-        return invalidModel(data, "face " + std::to_string(index) + " " + reason);
+        return invalidModel("face " + std::to_string(index) + " " + reason);
     };
     if (face.renderType > 1) {
         throw invalidFace("render type exceeds one bit");
@@ -168,11 +168,11 @@ std::vector<std::uint8_t> ModelEncoder::encode(const ModelData& data) const {
     const auto faceCount = data.faces.size();
     const auto mappingCount = data.textureMappings.size();
     if (vertexCount > MaxU16 || faceCount > MaxU16 || mappingCount > MaxU8) {
-        throw invalidModel(data, "vertex, face or texture mapping count exceeds its footer field");
+        throw invalidModel("vertex, face or texture mapping count exceeds its footer field");
     }
 
-    const bool vertexSkinsPresent = hasSkins(data, data.vertices, "vertex");
-    const bool faceSkinsPresent = hasSkins(data, data.faces, "face");
+    const bool vertexSkinsPresent = hasSkins(data.vertices, "vertex");
+    const bool faceSkinsPresent = hasSkins(data.faces, "face");
     const bool alphasPresent = std::ranges::any_of(data.faces, [](const Face& face) {
         return face.alpha != 0;
     });
@@ -207,13 +207,13 @@ std::vector<std::uint8_t> ModelEncoder::encode(const ModelData& data) const {
     for (std::size_t i = 0; i < faceCount; ++i) {
         const auto& face = data.faces[i];
         if (face.a >= vertexCount || face.b >= vertexCount || face.c >= vertexCount) {
-            throw invalidModel(data, "face " + std::to_string(i) + " vertex index is outside the vertex table");
+            throw invalidModel("face " + std::to_string(i) + " vertex index is outside the vertex table");
         }
 
         const auto writeIndex = [&](std::uint32_t index, std::uint32_t previous) {
             const int delta = static_cast<int>(index) - static_cast<int>(previous);
             if (delta < MinSmart || delta > MaxSmart) {
-                throw invalidModel(data, "face " + std::to_string(i) + " index delta exceeds signed smart range");
+                throw invalidModel("face " + std::to_string(i) + " index delta exceeds signed smart range");
             }
             faceData.writeSignedSmart(delta);
         };
@@ -238,7 +238,7 @@ std::vector<std::uint8_t> ModelEncoder::encode(const ModelData& data) const {
         writeIndex(face.c, indexBase);
         previousFace = &face;
         if (faceData.size() > MaxU16) {
-            throw invalidModel(data, "face index stream length exceeds its footer field");
+            throw invalidModel("face index stream length exceeds its footer field");
         }
 
         const auto info = faceInfo(data, face, i);
@@ -261,7 +261,7 @@ std::vector<std::uint8_t> ModelEncoder::encode(const ModelData& data) const {
         const auto& mapping = data.textureMappings[i];
         for (const auto vertex : {mapping.originVertex, mapping.uVertex, mapping.vVertex}) {
             if (vertex >= vertexCount) {
-                throw invalidModel(data, "texture mapping " + std::to_string(i) +
+                throw invalidModel("texture mapping " + std::to_string(i) +
                     " vertex index is outside the vertex table");
             }
             textureTriangles.writeU16(static_cast<std::uint16_t>(vertex));

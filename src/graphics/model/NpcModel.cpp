@@ -83,7 +83,6 @@ std::optional<eld::model::ModelData>
 prepareNpcModel(const eld::npc::NpcData &definition,
                 const eld::model::ModelStore &repository) {
   eld::model::ModelData combined;
-  combined.id = definition.id;
 
   bool found = false;
 

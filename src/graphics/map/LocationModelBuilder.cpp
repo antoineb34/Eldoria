@@ -556,7 +556,7 @@ LocationModelBuilder::build(
         }
 
         sourceMeshes.push_back(
-            models_.get(sourceId)
+            models_.data(sourceId)
         );
     }
 

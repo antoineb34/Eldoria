@@ -217,8 +217,6 @@ private:
     std::vector<std::shared_ptr<const eld::render::Model>>
         playerAnimationModels_;
 
-    std::vector<std::shared_ptr<const eld::render::Model>> crystalSwordAttackModels_;
-
     std::vector<float>
         playerAnimationGroundOffsets_;
 

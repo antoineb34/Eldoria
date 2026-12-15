@@ -63,7 +63,7 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& m
             continue;
         }
         for (const auto& reference : definition.models) {
-            const auto& mesh = models.get(reference.id);
+            const auto& mesh = models.data(reference.id);
             const auto [bottom, top] = std::ranges::minmax_element(mesh.vertices, {}, &eld::model::Vertex::y);
             std::cout << "scenery\t" << locId << '\t' << definition.name << '\t' << reference.id << '\t'
                       << (reference.type ? static_cast<int>(*reference.type) : -1) << '\t' << +definition.width
@@ -82,7 +82,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
     const eld::animation::AnimationFrameTable table(animations);
     const eld::sequence::SequenceStore sequences(cache, table);
     const auto& item = items.data(itemId);
-    if (!item.inventoryModelId || models.get(*item.inventoryModelId).faces.empty()) {
+    if (!item.inventoryModelId || models.data(*item.inventoryModelId).faces.empty()) {
         throw std::runtime_error("Missing native inventory model for " + item.name);
     }
     const auto axeBindings = eld::elforge::ItemAnimationPresets::actions(item);
@@ -109,7 +109,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
             if (modelId) {
                 if (axeVertices) modelIds << ',';
                 modelIds << *modelId;
-                axeVertices += models.get(*modelId).vertices.size();
+                axeVertices += models.data(*modelId).vertices.size();
             }
         }
         if (axeVertices == 0 || axeVertices >= equipped->vertices.size()) {

@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -62,23 +63,74 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     }
 
     auto nativeModels = cache.open(eld::cache::IndexId::Models);
-    // An 18-byte zero footer is a valid native model with empty geometry.
-    const auto id = nativeModels.create({std::vector<std::uint8_t>(18), CompressionType::None});
+    const std::vector<std::uint8_t> nativeTriangle{
+        0, 1, 3,                      // Vertex coordinate flags.
+        1, 7, 3, 4, 5, 12,           // Face type, face skin, vertex skins, face alpha.
+        64, 65, 65, 0x12, 0x34,      // Face index deltas and colour.
+        66, 62, 67,                  // X and Y deltas.
+        0, 3, 0, 1, 0, 0, 4, 1, 1, 1, 0, 2, 0, 1, 0, 0, 0, 3
+    };
+    const auto id = nativeModels.create({nativeTriangle, CompressionType::None});
+    fs::resize_file(cacheDirectory.root / "main_file_cache.idx1", 2 * eld::cache::IndexEntry::TotalSize);
+    const auto otherId = nativeModels.create(
+        {nativeTriangle, CompressionType::None}, eld::cache::FileIdAllocationPolicy::Append);
     const eld::model::ModelStore store(cache);
+    CHECK(store.listIds() == std::vector<std::uint16_t>{0, 2});
+    CHECK(store.count() == 2);
+    CHECK(store.contains(id));
+    CHECK(store.contains(otherId));
+    CHECK_FALSE(store.contains(1));
+    CHECK(store.find(1) == nullptr);
+    CHECK_THROWS_AS(store.data(1), std::runtime_error);
+
+    const auto& source = store.data(id);
+    CHECK(store.find(id) == &source);
+    const auto& [vertices, faces, mappings] = source;
+    REQUIRE(vertices.size() == 3);
+    CHECK(vertices[1].x == 2);
+    CHECK(vertices[2].x == 0);
+    CHECK(vertices[2].y == 3);
+    CHECK(vertices[2].skin == 5);
+    REQUIRE(faces.size() == 1);
+    CHECK(faces[0].a == 0);
+    CHECK(faces[0].b == 1);
+    CHECK(faces[0].c == 2);
+    CHECK(faces[0].color == 0x1234);
+    CHECK(faces[0].priority == 4);
+    CHECK(faces[0].alpha == 12);
+    CHECK(faces[0].skin == 7);
+    CHECK(mappings.empty());
+
     const eld::texture::TextureStore textureStore(cache);
     TextureManager textures;
     eld::graphics::TextureSystem textureSystem(textureStore, textures);
     eld::graphics::ModelLibrary library(store, textureSystem);
 
-    auto native = library.get(id);
+    auto first = std::async(std::launch::async, [&] { return library.get(id); });
+    auto second = std::async(std::launch::async, [&] { return library.get(id); });
+    auto native = first.get();
+    auto shared = second.get();
     REQUIRE(native);
-    CHECK_FALSE(native->bounds.has_value());
-    CHECK(library.get(id) == native);
+    REQUIRE(native->bounds);
+    CHECK(native->bounds->maximum.x == 2);
+    CHECK(native->bounds->minimum.y == -3);
+    REQUIRE(shared == native);
     const std::weak_ptr<const Model> nativeLifetime = native;
+    RenderObject object{native, {}};
     native.reset();
+    shared.reset();
     REQUIRE_FALSE(nativeLifetime.expired());
+    CHECK(library.get(id) == object.model);
+    object.model.reset();
+    REQUIRE(nativeLifetime.expired());
 
-    auto modified = store.get(id);
+    const auto rebuilt = library.get(id);
+    REQUIRE(rebuilt->bounds);
+    CHECK(rebuilt->bounds->maximum.x == 2);
+    CHECK(rebuilt->bounds->minimum.y == -3);
+    CHECK(nativeLifetime.owner_before(rebuilt) != rebuilt.owner_before(nativeLifetime));
+
+    auto modified = source;
     modified.vertices = {{-1, 0, 0}, {2, 0, 0}, {0, 3, 0}};
     modified.faces = {{.b = 1, .c = 2}};
     const auto transient = library.create(modified);
@@ -87,7 +139,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(transient->bounds->maximum.x == 2.0f);
     CHECK(transient->bounds->minimum.y == -3.0f);
     CHECK(library.create(modified) != transient);
-    CHECK(library.get(id) == nativeLifetime.lock());
+    CHECK(library.get(id) == rebuilt);
 }
 
 TEST_CASE("Recycled texture slots reject earlier generations") {

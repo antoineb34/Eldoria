@@ -112,7 +112,7 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
 
 void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
     const eld::model::ModelStore models(cache);
-    const auto& data = models.get(modelId);
+    const auto& data = models.data(modelId);
     for (const auto& vertex : data.vertices) {
         std::cout << "v," << vertex.x << ',' << vertex.y << ',' << vertex.z << '\n';
     }

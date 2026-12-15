@@ -326,7 +326,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
     }
 
     const eld::model::ModelStore models(staged);
-    const auto& model = models.get(modelId);
+    const auto& model = models.data(modelId);
     const eld::texture::TextureStore oldTextures(source), textures(staged);
     std::set<std::uint16_t> referenced;
     for (const auto& face : model.faces) {

@@ -20,10 +20,11 @@ buffers.
 
 - A `RenderScene` owns its camera and object list. Each `RenderObject` shares
   an immutable `Model` and holds its own transform and visibility.
-- `ModelLibrary` retains one built model per native ID. Its transient build
-  path creates a separate model for each modified or generated input.
-  Scene objects and animation caches retain the models they use. Intermediate
-  variants can expire once their geometry has been copied into a batch.
+- `ModelLibrary` weakly caches built models by native ID and rebuilds them
+  after their final owner releases them. Its transient build path creates a
+  separate model for each modified or generated input. Scene objects and
+  animation caches retain the models they use. Intermediate variants can
+  expire once their geometry has been copied into a batch.
 - `Model::create` validates mesh indices and material section ranges and
   calculates local bounds before publishing a shared model.
 - Materials borrow texture handles from `TextureManager`. Both renderers

@@ -17,7 +17,7 @@ public:
         const eld::cache::Cache& cache
     );
 
-    const ModelData& get(
+    const ModelData& data(
         std::uint16_t id
     ) const;
 

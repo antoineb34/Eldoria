@@ -53,7 +53,6 @@ std::optional<eld::model::ModelData> prepareInventoryModel(
     }
 
     auto model = *source;
-    model.id = item.id;
     for (auto& vertex : model.vertices) {
         vertex.x *= static_cast<float>(item.scaleX) / 128.0f;
         vertex.y *= static_cast<float>(item.scaleY) / 128.0f;

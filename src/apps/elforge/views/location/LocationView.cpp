@@ -123,7 +123,6 @@ std::optional<eld::model::ModelData> LocationView::buildAnimationSource(
     const eld::location::LocationData &definition,
     const eld::model::ModelStore &repository) const {
   eld::model::ModelData combined;
-  combined.id = definition.id;
 
   bool found = false;
 
