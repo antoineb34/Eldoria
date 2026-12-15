@@ -20,7 +20,7 @@ printf 'Evidence directory %s\n' "$run"
 git rev-parse HEAD > "$run/checkpoint.txt"
 
 cache="$packet/multiplayer/cache"
-export ELDORIA_ASSET_TEST_CACHE="$cache"
+export ELDORIA_ASSET_TEST_CACHE="$cache" ELDORIA_ARCHIVE_TEST_CACHE="$cache"
 export ELDORIA_NPC_TEST_CACHE="$cache" ELDORIA_MINIMAP_TEST_CACHE="$cache" ELDORIA_GPU_TEST_CACHE="$cache"
 export SDL_VIDEODRIVER=offscreen EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2 XDG_CACHE_HOME="$run/mesa"

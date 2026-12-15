@@ -111,7 +111,6 @@ void Writer::writeFile(
     const std::vector<std::uint32_t> sectorIds =
         allocateSectors(
             dataStream,
-            index,
             sectorCount
         );
 
@@ -297,7 +296,6 @@ void Writer::writeEntry(
 std::vector<std::uint32_t>
 Writer::allocateSectors(
     std::fstream& dataStream,
-    const Index& index,
     std::size_t sectorCount
 ) const {
     if (sectorCount == 0) {
@@ -344,7 +342,7 @@ Writer::allocateSectors(
 
     if (hasShortTail) {
         try {
-            validateShortTail(dataStream, index, static_cast<std::uint32_t>(completeSectors));
+            validateShortTail(dataStream, static_cast<std::uint32_t>(completeSectors));
         } catch (const std::exception& error) {
             throw std::runtime_error(
                 "Cannot extend cache DAT after short sector " +
@@ -377,7 +375,6 @@ Writer::allocateSectors(
 
 void Writer::validateShortTail(
     std::istream& dataStream,
-    const Index& index,
     std::uint32_t tailSectorId
 ) const {
     if (tailSectorId == 0) {
@@ -386,11 +383,8 @@ void Writer::validateShortTail(
 
     const Reader reader;
     const auto tail = reader.readSector(dataStream, tailSectorId, 0).header;
-    const auto indexes = indexes_.empty()
-        ? std::span(&index, 1)
-        : std::span<const Index>(indexes_);
-    const auto owner = std::ranges::find(indexes, tail.indexId, &Index::id);
-    if (owner == indexes.end()) {
+    const auto owner = std::ranges::find(indexes_, tail.indexId, &Index::id);
+    if (owner == indexes_.end()) {
         throw std::runtime_error(
             "Owning cache index " + std::to_string(static_cast<unsigned int>(tail.indexId)) +
             " is unavailable"
@@ -407,7 +401,7 @@ void Writer::validateShortTail(
     const auto payload = reader.readPayload(dataStream, *owner, tail.fileId, *entry);
     auto lastSectorId = entry->firstSector;
     std::unordered_set<std::uint32_t> ownerSectors{lastSectorId};
-    for (const auto& sector : payload.getSectors()) {
+    for (const auto& sector : payload.sectors()) {
         if (sector.header.nextSector == 0) {
             break;
         }
@@ -419,7 +413,7 @@ void Writer::validateShortTail(
     }
 
     // A second entry can claim the same chain even when the header names only one owner.
-    for (const auto& candidate : indexes) {
+    for (const auto& candidate : indexes_) {
         IndexReader entries(candidate);
         for (std::size_t slot = 0; slot < entries.entryCount(); ++slot) {
             const auto fileId = static_cast<std::uint16_t>(slot);

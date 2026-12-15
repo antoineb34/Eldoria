@@ -18,14 +18,19 @@ enum class FileIdAllocationPolicy : std::uint8_t {
 };
 
 class Writer {
-public:
-    Writer() = default;
+    friend class Store;
+
+    explicit Writer(std::vector<Index> indexes);
+    Writer(const Writer&) = default;
+    Writer(Writer&&) noexcept = default;
+    Writer& operator=(const Writer&) = default;
+    Writer& operator=(Writer&&) noexcept = default;
 
     std::uint16_t createFile(
         const std::filesystem::path& dataPath,
         const Index& index,
         FileData data,
-        FileIdAllocationPolicy policy = FileIdAllocationPolicy::Reuse
+        FileIdAllocationPolicy policy
     ) const;
 
     void updateFile(
@@ -34,11 +39,6 @@ public:
         std::uint16_t fileId,
         FileData data
     ) const;
-
-private:
-    friend class Store;
-
-    explicit Writer(std::vector<Index> indexes);
 
     void writeFile(
         const std::filesystem::path& dataPath,
@@ -64,13 +64,11 @@ private:
 
     std::vector<std::uint32_t> allocateSectors(
         std::fstream& dataStream,
-        const Index& index,
         std::size_t sectorCount
     ) const;
 
     void validateShortTail(
         std::istream& dataStream,
-        const Index& index,
         std::uint32_t tailSectorId
     ) const;
 

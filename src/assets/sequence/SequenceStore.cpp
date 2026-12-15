@@ -1,5 +1,7 @@
 #include "sequence/SequenceStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -12,7 +14,7 @@ SequenceStore::SequenceStore(
     const eld::cache::Cache& cache
 )
     : archive_(
-          eld::archive::load(
+          eld::archive::ArchiveReader{}.read(
               cache.open(Index),
               ArchiveId
           )

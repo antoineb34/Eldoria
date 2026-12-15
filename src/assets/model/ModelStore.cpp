@@ -85,7 +85,7 @@ ModelData ModelStore::load(
         store_.get(id);
 
     const std::vector<std::uint8_t> bytes =
-        file.getBytes();
+        file.decodedBytes();
 
     // === MODEL FORMAT PROBE ===
     if (

@@ -1,5 +1,7 @@
 #include "npc/NpcStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -10,7 +12,7 @@ namespace eld::npc {
 
 NpcStore::NpcStore(const eld::cache::Cache &cache)
     : NpcStore(std::make_shared<const eld::archive::Archive>(
-          eld::archive::load(cache.open(Index), ArchiveId))) {}
+          eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId))) {}
 
 NpcStore::NpcStore(std::shared_ptr<const eld::archive::Archive> archive)
     : archive_(std::move(archive)) {

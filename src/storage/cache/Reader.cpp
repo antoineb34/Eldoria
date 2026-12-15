@@ -299,7 +299,7 @@ Reader::readCompressionType(
     std::uint32_t fileSize
 ) const {
     // readPayload has already validated the complete chain and nonempty size.
-    const auto& firstSector = payload.getSectors().front();
+    const auto& firstSector = payload.sectors().front();
     const auto prefixSize = std::min<std::size_t>(
         fileSize,
         eld::binary::CompressionHeaderSize

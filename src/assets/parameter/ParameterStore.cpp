@@ -1,5 +1,7 @@
 #include "parameter/ParameterStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -10,7 +12,7 @@
 namespace eld::parameter {
 
 ParameterStore::ParameterStore(const eld::cache::Cache &cache)
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
+    : archive_(eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId)) {}
 
 ParameterData ParameterStore::loadData(std::uint16_t id) const {
   const eld::archive::ArchiveFile &dataFile = archive_.get(DataFile);

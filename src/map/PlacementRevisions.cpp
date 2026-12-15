@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include <zlib.h>
 
-#include "archive/Archive.h"
+#include "archive/ArchiveReader.h"
 #include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
 #include "map/LocationSpawnEncoder.h"
@@ -274,7 +274,6 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
                         std::uint16_t locationId, const std::set<std::uint16_t>& textureIds)
 {
     const eld::cache::Cache source(parent), staged(result);
-    using eld::cache::CompressionState;
     using eld::cache::IndexId;
     for (const auto id : {IndexId::Maps, IndexId::Models}) {
         const auto before = source.open(id);
@@ -285,8 +284,8 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         }
         for (const auto& entry : originals) {
             if (!after.contains(entry.fileId) ||
-                before.get(entry.fileId).getBytes(CompressionState::Compressed) !=
-                    after.get(entry.fileId).getBytes(CompressionState::Compressed)) {
+                before.get(entry.fileId).storedBytes() !=
+                    after.get(entry.fileId).storedBytes()) {
                 throw std::runtime_error("Registration changed an existing map or model payload");
             }
         }
@@ -295,8 +294,8 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         }
     }
 
-    const auto config = eld::archive::load(staged.open(IndexId::Config), 5);
-    const auto compressed = staged.open(IndexId::Models).get(modelId).getBytes(CompressionState::Compressed);
+    const auto config = eld::archive::ArchiveReader{}.read(staged.open(IndexId::Config), 5);
+    const auto compressed = staged.open(IndexId::Models).get(modelId).storedBytes();
     const auto& versions = config.get("model_version").payload;
     const auto& checksums = config.get("model_crc").payload;
     const auto& flags = config.get("model_index").payload;
@@ -445,7 +444,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         const auto sourceStore = eld::cache::Cache(cache_).open(eld::cache::IndexId::Maps);
         auto maps = cache.open(eld::cache::IndexId::Maps);
         auto config = cache.open(eld::cache::IndexId::Config);
-        const auto archive = eld::archive::load(config, 5);
+        const auto archive = eld::archive::ArchiveReader{}.read(config, 5);
         ByteWriter versions(archive.get("map_version").payload);
         ByteWriter checksums(archive.get("map_crc").payload);
         std::set<std::uint16_t> changedFiles;
@@ -474,7 +473,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
 
         const eld::region::RegionStore reopened(cache);
         const eld::location::LocationStore definitions(cache);
-        const auto readbackArchive = eld::archive::load(config, 5);
+        const auto readbackArchive = eld::archive::ArchiveReader{}.read(config, 5);
         if (readbackArchive.get("map_version").payload != versions.data() ||
             readbackArchive.get("map_crc").payload != checksums.data()) {
             throw std::runtime_error("Native map metadata differs after readback");
@@ -486,14 +485,14 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         }
         for (const auto& [region, bytes] : terrainPayloads) {
             const auto file = index.find(region)->terrainFileId;
-            if (maps.get(file).getBytes(eld::cache::CompressionState::Decompressed) != bytes) {
+            if (maps.get(file).decodedBytes() != bytes) {
                 throw std::runtime_error("Native terrain readback differs in region " + std::to_string(region));
             }
             // Decode even if this edited region is outside the loaded world window.
             reopened.read(region);
         }
         for (const auto file : changedFiles) {
-            const auto compressed = maps.get(file).getBytes(eld::cache::CompressionState::Compressed);
+            const auto compressed = maps.get(file).storedBytes();
             const auto offset = std::size_t{file} * 4;
             const auto& table = checksums.data();
             const auto crc = (std::uint32_t{table.at(offset)} << 24) |
@@ -508,8 +507,8 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         }
         for (const auto& entry : sourceStore.list()) {
             if (!changedFiles.contains(entry.fileId) &&
-                sourceStore.get(entry.fileId).getBytes(eld::cache::CompressionState::Compressed) !=
-                maps.get(entry.fileId).getBytes(eld::cache::CompressionState::Compressed)) {
+                sourceStore.get(entry.fileId).storedBytes() !=
+                maps.get(entry.fileId).storedBytes()) {
                 throw std::runtime_error("An untouched native map payload differs after save");
             }
         }

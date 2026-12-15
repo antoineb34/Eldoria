@@ -222,7 +222,7 @@ public:
                 if (!entry) {
                     throw std::runtime_error("Unknown native map region " + std::to_string(region));
                 }
-                const auto original = nativeMaps_.get(entry->terrainFileId).getBytes();
+                const auto original = nativeMaps_.get(entry->terrainFileId).decodedBytes();
                 auto bytes = eld::map::TerrainEncoder{}.encode(original, data);
                 next[region] = std::make_shared<CommittedRegion>(CommittedRegion{std::move(data), std::move(bytes)});
             }

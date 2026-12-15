@@ -1,5 +1,7 @@
 #include "texture/TextureStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <limits>
 #include <stdexcept>
@@ -11,7 +13,7 @@ TextureStore::TextureStore(
     const eld::cache::Cache& cache
 )
     : archive_(
-          eld::archive::load(
+          eld::archive::ArchiveReader{}.read(
               cache.open(CacheIndex),
               TextureArchiveId
           )

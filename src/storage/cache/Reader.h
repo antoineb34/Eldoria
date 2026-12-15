@@ -14,7 +14,11 @@
 namespace eld::cache {
 
 class Reader {
-public:
+    friend class Store;
+    friend class Writer;
+
+    Reader() = default;
+
     File readFile(
         const std::filesystem::path& dataPath,
         const Index& index,
@@ -25,9 +29,6 @@ public:
         const Index& index,
         std::uint16_t fileId
     ) const;
-
-private:
-    friend class Writer;
 
     Payload readPayload(
         std::istream& dataStream,

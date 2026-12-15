@@ -7,10 +7,6 @@
 #include <utility>
 
 #include "ArchiveHashes.h"
-#include "ArchiveFormat.h"
-#include "ArchiveReader.h"
-#include "binary/ByteReader.h"
-#include "cache/Store.h"
 
 namespace eld::archive {
 
@@ -76,7 +72,7 @@ void Archive::releaseDuplicatedPayload() {
 }
 
 const std::vector<std::uint8_t>&
-Archive::getPayload() const {
+Archive::payload() const {
     const std::lock_guard lock(payloadMutex_);
     if (!payloadComplete_) {
         auto payload = payload_;
@@ -90,11 +86,11 @@ Archive::getPayload() const {
     return payload_;
 }
 
-const ArchiveHeader& Archive::getHeader() const {
+const ArchiveHeader& Archive::header() const {
     return header_;
 }
 
-const ArchiveSections& Archive::getSections() const {
+const ArchiveSections& Archive::sections() const {
     return sections_;
 }
 
@@ -174,38 +170,6 @@ bool Archive::contains(
 
 std::size_t Archive::count() const {
     return files_.size();
-}
-
-
-Archive load(
-    const eld::cache::Store& store,
-    std::uint16_t archiveId
-) {
-    const eld::cache::File file =
-        store.get(archiveId);
-
-    try {
-        auto bytes = file.getBytes(eld::cache::CompressionState::Compressed);
-        if (file.getCompressionType() != eld::binary::CompressionType::None) {
-            // A native size field can look like a Gzip or Bzip2 signature.
-            // Use Store's wrapper decoding for entries without a matching native header.
-            eld::binary::ByteReader reader(bytes);
-            if (reader.canRead(format::HeaderSize)) {
-                reader.readU24();
-                const auto storedSize = reader.readU24();
-                if (storedSize == reader.remaining()) {
-                    return ArchiveReader{}.parseOrThrow(bytes);
-                }
-            }
-            bytes = file.getBytes();
-        }
-        return ArchiveReader{}.parseOrThrow(bytes);
-    }
-    catch (const ArchiveParseError& error) {
-        throw ArchiveParseError(
-            error.kind(), "Archive " + std::to_string(archiveId) + ": " + error.what()
-        );
-    }
 }
 
 }

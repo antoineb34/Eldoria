@@ -45,7 +45,7 @@ AnimationData AnimationStore::loadData(
     try {
         AnimationData animation =
             decoder_.decode(
-                file.getBytes()
+                file.decodedBytes()
             );
 
         animation.id = id;

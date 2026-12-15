@@ -10,15 +10,18 @@ fields signals Bzip2 at the corresponding level.
 `Archive` owns the decoded members and their metadata. Section offsets refer
 to the decoded archive body. When the stored members are all raw, the reader
 retains only the count and table alongside the owning member vectors.
-`getPayload()` materializes the exact decoded body on first use. If any member
-is stored compressed, the archive retains the original body so
-`getPayload()` can return its original bytes. Copies have independent member
-vectors. Moves retain references into the transferred member vector.
+`payload()` materializes the exact decoded body on first use and synchronizes
+concurrent const access. If any member is stored compressed, the archive
+retains the original body, including the stored compressed member bytes.
+Copies have independent member vectors. Moves retain references into the
+transferred member vector. `header()` and `sections()` expose the archive
+metadata.
 
-`ArchiveReader::parse` returns an empty optional for a malformed archive.
-`parseOrThrow` reports an `ArchiveParseError` for a truncated header, an
-invalid file table, a declared size mismatch, or a Bzip2 failure.
-`archive::load` adds the cache archive ID when reporting a parse failure.
+`ArchiveReader::read(bytes)` reports an `ArchiveReadError` for a truncated
+header, an invalid file table, a declared size mismatch, or a Bzip2 failure.
+`ArchiveReader::read(store, archiveId)` adds the archive ID to categorized
+read errors and handles cache compression around the native archive. Callers
+can catch `ArchiveReadError` when an invalid archive has a local fallback.
 Allocation failures propagate to the caller.
 
 ## Writing archives
@@ -51,8 +54,8 @@ and copies unchanged members' stored bytes at their original IDs. New or
 changed members are stored raw within the archive body.
 
 Pass the resulting bytes to `Store::create` or `Store::update` with
-`CompressionType::None`. `archive::load` recognizes native archive headers
-before applying any outer compression reported by the store.
+`CompressionType::None`. The Store overload recognizes native archive headers
+before decoding an outer compression wrapper.
 
 ## Shared compression
 
@@ -101,10 +104,9 @@ storage and binary changes have been reviewed.
   `ArchiveWriter::serialize()`. The archive reader tests use independent
   golden bytes and deliberate corruption to verify the native format.
 
-The ElForge cache tree reads archive bytes through the generic cache file
-decoder. During integration, it can use `archive::load` so a native size
-field resembling outer compression magic gets the same handling as other
-archive readers.
+The ElForge cache tree uses the Store overload so a native size field that
+resembles outer compression magic gets the same handling as other archive
+reads. It falls back to a file entry when it catches `ArchiveReadError`.
 
 ## Verification
 

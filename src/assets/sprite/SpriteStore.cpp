@@ -1,5 +1,7 @@
 #include "sprite/SpriteStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <string>
 #include <utility>
 
@@ -22,7 +24,7 @@ SpriteStore::SpriteStore(
     SpriteArchive archive
 )
     : archive_(
-          eld::archive::load(
+          eld::archive::ArchiveReader{}.read(
               cache.open(Index),
               static_cast<std::uint16_t>(archive)
           )

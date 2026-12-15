@@ -92,7 +92,7 @@ Bytes ArchiveWriter::serialize(ArchiveCompression compression) const {
 }
 
 Bytes ArchiveWriter::serializePreservingMembers(const Archive& original) const {
-    const auto compression = original.getHeader().compressed()
+    const auto compression = original.header().compressed()
         ? ArchiveCompression::WholeBzip2 : ArchiveCompression::None;
     return serializeArchive(compression, &original);
 }
@@ -126,7 +126,7 @@ Bytes ArchiveWriter::serializeArchive(ArchiveCompression compression, const Arch
             const auto& previous = original->list()[id];
             if (previous.compressed() && previous.nameHash == member.nameHash &&
                 previous.payload == member.payload) {
-                const auto originalBody = std::span(original->getPayload());
+                const auto originalBody = std::span(original->payload());
                 if (previous.data.offset > originalBody.size() ||
                     previous.data.size > originalBody.size() - previous.data.offset) {
                     throw std::invalid_argument("Original archive member lies outside the body");

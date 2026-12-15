@@ -18,26 +18,24 @@ File::File(
       compressionType_(compressionType) {
 }
 
-std::uint16_t File::getId() const {
+std::uint16_t File::id() const {
     return id_;
 }
 
-const IndexEntry& File::getEntry() const {
+const IndexEntry& File::entry() const {
     return entry_;
 }
 
-const Payload& File::getPayload() const {
+const Payload& File::payload() const {
     return payload_;
 }
 
 eld::binary::CompressionType
-File::getCompressionType() const {
+File::compression() const {
     return compressionType_;
 }
 
-std::vector<std::uint8_t> File::getBytes(
-    CompressionState state
-) const {
+std::vector<std::uint8_t> File::storedBytes() const {
     std::vector<std::uint8_t> storedBytes;
 
     storedBytes.reserve(
@@ -46,7 +44,7 @@ std::vector<std::uint8_t> File::getBytes(
 
     for (
         const Sector& sector :
-        payload_.getSectors()
+        payload_.sectors()
     ) {
         const std::size_t remaining =
             entry_.size -
@@ -84,15 +82,16 @@ std::vector<std::uint8_t> File::getBytes(
         );
     }
 
-    if (
-        state == CompressionState::Compressed ||
-        compressionType_ == eld::binary::CompressionType::None
-    ) {
-        return storedBytes;
-    }
+    return storedBytes;
+}
 
+std::vector<std::uint8_t> File::decodedBytes() const {
+    auto bytes = storedBytes();
+    if (compressionType_ == eld::binary::CompressionType::None) {
+        return bytes;
+    }
     return eld::binary::decompress(
-        storedBytes,
+        bytes,
         compressionType_
     );
 }

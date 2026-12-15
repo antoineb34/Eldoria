@@ -1,41 +1,44 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "Archive.h"
 
+namespace eld::cache {
+class Store;
+}
+
 namespace eld::archive {
 
-enum class ArchiveParseErrorKind {
+enum class ArchiveReadErrorKind {
     Header,
     FileTable,
     PayloadSize,
     Decompression
 };
 
-class ArchiveParseError : public std::runtime_error {
+class ArchiveReadError : public std::runtime_error {
 public:
-    ArchiveParseError(ArchiveParseErrorKind kind, const std::string& message);
+    ArchiveReadError(ArchiveReadErrorKind kind, const std::string& message);
 
-    ArchiveParseErrorKind kind() const noexcept;
+    ArchiveReadErrorKind kind() const noexcept;
 
 private:
-    ArchiveParseErrorKind kind_;
+    ArchiveReadErrorKind kind_;
 };
 
 class ArchiveReader {
 public:
-    std::optional<Archive> parse(
-        const std::vector<std::uint8_t>& cacheFilePayload
+    Archive read(
+        std::span<const std::uint8_t> bytes
     ) const;
 
-    Archive parseOrThrow(
-        std::span<const std::uint8_t> cacheFilePayload
+    Archive read(
+        const eld::cache::Store& store,
+        std::uint16_t archiveId
     ) const;
 };
 

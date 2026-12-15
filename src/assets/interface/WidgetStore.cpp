@@ -2,13 +2,13 @@
 
 #include <stdexcept>
 
-#include "archive/Archive.h"
+#include "archive/ArchiveReader.h"
 
 namespace eld::interface {
 
 WidgetStore::WidgetStore(const eld::cache::Cache &cache) : assembler_(*this) {
   const eld::archive::Archive archive =
-      eld::archive::load(cache.open(Index), ArchiveId);
+      eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId);
 
   const eld::archive::ArchiveFile &dataFile = archive.get(DataFile);
 

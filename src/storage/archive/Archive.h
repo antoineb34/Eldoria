@@ -8,11 +8,6 @@
 
 #include "ArchiveFile.h"
 
-namespace eld::cache {
-class Store;
-
-}
-
 namespace eld::archive {
 
 struct ArchiveHeader {
@@ -44,11 +39,11 @@ public:
     Archive(Archive&& other) noexcept;
     Archive& operator=(Archive&& other) noexcept;
 
-    const std::vector<std::uint8_t>& getPayload() const;
+    const std::vector<std::uint8_t>& payload() const;
 
-    const ArchiveHeader& getHeader() const;
+    const ArchiveHeader& header() const;
 
-    const ArchiveSections& getSections() const;
+    const ArchiveSections& sections() const;
 
     const ArchiveFile& get(
         std::uint16_t id
@@ -92,10 +87,5 @@ private:
 
     std::vector<ArchiveFile> files_;
 };
-
-Archive load(
-    const eld::cache::Store& store,
-    std::uint16_t archiveId
-);
 
 }

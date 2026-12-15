@@ -73,7 +73,7 @@ TEST_CASE("Definition Stores preserve native values, ID order and lookup errors"
     });
 
     auto archive = std::make_shared<const eld::archive::Archive>(
-        eld::archive::ArchiveReader{}.parseOrThrow(writer.serialize()));
+        eld::archive::ArchiveReader{}.read(writer.serialize()));
     const eld::location::LocationStore locations(archive);
     const eld::item::ItemStore items(archive);
     const eld::npc::NpcStore npcs(archive);

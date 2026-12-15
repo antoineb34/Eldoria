@@ -1,4 +1,6 @@
 #include "explorer/CacheExplorer.h"
+
+#include "archive/ArchiveReader.h"
 #include "dump/AssetDumper.h"
 #include "ui/ElForgeTheme.h"
 #include "ui/IconButton.h"
@@ -24,7 +26,7 @@ CacheExplorer::CacheExplorer()
 
       titleStore_(cache_), titleFontStore_(cache_),
       definitionArchive_(std::make_shared<const eld::archive::Archive>(
-          eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2))),
+          eld::archive::ArchiveReader{}.read(cache_.open(eld::cache::IndexId::Config), 2))),
       floorStore_(cache_), identityKitStore_(cache_), locationStore_(definitionArchive_),
       npcStore_(definitionArchive_), itemStore_(definitionArchive_),
       sequenceStore_(cache_, animationFrameTable_),
