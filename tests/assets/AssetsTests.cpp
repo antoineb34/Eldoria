@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -23,6 +24,11 @@ struct AssetsTestAccess {
 }
 
 namespace {
+
+static_assert(!std::is_copy_constructible_v<eld::asset::Assets>);
+static_assert(!std::is_copy_assignable_v<eld::asset::Assets>);
+static_assert(!std::is_move_constructible_v<eld::asset::Assets>);
+static_assert(!std::is_move_assignable_v<eld::asset::Assets>);
 
 using Bytes = std::vector<std::uint8_t>;
 

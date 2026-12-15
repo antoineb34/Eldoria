@@ -40,6 +40,12 @@ private:
 public:
     explicit Assets(const std::filesystem::path& cachePath = "cache");
 
+    // Stores and lookup tables retain references to other members.
+    Assets(const Assets&) = delete;
+    Assets& operator=(const Assets&) = delete;
+    Assets(Assets&&) = delete;
+    Assets& operator=(Assets&&) = delete;
+
     eld::animation::AnimationStore animations;
     eld::animation::AnimationFrameTable animationFrames;
     eld::floor::FloorStore floors;
