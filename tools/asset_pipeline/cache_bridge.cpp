@@ -7,6 +7,7 @@
 #include "assets/texture/TextureLoader.h"
 #include "runtime/map/RegionBuilder.h"
 #include "storage/archive/Archive.h"
+#include "storage/archive/ArchiveWriter.h"
 #include "storage/cache/Cache.h"
 
 #include <algorithm>
@@ -16,6 +17,8 @@
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <span>
+#include <string>
 #include <stdexcept>
 #include <string_view>
 #include <zlib.h>
@@ -27,13 +30,18 @@ namespace fs = std::filesystem;
 using eld::cache::FileIdAllocationPolicy;
 using eld::cache::IndexId;
 
-std::uint16_t id(std::string_view input) {
-    std::uint16_t value{};
+template<typename Integer>
+Integer number(std::string_view input, std::string_view field) {
+    Integer value{};
     const auto [end, error] = std::from_chars(input.begin(), input.end(), value);
     if (error != std::errc{} || end != input.end()) {
-        throw std::invalid_argument("Expected a 16-bit unsigned ID");
+        throw std::invalid_argument("Invalid " + std::string(field));
     }
     return value;
+}
+
+std::uint16_t id(std::string_view input) {
+    return number<std::uint16_t>(input, "16-bit unsigned ID");
 }
 
 std::vector<std::uint8_t> readBytes(const fs::path& path) {
@@ -44,15 +52,54 @@ std::vector<std::uint8_t> readBytes(const fs::path& path) {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-void extract(const eld::cache::Cache& cache, std::uint16_t archiveId, const fs::path& output) {
-    const auto archive = eld::archive::load(cache.open(IndexId::Config), archiveId);
+void writeBytes(const fs::path& path, std::span<const std::uint8_t> bytes) {
+    std::ofstream file(path, std::ios::binary);
+    file.exceptions(std::ios::failbit | std::ios::badbit);
+    if (!bytes.empty()) {
+        file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    }
+    file.close();
+}
+
+void extract(const eld::archive::Archive& archive, const fs::path& output, bool ordered) {
+    std::ofstream manifest;
+    if (ordered) {
+        manifest.exceptions(std::ios::failbit | std::ios::badbit);
+        manifest.open(output / "members.txt");
+    }
     for (const auto& file : archive.list()) {
-        std::ofstream data(output / std::to_string(file.nameHash), std::ios::binary);
-        data.write(reinterpret_cast<const char*>(file.payload.data()), file.payload.size());
-        if (!data) {
-            throw std::runtime_error("Could not extract archive member");
+        if (ordered) {
+            manifest << file.nameHash << '\n';
+            writeBytes(output / (std::to_string(file.id) + ".bin"), file.payload);
+        } else {
+            // The pinned independent readback uses the hash-named layout.
+            const auto path = output / std::to_string(file.nameHash);
+            if (fs::exists(path)) {
+                throw std::runtime_error("Hash-named extraction cannot represent duplicate archive members");
+            }
+            writeBytes(path, file.payload);
         }
     }
+    if (ordered) {
+        manifest.close();
+    }
+}
+
+void packArchive(const fs::path& input, const fs::path& output) {
+    std::ifstream manifest(input / "members.txt");
+    if (!manifest) {
+        throw std::runtime_error("Could not read the ordered archive manifest");
+    }
+    eld::archive::ArchiveWriter writer;
+    std::size_t position = 0;
+    for (std::string line; std::getline(manifest, line); ++position) {
+        const auto hash = number<std::uint32_t>(line, "32-bit archive member hash");
+        writer.add({hash, readBytes(input / (std::to_string(position) + ".bin"))});
+    }
+    if (!manifest.eof()) {
+        throw std::runtime_error("Could not read the complete archive manifest");
+    }
+    writeBytes(output, writer.serialize());
 }
 
 void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
@@ -180,23 +227,11 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
         versions.setU16(versionOffset, 1);
         checksums.setU32(crcOffset, static_cast<std::uint32_t>(crc));
 
-        ByteWriter table, data;
-        table.writeU16(static_cast<std::uint16_t>(update.count()));
-        for (const auto& member : update.list()) {
-            const auto& bytes = member.id == modelVersion.id ? versions.data()
-                : member.id == modelCrc.id ? checksums.data()
-                : member.id == modelIndex.id ? flags.data() : member.payload;
-            table.writeU32(member.nameHash);
-            table.writeU24(bytes.size());
-            table.writeU24(bytes.size());
-            data.writeBytes(bytes);
-        }
-        ByteWriter archive;
-        archive.writeU24(table.size() + data.size());
-        archive.writeU24(table.size() + data.size());
-        archive.writeBytes(table.data());
-        archive.writeBytes(data.data());
-        configs.update(5, {archive.takeData(), eld::binary::CompressionType::None});
+        eld::archive::ArchiveWriter writer(update);
+        writer.replace(modelVersion.id, versions.takeData());
+        writer.replace(modelCrc.id, checksums.takeData());
+        writer.replace(modelIndex.id, flags.takeData());
+        configs.update(5, {writer.serialize(), eld::binary::CompressionType::None});
     }
     auto configs = cache.open(IndexId::Config);
     configs.update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
@@ -229,6 +264,10 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("Expected a command, cache root and ID");
         }
         const std::string_view command = argv[1];
+        if (command == "pack-archive" && argc == 4) {
+            packArchive(argv[2], argv[3]);
+            return 0;
+        }
         const fs::path cachePath = argv[2];
         eld::cache::Cache cache(cachePath);
         const auto arg = id(argv[3]);
@@ -242,8 +281,9 @@ int main(int argc, char** argv) {
             modelPayload(cache, arg, argv[4]);
         } else if (command == "texture" && argc == 5) {
             texture(cache, arg, argv[4]);
-        } else if (command == "extract" && argc == 5 && (arg == 2 || arg == 5 || arg == 6)) {
-            extract(cache, arg, argv[4]);
+        } else if ((command == "extract" || command == "extract-members") && argc == 5) {
+            extract(eld::archive::load(cache.open(IndexId::Config), arg), argv[4],
+                    command == "extract-members");
         } else if ((command == "stage" || command == "stage-map" || command == "register") && argc == 5) {
             if (!fs::is_regular_file(cachePath / ".asset-pipeline-copy")) {
                 throw std::runtime_error("Native writes require a marked staging copy");

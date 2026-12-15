@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "archive/Archive.h"
+#include "archive/ArchiveWriter.h"
 #include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
@@ -164,28 +165,6 @@ void updateMetadata(eld::cache::Store& maps, const eld::archive::Archive& archiv
     }
     versions.setU16(versionOffset, version);
     checksums.setU32(crcOffset, static_cast<std::uint32_t>(crc));
-}
-
-void writeArchive(eld::cache::Store& config, const eld::archive::Archive& archive,
-                  const ByteWriter& versions, const ByteWriter& checksums)
-{
-    ByteWriter table;
-    ByteWriter data;
-    table.writeU16(static_cast<std::uint16_t>(archive.count()));
-    for (const auto& member : archive.list()) {
-        const auto& bytes = member.id == archive.get("map_version").id ? versions.data()
-            : member.id == archive.get("map_crc").id ? checksums.data() : member.payload;
-        table.writeU32(member.nameHash);
-        table.writeU24(bytes.size());
-        table.writeU24(bytes.size());
-        data.writeBytes(bytes);
-    }
-    ByteWriter result;
-    result.writeU24(table.size() + data.size());
-    result.writeU24(table.size() + data.size());
-    result.writeBytes(table.data());
-    result.writeBytes(data.data());
-    config.update(5, {result.takeData(), CompressionType::None});
 }
 
 void write(const fs::path& path, const auto& emit)
@@ -514,7 +493,10 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         applyPayloads(terrainPayloads, true);
         applyPayloads(locationPayloads, false);
         if (!changedFiles.empty()) {
-            writeArchive(config, archive, versions, checksums);
+            eld::archive::ArchiveWriter writer(archive);
+            writer.replace(archive.get("map_version").id, versions.data());
+            writer.replace(archive.get("map_crc").id, checksums.data());
+            config.update(5, {writer.serialize(), CompressionType::None});
         }
 
         const eld::map::MapLoader reopened(cache);

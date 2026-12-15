@@ -27,8 +27,8 @@ def fingerprint(files):
     return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def invoke(executable, command, cache, *args):
-    result = subprocess.run([executable, command, cache, *map(str, args)], check=False,
+def invoke(executable, command, *args):
+    result = subprocess.run([executable, command, *map(str, args)], check=False,
                             capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise ValueError(f"{command}: {result.stderr.strip() or result.stdout.strip()}")
@@ -37,10 +37,6 @@ def invoke(executable, command, cache, *args):
 
 def u16(value):
     return struct.pack(">H", value)
-
-
-def u24(value):
-    return value.to_bytes(3, "big")
 
 
 def unsigned_smart(value):
@@ -57,23 +53,45 @@ def name_hash(name):
 
 
 def archive(directory):
-    return {int(path.name): path.read_bytes() for path in directory.iterdir()}
+    hashes = (directory / "members.txt").read_text().splitlines()
+    return [(int(key), (directory / f"{member_id}.bin").read_bytes())
+            for member_id, key in enumerate(hashes)]
 
 
-def pack_archive(files):
-    entries = sorted(files.items())
-    headers = b"".join(struct.pack(">I", key) + u24(len(body)) * 2 for key, body in entries)
-    body = u16(len(entries)) + headers + b"".join(payload for _, payload in entries)
-    return u24(len(body)) * 2 + body
+def extract_archive(bridge, source, archive_id, directory):
+    directory.mkdir()
+    invoke(bridge, "extract-members", source, archive_id, directory)
+    return archive(directory)
+
+
+def write_archive(bridge, members, directory, output):
+    directory.mkdir()
+    (directory / "members.txt").write_text("".join(f"{key}\n" for key, _ in members))
+    for member_id, (_, payload) in enumerate(members):
+        (directory / f"{member_id}.bin").write_bytes(payload)
+    invoke(bridge, "pack-archive", directory, output)
+
+
+def member_id(members, key):
+    for position, (name, _) in enumerate(members):
+        if name == key:
+            return position
+    raise ValueError(f"No archive member with hash {key}")
+
+
+def member_payload(members, key):
+    return members[member_id(members, key)][1]
 
 
 def add_textures(files, inputs, threshold):
     index_key = name_hash("index.dat")
-    index = bytearray(files[index_key])
+    index_id = member_id(files, index_key)
+    index = bytearray(files[index_id][1])
+    hashes = {key for key, _ in files}
     options = iter(range(65536))
     textures, images = {}, {}
     for name, source in sorted(inputs.items()):
-        texture_id = next((value for value in options if name_hash(f"{value}.dat") not in files), None)
+        texture_id = next((value for value in options if name_hash(f"{value}.dat") not in hashes), None)
         if texture_id is None or len(index) > 65535 or len(files) >= 65535:
             raise ValueError("Indexed texture archive has no addressable capacity")
         with Image.open(source) as image:
@@ -92,19 +110,22 @@ def add_textures(files, inputs, threshold):
         colors = {color: i + 1 for i, color in enumerate(palette)}
         encoded = bytes(colors[pixel[:3]] if pixel[3] >= cutoff else 0 for pixel in values)
         images[name] = b"".join(bytes((*palette[index - 1], 255)) if index else b"\0\0\0\0" for index in encoded)
-        files[name_hash(f"{texture_id}.dat")] = u16(len(index)) + encoded
+        key = name_hash(f"{texture_id}.dat")
+        files.append((key, u16(len(index)) + encoded))
+        hashes.add(key)
         index.extend(struct.pack(">HHB", *size, len(palette) + 1))
         index.extend(bytes(channel for color in palette for channel in color))
         index.extend(struct.pack(">BBHHB", 0, 0, *size, 0))
         textures[name] = {"id": texture_id, "size": size, "palette_colors": len(palette),
                           "transparent_pixels": encoded.count(0), "partial_alpha_pixels_changed": partial}
-    files[index_key] = bytes(index)
+    files[index_id] = (index_key, bytes(index))
     return textures, images
 
 
 def place_record(files, name, model_id, placement):
     data_key, index_key = name_hash("loc.dat"), name_hash("loc.idx")
-    data, index = files[data_key], files[index_key]
+    data_id, index_id = member_id(files, data_key), member_id(files, index_key)
+    data, index = files[data_id][1], files[index_id][1]
     count = int.from_bytes(data[:2], "big")
     if (len(index) != 2 + count * 2 or index[:2] != data[:2] or
             sum(size for (size,) in struct.iter_unpack(">H", index[2:])) != len(data) - 2):
@@ -118,8 +139,8 @@ def place_record(files, name, model_id, placement):
     flags = b"" if placement["solid"] else b"\x11\x12"
     entry = b"".join((b"\x05\x01", u16(model_id), b"\x02", name.encode("ascii"), b"\n",
                       bytes((14, width, 15, depth, 19, 0)), flags, offsets, b"\x00"))
-    files[data_key] = u16(count + 1) + data[2:] + entry
-    files[index_key] = u16(count + 1) + index[2:] + u16(len(entry))
+    files[data_id] = (data_key, u16(count + 1) + data[2:] + entry)
+    files[index_id] = (index_key, u16(count + 1) + index[2:] + u16(len(entry)))
     return count, native_offset
 
 

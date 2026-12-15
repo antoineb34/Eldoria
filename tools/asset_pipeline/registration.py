@@ -97,8 +97,8 @@ def workspace_head(workspace):
 
 
 def records(config):
-    data = config[cache.name_hash("loc.dat")]
-    index = config[cache.name_hash("loc.idx")]
+    data = cache.member_payload(config, cache.name_hash("loc.dat"))
+    index = cache.member_payload(config, cache.name_hash("loc.idx"))
     sizes = [size for (size,) in struct.iter_unpack(">H", index[2:])]
     if len(sizes) != int.from_bytes(index[:2], "big") or index[:2] != data[:2] or sum(sizes) != len(data) - 2:
         raise ValueError("Native location archive entered registration with inconsistent counts")
@@ -118,12 +118,6 @@ def native_ids(baseline, config_records):
     if len(config_records) >= 32767:
         raise ValueError("No native location ID remains within the standalone spawn-delta range")
     return length // 6, len(config_records)
-
-
-def archive(bridge, source, number, output):
-    output.mkdir()
-    cache.invoke(bridge, "extract", source, number, output)
-    return cache.archive(output)
 
 
 def bindings_at(workspace, head):
@@ -176,7 +170,7 @@ def register(args):
     bindings = bindings_at(args.workspace, head)
     with tempfile.TemporaryDirectory(prefix="eldoria-register-") as temp:
         scratch = Path(temp)
-        config = archive(args.bridge, baseline, 2, scratch / "base-config")
+        config = cache.extract_archive(args.bridge, baseline, 2, scratch / "base-config")
         original_locations = records(config)
         verify_bindings(args.bridge, baseline, original_locations, bindings, scratch)
         for entry in bindings:
@@ -193,10 +187,10 @@ def register(args):
         native.mkdir()
         texture_ids, images = {}, {}
         if textures:
-            texture_archive = archive(args.bridge, baseline, 6, scratch / "base-textures")
+            texture_archive = cache.extract_archive(args.bridge, baseline, 6, scratch / "base-textures")
             texture_ids, images = cache.add_textures(
                 texture_archive, textures, target["allowed_losses"].get("cutout_threshold"))
-            (native / "textures.bin").write_bytes(cache.pack_archive(texture_archive))
+            cache.write_archive(args.bridge, texture_archive, scratch / "edited-textures", native / "textures.bin")
 
         losses = target["allowed_losses"]
         if mesh.notices and not losses.get("accept_mesh_notices", False):
@@ -206,7 +200,7 @@ def register(args):
         allocated, _ = cache.place_record(config, asset["label"], model_id, definition)
         if allocated != location_id:
             raise ValueError("Location allocation changed during registration")
-        (native / "config.bin").write_bytes(cache.pack_archive(config))
+        cache.write_archive(args.bridge, config, scratch / "edited-config", native / "config.bin")
         (native / "model.bin").write_bytes(model)
         intended_locations = records(config)
         binding = {
@@ -232,10 +226,10 @@ def register(args):
         if model_index.read_bytes()[:len(index)] != index:
             raise ValueError("Static registration changed an existing model index entry")
 
-        decoded_config = archive(args.bridge, stage, 2, scratch / "readback-config")
+        decoded_config = cache.extract_archive(args.bridge, stage, 2, scratch / "readback-config")
         if decoded_config != config:
             raise ValueError("Static registration config archive differs on native readback")
-        if textures and archive(args.bridge, stage, 6, scratch / "readback-textures") != texture_archive:
+        if textures and cache.extract_archive(args.bridge, stage, 6, scratch / "readback-textures") != texture_archive:
             raise ValueError("Static registration texture archive differs on native readback")
         cache.verify_model_and_textures(args.bridge, stage, model_id, texture_ids, expected, images, scratch)
         verify_bindings(args.bridge, stage, intended_locations, [binding], scratch)
