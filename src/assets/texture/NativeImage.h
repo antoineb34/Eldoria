@@ -1,9 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace eld::texture {
+
+inline constexpr std::size_t MaxNativeImagePaletteSize = 255;
+inline constexpr std::size_t MaxNativeImageMemberSize = 0xffffff;
 
 enum class PixelOrder : std::uint8_t {
     RowMajor = 0,

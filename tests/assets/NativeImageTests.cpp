@@ -8,6 +8,8 @@
 
 #include "binary/ByteWriter.h"
 #include "image/PngReader.h"
+#include "image/ImageCompiler.h"
+#include "texture/TextureBuilder.h"
 
 namespace {
 
@@ -101,4 +103,46 @@ TEST_CASE("PNG rejects malformed headers, chunks and streams before returning pi
     CHECK(errorKind(png(0, {3}, 0)) == PngReadErrorKind::Dimensions);
     CHECK(errorKind(png(0, {3}, 0x7fffffff, 0x7fffffff)) == PngReadErrorKind::Dimensions);
     CHECK(errorKind(png(0, {3, 170}, 2, 1, true)) == PngReadErrorKind::Data);
+}
+
+TEST_CASE("Exact image compilation preserves opaque colors and uses native transparent index zero",
+          "[native-image][compiler]") {
+    using eld::image::ImageCompiler;
+    const eld::image::RgbaImage source{5, 1, {{90, 40, 30, 255}, {45, 55, 65, 0},
+                                             {0, 0, 0, 255}, {10, 40, 30, 255},
+                                             {90, 40, 30, 255}}};
+    const auto image = ImageCompiler{}.compile(source);
+    CHECK(image.canvasWidth == 5);
+    CHECK(image.canvasHeight == 1);
+    CHECK(image.palette == std::vector<std::uint32_t>{0, 0x5a281e, 0, 0x0a281e});
+    REQUIRE(image.frames.size() == 1);
+    CHECK(image.frames[0] == eld::texture::NativeImageFrame{
+        0, 0, 5, 1, eld::texture::PixelOrder::RowMajor, {1, 0, 2, 3, 1}});
+    CHECK(ImageCompiler{}.compile(source) == image);
+    const auto runtime = eld::graphics::TextureBuilder{}.build(image);
+    CHECK(runtime->rgba == std::vector<std::uint8_t>{
+        90, 40, 30, 255, 0, 0, 0, 0, 0, 0, 0, 255, 10, 40, 30, 255, 90, 40, 30, 255});
+    CHECK(ImageCompiler{}.compile({1, 1, {{12, 30, 2, 255}}}).palette.size() == 2);
+    CHECK(ImageCompiler{}.compile({1, 1, {{12, 30, 2, 0}}}).palette.size() == 1);
+}
+
+TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacity and palette limits",
+          "[native-image][compiler]") {
+    const eld::image::ImageCompiler compiler;
+    eld::image::RgbaImage image{255, 1, {}};
+    for (unsigned i = 0; i < 254; ++i) {
+        image.pixels.push_back({static_cast<std::uint8_t>(i), 0, 1, 255});
+    }
+    image.pixels.push_back({});
+    CHECK(compiler.compile(image).palette.size() == 255);
+    image.pixels.back() = {254, 0, 1, 255};
+    CHECK_THROWS_AS(compiler.compile(image), std::invalid_argument);
+    CHECK_THROWS_AS(compiler.compile({1, 1, {{0, 0, 0, 254}}}), std::invalid_argument);
+    CHECK_THROWS_AS(compiler.compile({}), std::invalid_argument);
+    CHECK_THROWS_AS(compiler.compile({65536, 1, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(compiler.compile({4096, 4096, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(compiler.compile({1, 2, {{}}}), std::invalid_argument);
+    CHECK_THROWS_AS(compiler.compile({1, 1, {{}}}, {static_cast<eld::image::PalettePolicy>(1)}),
+                    std::invalid_argument);
+    CHECK(compiler.compile({65535, 1, std::vector<Rgba>(65535)}).frames.front().width == 65535);
 }
