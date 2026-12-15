@@ -28,3 +28,21 @@ target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
     Eldoria::Protocol
 )
 catch_discover_tests(eldoria_ground_pile_render_tests)
+
+add_executable(eldoria_qualification_overlay_visual OverlayVisualFixture.cpp)
+target_link_libraries(eldoria_qualification_overlay_visual PRIVATE
+    Eldoria::Render
+    Eldoria::Host
+)
+add_test(NAME qualification_overlay_visual COMMAND eldoria_qualification_overlay_visual)
+set_tests_properties(qualification_overlay_visual PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2"
+    TIMEOUT 70
+)
+
+add_executable(eldoria_qualification_overlay_picking OverlayPickingFixture.cpp)
+target_link_libraries(eldoria_qualification_overlay_picking PRIVATE
+    Eldoria::Graphics
+    Catch2::Catch2WithMain
+)
+add_test(NAME qualification_overlay_picking COMMAND eldoria_qualification_overlay_picking)
