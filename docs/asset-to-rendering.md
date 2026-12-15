@@ -525,6 +525,22 @@ and builds independent models for modified source data. OpenGL tracks uploads
 with weak references and releases them after the last CPU owner goes away.
 [Runtime rendering](../src/render/README.md)
 
+`ModelEncoder` takes `ModelData` in native coordinates and produces an
+uncompressed model payload for `ModelDecoder`. The cache index supplies the
+model ID. Cache storage owns compression and publication. A publication path
+that needs to preserve an untouched file byte for byte must keep its original
+payload.
+
+The codec supports delta-coded vertices and face indices, face colours and
+render flags, texture mapping triangles, priorities, alpha, and both skin
+tables. The encoder writes a deterministic layout, omitting sections for
+default values and using a global priority when every face shares a value
+below 255. The skin tables require a group for every vertex or face when
+present. A textured face shares one native word between its colour and texture
+ID and references a mapping through a six-bit index. Counts and delta stream
+lengths must fit the footer, indices must refer to existing entries, and
+coordinates must be expressible as a sequence of native integer deltas.
+
 ## 16. Client / Application Boundary
 
 The client composes the application. It uses `Assets` to connect native

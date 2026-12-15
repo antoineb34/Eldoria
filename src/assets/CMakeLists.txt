@@ -20,6 +20,7 @@ add_library(eldoria_assets STATIC
     midi/MidiDecoder.cpp
     midi/MidiStore.cpp
     model/ModelDecoder.cpp
+    model/ModelEncoder.cpp
     model/ModelStore.cpp
     image/ImageDecoder.cpp
     title/TitleStore.cpp
