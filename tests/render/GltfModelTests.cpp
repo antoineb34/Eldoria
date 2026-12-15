@@ -1,0 +1,505 @@
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <cgltf.h>
+
+#include "archive/ArchiveHashes.h"
+#include "archive/ArchiveWriter.h"
+#include "cache/Cache.h"
+#include "graphics/gltf/GltfReader.h"
+#include "graphics/model/ModelBuilder.h"
+#include "graphics/model/ModelCompiler.h"
+#include "graphics/model/ModelLibrary.h"
+#include "model/ModelDecoder.h"
+#include "model/ModelEncoder.h"
+#include "render/backend/software/SoftwareRenderer.h"
+#include "texture/TextureStore.h"
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+using eld::graphics::GltfReader;
+using eld::graphics::GltfReadError;
+using eld::graphics::GltfReadErrorKind;
+using eld::graphics::ModelCompileError;
+using eld::graphics::ModelCompileErrorKind;
+using eld::graphics::ModelCompiler;
+using eld::model::NativeModel;
+
+void little32(Bytes& bytes, std::uint32_t value) {
+    for (int offset = 0; offset < 32; offset += 8) {
+        bytes.push_back(static_cast<std::uint8_t>(value >> offset));
+    }
+}
+
+Bytes glb(std::string json, Bytes data = {}) {
+    while (json.size() % 4) {
+        json += ' ';
+    }
+    if (!data.empty()) {
+        while (data.size() % 4) {
+            data.push_back(0);
+        }
+    }
+    Bytes bytes;
+    little32(bytes, 0x46546c67);
+    little32(bytes, 2);
+    little32(bytes, static_cast<std::uint32_t>(20 + json.size() + (data.empty() ? 0 : 8 + data.size())));
+    little32(bytes, static_cast<std::uint32_t>(json.size()));
+    little32(bytes, 0x4e4f534a);
+    bytes.insert(bytes.end(), json.begin(), json.end());
+    if (!data.empty()) {
+        little32(bytes, static_cast<std::uint32_t>(data.size()));
+        little32(bytes, 0x004e4942);
+        bytes.insert(bytes.end(), data.begin(), data.end());
+    }
+    return bytes;
+}
+
+std::string elements(const std::vector<std::string>& entries) {
+    std::string out = "[";
+    for (const auto& entry : entries) {
+        if (out.size() > 1) {
+            out += ',';
+        }
+        out += entry;
+    }
+    return out + ']';
+}
+
+struct Fixture {
+    Bytes binary;
+    std::vector<std::string> views;
+    std::vector<std::string> accessors;
+    std::vector<std::string> primitives;
+    std::string nodes = R"([{"mesh":0}])";
+    std::string roots = "0";
+    std::string extras;
+
+    int append(Bytes bytes, std::string_view type, int component, std::size_t count, int stride = 0) {
+        while (binary.size() % 4) {
+            binary.push_back(0);
+        }
+        auto view = "{\"buffer\":0,\"byteOffset\":" + std::to_string(binary.size()) +
+                    ",\"byteLength\":" + std::to_string(bytes.size());
+        if (stride) {
+            view += ",\"byteStride\":" + std::to_string(stride);
+        }
+        views.push_back(view + '}');
+        binary.insert(binary.end(), bytes.begin(), bytes.end());
+        accessors.push_back("{\"bufferView\":" + std::to_string(views.size() - 1) +
+            ",\"componentType\":" + std::to_string(component) + ",\"count\":" + std::to_string(count) +
+            ",\"type\":\"" + std::string(type) + "\"}");
+        return static_cast<int>(accessors.size() - 1);
+    }
+
+    int floats(std::initializer_list<float> values, std::string_view type, std::size_t count, int stride = 0) {
+        Bytes bytes;
+        for (const auto value : values) {
+            little32(bytes, std::bit_cast<std::uint32_t>(value));
+        }
+        return append(std::move(bytes), type, 5126, count, stride);
+    }
+
+    Bytes bytes() const {
+        return glb(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[)" + roots +
+            "]}],\"nodes\":" + nodes + ",\"meshes\":[{\"primitives\":" + elements(primitives) +
+            "}],\"buffers\":[{\"byteLength\":" + std::to_string(binary.size()) +
+            "}],\"bufferViews\":" + elements(views) + ",\"accessors\":" + elements(accessors) + extras + '}', binary);
+    }
+};
+
+Fixture triangle(bool indexed = true, float x = 4.0f) {
+    Fixture outcome;
+    outcome.floats({0, 0, 0, x, 0, 0, 0, 4, 0}, "VEC3", 3);
+    if (indexed) {
+        outcome.append({0, 1, 2}, "SCALAR", 5121, 3);
+        outcome.primitives = {R"({"attributes":{"POSITION":0},"indices":1})"};
+    } else {
+        outcome.primitives = {R"({"attributes":{"POSITION":0}})"};
+    }
+    return outcome;
+}
+
+NativeModel compile(const Fixture& fixture, const ModelCompiler& compiler = {}) {
+    const auto document = GltfReader{}.read(fixture.bytes());
+    const auto model = compiler.compile(document);
+    const auto native = eld::model::ModelEncoder{}.encode(model);
+    CHECK(eld::model::ModelDecoder{}.decode(native) == model);
+    CHECK(compiler.compile(document) == model);
+    return model;
+}
+
+void rejectedRead(const Bytes& bytes, GltfReadErrorKind kind) {
+    try {
+        GltfReader{}.read(bytes);
+        FAIL("Expected GLB read rejection");
+    } catch (const GltfReadError& error) {
+        CHECK(error.kind() == kind);
+    }
+}
+
+void rejectedCompile(const Fixture& fixture, ModelCompileErrorKind kind, const ModelCompiler& compiler = {}) {
+    const auto document = GltfReader{}.read(fixture.bytes());
+    try {
+        compiler.compile(document);
+        FAIL("Expected model compilation rejection");
+    } catch (const ModelCompileError& error) {
+        CHECK(error.kind() == kind);
+    }
+}
+
+struct CacheFixture {
+    CacheFixture() {
+        auto name = (std::filesystem::temp_directory_path() / "eldoria-gltf-cache-XXXXXX").string();
+        const auto* path = ::mkdtemp(name.data());
+        REQUIRE(path);
+        root = path;
+        REQUIRE(std::ofstream(root / "main_file_cache.dat", std::ios::binary));
+        for (int i = 0; i < 5; ++i) {
+            REQUIRE(std::ofstream(root / ("main_file_cache.idx" + std::to_string(i)), std::ios::binary));
+        }
+        auto configs = eld::cache::Cache(root).open(eld::cache::IndexId::Config);
+        using eld::archive::ArchiveWriter;
+        using eld::archive::hashName;
+        constexpr auto Raw = eld::binary::CompressionType::None;
+        for (int i = 0; i < 5; ++i) {
+            REQUIRE(configs.create({{0}, Raw}) == i);
+        }
+        const ArchiveWriter metadata({
+            {hashName("model_version"), {}}, {hashName("model_crc"), {}}, {hashName("model_index"), {}}
+        });
+        REQUIRE(configs.create({metadata.serialize(), Raw}) == 5);
+
+        // One opaque 1-by-1 indexed native texture.
+        const ArchiveWriter textures({
+            {hashName("index.dat"), {0, 1, 0, 1, 2, 255, 255, 255, 0, 0, 0, 1, 0, 1, 0}},
+            {hashName("0.dat"), {0, 0, 1}}
+        });
+        REQUIRE(configs.create({textures.serialize(), Raw}) == 6);
+    }
+
+    ~CacheFixture() {
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+    }
+
+    std::filesystem::path root;
+};
+
+void addTexture(Fixture& fixture, std::initializer_list<float> uv, std::uint16_t native = 0) {
+    const auto index = fixture.floats(uv, "VEC2", uv.size() / 2);
+    fixture.primitives = {
+        R"({"attributes":{"POSITION":0,"TEXCOORD_0":)" + std::to_string(index) + R"(},"material":0})"
+    };
+    fixture.extras = R"(,"images":[{"uri":"data:image/png;base64,AA=="}],"textures":[{"source":0}],)"
+        R"("materials":[{"extras":{"eldoriaTextureId":)" + std::to_string(native) +
+        R"(},"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}])";
+}
+
+}
+
+TEST_CASE("GLB reader validates container, JSON, buffers and typed accessors", "[gltf]") {
+    const auto fixture = triangle();
+    const auto original = fixture.bytes();
+    const auto document = GltfReader{}.read(original);
+    CHECK(document.structures().accessors_count == 2);
+    CHECK(document.structures().buffers_count == 1);
+    SECTION("truncated header") {
+        rejectedRead(Bytes(original.begin(), original.begin() + 10), GltfReadErrorKind::Header);
+    }
+    SECTION("declared size") {
+        auto bytes = original;
+        bytes.push_back(0);
+        rejectedRead(bytes, GltfReadErrorKind::Header);
+    }
+    SECTION("chunk header and alignment") {
+        auto bytes = original;
+        bytes[12] |= 1;
+        rejectedRead(bytes, GltfReadErrorKind::Chunk);
+        bytes = original;
+        bytes[16] = 0;
+        rejectedRead(bytes, GltfReadErrorKind::Chunk);
+    }
+    SECTION("JSON syntax and missing asset") {
+        rejectedRead(glb(R"({"asset":{"version":"2.0",}})"), GltfReadErrorKind::Json);
+        rejectedRead(glb(R"({"asset":{"version":2}})"), GltfReadErrorKind::Structure);
+    }
+    SECTION("missing binary data") {
+        rejectedRead(glb(R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":8}]})"), GltfReadErrorKind::Bounds);
+    }
+    SECTION("out of range buffer view and accessor") {
+        auto invalid = fixture;
+        invalid.views[0] = R"({"buffer":0,"byteOffset":4,"byteLength":256})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Bounds);
+        invalid = fixture;
+        invalid.accessors[0] = R"({"bufferView":0,"count":4,"componentType":5126,"type":"VEC3"})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Bounds);
+    }
+    SECTION("invalid stride and component type") {
+        auto invalid = fixture;
+        invalid.views[0] = R"({"buffer":0,"byteLength":36,"byteStride":13})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Bounds);
+        invalid = fixture;
+        invalid.accessors[0] = R"({"bufferView":0,"count":3,"componentType":5127,"type":"VEC3"})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Structure);
+    }
+    SECTION("integers too large for structural arithmetic") {
+        auto invalid = fixture;
+        invalid.accessors[0] = R"({"bufferView":0,"count":18446744073709551615,"componentType":5126,"type":"VEC3"})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Bounds);
+        invalid = fixture;
+        invalid.views[0] = R"({"buffer":0,"byteOffset":4294967296,"byteLength":36})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Bounds);
+    }
+    SECTION("external URI and references") {
+        rejectedRead(glb(R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":8,"uri":"https://example.invalid/asset.bin"}]})"),
+                     GltfReadErrorKind::ExternalUri);
+        auto invalid = fixture;
+        invalid.primitives[0] = R"({"attributes":{"POSITION":999}})";
+        rejectedRead(invalid.bytes(), GltfReadErrorKind::Structure);
+    }
+}
+
+TEST_CASE("GLB compiler preserves indexed geometry, scene transforms, materials and native colour", "[gltf][model]") {
+    SECTION("minimal indexed and nonindexed triangles match") {
+        const auto indexed = compile(triangle());
+        CHECK(indexed == compile(triangle(false)));
+        REQUIRE(indexed.faces.size() == 1);
+        CHECK(indexed.faces[0].color == 127);
+        CHECK(indexed.vertices[2].y == -4);
+        CHECK(indexed.faces[0].renderType == 0);
+        CHECK(indexed.faces[0].priority == 0);
+    }
+    SECTION("strided positions and shared vertices across material primitives") {
+        Fixture fixture;
+        fixture.floats({0, 0, 0, 99, 4, 0, 0, 99, 0, 4, 0, 99}, "VEC3", 3, 16);
+        fixture.append({0, 1, 2}, "SCALAR", 5121, 3);
+        fixture.primitives = {R"({"attributes":{"POSITION":0},"indices":1,"material":0})",
+                              R"({"attributes":{"POSITION":0},"indices":1,"material":1})"};
+        fixture.extras = R"(,"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}},
+                {"alphaMode":"BLEND","pbrMetallicRoughness":{"baseColorFactor":[0,1,0,0.5]}}])";
+        auto model = compile(fixture);
+        REQUIRE(model.vertices.size() == 3);
+        REQUIRE(model.faces.size() == 2);
+        CHECK(model.faces[0].color == ((7 << 7) | 64));
+        CHECK(model.faces[1].color == ((21 << 10) | (7 << 7) | 64));
+        CHECK(model.faces[0].alpha == 0);
+        CHECK(model.faces[1].alpha == 128);
+
+        const CacheFixture cache;
+        const eld::texture::TextureStore source(eld::cache::Cache(cache.root));
+        eld::graphics::TextureLibrary textures(source);
+        const auto rendered = eld::graphics::ModelBuilder(textures).build(model);
+        REQUIRE(rendered->bounds);
+        CHECK(rendered->bounds->maximum.x == 4);
+        CHECK(rendered->bounds->maximum.y == 4);
+        CHECK(rendered->meshes[0].vertices[0].normal.z == 1.0f);
+        CHECK(rendered->meshes[0].vertices[3].color.w == Catch::Approx(127.0 / 255.0));
+        CHECK(rendered->materials[0].alphaMode == eld::render::AlphaMode::Opaque);
+        CHECK(rendered->materials[1].alphaMode == eld::render::AlphaMode::Blended);
+    }
+    SECTION("parent translation and child rotation and scale") {
+        auto fixture = triangle();
+        fixture.nodes = R"([{"translation":[10,5,2],"children":[1]},
+              {"mesh":0,"rotation":[0,0,0.70710678,0.70710678],"scale":[2,3,1]}])";
+        const auto model = compile(fixture);
+        CHECK(model.vertices[0] == (eld::model::Vertex{10, -5, 2, {}}));
+        CHECK(model.vertices[1] == (eld::model::Vertex{10, -13, 2, {}}));
+        CHECK(model.vertices[2] == (eld::model::Vertex{-2, -5, 2, {}}));
+    }
+    SECTION("matrix with reflection adjusts the triangle winding") {
+        auto fixture = triangle();
+        fixture.nodes = R"([{"mesh":0,"matrix":[-1,0,0,0,0,2,0,0,0,0,1,0,2,3,4,1]}])";
+        const auto model = compile(fixture);
+        CHECK(model.vertices[1].x == -2);
+        CHECK(model.vertices[2].y == -11);
+        CHECK(model.faces[0].b == 2);
+        CHECK(model.faces[0].c == 1);
+    }
+    SECTION("flat vertex colour and alpha extremes") {
+        auto fixture = triangle(false);
+        fixture.floats({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, "VEC4", 3);
+        fixture.primitives = {R"({"attributes":{"POSITION":0,"COLOR_0":1},"material":0})"};
+        fixture.extras = R"(,"materials":[{"alphaMode":"BLEND"}])";
+        CHECK(compile(fixture).faces[0].alpha == 255);
+    }
+}
+
+TEST_CASE("GLB compiler resolves native UV mappings, textures and mapping reuse", "[gltf][model]") {
+    const CacheFixture fixtureCache;
+    const eld::cache::Cache cache(fixtureCache.root);
+    const eld::texture::TextureStore store(cache);
+    const ModelCompiler compiler(store);
+    auto fixture = triangle(false);
+    addTexture(fixture, {0, 0, 1, 0, 0, 1});
+    SECTION("canonical UV basis is reused across faces") {
+        fixture.primitives.push_back(fixture.primitives.front());
+        const auto model = compile(fixture, compiler);
+        REQUIRE(model.textureMappings.size() == 1);
+        CHECK(model.textureMappings[0] == (eld::model::TextureMapping{0, 1, 2}));
+        REQUIRE(model.faces.size() == 2);
+        CHECK(model.faces[0].textureId == 0);
+        CHECK(model.faces[1].textureMappingIndex == 0);
+        eld::graphics::TextureLibrary textures(store);
+        const auto result = eld::graphics::ModelBuilder(textures).build(model);
+        CHECK(result->materials[0].texture == textures.get(0));
+        CHECK(result->meshes[0].vertices[1].uv.x == 1.0f);
+        CHECK(result->meshes[0].vertices[2].uv.y == 1.0f);
+    }
+    SECTION("integer affine inverse can add helper points") {
+        fixture = triangle(false);
+        addTexture(fixture, {0.25f, 0, 1.25f, 0, 0.25f, 1});
+        const auto model = compile(fixture, compiler);
+        REQUIRE(model.vertices.size() == 6);
+        CHECK(model.vertices[model.textureMappings[0].originVertex].x == -1);
+    }
+    SECTION("fractional affine basis") {
+        fixture = triangle(false);
+        addTexture(fixture, {0.125f, 0, 1.125f, 0, 0.125f, 1});
+        rejectedCompile(fixture, ModelCompileErrorKind::Texture, compiler);
+    }
+    SECTION("missing native texture") {
+        fixture = triangle(false);
+        addTexture(fixture, {0, 0, 1, 0, 0, 1}, 500);
+        rejectedCompile(fixture, ModelCompileErrorKind::Texture, compiler);
+    }
+    SECTION("missing UV and multiple UV sets") {
+        fixture.primitives[0] = R"({"attributes":{"POSITION":0},"material":0})";
+        rejectedCompile(fixture, ModelCompileErrorKind::Texture, compiler);
+        fixture.primitives[0] = R"({"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":1},"material":0})";
+        rejectedCompile(fixture, ModelCompileErrorKind::Accessor, compiler);
+    }
+    SECTION("65 distinct texture maps exceed the face mapping index") {
+        fixture.primitives.clear();
+        for (int map = 0; map < 65; ++map) {
+            const auto u = map * 0.25f;
+            const auto index = fixture.floats({u, 0, u + 1, 0, u, 1}, "VEC2", 3);
+            fixture.primitives.push_back(R"({"attributes":{"POSITION":0,"TEXCOORD_0":)" +
+                                         std::to_string(index) + R"(},"material":0})");
+        }
+        rejectedCompile(fixture, ModelCompileErrorKind::NativeLimit, compiler);
+    }
+}
+
+TEST_CASE("GLB compiler accepts one exact native group and rejects blended or invalid skinning", "[gltf][model]") {
+    auto fixture = triangle(false);
+    fixture.nodes = R"([{"mesh":0,"skin":0,"children":[1,2,3]},{},{},{}])";
+    fixture.extras = R"(,"skins":[{"joints":[1,2,3]}])";
+    fixture.append({2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0}, "VEC4", 5121, 3);
+    fixture.floats({1,0,0,0, 1,0,0,0, 1,0,0,0}, "VEC4", 3);
+    fixture.primitives = {R"({"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}})"};
+    SECTION("assign joint ordinal") {
+        const auto model = compile(fixture);
+        CHECK(model.vertices[0].skin == 2);
+        CHECK(model.vertices[1].skin == 2);
+        CHECK(model.vertices[2].skin == 2);
+    }
+    SECTION("blended weights") {
+        fixture.floats({0.5f,0.5f,0,0, 1,0,0,0, 1,0,0,0}, "VEC4", 3);
+        fixture.primitives = {R"({"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":3}})"};
+        rejectedCompile(fixture, ModelCompileErrorKind::Skin);
+    }
+    SECTION("bind pose cannot silently alter the mesh") {
+        fixture.nodes = R"([{"mesh":0,"skin":0,"children":[1,2,3]},{},{},{"translation":[1,0,0]}])";
+        rejectedCompile(fixture, ModelCompileErrorKind::Skin);
+    }
+}
+
+TEST_CASE("GLB compiler rejects unsupported geometry instead of changing it", "[gltf][model]") {
+    SECTION("primitive modes and missing position") {
+        auto data = triangle();
+        data.primitives = {R"({"attributes":{"POSITION":0},"indices":1,"mode":5})"};
+        rejectedCompile(data, ModelCompileErrorKind::Primitive);
+        data = triangle();
+        data.primitives = {R"({"attributes":{"NORMAL":0},"indices":1})"};
+        rejectedCompile(data, ModelCompileErrorKind::Accessor);
+    }
+    SECTION("index out of range") {
+        auto data = triangle();
+        data.binary.back() = 3;
+        rejectedCompile(data, ModelCompileErrorKind::Index);
+    }
+    SECTION("degenerate and malformed coordinates") {
+        rejectedCompile(triangle(false, 0), ModelCompileErrorKind::Primitive);
+        rejectedCompile(triangle(false, std::numeric_limits<float>::quiet_NaN()), ModelCompileErrorKind::Coordinate);
+        rejectedCompile(triangle(false, std::numeric_limits<float>::infinity()), ModelCompileErrorKind::Coordinate);
+        rejectedCompile(triangle(false, 0.125f), ModelCompileErrorKind::Coordinate);
+        rejectedCompile(triangle(false, 1073741824.0f), ModelCompileErrorKind::Coordinate);
+        rejectedCompile(triangle(false, 16384.0f), ModelCompileErrorKind::NativeLimit);
+    }
+    SECTION("fractional transformed positions") {
+        auto data = triangle();
+        data.nodes = R"([{"mesh":0,"translation":[0.25,0,0]}])";
+        rejectedCompile(data, ModelCompileErrorKind::Coordinate);
+    }
+    SECTION("multiple model roots and native-incompatible materials") {
+        auto data = triangle();
+        data.nodes = R"([{"mesh":0},{"mesh":0}])";
+        data.roots = "0,1";
+        rejectedCompile(data, ModelCompileErrorKind::Scene);
+        data = triangle(false);
+        data.primitives = {R"({"attributes":{"POSITION":0},"material":0})"};
+        data.extras = R"(,"materials":[{"pbrMetallicRoughness":{"roughnessFactor":0.2}}])";
+        rejectedCompile(data, ModelCompileErrorKind::Material);
+        data.extras = R"(,"materials":[{"alphaMode":"MASK"}])";
+        rejectedCompile(data, ModelCompileErrorKind::Material);
+    }
+}
+
+TEST_CASE("GLB authors a native model that cold reads, builds, renders and updates", "[gltf][model][cache]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    const auto glbPath = fixture.root / "authored.glb";
+    {
+        const auto bytes = triangle().bytes();
+        std::ofstream stream(glbPath, std::ios::binary);
+        REQUIRE(stream.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+    }
+    const auto source = ModelCompiler{}.compile(GltfReader{}.read(glbPath));
+    eld::model::ModelStore models(cache);
+    const auto id = models.create(source);
+    CHECK(id == 0);
+    const eld::cache::Cache opened(fixture.root);
+    const eld::model::ModelStore reopened(opened);
+    CHECK(reopened.get(id) == source);
+    const eld::texture::TextureStore textureStore(opened);
+    eld::graphics::TextureLibrary textures(textureStore);
+    eld::graphics::ModelLibrary modelsForRender(reopened, textures);
+    const auto model = modelsForRender.get(id);
+    REQUIRE(model->bounds);
+    CHECK(model->bounds->maximum.y == 4);
+
+    eld::render::RenderScene scene;
+    scene.camera.viewportWidth = 64;
+    scene.camera.viewportHeight = 64;
+    scene.camera.position = {1, 1, -8};
+    scene.objects.push_back({.model = model});
+    const auto frame = eld::render::SoftwareRenderer{}.render(scene);
+    const auto* pixels = frame.color().data();
+    CHECK(std::ranges::any_of(std::span(pixels, 64 * 64), [](auto pixel) { return pixel.red != 0; }));
+
+    const auto changed = compile(triangle(false, 7.0f));
+    models.update(id, changed);
+    CHECK(eld::model::ModelStore(eld::cache::Cache(fixture.root)).get(id) == changed);
+    CHECK(models.count() == 1);
+    const auto original = opened.open(eld::cache::IndexId::Models).get(id).storedBytes();
+    const auto dataSize = std::filesystem::file_size(fixture.root / "main_file_cache.dat");
+    auto invalid = triangle(false, 0.5f);
+    CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(GltfReader{}.read(invalid.bytes()))), ModelCompileError);
+    CHECK(opened.open(eld::cache::IndexId::Models).get(id).storedBytes() == original);
+    CHECK(std::filesystem::file_size(fixture.root / "main_file_cache.dat") == dataSize);
+}

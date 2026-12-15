@@ -1,4 +1,5 @@
 #include "ModelBuilder.h"
+#include "ModelCoordinates.h"
 
 #include <algorithm>
 #include <array>
@@ -24,16 +25,6 @@ using eld::render::Texture;
 namespace {
 
 constexpr float Epsilon = 0.000001f;
-
-eld::math::Vec3 toGraphicsPosition(
-    const eld::model::Vertex& vertex
-) {
-    return {
-        vertex.x,
-        -vertex.y,
-        vertex.z
-    };
-}
 
 eld::math::Vec3 normalizedOrDefault(
     const eld::math::Vec3& value
@@ -148,37 +139,6 @@ eld::math::Vec3 calculateFaceNormal(
     return normalizedOrDefault(
         (b - a).cross(c - a)
     );
-}
-
-eld::math::Vec2 projectUv(
-    const eld::math::Vec3& point,
-    const eld::math::Vec3& origin,
-    const eld::math::Vec3& uPoint,
-    const eld::math::Vec3& vPoint
-) {
-    const eld::math::Vec3 uAxis = uPoint - origin;
-    const eld::math::Vec3 vAxis = vPoint - origin;
-    const eld::math::Vec3 relative = point - origin;
-
-    const float uu = uAxis.dot(uAxis);
-    const float uv = uAxis.dot(vAxis);
-    const float vv = vAxis.dot(vAxis);
-
-    const float relativeU = relative.dot(uAxis);
-    const float relativeV = relative.dot(vAxis);
-
-    const float denominator = uu * vv - uv * uv;
-
-    if (std::abs(denominator) <= Epsilon) {
-        return {};
-    }
-
-    return {
-        (vv * relativeU - uv * relativeV) /
-            denominator,
-        (uu * relativeV - uv * relativeU) /
-            denominator
-    };
 }
 
 std::array<eld::math::Vec2, 3> calculateFaceUvs(

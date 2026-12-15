@@ -4,6 +4,10 @@ add_library(eldoria_graphics STATIC
     animation/ModelAnimator.cpp
     region/RegionBuilder.cpp
 
+    gltf/GltfReader.cpp
+    gltf/GltfReadError.cpp
+    ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
+
     map/TerrainBuilder.cpp
     map/TerrainPicker.cpp
     map/ScenePicker.cpp
@@ -17,6 +21,8 @@ add_library(eldoria_graphics STATIC
     map/DeduplicateVertices.cpp
 
     model/InventoryModel.cpp
+    model/ModelCompiler.cpp
+    model/ModelCompileError.cpp
     model/ModelBuilder.cpp
     model/ModelLibrary.cpp
     model/NpcModel.cpp
@@ -37,6 +43,10 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+target_include_directories(eldoria_graphics SYSTEM
+    PUBLIC ${PROJECT_SOURCE_DIR}/libs/cgltf
+    PRIVATE ${PROJECT_SOURCE_DIR}/libs/yyjson
+)
 target_link_libraries(
     eldoria_graphics
     PUBLIC
