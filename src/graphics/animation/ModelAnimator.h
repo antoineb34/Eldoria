@@ -6,7 +6,7 @@
 #include "animation/AnimationData.h"
 #include "model/ModelData.h"
 
-namespace eld::render {
+namespace eld::graphics {
 
 struct AnimationApplyStats {
     std::size_t implicitPivots = 0;

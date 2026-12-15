@@ -14,7 +14,7 @@
 #include <exception>
 #include <filesystem>
 #include <optional>
-#include "render/animation/ModelAnimator.h"
+#include "graphics/animation/ModelAnimator.h"
 #include "PlayerAppearanceBuilder.h"
 
 #include "model/ModelLibrary.h"
@@ -1054,7 +1054,7 @@ void Client::buildPlayerIdleAnimation(
         }
 
 
-        eld::render::ModelAnimator animator;
+        eld::graphics::ModelAnimator animator;
 
 
         models.reserve(
@@ -1196,9 +1196,9 @@ void Client::prepareMeleePlayerModels(const eld::model::ModelData& body)
         }
         auto& frames = meleeAnimations_[{weapon, sequenceId}];
         frames.reserve(sequence->resolvedFrames.size());
-        eld::render::AnimationPlayer timeline;
+        eld::graphics::AnimationPlayer timeline;
         timeline.setSequence(*sequence);
-        const eld::render::ModelAnimator animator;
+        const eld::graphics::ModelAnimator animator;
         std::uint64_t clock = 0;
         for (const auto& entry : sequence->resolvedFrames) {
             const auto frame = entry.primary.resource();

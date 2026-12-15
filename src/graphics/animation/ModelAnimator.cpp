@@ -8,7 +8,7 @@
 
 #include "ModelSkinGroups.h"
 
-namespace eld::render {
+namespace eld::graphics {
 
 namespace {
 

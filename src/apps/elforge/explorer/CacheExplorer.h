@@ -20,9 +20,9 @@
 
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationStore.h"
-#include "animation/AnimationPlayer.h"
+#include "graphics/animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
-#include "animation/ModelAnimator.h"
+#include "graphics/animation/ModelAnimator.h"
 #include "model/ModelData.h"
 
 #include "explorer/CacheExplorerState.h"
@@ -136,8 +136,8 @@ private:
 
   eld::animation::AnimationStore animationStore_;
   eld::animation::AnimationFrameTable animationFrameTable_;
-  eld::render::AnimationPlayer animationPlayer_;
-  eld::render::ModelAnimator modelAnimator_;
+  eld::graphics::AnimationPlayer animationPlayer_;
+  eld::graphics::ModelAnimator modelAnimator_;
 
   enum class AnimationTargetKind { None, Npc, Item, Location, SpotAnimation };
 
@@ -151,7 +151,7 @@ private:
     eld::spot_animation::SpotAnimationData definition;
     eld::model::ModelData sourceMesh;
 
-    std::unique_ptr<eld::render::AnimationPlayer> player;
+    std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
     std::shared_ptr<const eld::render::Model> model;
 

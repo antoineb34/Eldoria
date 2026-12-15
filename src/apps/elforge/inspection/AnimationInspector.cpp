@@ -1,5 +1,5 @@
 #include "inspection/AnimationInspector.h"
-#include "animation/AnimationPlayer.h"
+#include "graphics/animation/AnimationPlayer.h"
 
 #include <algorithm>
 #include <set>
@@ -16,7 +16,7 @@ namespace {
 
 std::uint64_t
 sequenceDurationMilliseconds(const eld::sequence::SequenceResource &sequence) {
-  eld::render::AnimationPlayer player;
+  eld::graphics::AnimationPlayer player;
 
   player.setSequence(sequence);
 

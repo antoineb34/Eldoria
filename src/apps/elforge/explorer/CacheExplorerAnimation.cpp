@@ -286,7 +286,7 @@ void CacheExplorer::rebuildAnimationFrame() {
     return;
   }
 
-  const eld::render::AnimatedModelFrame animated = modelAnimator_.apply(
+  const eld::graphics::AnimatedModelFrame animated = modelAnimator_.apply(
       *animationSource_, resolved->frame, resolved->skeleton);
 
   eld::model::ModelData displayMesh = animated.mesh;
@@ -588,7 +588,7 @@ void CacheExplorer::appendActionEffects(
       const auto sequence = sequenceStore_.find(*definition->sequenceId);
 
       if (sequence && !sequence->data.frames.empty()) {
-        effect.player = std::make_unique<eld::render::AnimationPlayer>();
+        effect.player = std::make_unique<eld::graphics::AnimationPlayer>();
         effect.player->setSequence(*sequence);
         effect.player->setLooping(effectBinding.projectile);
         effect.player->play();
@@ -1087,7 +1087,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
         static_cast<std::size_t>(ratio * static_cast<float>(frameCount)),
         frameCount - 1);
 
-    eld::render::AnimationPlayer hoverPlayer;
+    eld::graphics::AnimationPlayer hoverPlayer;
 
     hoverPlayer.setSequence(*sequence);
 

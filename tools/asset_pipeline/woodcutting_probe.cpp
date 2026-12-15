@@ -7,7 +7,7 @@
 #include "location/LocationStore.h"
 #include "model/ModelStore.h"
 #include "region/RegionStore.h"
-#include "render/animation/ModelAnimator.h"
+#include "graphics/animation/ModelAnimator.h"
 #include "sequence/SequenceStore.h"
 #include "views/item/ItemAnimationPresets.h"
 #include "views/item/ItemView.h"
@@ -120,7 +120,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
         std::size_t translated = 0;
         std::size_t rotated = 0;
         for (const auto& frame : sequence.resolvedFrames) {
-            const auto result = eld::render::ModelAnimator{}.apply(
+            const auto result = eld::graphics::ModelAnimator{}.apply(
                 *equipped, *frame.primary.frame, frame.primary.skeleton);
             if (result.stats.invalidSkeletonSlots) {
                 throw std::runtime_error("Invalid skeleton slots for " + item.name);

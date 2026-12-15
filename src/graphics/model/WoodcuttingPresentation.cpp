@@ -6,8 +6,8 @@
 
 #include "InventoryModel.h"
 
-#include "render/animation/AnimationPlayer.h"
-#include "render/animation/ModelAnimator.h"
+#include "graphics/animation/AnimationPlayer.h"
+#include "graphics/animation/ModelAnimator.h"
 
 namespace eld::graphics {
 bool WoodcuttingPresentation::prepare(
@@ -67,9 +67,9 @@ bool WoodcuttingPresentation::prepareModelSequence(
 
     Animation animation;
     animation.frames.reserve(sequence->resolvedFrames.size());
-    eld::render::AnimationPlayer timeline;
+    eld::graphics::AnimationPlayer timeline;
     timeline.setSequence(*sequence);
-    const eld::render::ModelAnimator animator;
+    const eld::graphics::ModelAnimator animator;
     std::uint64_t clock = 0;
     for (const auto& entry : sequence->resolvedFrames) {
         const auto frame = entry.primary.resource();
