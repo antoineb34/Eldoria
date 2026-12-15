@@ -3,17 +3,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <optional>
+#include <memory>
 #include <string_view>
 #include <vector>
 
-#include "animation/AnimationFrameTable.h"
+#include "animation/AnimationData.h"
+#include "animation/FrameStore.h"
 #include "archive/Archive.h"
 #include "cache/Cache.h"
-#include "sequence/SequenceAssembler.h"
 #include "sequence/SequenceData.h"
 #include "sequence/SequenceDecoder.h"
-#include "sequence/SequenceResource.h"
 
 namespace eld::sequence {
 
@@ -25,18 +24,18 @@ public:
 
     SequenceStore(
         const eld::cache::Cache& cache,
-        const eld::animation::AnimationFrameTable& frames
+        const eld::animation::FrameStore& frames
     );
 
     const SequenceData& data(
         std::uint16_t id
     ) const;
 
-    const SequenceResource& resource(
+    std::shared_ptr<const eld::animation::AnimationData> animation(
         std::uint16_t id
     ) const;
 
-    std::optional<SequenceResource> find(
+    std::shared_ptr<const eld::animation::AnimationData> find(
         std::uint16_t id
     ) const;
 
@@ -67,7 +66,7 @@ private:
     eld::archive::Archive archive_;
 
     SequenceDecoder decoder_;
-    SequenceAssembler assembler_;
+    const eld::animation::FrameStore* frames_ = nullptr;
 
     mutable std::map<
         std::uint16_t,
@@ -76,8 +75,8 @@ private:
 
     mutable std::map<
         std::uint16_t,
-        SequenceResource
-    > resourceCache_;
+        std::shared_ptr<const eld::animation::AnimationData>
+    > animationCache_;
 };
 
 }

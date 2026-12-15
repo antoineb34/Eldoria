@@ -635,6 +635,7 @@ CacheTreeNode makeSpotAnimationGroupNode(
 
 CacheTreeNode makeSequenceNode(eld::cache::IndexId index,
                                std::uint16_t archiveId, std::uint16_t fileId,
+                               std::uint16_t id,
                                const eld::sequence::SequenceData &definition) {
   CacheTreeNode node;
 
@@ -642,16 +643,16 @@ CacheTreeNode makeSequenceNode(eld::cache::IndexId index,
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/seq/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Sequence " + std::to_string(definition.id) + " (" +
+  node.label = "Sequence " + std::to_string(id) + " (" +
                std::to_string(definition.frames.size()) + " frames)";
 
   node.name = "seq";
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -678,7 +679,7 @@ makeSequenceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   for (const auto id : repository.listIds()) {
     const eld::sequence::SequenceData &definition = repository.data(id);
     node.children.push_back(
-        makeSequenceNode(index, archiveId, file.id, definition));
+        makeSequenceNode(index, archiveId, file.id, id, definition));
   }
 
   return node;

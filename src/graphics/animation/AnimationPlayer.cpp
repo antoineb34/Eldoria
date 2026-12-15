@@ -1,260 +1,98 @@
 #include "AnimationPlayer.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace eld::graphics {
+namespace {
 
-void AnimationPlayer::setSequence(
-    const eld::sequence::SequenceResource& sequence
+using eld::world::AnimationLoop;
+
+double playbackPosition(
+    const eld::animation::AnimationData& animation, double elapsed, AnimationLoop loop
 ) {
-    sequence_.emplace(sequence);
-    frameIndex_ = 0;
-    elapsedMilliseconds_ = 0.0;
+    const auto end = static_cast<double>(animation.duration());
+    if (elapsed < end || loop == AnimationLoop::Once || end == 0.0) {
+        return elapsed;
+    }
+    const auto start = static_cast<double>(loop == AnimationLoop::Native
+        ? animation.frameStart(animation.loopStart()) : 0);
+    return start + std::fmod(elapsed - start, end - start);
 }
 
-void AnimationPlayer::clear() {
-    sequence_.reset();
-    frameIndex_ = 0;
-    elapsedMilliseconds_ = 0.0;
 }
 
-const eld::sequence::SequenceResource*
-AnimationPlayer::sequence() const {
-    return
-        sequence_.has_value()
-            ? &*sequence_
-            : nullptr;
+AnimationSample AnimationPlayer::sample(
+    const eld::animation::AnimationData& animation, double elapsedMilliseconds, AnimationLoop loop
+) {
+    if (animation.frames.empty()) {
+        return {0, true};
+    }
+    const auto elapsed = playbackPosition(animation, elapsedMilliseconds, loop);
+    const auto next = std::ranges::upper_bound(animation.frames, elapsed, {}, &eld::animation::AnimationFrame::endMilliseconds);
+    if (next == animation.frames.end()) {
+        return {animation.frames.size() - 1, true};
+    }
+    return {static_cast<std::size_t>(next - animation.frames.begin()), false};
 }
 
-const eld::sequence::SequenceFrameData*
-AnimationPlayer::currentSequenceFrame() const {
-    if (
-        !sequence_.has_value() ||
-        sequence_->data.frames.empty() ||
-        frameIndex_ >= sequence_->data.frames.size()
-    ) {
+std::size_t AnimationPlayer::frameIndex(const eld::world::AnimationState& state) {
+    return state.definition ? sample(*state.definition, state.elapsedMilliseconds, state.loop).index : 0;
+}
+
+const eld::animation::Frame* AnimationPlayer::currentFrame(const eld::world::AnimationState& state) {
+    if (!state.definition || state.definition->frames.empty()) {
         return nullptr;
     }
-
-    return &sequence_->data.frames[frameIndex_];
+    return &state.definition->frames[frameIndex(state)].primary;
 }
 
-std::optional<eld::animation::AnimationFrameResource>
-AnimationPlayer::currentFrame() const {
-    if (
-        !sequence_.has_value() ||
-        frameIndex_ >= sequence_->resolvedFrames.size()
-    ) {
-        return std::nullopt;
-    }
-
-    return sequence_->resolvedFrames[
-        frameIndex_
-    ].primary.resource();
-}
-
-std::size_t AnimationPlayer::frameIndex() const {
-    return frameIndex_;
-}
-
-std::size_t AnimationPlayer::frameCount() const {
-    return
-        sequence_.has_value()
-            ? sequence_->data.frames.size()
-            : 0;
-}
-
-std::uint32_t
-AnimationPlayer::currentFrameDurationMilliseconds() const {
-    const auto* sequenceFrame =
-        currentSequenceFrame();
-
-    if (sequenceFrame == nullptr) {
-        return ClientCycleMilliseconds;
-    }
-
-    std::uint32_t units =
-        sequenceFrame->duration;
-
-    if (units == 0) {
-        const auto frame =
-            currentFrame();
-
-        if (frame.has_value()) {
-            units =
-                frame->frame.delay;
-        }
-    }
-
-    if (units == 0) {
-        units = 1;
-    }
-
-    return
-        units *
-        ClientCycleMilliseconds;
-}
-
-bool AnimationPlayer::update(
-    std::uint64_t deltaMilliseconds
-) {
-    if (
-        !playing_ ||
-        !sequence_.has_value() ||
-        sequence_->data.frames.empty()
-    ) {
+bool AnimationPlayer::advance(eld::world::AnimationState& state, std::uint64_t deltaMilliseconds) {
+    if (!state.playing || !state.definition || state.definition->frames.empty()) {
         return false;
     }
 
-    elapsedMilliseconds_ +=
-        static_cast<double>(deltaMilliseconds) *
-        static_cast<double>(speed_);
-
-    bool frameChanged = false;
-
-    while (playing_) {
-        const double duration =
-            static_cast<double>(
-                currentFrameDurationMilliseconds()
-            );
-
-        if (elapsedMilliseconds_ < duration) {
-            break;
-        }
-
-        elapsedMilliseconds_ -= duration;
-
-        if (!advanceFrame()) {
-            elapsedMilliseconds_ = 0.0;
-            break;
-        }
-
-        frameChanged = true;
+    const auto& animation = *state.definition;
+    const auto previous = frameIndex(state);
+    const auto elapsed = state.elapsedMilliseconds + static_cast<double>(deltaMilliseconds) * state.speed;
+    if (state.loop == AnimationLoop::Once && elapsed >= animation.duration()) {
+        state.elapsedMilliseconds = static_cast<double>(animation.frameStart(animation.frames.size() - 1));
+        state.playing = false;
+        return previous != animation.frames.size() - 1;
     }
 
-    return frameChanged;
+    state.elapsedMilliseconds = playbackPosition(animation, elapsed, state.loop);
+    return elapsed >= animation.frames[previous].endMilliseconds;
 }
 
-bool AnimationPlayer::stepForward() {
-    if (
-        !sequence_.has_value() ||
-        sequence_->data.frames.empty()
-    ) {
+bool AnimationPlayer::stepForward(eld::world::AnimationState& state) {
+    if (!state.definition || state.definition->frames.empty()) {
         return false;
     }
-
-    elapsedMilliseconds_ = 0.0;
-
-    return advanceFrame();
+    const auto& animation = *state.definition;
+    const auto current = frameIndex(state);
+    const auto next = sample(animation, static_cast<double>(animation.frames[current].endMilliseconds), state.loop);
+    seek(state, next.index);
+    if (next.completed) {
+        state.playing = false;
+    }
+    return !next.completed;
 }
 
-bool AnimationPlayer::stepBackward() {
-    if (
-        !sequence_.has_value() ||
-        sequence_->data.frames.empty()
-    ) {
+bool AnimationPlayer::stepBackward(eld::world::AnimationState& state) {
+    if (!state.definition || state.definition->frames.empty()) {
         return false;
     }
-
-    if (frameIndex_ > 0) {
-        --frameIndex_;
-    }
-    else {
-        frameIndex_ =
-            sequence_->data.frames.size() - 1;
-    }
-
-    elapsedMilliseconds_ = 0.0;
-
+    const auto current = frameIndex(state);
+    seek(state, current == 0 ? state.definition->frames.size() - 1 : current - 1);
     return true;
 }
 
-void AnimationPlayer::play() {
-    playing_ = true;
-}
-
-void AnimationPlayer::pause() {
-    playing_ = false;
-}
-
-void AnimationPlayer::setPlaying(
-    bool playing
-) {
-    playing_ = playing;
-}
-
-bool AnimationPlayer::isPlaying() const {
-    return playing_;
-}
-
-void AnimationPlayer::setLooping(
-    bool looping
-) {
-    looping_ = looping;
-}
-
-bool AnimationPlayer::isLooping() const {
-    return looping_;
-}
-
-void AnimationPlayer::setSpeed(
-    float speed
-) {
-    speed_ =
-        std::max(
-            speed,
-            0.01f
-        );
-}
-
-float AnimationPlayer::speed() const {
-    return speed_;
-}
-
-void AnimationPlayer::restart() {
-    frameIndex_ = 0;
-    elapsedMilliseconds_ = 0.0;
-}
-
-std::size_t AnimationPlayer::loopStart() const {
-    if (
-        sequence_.has_value() &&
-        sequence_->data.frameStep.has_value() &&
-        *sequence_->data.frameStep > 0 &&
-        *sequence_->data.frameStep <= sequence_->data.frames.size()
-    ) {
-        return
-            sequence_->data.frames.size() -
-            *sequence_->data.frameStep;
+void AnimationPlayer::seek(eld::world::AnimationState& state, std::size_t index) {
+    if (state.definition && !state.definition->frames.empty()) {
+        const auto bounded = std::min(index, state.definition->frames.size() - 1);
+        state.elapsedMilliseconds = static_cast<double>(state.definition->frameStart(bounded));
     }
-
-    return 0;
-}
-
-bool AnimationPlayer::advanceFrame() {
-    if (
-        !sequence_.has_value() ||
-        sequence_->data.frames.empty()
-    ) {
-        return false;
-    }
-
-    ++frameIndex_;
-
-    if (frameIndex_ < sequence_->data.frames.size()) {
-        return true;
-    }
-
-    if (!looping_) {
-        frameIndex_ =
-            sequence_->data.frames.size() - 1;
-
-        playing_ = false;
-        return false;
-    }
-
-    frameIndex_ = loopStart();
-    return true;
 }
 
 }

@@ -1,4 +1,4 @@
-#include "animation/AnimationDecoder.h"
+#include "animation/FrameDecoder.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 
 namespace eld::animation {
 
-AnimationData AnimationDecoder::decode(
+FrameSetData FrameDecoder::decode(
     std::span<const std::uint8_t> payload
 ) const {
     constexpr std::size_t FooterSize = 8;
@@ -133,7 +133,7 @@ AnimationData AnimationDecoder::decode(
 
     // AnimationData
 
-    AnimationData animation;
+    FrameSetData animation;
 
 
     // Skeleton
@@ -195,7 +195,7 @@ AnimationData AnimationDecoder::decode(
         frameIndex < frameCount;
         ++frameIndex
     ) {
-        AnimationFrameData frame;
+        FrameData frame;
 
         frame.id =
             frameHeaders.readU16();

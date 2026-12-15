@@ -292,13 +292,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   if (state.activeAnimation.has_value()) {
     const AnimationInspection &info = *state.activeAnimation;
 
-    const eld::animation::AnimationData &animation = info.animation;
+    const eld::animation::FrameSetData &animation = info.animation;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("ANIMATION");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(animation.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(info.fileId));
 
     ImGui::Text("Frames: %zu", animation.frames.size());
 
@@ -309,7 +309,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
 
       std::uint16_t maximumFrame = animation.frames.front().id;
 
-      for (const eld::animation::AnimationFrameData &frame : animation.frames) {
+      for (const eld::animation::FrameData &frame : animation.frames) {
         minimumFrame = std::min(minimumFrame, frame.id);
 
         maximumFrame = std::max(maximumFrame, frame.id);
@@ -323,7 +323,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Spacing();
 
     const std::filesystem::path dumpPath =
-        defaultAnimationDumpPath(animation.id);
+        defaultAnimationDumpPath(info.fileId);
 
     if (ImGui::Button("Dump Full Asset")) {
       std::string error;
@@ -833,14 +833,14 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     }
   }
 
-  if (state.activeSequence.has_value()) {
-    const eld::sequence::SequenceResource &sequence = *state.activeSequence;
+  if (state.activeSequence) {
+    const eld::animation::AnimationData &sequence = *state.activeSequence;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("SEQUENCE");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(sequence.data.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::Text("Frames: %zu", sequence.data.frames.size());
 

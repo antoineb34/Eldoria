@@ -1,8 +1,6 @@
 # Animation Loading
 
-## Status
-
-Initial production data-loading implementation.
+## Reference cache
 
 The binary layout was validated against all 582 files in cache Index 2.
 The probe decoded 16,926 unique frame IDs covering exactly 0 through 16,925
@@ -77,21 +75,22 @@ Missing components default to 128 for scale transforms and 0 otherwise.
 
 Type 4 remains intentionally uninterpreted.
 
-## Production Boundary
+## Production boundary
 
-```text
-AnimationRepository
-    -> cache Index 2
-    -> AnimationDecoder
-    -> Animation (frames + skeleton)
-```
+`FrameStore` locates files in cache Index 2. `FrameDecoder` reads each file into a
+`FrameSetData` with its skeleton and native `FrameData` records. The file ID
+belongs to the store and the global frame ID comes from the file payload.
 
-Model deformation, playback, interpolation and ElForge animation UI are not
-part of this initial data-loading step.
+`SequenceStore` decodes the sequence definitions in the config archive. When a
+caller requests playback data, the store resolves the ordered primary and
+secondary frames and their timing into shared immutable `AnimationData`.
+The sequence ID belongs to the store. Multiple definitions can share the
+same decoded frame and skeleton.
 
-## Open Questions
+[Model animation](model-animation.md) describes playback, implicit pivots and
+model deformation.
+
+## Open questions
 
 - Exact behavior of transform type 4.
 - Exact semantic role of `anim_index`.
-- Whether implicit pivot transforms should be materialized during decode or
-  resolved later while applying a frame to a model.

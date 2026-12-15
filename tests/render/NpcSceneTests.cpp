@@ -16,11 +16,11 @@
 #include "../../src/apps/StarterMining.h"
 #include "../../src/apps/OakwatchMelee.h"
 #include "../../src/apps/OakwatchWoodcutting.h"
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+#include "animation/FrameStore.h"
 #include "npc/NpcStore.h"
 #include "world/region/RegionLoader.h"
 #include "graphics/animation/AnimationPlayer.h"
+#include "graphics/animation/ModelAnimator.h"
 #include "sequence/SequenceStore.h"
 
 namespace {
@@ -79,6 +79,83 @@ eld::math::Vec2 findNpcPixel(const WorldScene& view, const eld::render::RenderSc
 
 } // namespace
 
+TEST_CASE("Animation states share one definition and select frames independently", "[animation]")
+{
+    using eld::animation::AnimationData;
+    using eld::graphics::AnimationPlayer;
+    using eld::world::AnimationLoop;
+    using eld::world::AnimationState;
+
+    const auto first = std::make_shared<const eld::animation::FrameData>(eld::animation::FrameData{.id = 7});
+    const auto second = std::make_shared<const eld::animation::FrameData>(eld::animation::FrameData{.id = 9});
+    const auto last = std::make_shared<const eld::animation::FrameData>(eld::animation::FrameData{.id = 11});
+    const auto definition = std::make_shared<const AnimationData>(AnimationData{
+        .data = {.frameStep = 2},
+        .frames = {{{first, {}}, {}, 20}, {{second, {}}, {}, 60}, {{last, {}}, {}, 120}}
+    });
+    AnimationState actor{.definition = definition};
+    AnimationState other{.definition = definition, .loop = AnimationLoop::Once};
+
+    REQUIRE(actor.definition.get() == other.definition.get());
+    REQUIRE(AnimationPlayer::currentFrame(actor)->frame == first);
+    CHECK_FALSE(AnimationPlayer::advance(actor, 19));
+    CHECK(AnimationPlayer::advance(actor, 1));
+    CHECK(AnimationPlayer::currentFrame(actor)->frame == second);
+    CHECK(AnimationPlayer::currentFrame(other)->frame == first);
+    CHECK_FALSE(AnimationPlayer::advance(actor, 39));
+    CHECK(AnimationPlayer::advance(actor, 1));
+    CHECK(AnimationPlayer::currentFrame(actor)->frame == last);
+    CHECK(AnimationPlayer::advance(actor, 60));
+    CHECK(AnimationPlayer::currentFrame(actor)->frame == second);
+    CHECK(AnimationPlayer::advance(actor, 201));
+    CHECK(AnimationPlayer::currentFrame(actor)->frame == second);
+    CHECK(AnimationPlayer::sample(*definition, 120, AnimationLoop::Full).index == 0);
+
+    CHECK(AnimationPlayer::advance(other, 119));
+    CHECK(other.playing);
+    CHECK(AnimationPlayer::currentFrame(other)->frame == last);
+    CHECK_FALSE(AnimationPlayer::advance(other, 1));
+    CHECK_FALSE(other.playing);
+    CHECK(AnimationPlayer::currentFrame(other)->frame == last);
+    CHECK(AnimationPlayer::sample(*definition, 120, AnimationLoop::Once).completed);
+    CHECK(AnimationPlayer::stepBackward(other));
+    CHECK(AnimationPlayer::currentFrame(other)->frame == second);
+    AnimationPlayer::seek(other, 0);
+    CHECK(AnimationPlayer::stepBackward(other));
+    CHECK(AnimationPlayer::currentFrame(other)->frame == last);
+    CHECK(actor.playing);
+}
+
+TEST_CASE("Model animation groups move skinned vertices and clamp skinned face alpha", "[animation]")
+{
+    using eld::animation::TransformType;
+    const std::array skeleton{
+        eld::animation::SkeletonSlot{TransformType::Translate, {3}},
+        eld::animation::SkeletonSlot{TransformType::Alpha, {5}},
+        eld::animation::SkeletonSlot{TransformType::Alpha, {6}},
+    };
+    const auto data = std::make_shared<const eld::animation::FrameData>(eld::animation::FrameData{
+        .transforms = {{0, 2, -3, 4}, {1, 5, 0, 0}, {2, -4, 0, 0}}
+    });
+    eld::model::ModelData mesh;
+    mesh.vertices = {{.skin = 3}, {.x = 1, .skin = 2}, {.x = 2, .skin = 3}};
+    mesh.faces = {{.alpha = 235, .skin = 5}, {.alpha = 5, .skin = 6}, {.alpha = 100, .skin = 7}};
+
+    const auto result = eld::graphics::ModelAnimator{}.apply(mesh, {data, skeleton});
+    CHECK(result.stats.translatedVertices == 2);
+    CHECK(result.stats.alphaFaces == 2);
+    CHECK(result.mesh.vertices[0].x == 2);
+    CHECK(result.mesh.vertices[0].y == -3);
+    CHECK(result.mesh.vertices[0].z == 4);
+    CHECK(result.mesh.vertices[1].x == 1);
+    CHECK(result.mesh.vertices[2].x == 4);
+    CHECK(result.mesh.faces[0].alpha == 255);
+    CHECK(result.mesh.faces[1].alpha == 0);
+    CHECK(result.mesh.faces[2].alpha == 100);
+    CHECK(mesh.faces[0].alpha == 235);
+    CHECK(mesh.vertices[0].x == 0);
+}
+
 TEST_CASE("Live NPCs retain shared native definitions with independent movement and animation", "[shared-definitions]")
 {
     const auto* cachePath = std::getenv("ELDORIA_NPC_TEST_CACHE");
@@ -88,9 +165,8 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
     const eld::texture::TextureStore textures(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::animation::FrameStore frameStore(cache);
+    const eld::sequence::SequenceStore sequences(cache, frameStore);
     const eld::model::ModelStore models(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
@@ -133,6 +209,16 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     CHECK(scene.objects[firstSlot + 1].transform.position.x == secondStart);
     CHECK(scene.objects[firstSlot].model != scene.objects[firstSlot + 1].model);
 
+    const auto attack = sequences.animation(eld::app::oakwatch::melee::GoblinAttack);
+    const std::array firstSwing{NpcSwing{17, 1, 1}};
+    view.presentNpcs(visible, firstSwing, sequences, world, Origin, scene);
+    const auto opening = scene.objects[firstSlot].model;
+    view.updateNpcs((attack->frameStart(1) + 1) / 1000.0f, world, Origin, scene);
+    const std::array secondSwing{NpcSwing{18, 1, 1}};
+    view.presentNpcs(visible, secondSwing, sequences, world, Origin, scene);
+    CHECK(scene.objects[firstSlot + 1].model == opening);
+    CHECK(scene.objects[firstSlot].model != opening);
+
     visible[0].definition.reset();
     visible[1].definition.reset();
     view.clearNpcs(scene);
@@ -150,9 +236,8 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     const eld::floor::FloorStore floors(cache);
     const eld::texture::TextureStore textures(cache);
     const eld::npc::NpcStore npcs(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::animation::FrameStore frameStore(cache);
+    const eld::sequence::SequenceStore sequences(cache, frameStore);
     eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
@@ -213,9 +298,8 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         const auto attackFirst = scene.objects[slot].model;
         CHECK(attackFirst != idle.lock());
 
-        eld::graphics::AnimationPlayer timing;
-        timing.setSequence(sequences.resource(GoblinAttack));
-        view.updateNpcs((timing.currentFrameDurationMilliseconds() + 1) / 1000.0f, world, Origin, scene);
+        const auto definition = sequences.animation(GoblinAttack);
+        view.updateNpcs((definition->frameStart(1) + 1) / 1000.0f, world, Origin, scene);
         const auto attackNext = scene.objects[slot].model;
         CHECK(attackNext != attackFirst);
         present(swing);
@@ -338,9 +422,8 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
     const eld::texture::TextureStore textures(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::animation::FrameStore frameStore(cache);
+    const eld::sequence::SequenceStore sequences(cache, frameStore);
     eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
@@ -494,9 +577,8 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::identity_kit::IdentityKitStore kits(cache);
     const eld::item::ItemStore items(cache);
     const eld::texture::TextureStore textures(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::animation::FrameStore frameStore(cache);
+    const eld::sequence::SequenceStore sequences(cache, frameStore);
     eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
@@ -522,10 +604,9 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const auto initial = frames.sample(pose, 100, 600);
     REQUIRE(initial);
     CHECK(initial->facing == FacingDirection::East);
-    eld::graphics::AnimationPlayer timeline;
-    timeline.setSequence(sequences.resource(sequence));
+    const auto definition = sequences.animation(sequence);
     CHECK_FALSE(initial->model->meshes.empty());
-    const auto following = frames.sample(pose, 100, 600, timeline.currentFrameDurationMilliseconds());
+    const auto following = frames.sample(pose, 100, 600, definition->frameStart(1));
     REQUIRE(following);
     CHECK(following->model != initial->model);
 

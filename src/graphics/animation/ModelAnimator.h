@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <span>
 
-#include "animation/AnimationData.h"
+#include "animation/FrameData.h"
 #include "model/ModelData.h"
 
 namespace eld::graphics {
@@ -30,13 +30,13 @@ class ModelAnimator {
 public:
     AnimatedModelFrame apply(
         const eld::model::ModelData& source,
-        const eld::animation::AnimationFrameData& frame,
-        std::span<const eld::animation::SkeletonSlot> skeleton
+        const eld::animation::Frame& frame
     ) const;
 
+private:
     AnimationApplyStats applyInPlace(
         eld::model::ModelData& mesh,
-        const eld::animation::AnimationFrameData& frame,
+        const eld::animation::FrameData& frame,
         std::span<const eld::animation::SkeletonSlot> skeleton
     ) const;
 };

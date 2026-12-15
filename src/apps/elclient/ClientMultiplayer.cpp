@@ -3,6 +3,7 @@
 #include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
+#include "graphics/animation/AnimationPlayer.h"
 #include "PlayerWorkPose.h"
 
 #include <algorithm>
@@ -17,6 +18,8 @@
 
 namespace eld::client
 {
+    using eld::graphics::AnimationPlayer;
+    using eld::world::AnimationLoop;
     namespace
     {
         eld::world::TilePosition tilePosition(const eld::protocol::Tile& tile)
@@ -371,18 +374,14 @@ namespace eld::client
             if (found == meleeAnimations_.end()) {
                 return std::nullopt;
             }
-            const auto& frames = found->second;
-            const auto end = frames.back().endMilliseconds;
-            if (loop) {
-                elapsed %= end;
-            } else if (elapsed >= end) {
-                if (!hold) {
-                    return std::nullopt;
-                }
-                elapsed = end - 1;
+            const auto& animation = found->second;
+            const auto frame = AnimationPlayer::sample(*animation.definition, static_cast<double>(elapsed),
+                loop ? AnimationLoop::Full : AnimationLoop::Once);
+            if (frame.completed && !hold) {
+                return std::nullopt;
             }
-            const auto frame = std::ranges::upper_bound(frames, elapsed, {}, &MeleeFrame::endMilliseconds);
-            return eld::graphics::ChopFrame{frame->model, frame->groundOffset, facing};
+            const auto& model = animation.frames[frame.index];
+            return eld::graphics::ChopFrame{model.model, model.groundOffset, facing};
         };
 
         const auto milliseconds = [](auto duration) {
@@ -606,16 +605,11 @@ namespace eld::client
                 : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
             const auto& offsets = !walking ? playerAnimationGroundOffsets_
                 : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
-            if (!remote.animation.sequence() || walking != remote.walking) {
-                remote.walking = walking;
-                const auto sequence = !walking ? PlayerIdleSequence
-                    : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
-                if (models.empty()) {
-                    remote.animation.clear();
-                } else {
-                    remote.animation.setSequence(assets_.sequences.resource(sequence));
-                    remote.animation.play();
-                }
+            const auto& definition = !walking ? playerIdleDefinition_
+                : hasRunAnimation ? playerRunDefinition_ : playerWalkDefinition_;
+            const auto selected = models.empty() ? nullptr : definition;
+            if (remote.animation.definition != selected) {
+                remote.animation.select(selected);
                 remote.animationRemainder = 0.0;
             }
 
@@ -625,8 +619,8 @@ namespace eld::client
                 remote.animationRemainder += dt * 1000.0 * (walking && !hasRunAnimation ? 2 : 1);
                 const auto milliseconds = static_cast<std::uint64_t>(remote.animationRemainder);
                 remote.animationRemainder -= milliseconds;
-                remote.animation.update(milliseconds);
-                const auto frame = std::min(remote.animation.frameIndex(), models.size() - 1);
+                AnimationPlayer::advance(remote.animation, milliseconds);
+                const auto frame = std::min(AnimationPlayer::frameIndex(remote.animation), models.size() - 1);
                 object.model = models[frame];
                 offset = offsets[frame];
             }

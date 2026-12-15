@@ -55,7 +55,7 @@ void CacheExplorer::startItemActionView(
 
   if (binding.sequenceId.has_value()) {
     startAnimationView(binding.sequenceId);
-    animationPlayer_.setLooping(false);
+    animationState_.loop = eld::world::AnimationLoop::Once;
   }
 
   appendActionEffects(binding);
@@ -279,7 +279,7 @@ void CacheExplorer::renderItemAnimationControls() {
   if (sequenceAvailable(808) && ImGui::Button("Idle")) {
     clearNpcActionView();
     startAnimationView(std::uint16_t{808});
-    animationPlayer_.setLooping(true);
+    animationState_.loop = eld::world::AnimationLoop::Native;
   }
 
   if (sequenceAvailable(819)) {
@@ -287,7 +287,7 @@ void CacheExplorer::renderItemAnimationControls() {
     if (ImGui::Button("Walk")) {
       clearNpcActionView();
       startAnimationView(std::uint16_t{819});
-      animationPlayer_.setLooping(true);
+      animationState_.loop = eld::world::AnimationLoop::Native;
     }
   }
 

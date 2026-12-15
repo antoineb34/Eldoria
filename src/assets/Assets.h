@@ -3,8 +3,7 @@
 #include <filesystem>
 #include <memory>
 
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+#include "animation/FrameStore.h"
 #include "archive/Archive.h"
 #include "cache/Cache.h"
 #include "floor/FloorStore.h"
@@ -46,8 +45,7 @@ public:
     Assets(Assets&&) = delete;
     Assets& operator=(Assets&&) = delete;
 
-    eld::animation::AnimationStore animations;
-    eld::animation::AnimationFrameTable animationFrames;
+    eld::animation::FrameStore frames;
     eld::floor::FloorStore floors;
     eld::font::FontStore fonts;
     eld::identity_kit::IdentityKitStore identityKits;

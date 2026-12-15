@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <span>
 
-#include "animation/AnimationData.h"
+#include "animation/FrameData.h"
 
 namespace eld::animation {
 
-class AnimationDecoder {
+class FrameDecoder {
 public:
-    AnimationData decode(
+    FrameSetData decode(
         std::span<const std::uint8_t> payload
     ) const;
 };

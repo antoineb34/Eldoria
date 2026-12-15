@@ -514,26 +514,17 @@ void applyTransform(
 }
 
 AnimatedModelFrame ModelAnimator::apply(
-    const eld::model::ModelData& source,
-    const eld::animation::AnimationFrameData& frame,
-    std::span<const eld::animation::SkeletonSlot> skeleton
+    const eld::model::ModelData& source, const eld::animation::Frame& frame
 ) const {
     AnimatedModelFrame result;
     result.mesh = source;
-
-    result.stats =
-        applyInPlace(
-            result.mesh,
-            frame,
-            skeleton
-        );
-
+    result.stats = applyInPlace(result.mesh, *frame.frame, frame.skeleton);
     return result;
 }
 
 AnimationApplyStats ModelAnimator::applyInPlace(
     eld::model::ModelData& mesh,
-    const eld::animation::AnimationFrameData& frame,
+    const eld::animation::FrameData& frame,
     std::span<const eld::animation::SkeletonSlot> skeleton
 ) const {
     const ModelSkinGroups groups =

@@ -34,7 +34,7 @@
 #include "texture/TextureSystem.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "graphics/animation/AnimationPlayer.h"
+#include "world/animation/AnimationState.h"
 #include "render/scene/RenderScene.h"
 #include "render/texture/TextureManager.h"
 
@@ -109,8 +109,7 @@ private:
         std::uint32_t generation = 0;
         FacingDirection facing = FacingDirection::South;
         std::size_t sceneSlot = 0;
-        bool walking = false;
-        eld::graphics::AnimationPlayer animation;
+        eld::world::AnimationState animation;
         double animationRemainder = 0.0;
     };
 
@@ -211,8 +210,10 @@ private:
         0.0f;
 
 
-    eld::graphics::AnimationPlayer
-        playerAnimation_;
+    eld::world::AnimationState playerAnimation_;
+    std::shared_ptr<const eld::animation::AnimationData> playerIdleDefinition_;
+    std::shared_ptr<const eld::animation::AnimationData> playerWalkDefinition_;
+    std::shared_ptr<const eld::animation::AnimationData> playerRunDefinition_;
 
     std::vector<std::shared_ptr<const eld::render::Model>>
         playerAnimationModels_;
@@ -300,9 +301,12 @@ private:
     struct MeleeFrame {
         std::shared_ptr<const eld::render::Model> model;
         float groundOffset;
-        std::uint64_t endMilliseconds;
     };
-    std::map<std::pair<std::uint32_t, std::uint16_t>, std::vector<MeleeFrame>> meleeAnimations_;
+    struct MeleeAnimation {
+        std::shared_ptr<const eld::animation::AnimationData> definition;
+        std::vector<MeleeFrame> frames;
+    };
+    std::map<std::pair<std::uint32_t, std::uint16_t>, MeleeAnimation> meleeAnimations_;
     std::map<std::uint32_t, CombatPose> combatPoses_;
     std::vector<NpcSwing> npcSwings_;
     bool playerPoseOverride_ = false;

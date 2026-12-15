@@ -6,8 +6,7 @@ Assets::Assets(const std::filesystem::path& cachePath)
     : cache_(cachePath),
       definitionArchive_(std::make_shared<const eld::archive::Archive>(
           eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2))),
-      animations(cache_),
-      animationFrames(animations),
+      frames(cache_),
       floors(cache_),
       fonts(cache_),
       identityKits(cache_),
@@ -21,7 +20,7 @@ Assets::Assets(const std::filesystem::path& cachePath)
       models(cache_),
       npcs(definitionArchive_),
       parameters(cache_),
-      sequences(cache_, animationFrames),
+      sequences(cache_, frames),
       spotAnimations(cache_, models, sequences),
       sprites(cache_, eld::sprite::SpriteArchive::Media),
       varbits(cache_),

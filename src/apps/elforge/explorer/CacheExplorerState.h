@@ -29,7 +29,7 @@
 #include "model/ModelData.h"
 #include "npc/NpcData.h"
 #include "parameter/ParameterData.h"
-#include "sequence/SequenceResource.h"
+#include "animation/AnimationData.h"
 #include "spot_animation/SpotAnimationData.h"
 #include "sprite/SpriteResource.h"
 #include "varbit/VarbitData.h"
@@ -124,7 +124,7 @@ struct CacheExplorerState {
 
   std::optional<eld::item::ItemData> activeItem;
 
-  std::optional<eld::sequence::SequenceResource> activeSequence;
+  std::shared_ptr<const eld::animation::AnimationData> activeSequence;
 
   std::optional<eld::spot_animation::SpotAnimationData> activeSpotAnimation;
 

@@ -1,8 +1,11 @@
 #include "sequence/SequenceStore.h"
 
+#include <algorithm>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "binary/ByteReader.h"
 
@@ -22,10 +25,10 @@ SequenceStore::SequenceStore(
 
 SequenceStore::SequenceStore(
     const eld::cache::Cache& cache,
-    const eld::animation::AnimationFrameTable& frames
+    const eld::animation::FrameStore& frames
 )
     : SequenceStore(cache) {
-    assembler_ = SequenceAssembler(frames);
+    frames_ = &frames;
 }
 
 
@@ -109,11 +112,7 @@ SequenceData SequenceStore::loadData(
         dataReader.readBytes(size);
 
     try {
-        SequenceData sequence =
-            decoder_.decode(payload);
-
-        sequence.id = id;
-        return sequence;
+        return decoder_.decode(payload);
     }
     catch (const std::exception& error) {
         throw std::runtime_error(
@@ -126,40 +125,51 @@ SequenceData SequenceStore::loadData(
 }
 
 
-const SequenceResource&
-SequenceStore::resource(
-    std::uint16_t id
-) const {
-    const auto existing =
-        resourceCache_.find(id);
-
-    if (existing != resourceCache_.end()) {
-        return existing->second;
+std::shared_ptr<const eld::animation::AnimationData>
+SequenceStore::animation(std::uint16_t id) const {
+    if (const auto found = animationCache_.find(id); found != animationCache_.end()) {
+        return found->second;
+    }
+    if (!frames_) {
+        throw std::logic_error("Sequence playback requires a frame store");
     }
 
-    const auto inserted =
-        resourceCache_.emplace(
-            id,
-            assembler_.assemble(
-                data(id)
-            )
-        );
+    eld::animation::AnimationData animation{.data = data(id), .frames = {}};
+    animation.frames.reserve(animation.data.frames.size());
+    std::uint64_t end = 0;
+    for (const auto& entry : animation.data.frames) {
+        auto primary = frames_->findFrame(entry.primaryFrameId);
+        if (!primary) {
+            throw std::runtime_error("Sequence " + std::to_string(id) +
+                                     " references missing primary frame " + std::to_string(entry.primaryFrameId));
+        }
 
-    return inserted.first->second;
-}
+        std::optional<eld::animation::Frame> secondary;
+        if (entry.secondaryFrameId) {
+            secondary = frames_->findFrame(*entry.secondaryFrameId);
+            if (!secondary) {
+                throw std::runtime_error("Sequence " + std::to_string(id) +
+                                         " references missing secondary frame " + std::to_string(*entry.secondaryFrameId));
+            }
+        }
 
-
-std::optional<SequenceResource>
-SequenceStore::find(
-    std::uint16_t id
-) const {
-    if (!contains(id)) {
-        return std::nullopt;
+        auto cycles = entry.duration;
+        if (cycles == 0) {
+            cycles = primary->frame->delay;
+        }
+        end += std::max<std::uint16_t>(cycles, 1) * eld::animation::ClientCycleMilliseconds;
+        animation.frames.push_back({std::move(*primary), std::move(secondary), end});
     }
 
-    return resource(id);
+    auto shared = std::make_shared<const eld::animation::AnimationData>(std::move(animation));
+    animationCache_.emplace(id, shared);
+    return shared;
 }
 
+std::shared_ptr<const eld::animation::AnimationData>
+SequenceStore::find(std::uint16_t id) const {
+    return contains(id) ? animation(id) : nullptr;
+}
 
 std::vector<std::uint16_t>
 SequenceStore::listIds() const {

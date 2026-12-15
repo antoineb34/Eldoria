@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -124,12 +125,13 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
     }
 
     std::weak_ptr<const eld::archive::Archive> archive;
+    std::shared_ptr<const eld::animation::AnimationData> animation;
     {
         const eld::asset::Assets assets(cachePath);
         archive = eld::asset::AssetsTestAccess::definitionArchive(assets);
         REQUIRE(archive.use_count() == 4);
 
-        CHECK(assets.animations.count() > 0);
+        CHECK(assets.frames.count() > 0);
         CHECK(assets.floors.count() > 0);
         CHECK(assets.fonts.count() > 0);
         CHECK(assets.identityKits.count() > 0);
@@ -152,13 +154,26 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         REQUIRE(spot.data.modelId);
         REQUIRE(spot.data.sequenceId);
         CHECK(spot.model == &assets.models.get(*spot.data.modelId));
-        CHECK(spot.sequence == &assets.sequences.resource(*spot.data.sequenceId));
-        REQUIRE_FALSE(spot.sequence->resolvedFrames.empty());
-        const auto frameId = spot.sequence->data.frames.front().primaryFrameId;
-        const auto frame = assets.animationFrames.find(frameId);
+        animation = assets.sequences.animation(*spot.data.sequenceId);
+        REQUIRE(animation);
+        CHECK(spot.sequence == animation);
+        CHECK(assets.sequences.find(*spot.data.sequenceId) == animation);
+        REQUIRE_FALSE(animation->frames.empty());
+        const auto frameId = animation->data.frames.front().primaryFrameId;
+        const auto frame = assets.frames.findFrame(frameId);
         REQUIRE(frame);
-        CHECK(spot.sequence->resolvedFrames.front().primary.frame == &frame->frame);
+        CHECK(animation->frames.front().primary.frame == frame->frame);
+        CHECK(animation->frames.front().primary.skeleton.data() == frame->skeleton.data());
+        for (std::size_t index = 0; index < animation->frames.size(); ++index) {
+            const auto& native = animation->data.frames[index];
+            const auto& resolved = animation->frames[index];
+            const auto cycles = native.duration ? native.duration : resolved.primary.frame->delay;
+            CHECK(resolved.endMilliseconds - animation->frameStart(index) ==
+                  std::max<std::uint16_t>(cycles, 1) * eld::animation::ClientCycleMilliseconds);
+        }
         CHECK(assets.regions.read(13108).id == 13108);
     }
     CHECK(archive.expired());
+    REQUIRE(animation->frames.front().primary.frame);
+    CHECK(animation->frames.front().primary.frame->id == animation->data.frames.front().primaryFrameId);
 }

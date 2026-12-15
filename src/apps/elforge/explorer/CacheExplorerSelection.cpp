@@ -74,7 +74,7 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       const AnimationInspector relations(
-          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          frameStore_, sequenceStore_, npcStore_, locationStore_,
           spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
@@ -374,7 +374,7 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
-      state_.activeSequence = *definition;
+      state_.activeSequence = definition;
     }
 
     break;

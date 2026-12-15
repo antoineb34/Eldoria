@@ -51,7 +51,7 @@ SpotAnimationResource SpotAnimationAssembler::assemble(
             );
         }
 
-        resource.sequence = &sequences_->resource(*resource.data.sequenceId);
+        resource.sequence = sequences_->animation(*resource.data.sequenceId);
     }
 
     return resource;

@@ -1,5 +1,4 @@
 #include "inspection/AnimationInspector.h"
-#include "graphics/animation/AnimationPlayer.h"
 
 #include <algorithm>
 #include <set>
@@ -14,31 +13,6 @@ namespace eld::elforge {
 
 namespace {
 
-std::uint64_t
-sequenceDurationMilliseconds(const eld::sequence::SequenceResource &sequence) {
-  eld::graphics::AnimationPlayer player;
-
-  player.setSequence(sequence);
-
-  player.setLooping(false);
-
-  player.pause();
-
-  std::uint64_t total = 0;
-
-  const std::size_t frameCount = player.frameCount();
-
-  for (std::size_t index = 0; index < frameCount; ++index) {
-    total += player.currentFrameDurationMilliseconds();
-
-    if (index + 1 < frameCount) {
-      player.stepForward();
-    }
-  }
-
-  return total;
-}
-
 using eld::animation::presentation::AnimationAction;
 using eld::animation::presentation::AnimationBinding;
 
@@ -49,7 +23,7 @@ struct SequenceArchiveUsage {
 };
 
 SequenceArchiveUsage sequenceArchiveUsage(
-    const eld::sequence::SequenceResource &sequence,
+    const eld::animation::AnimationData &sequence,
     const std::unordered_set<std::uint16_t> &animationFrameIds) {
   SequenceArchiveUsage usage;
 
@@ -178,7 +152,7 @@ void addPresentationBindingUses(
 } // namespace
 
 AnimationInspector::AnimationInspector(
-    const eld::animation::AnimationStore &animations,
+    const eld::animation::FrameStore &frames,
     const eld::sequence::SequenceStore &sequences,
     const eld::npc::NpcStore &npcs,
     const eld::location::LocationStore &locations,
@@ -187,19 +161,20 @@ AnimationInspector::AnimationInspector(
     const eld::interface::WidgetStore &interfaces,
     const eld::animation::presentation::AnimationPresentationCatalog
         &presentation)
-    : animations_(&animations), sequences_(&sequences), npcs_(&npcs),
+    : frames_(&frames), sequences_(&sequences), npcs_(&npcs),
       locations_(&locations), spotAnimations_(&spotAnimations), items_(&items),
       interfaces_(&interfaces), presentation_(&presentation) {}
 
 AnimationInspection
 AnimationInspector::inspect(std::uint16_t animationId) const {
   AnimationInspection info;
-  info.animation = animations_->data(animationId);
+  info.fileId = animationId;
+  info.animation = frames_->data(animationId);
 
   std::unordered_set<std::uint16_t> animationFrameIds;
   animationFrameIds.reserve(info.animation.frames.size());
 
-  for (const eld::animation::AnimationFrameData &frame :
+  for (const eld::animation::FrameData &frame :
        info.animation.frames) {
     animationFrameIds.insert(frame.id);
   }
@@ -207,22 +182,22 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   std::unordered_set<std::uint16_t> referencedSequenceIds;
 
   for (const auto id : sequences_->listIds()) {
-    const eld::sequence::SequenceResource sequence = sequences_->resource(id);
+    const auto sequence = sequences_->animation(id);
     const SequenceArchiveUsage usage =
-        sequenceArchiveUsage(sequence, animationFrameIds);
+        sequenceArchiveUsage(*sequence, animationFrameIds);
 
     if (usage.primary == 0 && usage.secondary == 0) {
       continue;
     }
 
-    referencedSequenceIds.insert(sequence.data.id);
+    referencedSequenceIds.insert(id);
 
     info.sequences.push_back(
-        {.sequenceId = sequence.data.id,
+        {.sequenceId = id,
          .matchingPrimaryFrames = usage.primary,
          .matchingSecondaryFrames = usage.secondary,
          .totalFrameReferences = usage.totalReferences,
-         .durationMilliseconds = sequenceDurationMilliseconds(sequence)});
+         .durationMilliseconds = sequence->duration()});
   }
 
   for (const auto id : npcs_->listIds()) {
@@ -336,7 +311,7 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
 }
 
 std::vector<std::uint16_t> AnimationInspector::listIds() const {
-  return animations_->listIds();
+  return frames_->listIds();
 }
 
 } // namespace eld::elforge

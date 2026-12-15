@@ -18,6 +18,9 @@
 
 namespace eld::client
 {
+    using eld::graphics::AnimationPlayer;
+    using eld::world::AnimationLoop;
+
     namespace
     {
         constexpr float NpcModelScale = 1.0f / 128.0f;
@@ -60,36 +63,29 @@ namespace eld::client
 
             NpcAppearance appearance{.base = {},
                                      .idle = {}, .walk = {}, .attack = {}, .death = {}};
-            const auto makeFrame = [&](const eld::model::ModelData& mesh, std::uint32_t end) {
+            const auto makeFrame = [&](const eld::model::ModelData& mesh) {
                 const auto model = modelLibrary_.create(mesh);
                 const auto& bounds = model->bounds;
-                return NpcFrame{model, bounds ? -bounds->minimum.y * NpcModelScale : 0.0f, end};
+                return NpcFrame{model, bounds ? -bounds->minimum.y * NpcModelScale : 0.0f};
             };
-            appearance.base = makeFrame(*body, 0);
+            appearance.base = makeFrame(*body);
 
-            const auto bake = [&](std::optional<std::uint16_t> id) -> std::vector<NpcFrame> {
+            const auto bake = [&](std::optional<std::uint16_t> id) -> NpcAnimation {
                 if (!id) {
                     return {};
                 }
-                std::vector<NpcFrame> frames;
                 try {
-                    if (sequences.contains(*id)) {
-                        const auto& sequence = sequences.resource(*id);
-                        if (!sequence.resolvedFrames.empty()) {
-                            eld::graphics::AnimationPlayer timing;
-                            timing.setSequence(sequence);
-                            const eld::graphics::ModelAnimator animator;
-                            frames.reserve(sequence.resolvedFrames.size());
-                            std::uint32_t end = 0;
-                            for (const auto& resolved : sequence.resolvedFrames) {
-                                const auto pose = resolved.primary.resource();
-                                const auto animated = animator.apply(*body, pose.frame, pose.skeleton);
-                                end += timing.currentFrameDurationMilliseconds();
-                                frames.push_back(makeFrame(animated.mesh, end));
-                                timing.stepForward();
-                            }
-                            return frames;
+                    const auto animation = sequences.find(*id);
+                    if (animation && !animation->frames.empty()) {
+                        NpcAnimation clip{.definition = animation, .frames = {}};
+                        clip.frames.reserve(animation->frames.size());
+                        const eld::graphics::ModelAnimator animator;
+                        for (const auto& entry : animation->frames) {
+                            const auto& pose = entry.primary;
+                            const auto animated = animator.apply(*body, pose);
+                            clip.frames.push_back(makeFrame(animated.mesh));
                         }
+                        return clip;
                     }
                     std::cerr << "NPC presentation | no frames for sequence " << *id << '\n';
                 } catch (const std::exception& error) {
@@ -131,29 +127,38 @@ namespace eld::client
                 continue;
             }
             const auto* region = world.regionAt(state.tile);
-            if (state.tile.plane != effectivePlane_ || !region || !renderedRegions_.contains(region->id)
-                || !prepareNpcAppearance(state, sequences)) {
+            if (state.tile.plane != effectivePlane_ || !region || !renderedRegions_.contains(region->id)) {
+                continue;
+            }
+            const auto* appearance = prepareNpcAppearance(state, sequences);
+            if (!appearance) {
                 continue;
             }
 
             const auto center = tileCenter(state.tile);
+            const auto makeNpc = [&](std::size_t slot) {
+                return LiveNpc{
+                    .confirmed = state, .slot = slot, .appearance = appearance,
+                    .position = center, .stepStart = center,
+                    .idle = {.definition = appearance->idle.definition, .loop = AnimationLoop::Full},
+                    .walk = {.definition = appearance->walk.definition, .loop = AnimationLoop::Full},
+                    .death = {.definition = appearance->death.definition, .loop = AnimationLoop::Once},
+                    .attack = {.definition = appearance->attack.definition, .loop = AnimationLoop::Once, .playing = false}
+                };
+            };
             if (live == npcs_.end()) {
-                live = npcs_.emplace(state.id, LiveNpc{
-                    .confirmed = state, .slot = 0, .position = center, .stepStart = center,
-                    .swingSeconds = std::nullopt}).first;
+                live = npcs_.emplace(state.id, makeNpc(0)).first;
                 live->second.slot = placeObject({}, scene);
             } else {
                 auto& npc = live->second;
                 if (npc.confirmed.generation != state.generation || npc.confirmed.cacheDefinition != state.cacheDefinition) {
-                    npc = LiveNpc{
-                        .confirmed = state, .slot = npc.slot, .position = center, .stepStart = center,
-                        .swingSeconds = std::nullopt};
+                    npc = makeNpc(npc.slot);
                 } else {
                     if (state.dying && !npc.confirmed.dying) {
                         npc.position = center;
                         npc.remainingStepSeconds = 0.0f;
-                        npc.deathSeconds = 0.0f;
-                        npc.swingSeconds.reset();
+                        npc.death.restart();
+                        npc.attack.playing = false;
                     } else if (npc.confirmed.tile != state.tile) {
                         if (!state.dying && tickMilliseconds > 0 && adjacent(npc.confirmed.tile, state.tile)) {
                             npc.stepStart = npc.position;
@@ -189,7 +194,8 @@ namespace eld::client
                 continue;
             }
             npc.lastSwing = swing.serial;
-            npc.swingSeconds = 0.0f;
+            npc.attack.restart();
+            npc.attack.playing = static_cast<bool>(npc.attack.definition);
         }
 
         updateNpcs(0.0f, world, sceneOrigin, scene);
@@ -199,6 +205,11 @@ namespace eld::client
         float elapsedSeconds, const eld::world::World& world,
         const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
     ) {
+        const auto tick = [elapsedSeconds](eld::world::AnimationState& state) {
+            // NPC interpolation uses a float seconds clock. Keep its frame boundaries at the same precision.
+            const float seconds = static_cast<float>(state.elapsedMilliseconds / 1000.0) + elapsedSeconds;
+            state.elapsedMilliseconds = static_cast<double>(seconds) * 1000.0;
+        };
         for (auto& [id, npc] : npcs_) {
             if (npc.remainingStepSeconds > 0.0f) {
                 npc.remainingStepSeconds = std::max(0.0f, npc.remainingStepSeconds - elapsedSeconds);
@@ -206,20 +217,17 @@ namespace eld::client
                 const float fraction = 1.0f - npc.remainingStepSeconds / npc.stepSeconds;
                 npc.position = {std::lerp(npc.stepStart.x, center.x, fraction),
                                 std::lerp(npc.stepStart.y, center.y, fraction)};
-                npc.walkSeconds += elapsedSeconds;
+                tick(npc.walk);
             } else {
-                npc.walkSeconds = 0.0f;
-                npc.idleSeconds += elapsedSeconds;
+                npc.walk.restart();
+                tick(npc.idle);
             }
             if (npc.confirmed.dying) {
-                npc.deathSeconds += elapsedSeconds;
+                tick(npc.death);
             }
-            if (npc.swingSeconds) {
-                *npc.swingSeconds += elapsedSeconds;
-                const auto& attack = npcAppearances_.at(npc.confirmed.cacheDefinition)->attack;
-                if (attack.empty() || *npc.swingSeconds * 1000.0f >= attack.back().endMilliseconds) {
-                    npc.swingSeconds.reset();
-                }
+            if (npc.attack.playing) {
+                tick(npc.attack);
+                npc.attack.playing = static_cast<float>(npc.attack.elapsedMilliseconds) < npc.attack.definition->duration();
             }
             updateNpcObject(npc, world, sceneOrigin, scene.objects.at(npc.slot));
         }
@@ -242,26 +250,25 @@ namespace eld::client
             return;
         }
 
-        const auto& appearance = *npcAppearances_.at(npc.confirmed.cacheDefinition);
-        const auto sample = [&](const std::vector<NpcFrame>& frames, float seconds, bool loop) -> const NpcFrame& {
-            if (frames.empty()) {
+        const auto& appearance = *npc.appearance;
+        const auto sample = [&](const NpcAnimation& animation, const eld::world::AnimationState& state)
+            -> const NpcFrame& {
+            if (!state.definition) {
                 return appearance.base;
             }
-            const float end = static_cast<float>(frames.back().endMilliseconds);
-            const float milliseconds = seconds * 1000.0f;
-            const float elapsed = loop ? std::fmod(milliseconds, end) : milliseconds;
-            const auto next = std::ranges::upper_bound(frames, elapsed, {}, &NpcFrame::endMilliseconds);
-            return next == frames.end() ? frames.back() : *next;
+            const auto frame = AnimationPlayer::sample(
+                *state.definition, static_cast<float>(state.elapsedMilliseconds), state.loop);
+            return animation.frames[frame.index];
         };
         const NpcFrame* frame;
         if (npc.confirmed.dying) {
-            frame = &sample(appearance.death, npc.deathSeconds, false);
-        } else if (npc.swingSeconds) {
-            frame = &sample(appearance.attack, *npc.swingSeconds, false);
+            frame = &sample(appearance.death, npc.death);
+        } else if (npc.attack.playing) {
+            frame = &sample(appearance.attack, npc.attack);
         } else if (npc.remainingStepSeconds > 0.0f) {
-            frame = &sample(appearance.walk, npc.walkSeconds, true);
+            frame = &sample(appearance.walk, npc.walk);
         } else {
-            frame = &sample(appearance.idle, npc.idleSeconds, true);
+            frame = &sample(appearance.idle, npc.idle);
         }
 
         constexpr float RadiansPerFacing = std::numbers::pi_v<float> / 4.0f;

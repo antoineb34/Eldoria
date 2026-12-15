@@ -2649,7 +2649,7 @@ std::string workspaceIdentity(const CacheExplorerState &state,
 
   case ViewportViewKind::Animation:
     if (state.activeAnimation.has_value()) {
-      return "ANIMATION " + std::to_string(state.activeAnimation->animation.id);
+      return "ANIMATION " + std::to_string(state.activeAnimation->fileId);
     }
 
     return withId("ANIMATION");

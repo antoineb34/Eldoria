@@ -79,13 +79,13 @@ void writeIndent(std::ostream &output, int indent) {
 
 void writeInfo(std::ostream &output, const AnimationInspection &info,
                int indent) {
-  const eld::animation::AnimationData &animation = info.animation;
+  const eld::animation::FrameSetData &animation = info.animation;
 
   writeIndent(output, indent);
   output << "{\n";
 
   writeIndent(output, indent + 2);
-  output << "\"animationId\": " << animation.id << ",\n";
+  output << "\"animationId\": " << info.fileId << ",\n";
 
   writeIndent(output, indent + 2);
   output << "\"frameCount\": " << animation.frames.size() << ",\n";
@@ -126,7 +126,7 @@ void writeInfo(std::ostream &output, const AnimationInspection &info,
   output << "\"frames\": [\n";
 
   for (std::size_t index = 0; index < animation.frames.size(); ++index) {
-    const eld::animation::AnimationFrameData &frame = animation.frames[index];
+    const eld::animation::FrameData &frame = animation.frames[index];
 
     writeIndent(output, indent + 4);
     output << "{\n";

@@ -6,8 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "animation/AnimationData.h"
-#include "animation/AnimationStore.h"
+#include "animation/FrameStore.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "interface/WidgetStore.h"
 #include "item/ItemStore.h"
@@ -37,7 +36,8 @@ struct AnimationUse {
 };
 
 struct AnimationInspection {
-  eld::animation::AnimationData animation;
+  std::uint16_t fileId = 0;
+  eld::animation::FrameSetData animation;
   std::vector<AnimationSequenceReference> sequences;
   std::vector<AnimationUse> uses;
 };
@@ -45,7 +45,7 @@ struct AnimationInspection {
 class AnimationInspector {
 public:
   AnimationInspector(
-      const eld::animation::AnimationStore &animations,
+      const eld::animation::FrameStore &frames,
       const eld::sequence::SequenceStore &sequences,
       const eld::npc::NpcStore &npcs,
       const eld::location::LocationStore &locations,
@@ -60,7 +60,7 @@ public:
   std::vector<std::uint16_t> listIds() const;
 
 private:
-  const eld::animation::AnimationStore *animations_ = nullptr;
+  const eld::animation::FrameStore *frames_ = nullptr;
   const eld::sequence::SequenceStore *sequences_ = nullptr;
   const eld::npc::NpcStore *npcs_ = nullptr;
   const eld::location::LocationStore *locations_ = nullptr;

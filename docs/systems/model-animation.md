@@ -3,20 +3,22 @@
 ## Runtime boundary
 
 ```text
-Index 2 animation archives
-    -> data/animation/AnimationRepository
-    -> data/animation/AnimationRepository
-    -> global frame id -> AnimationFrame + Skeleton
-
-ModelData + AnimationFrameData + Skeleton
-    -> graphics/animation/ModelAnimator
-    -> deformed ModelData
-    -> graphics/model/ModelBuilder
-    -> Render
+Assets    FrameStore + SequenceStore → shared const AnimationData and frames
+World     AnimationState → selected definition and actor-local playback time
+Graphics  AnimationPlayer → ModelAnimator + ModelSkinGroups → ModelLibrary::create
+Render    RenderObject → shared const Model, transform and render properties
 ```
 
-Graphics owns native playback, model deformation and skin grouping. Render
-receives generic models built from the deformed data.
+The application resolves native IDs when preparing an appearance or opening an
+ElForge preview. Actors can share a definition and prepared model frames while
+advancing their own clocks. Graphics selects frames from the resolved definition
+and deforms a copy of the base model. Published animation models belong to the
+presentation that uses them. The native-ID model cache stays reserved for native
+models.
+
+ElClient uses confirmed movement, attack, death and skilling events to select
+poses. Server gameplay timing and network messages stay independent of client
+model deformation.
 
 ## Applied transform semantics
 
@@ -33,29 +35,15 @@ The application step also reconstructs the classic implicit-pivot rule: before a
 
 `ModelSkinGroups` derives vertex and face groups from `Vertex::skin` and `Face::skin`. Skeleton group ids address those skin groups; they are not raw vertex/face indices.
 
-## Probe status
-
-The working NPC animation probe uses the production `AnimationRepository`, `AnimationPlayer` and `ModelAnimator`. The older `visual_probe.cpp` remains only as a scratchpad/regression reference and is no longer included by the NPC path.
-
 ## Playback
 
-`eld::graphics::AnimationPlayer` owns reusable sequence playback state.
+An explicit sequence frame duration takes precedence over the native frame
+delay. When both are zero, the frame lasts one client cycle of 20 milliseconds.
+A frame becomes active at its start time and stays active until its exclusive
+end time.
 
-It tracks the selected sequence, current frame, elapsed frame time,
-play/pause state, playback speed and looping. It does not own a model or any
-render state.
-
-Frame duration uses the same rule validated by the NPC animation probe:
-
-```text
-SequenceFrame.duration when non-zero
-otherwise AnimationFrame.delay
-otherwise 1 client cycle
-```
-
-One classic client cycle is currently represented as 20 milliseconds.
-
-Looping uses `SequenceDefinition::frameStep` when it is present and valid;
-otherwise playback wraps to frame zero. Full gameplay-specific sequence
-precedence, blending and maximum-loop behavior remain outside this initial
-player.
+Native looping uses `frameStep` when valid. Existing NPC and melee locomotion
+wrap to the first frame. One-shot playback reports completion and holds the
+last frame so callers can retain a death pose or return to locomotion.
+ElForge uses the same timing for playback, frame inspection and seeking.
+The decoded maximum-loop and precedence fields remain available for inspection.

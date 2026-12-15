@@ -1,3 +1,4 @@
+#include "graphics/animation/AnimationPlayer.h"
 #include "explorer/CacheExplorer.h"
 #include "ui/ElForgeTheme.h"
 #include "views/animation/AnimationHudLayout.h"
@@ -21,6 +22,9 @@
 
 namespace eld::elforge {
 
+using eld::graphics::AnimationPlayer;
+using eld::world::AnimationLoop;
+
 namespace {
 
 std::string actionBindingLabel(
@@ -40,7 +44,7 @@ std::string actionBindingLabel(
 void CacheExplorer::resetAnimationView() {
   clearNpcActionView();
 
-  animationPlayer_.clear();
+  animationState_.select(nullptr);
 
   animationTargetKind_ = AnimationTargetKind::None;
 
@@ -260,11 +264,12 @@ void CacheExplorer::startAnimationView(
     return;
   }
 
-  animationPlayer_.setSequence(*sequence);
+  previewSequenceId_ = *sequenceId;
+  animationState_.select(sequence);
 
-  animationPlayer_.setLooping(true);
+  animationState_.loop = AnimationLoop::Native;
 
-  animationPlayer_.play();
+  animationState_.playing = true;
 
   rebuildAnimationFrame();
 }
@@ -274,20 +279,20 @@ void CacheExplorer::rebuildAnimationFrame() {
     return;
   }
 
-  const auto sequence = animationPlayer_.sequence();
+  const auto sequence = animationState_.definition;
 
   if (!sequence) {
     return;
   }
 
-  const auto resolved = animationPlayer_.currentFrame();
+  const auto resolved = AnimationPlayer::currentFrame(animationState_);
 
   if (!resolved) {
     return;
   }
 
   const eld::graphics::AnimatedModelFrame animated = modelAnimator_.apply(
-      *animationSource_, resolved->frame, resolved->skeleton);
+      *animationSource_, *resolved);
 
   eld::model::ModelData displayMesh = animated.mesh;
 
@@ -304,7 +309,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   *state_.activeModel = displayMesh;
 
   const std::pair<std::uint16_t, std::size_t> key{
-      sequence->data.id, animationPlayer_.frameIndex()};
+      previewSequenceId_, AnimationPlayer::frameIndex(animationState_)};
 
   const auto cached = animationModels_.find(key);
 
@@ -518,13 +523,13 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
 
   eld::model::ModelData displayMesh = effect.sourceMesh;
 
-  if (effect.player) {
-    const auto resolved = effect.player->currentFrame();
+  if (effect.animation.definition) {
+    const auto resolved = AnimationPlayer::currentFrame(effect.animation);
 
     if (resolved) {
       displayMesh =
           modelAnimator_
-              .apply(effect.sourceMesh, resolved->frame, resolved->skeleton)
+              .apply(effect.sourceMesh, *resolved)
               .mesh;
     }
   }
@@ -588,10 +593,8 @@ void CacheExplorer::appendActionEffects(
       const auto sequence = sequenceStore_.find(*definition->sequenceId);
 
       if (sequence && !sequence->data.frames.empty()) {
-        effect.player = std::make_unique<eld::graphics::AnimationPlayer>();
-        effect.player->setSequence(*sequence);
-        effect.player->setLooping(effectBinding.projectile);
-        effect.player->play();
+        effect.animation.select(sequence);
+        effect.animation.loop = effectBinding.projectile ? AnimationLoop::Native : AnimationLoop::Once;
       }
     }
 
@@ -609,7 +612,7 @@ void CacheExplorer::startNpcActionView(
 
   if (binding.sequenceId.has_value()) {
     startAnimationView(binding.sequenceId);
-    animationPlayer_.setLooping(false);
+    animationState_.loop = AnimationLoop::Once;
   }
 
   appendActionEffects(binding);
@@ -632,14 +635,14 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
   for (std::size_t index = 0; index < npcActionEffects_.size(); ++index) {
     NpcActionEffectState &effect = npcActionEffects_.at(index);
 
-    effect.elapsedMilliseconds += deltaMilliseconds;
+    effect.ageMilliseconds += deltaMilliseconds;
 
-    if (effect.elapsedMilliseconds < effect.binding.delayMilliseconds) {
+    if (effect.ageMilliseconds < effect.binding.delayMilliseconds) {
       continue;
     }
 
     const std::uint64_t activeMilliseconds =
-        effect.elapsedMilliseconds - effect.binding.delayMilliseconds;
+        effect.ageMilliseconds - effect.binding.delayMilliseconds;
 
     // Classic RuneScape launch/impact SpotAnims are transient. Projectile
     // graphics live for the projectile flight, while non-projectile
@@ -657,13 +660,13 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
       continue;
     }
 
-    if (effect.player && effect.player->update(deltaMilliseconds)) {
+    if (AnimationPlayer::advance(effect.animation, deltaMilliseconds)) {
       rebuildNpcActionEffect(index);
     }
 
     if (!effect.binding.projectile) {
-      if ((effect.player && !effect.player->isPlaying()) ||
-          (!effect.player && activeMilliseconds > effect.binding.durationMilliseconds)) {
+      if ((effect.animation.definition && !effect.animation.playing) ||
+          (!effect.animation.definition && activeMilliseconds > effect.binding.durationMilliseconds)) {
         retireEffect();
         continue;
       }
@@ -994,17 +997,17 @@ void CacheExplorer::renderManualNpcActionComposer() {
 }
 
 void CacheExplorer::renderAnimationPlayerHud() {
-  const auto sequence = animationPlayer_.sequence();
+  const auto sequence = animationState_.definition;
 
   if (!sequence) {
     return;
   }
 
-  const std::size_t frameCount = animationPlayer_.frameCount();
+  const std::size_t frameCount = sequence->frames.size();
 
-  const std::size_t frameIndex = animationPlayer_.frameIndex();
+  const std::size_t frameIndex = AnimationPlayer::frameIndex(animationState_);
 
-  const auto currentResolved = animationPlayer_.currentFrame();
+  const auto currentResolved = AnimationPlayer::currentFrame(animationState_);
 
   const ImVec2 viewportPosition{static_cast<float>(state_.viewportX),
                                 static_cast<float>(state_.viewportY)};
@@ -1087,38 +1090,16 @@ void CacheExplorer::renderAnimationPlayerHud() {
         static_cast<std::size_t>(ratio * static_cast<float>(frameCount)),
         frameCount - 1);
 
-    eld::graphics::AnimationPlayer hoverPlayer;
-
-    hoverPlayer.setSequence(*sequence);
-
-    hoverPlayer.setLooping(false);
-
-    hoverPlayer.pause();
-
-    for (std::size_t index = 0; index < hoverIndex; ++index) {
-      if (!hoverPlayer.stepForward()) {
-        break;
-      }
-    }
-
-    const auto hoverResolved = hoverPlayer.currentFrame();
+    const auto& hover = sequence->frames[hoverIndex];
 
     ImGui::BeginTooltip();
 
     ImGui::Text("Frame %zu / %zu", hoverIndex + 1, frameCount);
-
-    if (hoverResolved) {
-      ImGui::Separator();
-
-      ImGui::Text("Global frame: %u",
-                  static_cast<unsigned int>(hoverResolved->frame.id));
-
-      ImGui::Text("Duration: %u ms",
-                  static_cast<unsigned int>(
-                      hoverPlayer.currentFrameDurationMilliseconds()));
-
-      ImGui::Text("Transforms: %zu", hoverResolved->frame.transforms.size());
-    }
+    ImGui::Separator();
+    ImGui::Text("Global frame: %u", static_cast<unsigned int>(hover.primary.frame->id));
+    ImGui::Text("Duration: %u ms", static_cast<unsigned int>(
+        hover.endMilliseconds - sequence->frameStart(hoverIndex)));
+    ImGui::Text("Transforms: %zu", hover.primary.frame->transforms.size());
 
     ImGui::EndTooltip();
   }
@@ -1133,15 +1114,8 @@ void CacheExplorer::renderAnimationPlayerHud() {
         static_cast<std::size_t>(ratio * static_cast<float>(frameCount)),
         frameCount - 1);
 
-    animationPlayer_.pause();
-    animationPlayer_.restart();
-    animationPlayer_.pause();
-
-    for (std::size_t index = 0; index < target; ++index) {
-      if (!animationPlayer_.stepForward()) {
-        break;
-      }
-    }
+    animationState_.playing = false;
+    AnimationPlayer::seek(animationState_, target);
 
     rebuildAnimationFrame();
   }
@@ -1237,30 +1211,30 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
   if (mediaButton("##AnimationStepBackward", ui::Icon::StepBackward,
                   "Previous frame", SecondaryButtonSize, false)) {
-    animationPlayer_.pause();
+    animationState_.playing = false;
 
-    if (animationPlayer_.stepBackward()) {
+    if (AnimationPlayer::stepBackward(animationState_)) {
       rebuildAnimationFrame();
     }
   }
 
   ImGui::SameLine(0.0f, 5.0f);
 
-  const bool playing = animationPlayer_.isPlaying();
+  const bool playing = animationState_.playing;
 
   if (mediaButton("##AnimationPlayPause",
                   playing ? ui::Icon::Pause : ui::Icon::Play,
                   playing ? "Pause" : "Play", PrimaryButtonSize, true)) {
-    animationPlayer_.setPlaying(!playing);
+    animationState_.playing = !playing;
   }
 
   ImGui::SameLine(0.0f, 5.0f);
 
   if (mediaButton("##AnimationStepForward", ui::Icon::StepForward, "Next frame",
                   SecondaryButtonSize, false)) {
-    animationPlayer_.pause();
+    animationState_.playing = false;
 
-    if (animationPlayer_.stepForward()) {
+    if (AnimationPlayer::stepForward(animationState_)) {
       rebuildAnimationFrame();
     }
   }
@@ -1269,7 +1243,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
   if (mediaButton("##AnimationRestart", ui::Icon::Restart, "Restart animation",
                   SecondaryButtonSize, false)) {
-    animationPlayer_.restart();
+    animationState_.restart();
 
     rebuildAnimationFrame();
   }
@@ -1297,7 +1271,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
   const auto &optionPalette = ui::themePalette();
 
-  bool looping = animationPlayer_.looping();
+  bool looping = animationState_.loop != AnimationLoop::Once;
 
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 13.0f);
 
@@ -1321,7 +1295,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
   if (ImGui::Button("LOOP", ImVec2(50.0f, 27.0f))) {
     looping = !looping;
 
-    animationPlayer_.setLooping(looping);
+    animationState_.loop = looping ? AnimationLoop::Native : AnimationLoop::Once;
   }
 
   ImGui::PopStyleColor(3);
@@ -1329,7 +1303,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
   ImGui::SameLine(0.0f, 7.0f);
 
-  float speed = animationPlayer_.speed();
+  float speed = animationState_.speed;
 
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 13.0f);
 
@@ -1351,7 +1325,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
   if (ImGui::DragFloat("##AnimationSpeed", &speed, 0.05f, 0.10f, 3.00f, "%.2fx",
                        ImGuiSliderFlags_AlwaysClamp)) {
-    animationPlayer_.setSpeed(speed);
+    animationState_.speed = std::max(speed, 0.01f);
   }
 
   ImGui::PopStyleColor(3);
@@ -1428,7 +1402,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
     // Global frame ID belongs on the right.
     const std::string globalFrame =
         currentResolved ? "#" + std::to_string(static_cast<unsigned int>(
-                                    currentResolved->frame.id))
+                                    currentResolved->frame->id))
                         : "-";
 
     const float globalFrameWidth = ImGui::CalcTextSize(globalFrame.c_str()).x;
@@ -1439,10 +1413,10 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
     if (currentResolved) {
       const unsigned int duration = static_cast<unsigned int>(
-          animationPlayer_.currentFrameDurationMilliseconds());
+          sequence->frameStart(frameIndex + 1) - sequence->frameStart(frameIndex));
 
       const std::size_t transformCount =
-          currentResolved->frame.transforms.size();
+          currentResolved->frame->transforms.size();
 
       // Duration belongs on the left.
       const std::string durationText = std::to_string(duration) + " ms";
@@ -1600,7 +1574,7 @@ void CacheExplorer::renderNpcAnimationControls() {
     if (ImGui::Button(label.c_str())) {
       clearNpcActionView();
       startAnimationView(binding.sequenceId);
-      animationPlayer_.setLooping(true);
+      animationState_.loop = AnimationLoop::Native;
     }
 
     firstMovement = false;

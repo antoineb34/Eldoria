@@ -741,12 +741,12 @@ bool dumpActiveAsset(
             }
         }
 
-        if (state.activeSequence.has_value()) {
+        if (state.activeSequence) {
             const auto& value =
                 *state.activeSequence;
 
             out << "\n[Sequence]\n";
-            out << "ID: " << value.data.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Frames: "
                 << value.data.frames.size() << "\n";
             if (value.data.frameStep.has_value()) {
@@ -1063,7 +1063,7 @@ bool dumpActiveAsset(
             !state.activeVarbit.has_value() &&
             !state.activeVarp.has_value() &&
             !state.activeSpotAnimation.has_value() &&
-            !state.activeSequence.has_value() &&
+            !state.activeSequence &&
             !state.activeItem.has_value() &&
             !state.activeNpc &&
             !state.activeLocation &&

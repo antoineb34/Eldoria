@@ -28,13 +28,13 @@ bool dumpAnimation(
     return writeAssetDump(
         path,
         [&inspection](std::ostream& output) {
-            const eld::animation::AnimationData& animation =
+            const eld::animation::FrameSetData& animation =
                 inspection.animation;
 
             output
                 << "ELDORIA ASSET DUMP\n"
                 << "Type: Animation\n"
-                << "ID: " << animation.id << "\n\n";
+                << "ID: " << inspection.fileId << "\n\n";
 
             output
                 << "[Summary]\n"
@@ -95,7 +95,7 @@ bool dumpAnimation(
                 index < animation.frames.size();
                 ++index
             ) {
-                const eld::animation::AnimationFrameData& frame =
+                const eld::animation::FrameData& frame =
                     animation.frames[index];
 
                 output

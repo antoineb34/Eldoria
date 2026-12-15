@@ -60,36 +60,26 @@ bool WoodcuttingPresentation::prepareModelSequence(
     if (animations_.contains(bindingId)) {
         return true;
     }
-    const auto sequence = sequences.find(sequenceId);
-    if (!sequence || sequence->resolvedFrames.empty() || sequence->resolvedFrames.size() != sequence->data.frames.size()) {
+    const auto definition = sequences.find(sequenceId);
+    if (!definition || definition->frames.empty()) {
         return false;
     }
 
-    Animation animation;
-    animation.frames.reserve(sequence->resolvedFrames.size());
-    eld::graphics::AnimationPlayer timeline;
-    timeline.setSequence(*sequence);
-    const eld::graphics::ModelAnimator animator;
-    std::uint64_t clock = 0;
-    for (const auto& entry : sequence->resolvedFrames) {
-        const auto frame = entry.primary.resource();
-        const auto animated = animator.apply(model, frame.frame, frame.skeleton);
+    Animation animation{.frames = {}, .definition = definition};
+    animation.frames.reserve(definition->frames.size());
+    const ModelAnimator animator;
+    for (const auto& entry : definition->frames) {
+        const auto& frame = entry.primary;
+        const auto animated = animator.apply(model, frame);
         const auto renderModel = modelLibrary.create(animated.mesh);
         const auto& bounds = renderModel->bounds;
         if (!bounds) {
             return false;
         }
-        clock += timeline.currentFrameDurationMilliseconds();
         // ElClient's player mesh scale is one tile per 128 native model units.
-        animation.frames.push_back({renderModel, -bounds->minimum.y / 128.0f, clock});
-        timeline.stepForward();
+        animation.frames.push_back({renderModel, -bounds->minimum.y / 128.0f});
     }
 
-    if (sequence->data.frameStep && *sequence->data.frameStep > 0 &&
-        *sequence->data.frameStep < animation.frames.size()) {
-        const auto preceding = animation.frames.size() - *sequence->data.frameStep - 1;
-        animation.loopStartMilliseconds = animation.frames[preceding].endMilliseconds;
-    }
     animations_.emplace(bindingId, std::move(animation));
     return true;
 }
@@ -116,13 +106,10 @@ std::optional<ChopFrame> WoodcuttingPresentation::sample(
     }
 
     const auto& animation = loaded->second;
-    const auto end = animation.frames.back().endMilliseconds;
-    if (elapsed >= end) {
-        const auto loopStart = animation.loopStartMilliseconds;
-        elapsed = loopStart + (elapsed - loopStart) % (end - loopStart);
-    }
-    const auto frame = std::ranges::upper_bound(animation.frames, elapsed, {}, &Frame::endMilliseconds);
-    return ChopFrame{frame->model, frame->groundOffset, pose->facing};
+    const auto selected = AnimationPlayer::sample(
+        *animation.definition, static_cast<double>(elapsed), eld::world::AnimationLoop::Native);
+    const auto& frame = animation.frames[selected.index];
+    return ChopFrame{frame.model, frame.groundOffset, pose->facing};
 }
 
 }

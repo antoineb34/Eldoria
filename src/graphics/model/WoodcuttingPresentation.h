@@ -60,12 +60,11 @@ private:
     struct Frame {
         std::shared_ptr<const eld::render::Model> model;
         float groundOffset;
-        std::uint64_t endMilliseconds;
     };
 
     struct Animation {
         std::vector<Frame> frames;
-        std::uint64_t loopStartMilliseconds = 0;
+        std::shared_ptr<const eld::animation::AnimationData> definition;
     };
 
     std::map<std::uint32_t, Animation> animations_;

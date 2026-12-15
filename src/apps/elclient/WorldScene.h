@@ -27,6 +27,7 @@
 #include "texture/TextureSystem.h"
 #include "world/region/Region.h"
 #include "world/World.h"
+#include "world/animation/AnimationState.h"
 
 
 namespace eld::npc { struct NpcData; }
@@ -256,32 +257,38 @@ namespace eld::client
         {
             std::shared_ptr<const eld::render::Model> model;
             float groundOffset;
-            std::uint32_t endMilliseconds;
+        };
+
+        struct NpcAnimation
+        {
+            std::shared_ptr<const eld::animation::AnimationData> definition;
+            std::vector<NpcFrame> frames;
         };
 
         struct NpcAppearance
         {
             NpcFrame base;
-            std::vector<NpcFrame> idle;
-            std::vector<NpcFrame> walk;
-            std::vector<NpcFrame> attack;
-            std::vector<NpcFrame> death;
+            NpcAnimation idle;
+            NpcAnimation walk;
+            NpcAnimation attack;
+            NpcAnimation death;
         };
 
         struct LiveNpc
         {
             ConfirmedNpc confirmed;
             std::size_t slot;
+            const NpcAppearance* appearance;
             // East and north tile coordinates for interpolation between confirmed snapshots.
             eld::math::Vec2 position;
             eld::math::Vec2 stepStart;
             float stepSeconds = 0.0f;
             float remainingStepSeconds = 0.0f;
-            float idleSeconds = 0.0f;
-            float walkSeconds = 0.0f;
-            float deathSeconds = 0.0f;
+            eld::world::AnimationState idle;
+            eld::world::AnimationState walk;
+            eld::world::AnimationState death;
+            eld::world::AnimationState attack;
             std::uint64_t lastSwing = 0;
-            std::optional<float> swingSeconds;
         };
 
         struct SceneryPlacements

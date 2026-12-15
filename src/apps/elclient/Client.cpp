@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <optional>
 #include "graphics/animation/ModelAnimator.h"
+#include "graphics/animation/AnimationPlayer.h"
 #include "PlayerAppearanceBuilder.h"
 
 #include "model/ModelLibrary.h"
@@ -44,6 +45,9 @@
 #include "render/texture/TextureManager.h"
 
 namespace eld::client {
+
+using eld::graphics::AnimationPlayer;
+using eld::world::AnimationLoop;
 
 namespace {
 
@@ -812,16 +816,12 @@ void Client::processEvents(
             // === T: CRYSTAL SWORD ATTACK ===
             case SDL_SCANCODE_T:
             {
-                constexpr std::uint16_t
-                    attackSequenceId =
-                        390;
-
+                constexpr std::uint16_t attackSequenceId = 390;
+                const auto attack = assets_.sequences.find(attackSequenceId);
                 if (
                     crystalSwordAttackModels_.empty() ||
                     crystalSwordAttackGroundOffsets.empty() ||
-                    !assets_.sequences.contains(
-                        attackSequenceId
-                    )
+                    !attack
                 ) {
                     std::cout
                         << "Crystal attack unavailable\n";
@@ -833,19 +833,9 @@ void Client::processEvents(
                 crystalSwordAttackActive =
                     true;
 
-                playerAnimation_.setSequence(
-                    assets_.sequences.resource(
-                        attackSequenceId
-                    )
-                );
-
-                // Play exactly once.
-                playerAnimation_.setLooping(
-                    false
-                );
-
-                playerAnimation_.restart();
-                playerAnimation_.play();
+                playerAnimation_.select(attack);
+                playerAnimation_.loop = AnimationLoop::Once;
+                playerAnimation_.playing = true;
 
                 playerAnimationMillisecondRemainder_ =
                     0.0;
@@ -989,7 +979,7 @@ void Client::buildPlayerIdleAnimation(
     const eld::model::ModelData& appearance
 )
 {
-    playerAnimation_.clear();
+    playerAnimation_.select(nullptr);
 
     playerAnimationModels_.clear();
     playerAnimationGroundOffsets_.clear();
@@ -1009,105 +999,30 @@ void Client::buildPlayerIdleAnimation(
         0.0;
 
 
-    const auto buildSequence =
-        [&](
-            std::uint16_t sequenceId,
-            std::vector<
-                std::shared_ptr<const eld::render::Model>
-            >& models,
-            std::vector<float>& groundOffsets,
-            const char* name
-        )
-    {
-        if (
-            !assets_.sequences.contains(
-                sequenceId
-            )
-        ) {
-            std::cout
-                << name
-                << " sequence "
-                << sequenceId
-                << " missing\n";
-
+    const auto buildSequence = [&](
+        std::uint16_t sequenceId,
+        const std::shared_ptr<const eld::animation::AnimationData>& definition,
+        std::vector<std::shared_ptr<const eld::render::Model>>& models,
+        std::vector<float>& groundOffsets,
+        const char* name
+    ) {
+        if (!definition || definition->frames.empty()) {
+            std::cout << name << " sequence " << sequenceId << " missing or has no frames\n";
             return false;
         }
 
-
-        const auto sequence =
-            assets_.sequences.find(
-                sequenceId
-            );
-
-
-        if (
-            !sequence.has_value() ||
-            sequence->resolvedFrames.empty()
-        ) {
-            std::cout
-                << name
-                << " sequence "
-                << sequenceId
-                << " has no frames\n";
-
-            return false;
+        const eld::graphics::ModelAnimator animator;
+        models.reserve(definition->frames.size());
+        groundOffsets.reserve(definition->frames.size());
+        for (const auto& entry : definition->frames) {
+            const auto& frame = entry.primary;
+            const auto animated = animator.apply(appearance, frame);
+            groundOffsets.push_back(playerGroundOffset(animated.mesh));
+            models.push_back(modelLibrary_.create(animated.mesh));
         }
 
-
-        eld::graphics::ModelAnimator animator;
-
-
-        models.reserve(
-            sequence->resolvedFrames.size()
-        );
-
-        groundOffsets.reserve(
-            sequence->resolvedFrames.size()
-        );
-
-
-        for (
-            const auto& sequenceFrame :
-            sequence->resolvedFrames
-        ) {
-            const auto frame =
-                sequenceFrame.primary.resource();
-
-
-            auto animated =
-                animator.apply(
-                    appearance,
-                    frame.frame,
-                    frame.skeleton
-                );
-
-
-            groundOffsets.push_back(
-                playerGroundOffset(
-                    animated.mesh
-                )
-            );
-
-
-            models.push_back(
-                modelLibrary_.create(
-                    animated.mesh
-                )
-            );
-        }
-
-
-        std::cout
-            << name
-            << " sequence      = "
-            << sequenceId
-            << "\n"
-            << name
-            << " frames        = "
-            << models.size()
-            << "\n";
-
-
+        std::cout << name << " sequence      = " << sequenceId << '\n'
+                  << name << " frames        = " << models.size() << '\n';
         return true;
     };
 
@@ -1119,9 +1034,14 @@ void Client::buildPlayerIdleAnimation(
         PlayerWalkSequence;
 
 
+    playerIdleDefinition_ = assets_.sequences.find(idleSequenceId);
+    playerWalkDefinition_ = assets_.sequences.find(walkSequenceId);
+    playerRunDefinition_ = assets_.sequences.find(PlayerRunSequence);
+
     const bool idleReady =
         buildSequence(
             idleSequenceId,
+            playerIdleDefinition_,
             playerAnimationModels_,
             playerAnimationGroundOffsets_,
             "idle"
@@ -1130,6 +1050,7 @@ void Client::buildPlayerIdleAnimation(
 
     buildSequence(
         walkSequenceId,
+        playerWalkDefinition_,
         playerWalkAnimationModels_,
         playerWalkAnimationGroundOffsets_,
         "walk"
@@ -1138,6 +1059,7 @@ void Client::buildPlayerIdleAnimation(
 
     buildSequence(
         PlayerRunSequence,
+        playerRunDefinition_,
         playerRunAnimationModels_,
         playerRunAnimationGroundOffsets_,
         "run"
@@ -1151,6 +1073,7 @@ void Client::buildPlayerIdleAnimation(
 
     buildSequence(
         crystalSwordAttackSequenceId,
+        assets_.sequences.find(crystalSwordAttackSequenceId),
         crystalSwordAttackModels_,
         crystalSwordAttackGroundOffsets,
         "crystal attack"
@@ -1161,18 +1084,9 @@ void Client::buildPlayerIdleAnimation(
 
 
     if (idleReady) {
-        playerAnimation_.setSequence(
-            assets_.sequences.resource(
-                idleSequenceId
-            )
-        );
-
-        playerAnimation_.setLooping(
-            true
-        );
-
-        playerAnimation_.restart();
-        playerAnimation_.play();
+        playerAnimation_.select(playerIdleDefinition_);
+        playerAnimation_.loop = AnimationLoop::Native;
+        playerAnimation_.playing = true;
     }
 }
 
@@ -1189,24 +1103,18 @@ void Client::prepareMeleePlayerModels(const eld::model::ModelData& body)
 
     const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
                                 const eld::model::ModelData& appearance) {
-        const auto sequence = assets_.sequences.find(sequenceId);
-        if (!sequence || sequence->resolvedFrames.empty() ||
-            sequence->resolvedFrames.size() != sequence->data.frames.size()) {
+        const auto definition = assets_.sequences.find(sequenceId);
+        if (!definition || definition->frames.empty()) {
             throw std::runtime_error("Missing Oakwatch player sequence " + std::to_string(sequenceId));
         }
-        auto& frames = meleeAnimations_[{weapon, sequenceId}];
-        frames.reserve(sequence->resolvedFrames.size());
-        eld::graphics::AnimationPlayer timeline;
-        timeline.setSequence(*sequence);
+        auto& animation = meleeAnimations_[{weapon, sequenceId}];
+        animation.definition = definition;
+        animation.frames.reserve(definition->frames.size());
         const eld::graphics::ModelAnimator animator;
-        std::uint64_t clock = 0;
-        for (const auto& entry : sequence->resolvedFrames) {
-            const auto frame = entry.primary.resource();
-            const auto animated = animator.apply(appearance, frame.frame, frame.skeleton);
-            clock += timeline.currentFrameDurationMilliseconds();
-            frames.push_back({modelLibrary_.create(animated.mesh),
-                              playerGroundOffset(animated.mesh), clock});
-            timeline.stepForward();
+        for (const auto& entry : definition->frames) {
+            const auto& frame = entry.primary;
+            const auto animated = animator.apply(appearance, frame);
+            animation.frames.push_back({modelLibrary_.create(animated.mesh), playerGroundOffset(animated.mesh)});
         }
     };
     prepare(BronzeSword, PlayerIdleSequence, *armed);
@@ -1317,15 +1225,13 @@ void Client::updatePlayerAnimation(
 
 
     const bool frameChanged =
-        playerAnimation_.update(
-            milliseconds
-        );
+        AnimationPlayer::advance(playerAnimation_, milliseconds);
 
 
     // === FINISH CRYSTAL ATTACK ===
     if (
         crystalSwordAttackActive &&
-        !playerAnimation_.isPlaying()
+        !playerAnimation_.playing
     ) {
         crystalSwordAttackActive =
             false;
@@ -1352,7 +1258,7 @@ void Client::updatePlayerAnimation(
 
 
     const std::size_t frameIndex =
-        playerAnimation_.frameIndex();
+        AnimationPlayer::frameIndex(playerAnimation_);
 
 
     if (
@@ -1396,21 +1302,20 @@ void Client::setPlayerWalking(bool moving)
     }
 
     const bool hasRunAnimation = !playerRunAnimationModels_.empty();
-    const auto sequenceId = !moving ? PlayerIdleSequence
-        : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
+    const auto& definition = !moving ? playerIdleDefinition_
+        : hasRunAnimation ? playerRunDefinition_ : playerWalkDefinition_;
     const auto& models = !moving ? playerAnimationModels_
         : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
     const auto& groundOffsets = !moving ? playerAnimationGroundOffsets_
         : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
-    if (models.empty() || groundOffsets.empty() || !assets_.sequences.contains(sequenceId)) {
+    if (models.empty() || groundOffsets.empty() || !definition) {
         return;
     }
 
     playerWalking_ = moving;
-    playerAnimation_.setSequence(assets_.sequences.resource(sequenceId));
-    playerAnimation_.setLooping(true);
-    playerAnimation_.restart();
-    playerAnimation_.play();
+    playerAnimation_.select(definition);
+    playerAnimation_.loop = AnimationLoop::Native;
+    playerAnimation_.playing = true;
     playerAnimationMillisecondRemainder_ = 0.0;
 
     if (playerObjectIndex_ && *playerObjectIndex_ < scene_.objects.size()) {

@@ -1,4 +1,5 @@
 #include "explorer/CacheExplorer.h"
+#include "graphics/animation/AnimationPlayer.h"
 #include "dump/AssetDumper.h"
 #include "ui/ElForgeTheme.h"
 #include "ui/IconButton.h"
@@ -15,8 +16,7 @@ namespace eld::elforge {
 
 CacheExplorer::CacheExplorer()
     : cache_("cache"), regions_(cache_), mapIndex_(eld::map::readMapIndex(cache_)), midiStore_(cache_),
-      animationStore_(cache_), animationFrameTable_(animationStore_),
-      animationPlayer_(),
+      frameStore_(cache_),
       animationPresentationCatalog_("content/animation_bindings.csv"),
       textureStore_(cache_), modelStore_(cache_),
       titleSpriteStore_(cache_, eld::sprite::SpriteArchive::Title),
@@ -27,7 +27,7 @@ CacheExplorer::CacheExplorer()
           eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2))),
       floorStore_(cache_), identityKitStore_(cache_), locationStore_(definitionArchive_),
       npcStore_(definitionArchive_), itemStore_(definitionArchive_),
-      sequenceStore_(cache_, animationFrameTable_),
+      sequenceStore_(cache_, frameStore_),
       spotAnimationStore_(cache_), varpStore_(cache_), varbitStore_(cache_),
       parameterStore_(cache_), messageStore_(cache_),
       messageAnimationStore_(cache_), widgetStore_(cache_),
@@ -130,7 +130,7 @@ void CacheExplorer::update() {
 
     try {
       const AnimationInspector relations(
-          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          frameStore_, sequenceStore_, npcStore_, locationStore_,
           spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
@@ -156,7 +156,7 @@ void CacheExplorer::update() {
     activateAnimationPreviewUse(state_.animationView.selectedPreviewUseIndex);
   }
 
-  if (animationSource_.has_value() && animationPlayer_.update(delta)) {
+  if (animationSource_.has_value() && eld::graphics::AnimationPlayer::advance(animationState_, delta)) {
     rebuildAnimationFrame();
   }
 

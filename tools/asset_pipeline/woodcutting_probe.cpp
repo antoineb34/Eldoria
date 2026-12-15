@@ -1,6 +1,5 @@
 // Read-only stock asset checks for the woodcutting milestone handoff.
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+#include "animation/FrameStore.h"
 #include "cache/Cache.h"
 #include "identity_kit/IdentityKitStore.h"
 #include "item/ItemStore.h"
@@ -78,9 +77,8 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
               std::uint16_t itemId) {
     const eld::item::ItemStore items(cache);
     const eld::identity_kit::IdentityKitStore kits(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable table(animations);
-    const eld::sequence::SequenceStore sequences(cache, table);
+    const eld::animation::FrameStore framesStore(cache);
+    const eld::sequence::SequenceStore sequences(cache, framesStore);
     const auto& item = items.data(itemId);
     if (!item.inventoryModelId || models.get(*item.inventoryModelId).faces.empty()) {
         throw std::runtime_error("Missing native inventory model for " + item.name);
@@ -92,8 +90,8 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
     if (woodcut == axeBindings.end() || !woodcut->sequenceId) {
         throw std::runtime_error("Existing presentation presets have no Woodcut binding for " + item.name);
     }
-    const auto& sequence = sequences.resource(*woodcut->sequenceId);
-    if (sequence.resolvedFrames.empty() || sequence.resolvedFrames.size() != sequence.data.frames.size()) {
+    const auto sequence = sequences.animation(*woodcut->sequenceId);
+    if (sequence->frames.empty() || sequence->frames.size() != sequence->data.frames.size()) {
         throw std::runtime_error("Missing native frames for " + item.name);
     }
     for (const auto gender : {eld::elforge::ItemViewGender::Male, eld::elforge::ItemViewGender::Female}) {
@@ -119,9 +117,9 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
         std::set<std::vector<std::tuple<float, float, float>>> axePoses;
         std::size_t translated = 0;
         std::size_t rotated = 0;
-        for (const auto& frame : sequence.resolvedFrames) {
+        for (const auto& frame : sequence->frames) {
             const auto result = eld::graphics::ModelAnimator{}.apply(
-                *equipped, *frame.primary.frame, frame.primary.skeleton);
+                *equipped, frame.primary);
             if (result.stats.invalidSkeletonSlots) {
                 throw std::runtime_error("Invalid skeleton slots for " + item.name);
             }
@@ -139,7 +137,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
         }
         std::cout << "axe\t" << item.id << '\t' << item.name << '\t' << *woodcut->sequenceId << '\t'
                   << (male ? "male" : "female") << '\t' << *item.inventoryModelId << '\t'
-                  << modelIds.str() << '\t' << sequence.resolvedFrames.size() << '\t'
+                  << modelIds.str() << '\t' << sequence->frames.size() << '\t'
                   << poses.size() << '\t' << axePoses.size() << '\t' << translated << '\t' << rotated << '\n';
     }
 }

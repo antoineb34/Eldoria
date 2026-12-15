@@ -2,75 +2,30 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 
-#include "sequence/SequenceResource.h"
+#include "animation/AnimationData.h"
+#include "world/animation/AnimationState.h"
 
 namespace eld::graphics {
 
+struct AnimationSample {
+    std::size_t index;
+    bool completed;
+};
+
 class AnimationPlayer {
 public:
-    static constexpr std::uint32_t
-        ClientCycleMilliseconds = 20;
-
-    AnimationPlayer() = default;
-
-    void setSequence(
-        const eld::sequence::SequenceResource& sequence
+    static AnimationSample sample(
+        const eld::animation::AnimationData& animation, double elapsedMilliseconds, eld::world::AnimationLoop loop
     );
 
-    void clear();
+    static std::size_t frameIndex(const eld::world::AnimationState& state);
+    static const eld::animation::Frame* currentFrame(const eld::world::AnimationState& state);
 
-    const eld::sequence::SequenceResource*
-    sequence() const;
-
-    const eld::sequence::SequenceFrameData*
-    currentSequenceFrame() const;
-
-    std::optional<eld::animation::AnimationFrameResource>
-    currentFrame() const;
-
-    std::size_t frameIndex() const;
-    std::size_t frameCount() const;
-
-    std::uint32_t
-    currentFrameDurationMilliseconds() const;
-
-    bool update(
-        std::uint64_t deltaMilliseconds
-    );
-
-    bool stepForward();
-    bool stepBackward();
-
-    void play();
-    void pause();
-    void setPlaying(bool playing);
-    void restart();
-
-    bool isPlaying() const;
-
-    void setLooping(bool looping);
-    bool isLooping() const;
-    bool looping() const { return looping_; }
-
-    void setSpeed(float speed);
-    float speed() const;
-
-private:
-    std::size_t loopStart() const;
-    bool advanceFrame();
-
-    std::optional<
-        eld::sequence::SequenceResource
-    > sequence_;
-
-    std::size_t frameIndex_ = 0;
-    double elapsedMilliseconds_ = 0.0;
-
-    bool playing_ = true;
-    bool looping_ = true;
-    float speed_ = 1.0f;
+    static bool advance(eld::world::AnimationState& state, std::uint64_t deltaMilliseconds);
+    static bool stepForward(eld::world::AnimationState& state);
+    static bool stepBackward(eld::world::AnimationState& state);
+    static void seek(eld::world::AnimationState& state, std::size_t index);
 };
 
 }

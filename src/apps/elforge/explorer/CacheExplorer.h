@@ -18,9 +18,8 @@
 #include "midi/MidiStore.h"
 #include "midi/MidiPlayer.h"
 
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
-#include "graphics/animation/AnimationPlayer.h"
+#include "animation/FrameStore.h"
+#include "world/animation/AnimationState.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
 #include "model/ModelData.h"
@@ -134,9 +133,9 @@ private:
 
   eld::audio::MidiPlayer midiPlayer_;
 
-  eld::animation::AnimationStore animationStore_;
-  eld::animation::AnimationFrameTable animationFrameTable_;
-  eld::graphics::AnimationPlayer animationPlayer_;
+  eld::animation::FrameStore frameStore_;
+  eld::world::AnimationState animationState_;
+  std::uint16_t previewSequenceId_ = 0;
   eld::graphics::ModelAnimator modelAnimator_;
 
   enum class AnimationTargetKind { None, Npc, Item, Location, SpotAnimation };
@@ -151,11 +150,11 @@ private:
     eld::spot_animation::SpotAnimationData definition;
     eld::model::ModelData sourceMesh;
 
-    std::unique_ptr<eld::graphics::AnimationPlayer> player;
+    eld::world::AnimationState animation;
 
     std::shared_ptr<const eld::render::Model> model;
 
-    std::uint64_t elapsedMilliseconds = 0;
+    std::uint64_t ageMilliseconds = 0;
   };
 
   std::vector<NpcActionEffectState> npcActionEffects_;
