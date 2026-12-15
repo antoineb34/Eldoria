@@ -107,7 +107,7 @@ void CanvasRenderer::initialize() {
     glGenFramebuffers(1, &worldFramebuffer_);
     glGenTextures(1, &worldTexture_);
     glGenRenderbuffers(1, &worldDepth_);
-    whiteTexture_ = upload(eld::image::RgbaImage{1, 1, {{255, 255, 255, 255}}});
+    whiteTexture_ = upload(eld::graphics::RgbaImage{1, 1, {{255, 255, 255, 255}}});
 }
 
 void CanvasRenderer::beginWorld(int width, int height) {
@@ -231,16 +231,12 @@ void CanvasRenderer::endFrame() {
     glDisable(GL_BLEND);
 }
 
-GLuint CanvasRenderer::upload(const eld::image::RgbaImage& image) {
+GLuint CanvasRenderer::upload(const eld::graphics::RgbaImage& image) {
     if (image.width == 0 || image.height == 0 ||
         image.pixels.size() != static_cast<std::size_t>(image.width) * image.height) {
         return 0;
     }
     return upload(image.width, image.height, image.bytes());
-}
-
-GLuint CanvasRenderer::upload(const eld::render::Texture& texture) {
-    return upload(texture.width, texture.height, texture.rgba);
 }
 
 GLuint CanvasRenderer::upload(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba) {
@@ -254,7 +250,7 @@ GLuint CanvasRenderer::upload(std::uint32_t width, std::uint32_t height, std::sp
     return texture;
 }
 
-void CanvasRenderer::updatePixels(GLuint texture, const eld::image::RgbaImage& image) {
+void CanvasRenderer::updatePixels(GLuint texture, const eld::graphics::RgbaImage& image) {
     flush();
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, image.width, image.height,

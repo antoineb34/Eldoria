@@ -22,8 +22,8 @@
 #include "region/RegionStore.h"
 #include "sequence/SequenceStore.h"
 #include "spot_animation/SpotAnimationStore.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/texture/TextureStore.h"
 #include "varbit/VarbitStore.h"
 #include "varp/VarpStore.h"
 
@@ -57,13 +57,13 @@ public:
     eld::message_animation::MessageAnimationStore messageAnimations;
     eld::message::MessageStore messages;
     eld::midi::MidiStore midi;
-    eld::texture::TextureStore textures;
+    eld::assets::image::TextureStore textures;
     eld::model::ModelStore models;
     eld::npc::NpcStore npcs;
     eld::parameter::ParameterStore parameters;
     eld::sequence::SequenceStore sequences;
     eld::spot_animation::SpotAnimationStore spotAnimations;
-    eld::sprite::SpriteStore sprites;
+    eld::assets::image::SpriteStore sprites;
     eld::varbit::VarbitStore varbits;
     eld::varp::VarpStore varps;
     eld::interface::WidgetStore widgets;

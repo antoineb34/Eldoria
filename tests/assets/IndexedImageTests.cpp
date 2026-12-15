@@ -13,19 +13,25 @@
 #include "binary/ByteWriter.h"
 #include "image/PngReader.h"
 #include "image/ImageCompiler.h"
-#include "texture/TextureBuilder.h"
+#include "image/ImageBuilder.h"
 #include "archive/ArchiveReader.h"
-#include "texture/ImageDecoder.h"
-#include "texture/ImageEncoder.h"
-#include "texture/TextureStore.h"
+#include "archive/ArchiveHashes.h"
+#include "font/FontDecoder.h"
+#include "image/JpegReader.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/title/TitleStore.h"
+#include "sprite/SpriteBuilder.h"
+#include "image/IndexedImageDecoder.h"
+#include "image/IndexedImageEncoder.h"
+#include "image/texture/TextureStore.h"
 
 namespace {
 
 using eld::binary::ByteWriter;
-using eld::image::PngReadError;
-using eld::image::PngReadErrorKind;
-using eld::image::PngReader;
-using eld::image::Rgba;
+using eld::graphics::PngReadError;
+using eld::graphics::PngReadErrorKind;
+using eld::graphics::PngReader;
+using eld::graphics::Rgba;
 
 void chunk(ByteWriter& output, std::string_view name, std::span<const std::uint8_t> bytes) {
     output.writeU32(static_cast<std::uint32_t>(bytes.size()));
@@ -121,8 +127,8 @@ TEST_CASE("PNG rejects malformed headers, chunks and streams before returning pi
 
 TEST_CASE("Exact image compilation preserves opaque colors and uses native transparent index zero",
           "[native-image][compiler]") {
-    using eld::image::ImageCompiler;
-    const eld::image::RgbaImage source{5, 1, {{90, 40, 30, 255}, {45, 55, 65, 0},
+    using eld::graphics::ImageCompiler;
+    const eld::graphics::RgbaImage source{5, 1, {{90, 40, 30, 255}, {},
                                              {0, 0, 0, 255}, {10, 40, 30, 255},
                                              {90, 40, 30, 255}}};
     const auto image = ImageCompiler{}.compile(source);
@@ -130,20 +136,23 @@ TEST_CASE("Exact image compilation preserves opaque colors and uses native trans
     CHECK(image.canvasHeight == 1);
     CHECK(image.palette == std::vector<std::uint32_t>{0, 0x5a281e, 0, 0x0a281e});
     REQUIRE(image.frames.size() == 1);
-    CHECK(image.frames[0] == eld::texture::NativeImageFrame{
-        0, 0, 5, 1, eld::texture::PixelOrder::RowMajor, {1, 0, 2, 3, 1}});
+    CHECK(image.frames[0] == eld::assets::image::IndexedImageFrame{
+        0, 0, 5, 1, eld::assets::image::PixelOrder::RowMajor, {1, 0, 2, 3, 1}});
     CHECK(ImageCompiler{}.compile(source) == image);
-    const auto runtime = eld::graphics::TextureBuilder{}.build(image);
-    CHECK(runtime->rgba == std::vector<std::uint8_t>{
-        90, 40, 30, 255, 0, 0, 0, 0, 0, 0, 0, 255, 10, 40, 30, 255, 90, 40, 30, 255});
+    const auto runtime = eld::graphics::ImageBuilder{}.build(image);
+    CHECK(runtime.pixels == std::vector<Rgba>{
+        {90, 40, 30, 255}, {}, {0, 0, 0, 255}, {10, 40, 30, 255}, {90, 40, 30, 255}});
     CHECK(ImageCompiler{}.compile({1, 1, {{12, 30, 2, 255}}}).palette.size() == 2);
-    CHECK(ImageCompiler{}.compile({1, 1, {{12, 30, 2, 0}}}).palette.size() == 1);
+    const eld::graphics::RgbaImage hidden{1, 1, {{12, 30, 2, 0}}};
+    CHECK_THROWS_AS(ImageCompiler{}.compile(hidden), eld::graphics::ImageCompileError);
+    CHECK(ImageCompiler{}.compile(hidden, {.transparentRgb = eld::graphics::TransparentRgbPolicy::Discard})
+              .palette.size() == 1);
 }
 
 TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacity and palette limits",
           "[native-image][compiler]") {
-    const eld::image::ImageCompiler compiler;
-    eld::image::RgbaImage image{255, 1, {}};
+    const eld::graphics::ImageCompiler compiler;
+    eld::graphics::RgbaImage image{255, 1, {}};
     for (unsigned i = 0; i < 254; ++i) {
         image.pixels.push_back({static_cast<std::uint8_t>(i), 0, 1, 255});
     }
@@ -156,40 +165,40 @@ TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacit
     CHECK_THROWS_AS(compiler.compile({65536, 1, {}}), std::invalid_argument);
     CHECK_THROWS_AS(compiler.compile({4096, 4096, {}}), std::invalid_argument);
     CHECK_THROWS_AS(compiler.compile({1, 2, {{}}}), std::invalid_argument);
-    CHECK_THROWS_AS(compiler.compile({1, 1, {{}}}, {static_cast<eld::image::PalettePolicy>(1)}),
+    CHECK_THROWS_AS(compiler.compile({1, 1, {{}}}, {static_cast<eld::graphics::PalettePolicy>(1)}),
                     std::invalid_argument);
     CHECK(compiler.compile({65535, 1, std::vector<Rgba>(65535)}).frames.front().width == 65535);
 }
 
 TEST_CASE("Native image codec preserves layouts, offsets, transparent zero and multiple frames",
           "[native-image][codec]") {
-    using namespace eld::texture;
-    NativeImage image{6, 5, {0, 0x102030, 0, 0xffffff},
+    using namespace eld::assets::image;
+    IndexedImage image{6, 5, {0, 0x102030, 0, 0xffffff},
                       {{1, 2, 3, 2, PixelOrder::RowMajor, {1, 2, 0, 3, 0, 1}},
                        {0, 1, 2, 3, PixelOrder::ColumnMajor, {0, 1, 2, 3, 2, 1}}}};
-    const auto payload = ImageEncoder{}.encode(image);
-    const auto decoded = ImageDecoder{}.decode(payload.data, payload.index);
+    const auto payload = IndexedImageEncoder{}.encode(image);
+    const auto decoded = IndexedImageDecoder{}.decode(payload.data, payload.index);
     CHECK(decoded == image);
-    CHECK(ImageEncoder{}.encode(decoded) == payload);
-    CHECK(ImageEncoder{}.encode(image) == payload);
+    CHECK(IndexedImageEncoder{}.encode(decoded) == payload);
+    CHECK(IndexedImageEncoder{}.encode(image) == payload);
     CHECK(payload.data == std::vector<std::uint8_t>{0, 0, 1, 2, 0, 3, 0, 1, 0, 1, 2, 3, 2, 1});
-    const auto runtime = eld::graphics::TextureBuilder{}.build(decoded, 1);
-    CHECK(Rgba::fromBytes(&runtime->rgba[(3 * 6) * 4]) == Rgba{0, 0, 0, 255});
-    CHECK(Rgba::fromBytes(&runtime->rgba[(1 * 6 + 1) * 4]) == Rgba{255, 255, 255, 255});
-    CHECK(Rgba::fromBytes(&runtime->rgba[(1 * 6) * 4]) == Rgba{});
+    const auto runtime = eld::graphics::ImageBuilder{}.build(decoded, 1);
+    CHECK(runtime.pixels[3 * 6] == Rgba{0, 0, 0, 255});
+    CHECK(runtime.pixels[1 * 6 + 1] == Rgba{255, 255, 255, 255});
+    CHECK(runtime.pixels[1 * 6] == Rgba{});
 
     image.palette.resize(255, 0xa1b2c3);
     image.frames[0].indices[0] = 254;
-    const auto largest = ImageEncoder{}.encode(image);
-    CHECK(ImageDecoder{}.decode(largest.data, largest.index) == image);
+    const auto largest = IndexedImageEncoder{}.encode(image);
+    CHECK(IndexedImageDecoder{}.decode(largest.data, largest.index) == image);
     CHECK(largest.index[4] == 255);
 }
 
 TEST_CASE("Native image codecs reject malformed records and unrepresentable fields", "[native-image][codec]") {
-    using namespace eld::texture;
-    const ImageEncoder encoder;
-    const ImageDecoder decoder;
-    const NativeImage valid{1, 1, {0, 0xffffff}, {{0, 0, 1, 1, PixelOrder::RowMajor, {1}}}};
+    using namespace eld::assets::image;
+    const IndexedImageEncoder encoder;
+    const IndexedImageDecoder decoder;
+    const IndexedImage valid{1, 1, {0, 0xffffff}, {{0, 0, 1, 1, PixelOrder::RowMajor, {1}}}};
     auto invalid = valid;
     invalid.canvasWidth = 0;
     CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
@@ -239,7 +248,7 @@ TEST_CASE("Native image codecs reject malformed records and unrepresentable fiel
 
 TEST_CASE("Every fixture texture round trips with exact native record bytes", "[native-image][codec][native-fixtures]") {
     namespace fs = std::filesystem;
-    using namespace eld::texture;
+    using namespace eld::assets::image;
     std::vector<fs::path> caches;
     if (const auto* fixtures = std::getenv("ELDORIA_REVIEW_FIXTURES")) {
         for (const auto& entry : fs::recursive_directory_iterator(fixtures)) {
@@ -253,8 +262,8 @@ TEST_CASE("Every fixture texture round trips with exact native record bytes", "[
     } else {
         SKIP("Set ELDORIA_REVIEW_FIXTURES to the native fixtures directory");
     }
-    const ImageDecoder decoder;
-    const ImageEncoder encoder;
+    const IndexedImageDecoder decoder;
+    const IndexedImageEncoder encoder;
     std::size_t total = 0;
     for (const auto& path : caches) {
         const eld::cache::Cache cache(path);
@@ -277,4 +286,117 @@ TEST_CASE("Every fixture texture round trips with exact native record bytes", "[
     }
     if (caches.size() == 33) CHECK(total == 2161);
     std::cout << "Native image records with exact pixel and metadata bytes: " << total << '\n';
+}
+
+TEST_CASE("Title raster and every indexed sprite frame preserve their native semantics", "[native-image][sprites][title]") {
+    namespace fs = std::filesystem;
+    using namespace eld::assets::image;
+    std::vector<fs::path> caches;
+    if (const auto* root = std::getenv("ELDORIA_REVIEW_FIXTURES")) {
+        for (const auto& entry : fs::recursive_directory_iterator(root)) {
+            if (entry.is_regular_file() && entry.path().filename() == "main_file_cache.idx0") {
+                caches.push_back(entry.path().parent_path());
+            }
+        }
+        REQUIRE(caches.size() == 33);
+    } else if (const auto* cache = std::getenv("ELDORIA_ASSET_TEST_CACHE")) {
+        caches.emplace_back(cache);
+    } else {
+        SKIP("Set ELDORIA_REVIEW_FIXTURES to the native fixtures directory");
+    }
+
+    const IndexedImageEncoder encoder;
+    const IndexedImageDecoder decoder;
+    const eld::graphics::SpriteBuilder sprites;
+    std::size_t groupCount = 0;
+    std::size_t frameCount = 0;
+    std::size_t glyphCount = 0;
+    for (const auto& path : caches) {
+        CAPTURE(path);
+        const eld::cache::Cache cache(path);
+        const auto config = cache.open(eld::cache::IndexId::Config);
+        const TitleStore title(cache);
+        const auto jpeg = title.jpegBytes();
+        REQUIRE(jpeg.size() >= 4);
+        CHECK(jpeg[0] == 0xff);
+        CHECK(jpeg[1] == 0xd8);
+        const auto raster = eld::graphics::JpegReader{}.read(jpeg);
+        CHECK(raster.width == 383);
+        CHECK(raster.height == 503);
+        CHECK(raster.pixels.size() == std::size_t{raster.width} * raster.height);
+        CHECK(std::ranges::all_of(raster.pixels, [](Rgba pixel) { return pixel.alpha == 255; }));
+        CHECK_THROWS_AS(eld::graphics::JpegReader{}.read(jpeg.first(jpeg.size() - 1)), eld::graphics::JpegReadError);
+
+        for (auto category : {SpriteArchive::Title, SpriteArchive::Media}) {
+            const SpriteStore store(cache, category);
+            const auto original = eld::archive::ArchiveReader{}.read(config, static_cast<std::uint16_t>(category));
+            const auto& index = original.get("index.dat").payload;
+            for (const auto& member : original.list()) {
+                if (member.nameHash == eld::archive::hashName("index.dat")) {
+                    continue;
+                }
+                const auto name = eld::archive::findName(member.nameHash).value_or("");
+                const auto group = store.find(member.id);
+                if (category == SpriteArchive::Title && (name == "title.dat" || name.ends_with("_full.dat"))) {
+                    CHECK_FALSE(group);
+                    if (name.ends_with("_full.dat")) {
+                        const auto font = eld::font::FontDecoder{}.decode(member.payload, index);
+                        CHECK(font.glyphs.size() == 256);
+                        glyphCount += font.glyphs.size();
+                    }
+                    continue;
+                }
+                CAPTURE(member.id, member.nameHash);
+                REQUIRE(group);
+                const auto encoded = encoder.encode(group->indexed);
+                const SpriteGroup rebuilt{decoder.decode(encoded.data, encoded.index)};
+                CHECK(rebuilt == *group);
+                CHECK(encoder.encode(rebuilt.indexed) == encoded);
+                CHECK(std::ranges::equal(std::span(member.payload).subspan(2), std::span(encoded.data).subspan(2)));
+                const auto offset = (std::size_t{member.payload[0]} << 8) | member.payload[1];
+                REQUIRE(offset + encoded.index.size() <= index.size());
+                CHECK(std::ranges::equal(std::span(index).subspan(offset, encoded.index.size()), encoded.index));
+                for (const auto frame : store.listFrameIds(member.id)) {
+                    CHECK(sprites.build(*group, frame) == sprites.build(rebuilt, frame));
+                    ++frameCount;
+                }
+                ++groupCount;
+            }
+        }
+    }
+    if (caches.size() == 33) {
+        CHECK(groupCount == 1914);
+        CHECK(frameCount == 19536);
+        CHECK(glyphCount == 33792);
+    }
+    std::cout << groupCount << " sprite groups, " << frameCount << " frames, "
+              << caches.size() << " title JPEGs and " << glyphCount << " bitmap glyphs\n";
+}
+
+TEST_CASE("JPEG reader and compiler reject malformed or unrepresentable inputs with categories", "[native-image][title]") {
+    using namespace eld::graphics;
+    const auto jpegKind = [](std::span<const std::uint8_t> bytes) {
+        try {
+            JpegReader{}.read(bytes);
+        } catch (const JpegReadError& error) {
+            return error.kind();
+        }
+        FAIL("Invalid JPEG unexpectedly decoded");
+    };
+    const std::array<std::uint8_t, 4> invalidHeader{0xff, 0xd8, 0xff, 0xd9};
+    CHECK(jpegKind(invalidHeader) == JpegReadErrorKind::Data);
+    CHECK(jpegKind(png(2, {0, 0, 0, 0, 0, 0})) == JpegReadErrorKind::Signature);
+
+    const auto compileKind = [](const RgbaImage& source) {
+        try {
+            ImageCompiler{}.compile(source);
+        } catch (const ImageCompileError& error) {
+            return error.kind();
+        }
+        FAIL("Unrepresentable image unexpectedly compiled");
+    };
+    CHECK(compileKind({}) == ImageCompileErrorKind::Dimensions);
+    CHECK(compileKind({1, 2, {{}}}) == ImageCompileErrorKind::PixelCount);
+    CHECK(compileKind({1, 1, {{0, 0, 0, 1}}}) == ImageCompileErrorKind::Alpha);
+    CHECK(compileKind({1, 1, {{1, 0, 0, 0}}}) == ImageCompileErrorKind::TransparentRgb);
 }

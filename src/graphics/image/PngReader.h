@@ -5,7 +5,7 @@
 
 #include "image/RgbaImage.h"
 
-namespace eld::image {
+namespace eld::graphics {
 
 enum class PngReadErrorKind {
     File,

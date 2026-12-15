@@ -28,7 +28,7 @@
 #include "archive/ArchiveReader.h"
 #include "cache/Store.h"
 #include "floor/FloorStore.h"
-#include "sprite/SpriteStore.h"
+#include "image/sprite/SpriteStore.h"
 
 namespace eld::elforge {
 
@@ -53,20 +53,6 @@ std::string getIndexLabel(eld::cache::IndexId index) {
   }
 
   return "Unknown Index";
-}
-
-bool isTitleSprite(std::string_view name) {
-  static constexpr std::array names{
-      std::string_view{"logo.dat"}, std::string_view{"titlebox.dat"},
-      std::string_view{"titlebutton.dat"}, std::string_view{"runes.dat"}};
-
-  for (const std::string_view candidate : names) {
-    if (candidate == name) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 std::string_view getInterfaceTypeName(std::uint8_t type) {
@@ -99,13 +85,11 @@ CacheTreeNode makeSpriteFrameNode(eld::cache::IndexId index,
                                   std::string_view groupName,
                                   std::uint16_t frameId);
 
-CacheTreeNode makeMediaSpriteNode(eld::cache::IndexId index,
+CacheTreeNode makeSpriteNode(eld::cache::IndexId index,
                                   std::uint16_t archiveId,
                                   const eld::archive::ArchiveFile &file,
                                   std::optional<std::string_view> name,
-                                  const eld::sprite::SpriteStore &repository) {
-  const std::vector<std::uint16_t> frameIds = repository.listFrameIds(file.id);
-
+                                  const std::vector<std::uint16_t> &frameIds) {
   const std::string groupLabel = name.has_value()
                                      ? std::string(*name)
                                      : "Sprite File " + std::to_string(file.id);
@@ -352,52 +336,6 @@ CacheTreeNode makeSpriteFrameNode(eld::cache::IndexId index,
   node.fileId = static_cast<int>(fileId);
 
   node.frameId = static_cast<int>(frameId);
-
-  return node;
-}
-
-CacheTreeNode makeSpriteNode(eld::cache::IndexId index, std::uint16_t archiveId,
-                             const eld::archive::ArchiveFile &file,
-                             std::string_view groupName,
-                             const eld::sprite::SpriteStore &repository) {
-  const std::vector<std::uint16_t> frameIds =
-      repository.listFrameIds(groupName);
-
-  if (frameIds.size() == 1) {
-    CacheTreeNode node = makeSpriteFrameNode(index, archiveId, file.id,
-                                             groupName, frameIds.front());
-
-    node.key = "index/" + std::to_string(static_cast<int>(index)) +
-               "/archive/" + std::to_string(archiveId) + "/sprite/" +
-               std::to_string(file.id);
-
-    node.label = std::string(groupName);
-
-    return node;
-  }
-
-  CacheTreeNode node;
-
-  node.type = CacheTreeNodeType::Sprite;
-
-  node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
-             std::to_string(archiveId) + "/sprite/" + std::to_string(file.id);
-
-  node.label = std::string(groupName) + " (" + std::to_string(frameIds.size()) +
-               " frames)";
-
-  node.name = std::string(groupName);
-
-  node.indexId = static_cast<int>(index);
-
-  node.archiveId = static_cast<int>(archiveId);
-
-  node.fileId = static_cast<int>(file.id);
-
-  for (const std::uint16_t frameId : frameIds) {
-    node.children.push_back(
-        makeSpriteFrameNode(index, archiveId, file.id, groupName, frameId));
-  }
 
   return node;
 }
@@ -978,11 +916,11 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
 
   node.archiveId = static_cast<int>(entry.fileId);
 
-  std::optional<eld::sprite::SpriteStore> spriteStore;
+  std::optional<eld::assets::image::SpriteStore> spriteStore;
 
   if (entry.fileId == 1 || entry.fileId == 4) {
     spriteStore.emplace(cache,
-                         static_cast<eld::sprite::SpriteArchive>(entry.fileId));
+                         static_cast<eld::assets::image::SpriteArchive>(entry.fileId));
   }
 
   std::optional<eld::interface::WidgetStore> widgetStore;
@@ -1047,14 +985,13 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
     const std::optional<std::string_view> name =
         eld::archive::findName(file.nameHash);
 
-    if (entry.fileId == 4 && spriteStore.has_value() &&
-        (!name.has_value() || *name != "index.dat")) {
+    if (spriteStore.has_value()) {
       const std::vector<std::uint16_t> frameIds =
           spriteStore->listFrameIds(file.id);
 
       if (!frameIds.empty()) {
-        node.children.push_back(makeMediaSpriteNode(index, entry.fileId, file,
-                                                    name, *spriteStore));
+        node.children.push_back(makeSpriteNode(index, entry.fileId, file,
+                                                    name, frameIds));
 
         continue;
       }
@@ -1218,13 +1155,6 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       if (*name == "flo.idx") {
         continue;
       }
-    }
-
-    if (spriteStore.has_value() && name.has_value() && isTitleSprite(*name)) {
-      node.children.push_back(
-          makeSpriteNode(index, entry.fileId, file, *name, *spriteStore));
-
-      continue;
     }
 
     node.children.push_back(makeArchiveFileNode(index, entry.fileId, file));

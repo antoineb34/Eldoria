@@ -1,4 +1,4 @@
-#include "texture/ImageDecoder.h"
+#include "image/IndexedImageDecoder.h"
 
 #include <algorithm>
 #include <limits>
@@ -7,15 +7,15 @@
 
 #include "binary/ByteReader.h"
 
-namespace eld::texture {
+namespace eld::assets::image {
 
-NativeImage ImageDecoder::decode(std::span<const std::uint8_t> dataPayload,
+IndexedImage IndexedImageDecoder::decode(std::span<const std::uint8_t> dataPayload,
                                  std::span<const std::uint8_t> indexPayload) const {
     eld::binary::ByteReader data(dataPayload);
     eld::binary::ByteReader index(indexPayload);
     index.setPosition(data.readU16());
 
-    NativeImage image;
+    IndexedImage image;
     image.canvasWidth = index.readU16();
     image.canvasHeight = index.readU16();
     const auto paletteSize = index.readU8();
@@ -31,7 +31,7 @@ NativeImage ImageDecoder::decode(std::span<const std::uint8_t> dataPayload,
         if (image.frames.size() > std::numeric_limits<std::uint16_t>::max()) {
             throw std::runtime_error("Native image contains too many frames");
         }
-        NativeImageFrame frame;
+        IndexedImageFrame frame;
         frame.offsetX = index.readU8();
         frame.offsetY = index.readU8();
         frame.width = index.readU16();

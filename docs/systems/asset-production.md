@@ -71,9 +71,9 @@ readable materials and attachment boundaries where relevant. Review a changed
 target fingerprint as a new staging job.
 
 For model textures, an approved cutout threshold runs before native
-compilation. Both staging and static registration use the C++ TextureStore
+compilation. The model tool reports any hidden RGB it clears from transparent pixels. Both staging and static registration use the C++ TextureStore
 on a disposable cache copy. Standalone authoring and format limits are
-described in [Native texture authoring](native-texture-authoring.md).
+described in [Native image authoring](native-image-authoring.md).
 
 The pilot works on a fresh copy, checks native model, texture, config and
 placement readback, and records its assigned native IDs and source hashes.

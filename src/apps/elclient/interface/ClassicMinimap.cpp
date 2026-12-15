@@ -4,8 +4,8 @@
 #include <cmath>
 
 #include "render/camera/LitWorldCamera.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureBuilder.h"
+#include "image/sprite/SpriteStore.h"
+#include "sprite/SpriteBuilder.h"
 
 namespace eld::client {
 namespace {
@@ -30,7 +30,7 @@ EastNorth worldAt(const ClassicMinimapProjection& projection, int x, int y) {
             projection.tile.y + double(projection.local.y) + delta.north};
 }
 
-const eld::image::Rgba* pixelAt(const eld::image::RgbaImage& image, int x, int y) {
+const eld::graphics::Rgba* pixelAt(const eld::graphics::RgbaImage& image, int x, int y) {
     if (x < 0 || x >= static_cast<int>(image.width) || y < 0 || y >= static_cast<int>(image.height)) {
         return nullptr;
     }
@@ -57,16 +57,16 @@ InterfacePoint ClassicMinimapProjection::projectTile(eld::world::TilePosition po
             static_cast<float>(ClassicMinimap::CenterY + east * rightNorth - north * rightEast)};
 }
 
-ClassicMinimap::Mask ClassicMinimap::maskFromFrame(const eld::render::Texture& frame) {
+ClassicMinimap::Mask ClassicMinimap::maskFromFrame(const eld::graphics::RgbaImage& frame) {
     Mask mask{};
-    if (frame.width != Width || frame.height != Height || frame.rgba.size() != mask.size() * 4) {
+    if (frame.width != Width || frame.height != Height || frame.pixels.size() != mask.size()) {
         return mask;
     }
 
     const auto markOpening = [&](int x, int y, Aperture aperture) {
         std::vector<int> pending;
         const auto enqueue = [&](int index) {
-            if (mask[index] == Aperture::Frame && frame.rgba[index * 4 + 3] == 0) {
+            if (mask[index] == Aperture::Frame && frame.pixels[index].alpha == 0) {
                 mask[index] = aperture;
                 pending.push_back(index);
             }
@@ -86,17 +86,17 @@ ClassicMinimap::Mask ClassicMinimap::maskFromFrame(const eld::render::Texture& f
     return mask;
 }
 
-ClassicMinimap::ClassicMinimap(const eld::sprite::SpriteStore& sprites)
+ClassicMinimap::ClassicMinimap(const eld::assets::image::SpriteStore& sprites)
     : sprites_(sprites), iconSprites_(sprites.countFrames("mapfunction.dat")),
-      image_{Width, Height, std::vector<eld::image::Rgba>(Width * Height)} {
+      image_{Width, Height, std::vector<eld::graphics::Rgba>(Width * Height)} {
     if (sprites.contains("mapback.dat")) {
-        mask_ = maskFromFrame(*eld::graphics::TextureBuilder{}.build(sprites.data("mapback.dat")));
+        mask_ = maskFromFrame(eld::graphics::SpriteBuilder{}.build(*sprites.get("mapback.dat")));
     }
     if (sprites.contains("compass.dat")) {
-        compass_ = eld::graphics::TextureBuilder{}.build(sprites.data("compass.dat"));
+        compass_ = eld::graphics::SpriteBuilder{}.build(*sprites.get("compass.dat"));
     }
     if (sprites.contains("mapmarker.dat")) {
-        flag_ = eld::graphics::TextureBuilder{}.build(sprites.data("mapmarker.dat"));
+        flag_ = eld::graphics::SpriteBuilder{}.build(*sprites.get("mapmarker.dat"));
     }
 }
 
@@ -130,7 +130,7 @@ void ClassicMinimap::invalidate() {
 
 void ClassicMinimap::compose(const eld::graphics::ClassicMinimapMap* map,
                              const ClassicMinimapProjection& projection) {
-    std::fill(image_.pixels.begin(), image_.pixels.end(), eld::image::Rgba{});
+    std::fill(image_.pixels.begin(), image_.pixels.end(), eld::graphics::Rgba{});
     for (int y = 0; y < Height; ++y) {
         for (int x = 0; x < Width; ++x) {
             const auto index = y * Width + x;
@@ -146,10 +146,8 @@ void ClassicMinimap::compose(const eld::graphics::ClassicMinimapMap* map,
                 const auto delta = offset(projection, x - CompassCenter, y - CompassCenter);
                 const auto column = static_cast<int>(std::floor(compass_->width * 0.5 + delta.east));
                 const auto row = static_cast<int>(std::floor(compass_->height * 0.5 - delta.north));
-                if (column >= 0 && column < static_cast<int>(compass_->width)
-                    && row >= 0 && row < static_cast<int>(compass_->height)) {
-                    image_.pixels[index] = eld::image::Rgba::fromBytes(
-                        &compass_->rgba[(row * compass_->width + column) * 4]);
+                if (const auto* pixel = pixelAt(*compass_, column, row)) {
+                    image_.pixels[index] = *pixel;
                 }
             }
         }
@@ -180,14 +178,14 @@ void ClassicMinimap::drawIcons(const eld::graphics::ClassicMinimapMap& map,
         }
         auto& sprite = iconSprites_[icon.spriteId];
         if (!sprite) {
-            sprite = eld::graphics::TextureBuilder{}.build(sprites_.data("mapfunction.dat"), icon.spriteId);
+            sprite = eld::graphics::SpriteBuilder{}.build(*sprites_.get("mapfunction.dat"), icon.spriteId);
         }
         const auto center = projection.projectTile(icon.tile);
         drawMapSprite(*sprite, std::lround(center.x), std::lround(center.y));
     }
 }
 
-void ClassicMinimap::drawMapSprite(const eld::render::Texture& sprite, int centerX, int centerY) {
+void ClassicMinimap::drawMapSprite(const eld::graphics::RgbaImage& sprite, int centerX, int centerY) {
     const int width = static_cast<int>(sprite.width);
     const int height = static_cast<int>(sprite.height);
     const int left = centerX - width / 2;
@@ -200,7 +198,7 @@ void ClassicMinimap::drawMapSprite(const eld::render::Texture& sprite, int cente
             if (mask_[index] != Aperture::Map || !image_.pixels[index].alpha) {
                 continue;
             }
-            const auto pixel = eld::image::Rgba::fromBytes(&sprite.rgba[((y - top) * width + x - left) * 4]);
+            const auto pixel = sprite.pixels[(y - top) * width + x - left];
             if (pixel.alpha) {
                 image_.pixels[index] = pixel;
             }

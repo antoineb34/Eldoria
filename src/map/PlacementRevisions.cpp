@@ -25,7 +25,7 @@
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "model/ModelStore.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace eld::runtime::map {
 namespace {
@@ -326,7 +326,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
 
     const eld::model::ModelStore models(staged);
     const auto& model = models.data(modelId);
-    const eld::texture::TextureStore oldTextures(source), textures(staged);
+    const eld::assets::image::TextureStore oldTextures(source), textures(staged);
     std::set<std::uint16_t> referenced;
     for (const auto& face : model.faces) {
         if (face.textureId) {

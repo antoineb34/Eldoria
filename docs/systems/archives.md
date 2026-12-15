@@ -100,8 +100,8 @@ storage and binary changes have been reviewed.
   to carry the original IDs and hashes in order. The current hash-named
   extraction files overwrite duplicate hashes and the current packer sorts
   by hash. Migrate both halves together so a collision survives readback.
-  Texture publication already uses the C++ TextureStore.
-  [Native texture authoring](native-texture-authoring.md)
+  Images publish through the C++ TextureStore and SpriteStore.
+  [Native image authoring](native-image-authoring.md)
 - The archive fixture helpers in
   [PlacementEditorTests.cpp](../../tests/spatial/PlacementEditorTests.cpp)
   and [TerrainAuthoringTests.cpp](../../tests/spatial/TerrainAuthoringTests.cpp)

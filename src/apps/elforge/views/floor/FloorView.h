@@ -7,7 +7,7 @@ namespace eld::elforge {
 
 class FloorView {
 public:
-  eld::image::RgbaImage build(const eld::floor::FloorData &floor) const;
+  eld::graphics::RgbaImage build(const eld::floor::FloorData &floor) const;
 };
 
 } // namespace eld::elforge

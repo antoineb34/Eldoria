@@ -213,7 +213,7 @@ private:
     float previewDepthRange_ = 1.0f;
 
     void ensureMipmaps(GpuTexture& texture);
-    static void configureTextureSampler(const TextureSampler& sampler, bool pixelMipmaps);
+    static void configureTextureSampler(const Sampler& sampler, bool pixelMipmaps);
 
     bool enhanced_ = false;
     bool pixelMipmaps_ = false;

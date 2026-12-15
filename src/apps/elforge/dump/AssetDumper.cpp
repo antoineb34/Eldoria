@@ -169,7 +169,7 @@ void writePixels(
         index < rgba.size() / 4;
         ++index
     ) {
-        const auto pixel = eld::image::Rgba::fromBytes(&rgba[index * 4]);
+        const auto pixel = eld::graphics::Rgba::fromBytes(&rgba[index * 4]);
 
         out << index
             << ": "
@@ -1012,7 +1012,7 @@ bool dumpActiveAsset(
                 << "\n";
             writePixels(
                 out,
-                state.activeSpritePreview->width, state.activeSpritePreview->height, state.activeSpritePreview->rgba
+                state.activeSpritePreview->width, state.activeSpritePreview->height, state.activeSpritePreview->bytes()
             );
         }
 

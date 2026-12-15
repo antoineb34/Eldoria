@@ -27,8 +27,12 @@ add_library(eldoria_graphics STATIC
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
 
+    image/ImageBuilder.cpp
     image/ImageCompiler.cpp
+    image/JpegReader.cpp
     image/PngReader.cpp
+
+    sprite/SpriteBuilder.cpp
 
     texture/TextureBuilder.cpp
     texture/TextureLibrary.cpp

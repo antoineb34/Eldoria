@@ -8,7 +8,7 @@
 
 namespace eld::elforge {
 
-eld::image::RgbaImage FontView::build(const eld::font::FontData &font) const {
+eld::graphics::RgbaImage FontView::build(const eld::font::BitmapFont &font) const {
   constexpr std::size_t Columns = 16;
   constexpr std::size_t Rows = 16;
   constexpr std::size_t Padding = 2;
@@ -39,7 +39,7 @@ eld::image::RgbaImage FontView::build(const eld::font::FontData &font) const {
     throw std::runtime_error("Font view is too large");
   }
 
-  eld::image::RgbaImage image;
+  eld::graphics::RgbaImage image;
 
   image.width = static_cast<std::uint16_t>(atlasWidth);
 
@@ -48,7 +48,7 @@ eld::image::RgbaImage FontView::build(const eld::font::FontData &font) const {
   image.pixels.resize(atlasWidth * atlasHeight);
 
   std::fill(image.pixels.begin(), image.pixels.end(),
-            eld::image::Rgba{24, 24, 18, 255});
+            eld::graphics::Rgba{24, 24, 18, 255});
 
   for (std::size_t glyphIndex = 0; glyphIndex < font.glyphs.size();
        glyphIndex++) {
@@ -88,7 +88,7 @@ eld::image::RgbaImage FontView::build(const eld::font::FontData &font) const {
         const std::size_t destination =
             destinationY * atlasWidth + destinationX;
 
-        image.pixels[destination] = eld::image::Rgba{255, 255, 0, alpha};
+        image.pixels[destination] = eld::graphics::Rgba{255, 255, 0, alpha};
       }
     }
   }

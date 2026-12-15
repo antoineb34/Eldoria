@@ -22,7 +22,6 @@ add_library(eldoria_assets STATIC
     model/ModelDecoder.cpp
     model/ModelEncoder.cpp
     model/ModelStore.cpp
-    title/TitleStore.cpp
     font/FontDecoder.cpp
     font/FontStore.cpp
     floor/FloorDecoder.cpp
@@ -55,10 +54,12 @@ add_library(eldoria_assets STATIC
     message/MessageStore.cpp
     message_animation/MessageAnimationDecoder.cpp
     message_animation/MessageAnimationStore.cpp
-    texture/ImageDecoder.cpp
-    texture/ImageEncoder.cpp
-    texture/TextureStore.cpp
-    sprite/SpriteStore.cpp
+    image/IndexedImageArchive.cpp
+    image/IndexedImageDecoder.cpp
+    image/IndexedImageEncoder.cpp
+    image/texture/TextureStore.cpp
+    image/sprite/SpriteStore.cpp
+    image/title/TitleStore.cpp
 )
 
 add_library(Eldoria::Assets ALIAS eldoria_assets)

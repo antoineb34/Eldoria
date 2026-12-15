@@ -33,7 +33,7 @@ float address(float coordinate, TextureAddressMode mode) {
         : coordinate - std::floor(coordinate);
 }
 
-float textureAlpha(const Texture& texture, const TextureSampler& sampler, float u, float v) {
+float textureAlpha(const Texture& texture, const Sampler& sampler, float u, float v) {
     const auto alphaAt = [&texture, &sampler](int x, int y) {
         const auto texel = [](int index, int size, TextureAddressMode mode) {
             if (mode == TextureAddressMode::Clamp) {

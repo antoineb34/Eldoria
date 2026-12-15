@@ -14,7 +14,7 @@ enum class TextureAddressMode : std::uint8_t {
     Clamp
 };
 
-struct TextureSampler {
+struct Sampler {
     TextureFilter filter =
         TextureFilter::Nearest;
 

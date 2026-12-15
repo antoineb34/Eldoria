@@ -1,17 +1,13 @@
 #include "explorer/CacheExplorer.h"
 
-#include <cstring>
 #include <exception>
 #include <limits>
 #include <optional>
 #include <string>
 #include <utility>
 
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_ONLY_JPEG
-#define STBI_NO_STDIO
-#include <stb/stb_image.h>
-
+#include "image/JpegReader.h"
+#include "sprite/SpriteBuilder.h"
 #include "inspection/InterfaceInspector.h"
 #include "views/floor/FloorView.h"
 #include "views/font/FontView.h"
@@ -22,30 +18,6 @@
 #include "views/spot_animation/SpotAnimationView.h"
 
 namespace eld::elforge {
-namespace {
-
-eld::image::RgbaImage readTitleImage(std::span<const std::uint8_t> bytes) {
-  if (bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-    throw std::runtime_error("Title JPEG is too large");
-  }
-  int width = 0;
-  int height = 0;
-  int channels = 0;
-  const auto pixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>(
-      stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()),
-                            &width, &height, &channels, STBI_rgb_alpha), stbi_image_free);
-  if (!pixels) {
-    throw std::runtime_error("Invalid title JPEG");
-  }
-  eld::image::RgbaImage image{static_cast<std::uint32_t>(width),
-                             static_cast<std::uint32_t>(height), {}};
-  image.pixels.resize(static_cast<std::size_t>(width) * height);
-  std::memcpy(image.pixels.data(), pixels.get(), image.bytes().size());
-  return image;
-}
-
-}
-
 
 void CacheExplorer::handleSelectionChanged() {
   resetAnimationView();
@@ -556,10 +528,8 @@ void CacheExplorer::handleSelectionChanged() {
   }
 
   case CacheTreeNodeType::Image: {
-    if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
-      if (const auto* file = titleStore_.find(state_.selection.name)) {
-        state_.activeImage = readTitleImage(file->payload);
-      }
+    if (state_.selection.archiveId == 1 && state_.selection.name == "title.dat") {
+      state_.activeImage = eld::graphics::JpegReader{}.read(titleStore_.jpegBytes());
     }
 
     break;
@@ -575,21 +545,12 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     const auto frameId = static_cast<std::uint16_t>(selectedFrame);
-    std::shared_ptr<const eld::texture::NativeImage> image;
-
-    if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
-      image =
-          titleSpriteStore_.find(state_.selection.name, frameId);
-    } else if (state_.selection.archiveId == 4 &&
-               state_.selection.fileId >= 0 &&
-               state_.selection.fileId <=
-                   std::numeric_limits<std::uint16_t>::max()) {
-      image = mediaSpriteStore_.find(
-          static_cast<std::uint16_t>(state_.selection.fileId), frameId);
-    }
-    if (image) {
-      state_.activeSpritePreview =
-          eld::graphics::TextureBuilder{}.build(*image, frameId);
+    const int member = state_.selection.fileId;
+    if (member >= 0 && member <= std::numeric_limits<std::uint16_t>::max()) {
+      const auto& store = state_.selection.archiveId == 1 ? titleSpriteStore_ : mediaSpriteStore_;
+      if (const auto group = store.find(static_cast<std::uint16_t>(member), frameId)) {
+        state_.activeSpritePreview = eld::graphics::SpriteBuilder{}.build(*group, frameId);
+      }
     }
 
     break;

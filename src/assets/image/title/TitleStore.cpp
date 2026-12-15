@@ -1,14 +1,14 @@
-#include "title/TitleStore.h"
+#include "image/title/TitleStore.h"
 
 #include "archive/ArchiveReader.h"
 
-namespace eld::title {
+namespace eld::assets::image {
 
 TitleStore::TitleStore(const eld::cache::Cache& cache)
     : archive_(eld::archive::ArchiveReader{}.read(cache.open(eld::cache::IndexId::Config), 1)) {}
 
-const eld::archive::ArchiveFile* TitleStore::find(std::string_view name) const {
-    return archive_.find(name);
+std::span<const std::uint8_t> TitleStore::jpegBytes() const {
+    return archive_.get("title.dat").payload;
 }
 
 }

@@ -1,13 +1,13 @@
 #pragma once
 
-#include "font/FontData.h"
+#include "font/BitmapFont.h"
 #include "image/RgbaImage.h"
 
 namespace eld::elforge {
 
 class FontView {
 public:
-  eld::image::RgbaImage build(const eld::font::FontData &font) const;
+  eld::graphics::RgbaImage build(const eld::font::BitmapFont &font) const;
 };
 
 } // namespace eld::elforge

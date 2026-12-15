@@ -1,6 +1,7 @@
 #include "ClassicMinimapMap.h"
 
-#include "texture/TextureBuilder.h"
+#include "image/ImageBuilder.h"
+#include "sprite/SpriteBuilder.h"
 
 #include <algorithm>
 #include <array>
@@ -10,15 +11,15 @@
 #include "ClassicTerrainShape.h"
 #include "floor/FloorStore.h"
 #include "location/LocationData.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/texture/TextureStore.h"
 #include "world/World.h"
 
 namespace eld::graphics {
 namespace {
 
-using eld::image::RgbaImage;
-using eld::image::Rgba;
+using eld::graphics::RgbaImage;
+using eld::graphics::Rgba;
 using eld::world::TileLocalPosition;
 
 constexpr int TilePixels = ClassicMinimapPixelsPerTile;
@@ -53,19 +54,18 @@ void paintSceneryPixel(RgbaImage& image, int x, int y, Rgba colour) {
     }
 }
 
-Rgba meanTextureColour(const eld::texture::NativeImage& texture) {
+Rgba meanTextureColour(const RgbaImage& texture) {
     std::uint64_t red = 0;
     std::uint64_t green = 0;
     std::uint64_t blue = 0;
     std::uint64_t weight = 0;
-    for (const auto index : texture.frames.front().indices) {
-        if (index == 0) {
+    for (const auto pixel : texture.pixels) {
+        if (pixel.alpha == 0) {
             continue;
         }
-        const auto rgb = texture.palette[index];
-        red += rgb >> 16;
-        green += (rgb >> 8) & 0xff;
-        blue += rgb & 0xff;
+        red += pixel.red;
+        green += pixel.green;
+        blue += pixel.blue;
         ++weight;
     }
     if (weight == 0) {
@@ -80,14 +80,14 @@ Rgba meanTextureColour(const eld::texture::NativeImage& texture) {
 }
 
 Rgba floorColour(const eld::floor::FloorData& floor,
-                      const eld::texture::TextureStore& textures) {
+                      const eld::assets::image::TextureStore& textures) {
     constexpr std::uint32_t InvisibleFloor = 0xff00ff;
     if (floor.rgb == InvisibleFloor) {
         return {};
     }
     if (floor.textureId) {
         if (const auto texture = textures.find(*floor.textureId)) {
-            const auto colour = meanTextureColour(*texture);
+            const auto colour = meanTextureColour(ImageBuilder{}.build(*texture));
             if (colour.alpha != 0) {
                 return colour;
             }
@@ -107,7 +107,7 @@ Rgba floorColour(const eld::floor::FloorData& floor,
 
 class FloorColours {
 public:
-    FloorColours(const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures)
+    FloorColours(const eld::floor::FloorStore& floors, const eld::assets::image::TextureStore& textures)
         : floors_(floors), textures_(textures), floorCount_(floors.count()) {}
 
     Rgba get(std::optional<eld::world::FloorId> floor) {
@@ -123,7 +123,7 @@ public:
 
 private:
     const eld::floor::FloorStore& floors_;
-    const eld::texture::TextureStore& textures_;
+    const eld::assets::image::TextureStore& textures_;
     std::size_t floorCount_;
     std::unordered_map<eld::world::FloorId, Rgba> colours_;
 };
@@ -254,7 +254,7 @@ void paintWall(RgbaImage& image, MapPixel corner, const eld::world::Location& lo
 }
 
 void stampSceneSprite(RgbaImage& image, MapPixel corner, const eld::world::Location& location,
-                      const eld::render::Texture& sprite) {
+                      const RgbaImage& sprite) {
     const int footprintWidth = location.footprintWidth * TilePixels;
     const int footprintHeight = location.footprintLength * TilePixels;
     const int left = corner.x + (footprintWidth - static_cast<int>(sprite.width)) / 2;
@@ -262,7 +262,7 @@ void stampSceneSprite(RgbaImage& image, MapPixel corner, const eld::world::Locat
     const int top = footprintTop + (footprintHeight - static_cast<int>(sprite.height)) / 2;
     for (int row = 0; row < static_cast<int>(sprite.height); ++row) {
         for (int column = 0; column < static_cast<int>(sprite.width); ++column) {
-            const auto pixel = Rgba::fromBytes(&sprite.rgba[(static_cast<std::size_t>(row) * sprite.width + column) * 4]);
+            const auto pixel = sprite.pixels[static_cast<std::size_t>(row) * sprite.width + column];
             if (pixel.alpha != 0) {
                 paintSceneryPixel(image, left + column, top + row, pixel);
             }
@@ -301,8 +301,8 @@ ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions
 
 ClassicMinimapMap buildClassicMinimapMap(
     const eld::world::World& world, int effectivePlane,
-    const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures,
-    const eld::sprite::SpriteStore& sprites,
+    const eld::floor::FloorStore& floors, const eld::assets::image::TextureStore& textures,
+    const eld::assets::image::SpriteStore& sprites,
     std::span<const ClassicMinimapSceneryOverride> overrides) {
     std::vector<const eld::world::Region*> regions;
     for (const auto id : world.loadedRegionIds()) {
@@ -336,8 +336,8 @@ ClassicMinimapMap buildClassicMinimapMap(
             }
             const auto corner = tileCorner(map, location.tile.x, location.tile.y);
             if (definition->mapSceneId && *definition->mapSceneId < sceneCount) {
-                const auto sprite = TextureBuilder{}.build(sprites.data(SceneSprites), *definition->mapSceneId);
-                stampSceneSprite(map.image, corner, location, *sprite);
+                const auto sprite = SpriteBuilder{}.build(*sprites.get(SceneSprites), *definition->mapSceneId);
+                stampSceneSprite(map.image, corner, location, sprite);
             } else {
                 paintWall(map.image, corner, location);
             }

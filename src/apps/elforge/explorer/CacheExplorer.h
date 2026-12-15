@@ -47,9 +47,9 @@
 #include "parameter/ParameterStore.h"
 #include "sequence/SequenceStore.h"
 #include "spot_animation/SpotAnimationStore.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureStore.h"
-#include "title/TitleStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/texture/TextureStore.h"
+#include "image/title/TitleStore.h"
 #include "varbit/VarbitStore.h"
 #include "varp/VarpStore.h"
 
@@ -203,11 +203,11 @@ private:
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
-  eld::texture::TextureStore textureStore_;
+  eld::assets::image::TextureStore textureStore_;
   eld::model::ModelStore modelStore_;
-  eld::sprite::SpriteStore titleSpriteStore_;
-  eld::sprite::SpriteStore mediaSpriteStore_;
-  eld::title::TitleStore titleStore_;
+  eld::assets::image::SpriteStore titleSpriteStore_;
+  eld::assets::image::SpriteStore mediaSpriteStore_;
+  eld::assets::image::TitleStore titleStore_;
   eld::font::FontStore titleFontStore_;
   std::shared_ptr<const eld::archive::Archive> definitionArchive_;
   eld::floor::FloorStore floorStore_;

@@ -18,7 +18,7 @@
 #include "views/midi/MidiViewState.h"
 
 #include "floor/FloorData.h"
-#include "font/FontData.h"
+#include "font/BitmapFont.h"
 #include "identity_kit/IdentityKitData.h"
 #include "image/RgbaImage.h"
 #include "render/texture/Texture.h"
@@ -112,9 +112,9 @@ struct CacheExplorerState {
 
   std::shared_ptr<const eld::render::Texture> activeTexture;
 
-  std::shared_ptr<const eld::render::Texture> activeSpritePreview;
-  std::optional<eld::image::RgbaImage> activeImage;
-  std::optional<eld::font::FontData> activeFont;
+  std::optional<eld::graphics::RgbaImage> activeSpritePreview;
+  std::optional<eld::graphics::RgbaImage> activeImage;
+  std::optional<eld::font::BitmapFont> activeFont;
   std::optional<eld::floor::FloorData> activeFloor;
   std::optional<eld::identity_kit::IdentityKitData> activeIdentityKit;
 

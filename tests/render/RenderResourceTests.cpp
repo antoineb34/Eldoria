@@ -1,3 +1,4 @@
+#include "image/ImageBuilder.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -16,7 +17,7 @@
 #include "model/ModelLibrary.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/backend/software/SoftwareTextureSampler.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 using namespace eld::render;
 
@@ -101,7 +102,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(faces[0].skin == 7);
     CHECK(mappings.empty());
 
-    const eld::texture::TextureStore textureStore(cache);
+    const eld::assets::image::TextureStore textureStore(cache);
     eld::graphics::TextureLibrary textureLibrary(textureStore);
     eld::graphics::ModelLibrary library(store, textureLibrary);
 
@@ -146,7 +147,7 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     if (!path) {
         SKIP("Set ELDORIA_ASSET_TEST_CACHE to the native review cache");
     }
-    const eld::texture::TextureStore store{eld::cache::Cache(path)};
+    const eld::assets::image::TextureStore store{eld::cache::Cache(path)};
     eld::graphics::TextureLibrary library(store);
     const auto ids = store.listIds();
     REQUIRE(ids.size() >= 2);
@@ -165,10 +166,10 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     CHECK(library.get(ids[1]) != first.texture);
 
     const auto source = store.get(id);
-    const auto transient = library.create(*source);
+    const auto transient = library.create(eld::graphics::ImageBuilder{}.build(*source));
     REQUIRE(transient);
     CHECK(transient != first.texture);
-    CHECK(transient != library.create(*source));
+    CHECK(transient != library.create(eld::graphics::ImageBuilder{}.build(*source)));
     CHECK(transient->width == source->canvasWidth);
     CHECK(transient->height == source->canvasHeight);
     CHECK(transient->rgba == first.texture->rgba);

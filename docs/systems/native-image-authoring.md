@@ -1,0 +1,113 @@
+# Native image authoring
+
+```text
+PNG or JPEG -> Graphics reader -> RgbaImage -> ImageCompiler -> IndexedImage
+            -> IndexedImageEncoder / TextureStore or SpriteStore -> Cache
+
+Cache -> TextureStore or SpriteStore -> IndexedImage or SpriteGroup
+      -> ImageBuilder / SpriteBuilder -> RgbaImage
+      -> TextureBuilder -> shared render::Texture -> TextureLibrary
+```
+
+Assets owns the indexed records, format codecs, and cache identity. Graphics
+owns mutable RGBA8 pixels and the conversions. Render receives immutable
+textures. The client and inspector can also use Graphics pixels directly for
+sprite compositing and UI previews.
+
+## External images
+
+`PngReader` and `JpegReader` accept a path or byte span and return
+`eld::graphics::RgbaImage`. Pinned libspng normalizes grayscale, grayscale
+with alpha, RGB, RGBA, and indexed PNG to RGBA8, including PNG transparency,
+and validates chunk CRCs and the pixel stream. A 16-bit source is reduced
+to RGBA8. The project's JPEG decoder reads the classic title raster and
+ordinary JPEG sources into opaque RGBA8. Both readers return categorized
+errors and limit decoded output to 256 MiB.
+
+The image compiler assigns opaque colors in order of first appearance and
+writes one full-canvas, zero-offset, row-major frame. The palette carries
+up to 254 opaque RGB colors. Index zero is transparent and has no stored
+RGB. Opaque black is a separate palette entry. Exact compilation rejects
+partial alpha, palette overflow, invalid dimensions, and nonzero hidden RGB
+in a fully transparent pixel. An author can select
+`TransparentRgbPolicy::Discard` to clear hidden RGB explicitly. Quantization
+and resizing are unavailable. Model tooling retains its 64×64 or 128×128
+texture constraint and reports its normalization of hidden RGB and any
+manifest-approved alpha cutout before compilation.
+
+## Cache records and categories
+
+Config archive 6 contains textures. Config archives 1 and 4 contain title
+and media sprite groups. Each indexed data member starts with a 16-bit
+offset into `index.dat`. The shared metadata record begins with 16-bit
+canvas dimensions, an 8-bit palette count, and 24-bit RGB entries for indices
+1 onward. Each frame has unsigned 8-bit offsets, unsigned 16-bit dimensions,
+and a byte for row order (0) or column order (1). The decoder computes frame
+count from exact indexed-pixel consumption. Canvas and palette are shared
+across the group. Frame IDs are positions in the ordered record.
+
+`IndexedImage` stores the canvas, palette, transparent index, and native
+frames with their dimensions, offsets, packing order, and index stream.
+`IndexedImageEncoder` writes the data and metadata bodies with a relative
+index pointer of zero. Stores set the actual pointer during publication.
+`SpriteGroup` preserves the shared indexed record. Group names are hashed
+in the archive and the Store resolves the member ordinal. Texture IDs
+resolve decimal-named members in archive 6.
+
+In the native title archive, `title.dat` is a JPEG background. `TitleStore`
+exposes its encoded bytes to `JpegReader`. The logo, title box, title button,
+and runes are indexed sprite groups handled by `SpriteStore`. The four
+bitmap fonts use their own 256-glyph masks and metrics through
+`BitmapFont`, `FontDecoder`, and `FontStore`.
+
+## Publication
+
+```sh
+tools/asset_pipeline/build_bridge.sh build /tmp/eldoria-cache-bridge
+/tmp/eldoria-cache-bridge texture-create CACHE_COPY image.png
+/tmp/eldoria-cache-bridge texture-update CACHE_COPY TEXTURE_ID replacement.jpg
+/tmp/eldoria-cache-bridge sprite-create CACHE_COPY media design.dat image.png
+/tmp/eldoria-cache-bridge sprite-update CACHE_COPY title MEMBER_ID replacement.png
+```
+
+The bridge requires a disposable cache copy marked with `.asset-pipeline-copy`.
+It compiles one source image into one frame. Code using `SpriteStore` can also
+publish a multi-frame `SpriteGroup`. The bridge returns the texture ID or
+sprite archive member ID. Floor definitions have an 8-bit texture reference
+and model mappings impose their own limits.
+
+Texture creation allocates the next ID above the current maximum. Sprite
+creation appends a new hashed archive member and rejects collisions. Update
+retains the member identity. Changed metadata appends to `index.dat`, while
+a pixel-only replacement can reuse the existing record. Native archive
+sizes and the 16-bit metadata offset can exhaust available capacity before
+the ID space.
+
+Both Stores share one archive publication path. It validates the candidate
+through the reader and decoder before writing. It cold-reads through the
+cache before refreshing its view. Existing members retain their IDs, hashes,
+order, and logical stored bytes. A replacement keeps the original member's
+compression mode and an addition follows the last eligible member. The
+archive and cache wrappers keep their compression modes.
+
+Storage appends the replacement before publishing its index entry. Callers
+serialize writes across Stores and processes. Texture, sprite, floor, and
+terrain writes are separate operations. Stage related edits in a disposable
+cache or higher-level workspace. Cross-file rollback and fsync-level crash
+durability remain outside Storage.
+
+## Runtime ownership
+
+`ImageBuilder` expands an indexed frame into a Graphics image on its native
+canvas. `SpriteBuilder` selects a group frame through the same builder.
+`TextureBuilder` validates the RGBA byte count by publishing an immutable
+`render::Texture`. TextureLibrary synchronizes weak runtime references and
+rebuilds after expiration. Existing materials retain their texture after a
+Store publishes a replacement. New materials resolve the updated texture
+through the same library. The renderer reads material-owned textures,
+tracks GPU uploads weakly, and releases the allocation on cleanup after the
+final CPU owner expires.
+
+The [World 005 qualification script](../../tools/review/consolidation/native_texture_render.py)
+compares cache readback, rejected writes, fixed-camera frames, and cold
+rendering of the authored and updated texture.

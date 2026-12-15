@@ -19,7 +19,7 @@ struct Glyph {
   std::vector<std::uint8_t> alpha;
 };
 
-struct FontData {
+struct BitmapFont {
   std::uint16_t id = 0;
   std::string name;
   std::uint16_t lineHeight = 0;

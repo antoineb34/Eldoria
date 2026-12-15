@@ -7,7 +7,7 @@
 
 #include <spng.h>
 
-namespace eld::image {
+namespace eld::graphics {
 namespace {
 
 constexpr std::size_t MaxDecodedBytes = 256 * 1024 * 1024;

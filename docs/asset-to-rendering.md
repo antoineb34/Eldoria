@@ -6,30 +6,31 @@ Loaders consume Data to construct world objects. Graphics Builders convert
 asset data and world geometry into generic models and textures. Render
 consumes those objects through the scene.
 
-## Textures
+## Images and textures
 
 ```text
-PNG -> PngReader -> RgbaImage -> ImageCompiler -> NativeImage
-    -> TextureStore.create/update -> ImageEncoder -> Cache
+PNG or JPEG -> Graphics reader -> RgbaImage -> ImageCompiler -> IndexedImage
+            -> IndexedImageEncoder / TextureStore or SpriteStore -> Cache
 
-Cache -> TextureStore -> ImageDecoder -> NativeImage -> TextureBuilder
-      -> shared_ptr<const render::Texture> -> TextureLibrary -> RenderMaterial -> Renderer
+Cache -> TextureStore or SpriteStore -> IndexedImage or SpriteGroup
+      -> ImageBuilder / SpriteBuilder -> RgbaImage
+      -> TextureBuilder -> shared_ptr<const render::Texture> -> TextureLibrary
+      -> RenderMaterial -> Renderer
 ```
 
-The PNG reader returns RGBA8 pixels. The compiler prepares native canvas,
-palette and frame records. Texture IDs belong to `TextureStore`, which
-publishes and verifies the native config archive through Storage.
-[Native texture authoring](systems/native-texture-authoring.md)
+Assets owns the indexed records and cache identity. Graphics owns the mutable
+`RgbaImage`, file readers, conversion, and texture publication. The title
+background stays an encoded JPEG until the Graphics reader opens it. Sprites
+share the indexed codec, while bitmap fonts keep their glyph data and codec.
+[Native image authoring](systems/native-image-authoring.md)
 
-`TextureBuilder` expands a native frame, places it on the canvas and publishes
-an immutable runtime texture. `TextureLibrary::get(id)` uses synchronized
-weak references so concurrent lookups share the same live texture. It
-rebuilds after the last owner releases a texture and picks up changes made
-through the same Store. `TextureLibrary::create(image)` builds an independent
-transient texture.
+`TextureLibrary::get(id)` uses synchronized weak references so concurrent
+lookups share the same live texture. It rebuilds after the last owner releases
+a texture and picks up changes through the Store. `TextureLibrary::create(image)`
+publishes an independent texture from Graphics pixels.
 
 A `RenderMaterial` owns its texture through a shared pointer. A null pointer
-selects untextured rendering. Materials set their own `TextureSampler` and
+selects untextured rendering. Materials set their own `Sampler` and
 can share the same pixels with independent filtering and addressing.
 Software rendering and picking sample the material's texture directly.
 OpenGL tracks CPU ownership weakly, uploads once per live shared texture,

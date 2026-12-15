@@ -1,4 +1,4 @@
-#include "texture/TextureBuilder.h"
+#include "sprite/SpriteBuilder.h"
 #include <array>
 #include <cstdlib>
 #include <vector>
@@ -9,8 +9,8 @@
 #include "floor/FloorStore.h"
 #include "location/LocationStore.h"
 #include "map/ClassicMinimapMap.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/texture/TextureStore.h"
 #include "world/World.h"
 
 namespace {
@@ -32,9 +32,9 @@ constexpr int TilePixels = ClassicMinimapPixelsPerTile;
 struct NativeAssets {
     eld::cache::Cache cache;
     eld::floor::FloorStore floors{cache};
-    eld::texture::TextureStore textures{cache};
+    eld::assets::image::TextureStore textures{cache};
     eld::location::LocationStore locations{cache};
-    eld::sprite::SpriteStore sprites{cache, eld::sprite::SpriteArchive::Media};
+    eld::assets::image::SpriteStore sprites{cache, eld::assets::image::SpriteArchive::Media};
 
     ClassicMinimapMap build(const World& world, int plane = 0,
                             std::span<const ClassicMinimapSceneryOverride> overrides = {}) const {
@@ -64,13 +64,13 @@ void addRegion(const NativeAssets& assets, World& world, RegionCoord region, Reg
     world.insertRegion({World::regionId(region).value(), std::move(terrains), std::move(locations)});
 }
 
-const eld::image::Rgba& pixel(const ClassicMinimapMap& map, TilePosition tile, int dx = 0, int dy = 0) {
+const eld::graphics::Rgba& pixel(const ClassicMinimapMap& map, TilePosition tile, int dx = 0, int dy = 0) {
     const int x = (tile.x - map.origin.x) * TilePixels + dx;
     const int y = map.image.height - (tile.y + 1 - map.origin.y) * TilePixels + dy;
     return map.image.pixels.at(y * map.image.width + x);
 }
 
-std::uint32_t rgba(const eld::image::Rgba& colour) {
+std::uint32_t rgba(const eld::graphics::Rgba& colour) {
     return (std::uint32_t{colour.red} << 24) | (std::uint32_t{colour.green} << 16)
         | (std::uint32_t{colour.blue} << 8) | colour.alpha;
 }
@@ -151,14 +151,13 @@ TEST_CASE("Classic minimap paints native scenery across regions and honors confi
     CHECK(map.icons[0].tile == IconTile);
     CHECK(map.icons[0].spriteId == 38);
 
-    const auto texture = eld::graphics::TextureBuilder{}.build(assets.sprites.data("mapscene.dat"), 7);
-    const auto& sprite = *texture;
+    const auto sprite = eld::graphics::SpriteBuilder{}.build(*assets.sprites.get("mapscene.dat"), 7);
     REQUIRE(sprite.width == 8);
     REQUIRE(sprite.height == 8);
     int stampedOnEast = 0;
     for (int y = 0; y < sprite.height; ++y) {
         for (int x = TilePixels; x < sprite.width; ++x) {
-            const auto colour = eld::image::Rgba::fromBytes(&sprite.rgba[(y * sprite.width + x) * 4]);
+            const auto colour = sprite.pixels[y * sprite.width + x];
             if (colour.alpha != 0) {
                 CHECK(rgba(pixel(map, {3264, 3210, 0}, x - TilePixels, y - 2)) == rgba(colour));
                 ++stampedOnEast;

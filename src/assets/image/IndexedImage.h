@@ -4,17 +4,17 @@
 #include <cstdint>
 #include <vector>
 
-namespace eld::texture {
+namespace eld::assets::image {
 
-inline constexpr std::size_t MaxNativeImagePaletteSize = 255;
-inline constexpr std::size_t MaxNativeImageMemberSize = 0xffffff;
+inline constexpr std::size_t MaxIndexedImagePaletteSize = 255;
+inline constexpr std::size_t MaxIndexedImageMemberSize = 0xffffff;
 
 enum class PixelOrder : std::uint8_t {
     RowMajor = 0,
     ColumnMajor = 1
 };
 
-struct NativeImageFrame {
+struct IndexedImageFrame {
     std::uint8_t offsetX = 0;
     std::uint8_t offsetY = 0;
     std::uint16_t width = 0;
@@ -23,17 +23,18 @@ struct NativeImageFrame {
     // One palette index per frame pixel, in the stored order.
     std::vector<std::uint8_t> indices;
 
-    bool operator==(const NativeImageFrame&) const = default;
+    bool operator==(const IndexedImageFrame&) const = default;
 };
 
-struct NativeImage {
+struct IndexedImage {
     std::uint16_t canvasWidth = 0;
     std::uint16_t canvasHeight = 0;
     // Entry zero is the implicit transparent entry. Other entries are opaque RGB24.
     std::vector<std::uint32_t> palette;
-    std::vector<NativeImageFrame> frames;
+    std::vector<IndexedImageFrame> frames;
+    std::uint8_t transparentIndex = 0;
 
-    bool operator==(const NativeImage&) const = default;
+    bool operator==(const IndexedImage&) const = default;
 };
 
 }

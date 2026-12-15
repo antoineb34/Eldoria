@@ -82,16 +82,19 @@ def prepare_model_texture(source, destination, threshold):
     cutoff = 1 if threshold is None else threshold
     opaque = {pixel[:3] for pixel in pixels if pixel[3] >= cutoff}
     expected = [(*pixel[:3], 255) if pixel[3] >= cutoff else (0, 0, 0, 0) for pixel in pixels]
+    hidden = sum(alpha == 0 and (red or green or blue) != 0 for red, green, blue, alpha in pixels)
     prepared = source
-    if partial:
-        # This explicit model-authoring policy runs before native compilation.
+    if partial or hidden:
+        # Model materials publish transparent black. Record the hidden RGB
+        # normalization and any explicitly approved cutout before compilation.
         with Image.new("RGBA", size) as cutout:
             cutout.putdata(expected)
             cutout.save(destination)
         prepared = destination
     metadata = {"size": size, "palette_colors": len(opaque),
                 "transparent_pixels": sum(pixel[3] == 0 for pixel in expected),
-                "partial_alpha_pixels_changed": partial}
+                "partial_alpha_pixels_changed": partial,
+                "transparent_rgb_pixels_cleared": hidden}
     return prepared, metadata, b"".join(map(bytes, expected))
 
 

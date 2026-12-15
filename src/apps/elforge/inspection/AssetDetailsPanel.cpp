@@ -1144,7 +1144,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
 
     ImGui::Text("Frame: %d", std::max(state.selection.frameId, 0));
 
-    ImGui::Text("Decoded pixels: %zu", sprite.rgba.size() / 4);
+    ImGui::Text("Decoded pixels: %zu", sprite.pixels.size());
   }
 
   if (state.activeImage.has_value()) {

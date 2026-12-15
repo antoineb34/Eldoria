@@ -6,7 +6,12 @@
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelStore.h"
-#include "assets/texture/TextureStore.h"
+#include "assets/image/texture/TextureStore.h"
+#include "assets/image/sprite/SpriteStore.h"
+#include "assets/image/title/TitleStore.h"
+#include "graphics/image/ImageBuilder.h"
+#include "graphics/image/JpegReader.h"
+#include "graphics/sprite/SpriteBuilder.h"
 #include "graphics/texture/TextureBuilder.h"
 #include "graphics/image/ImageCompiler.h"
 #include "graphics/image/PngReader.h"
@@ -16,6 +21,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -89,7 +95,7 @@ std::uint16_t authorFloor(const eld::cache::Cache& cache, const fs::path& path,
     const std::string_view texture = fields[1];
     if (texture != "-") {
         data.textureId = id(texture);
-        if (!eld::texture::TextureStore(cache).contains(*data.textureId)) {
+        if (!eld::assets::image::TextureStore(cache).contains(*data.textureId)) {
             throw std::invalid_argument("Floor texture does not exist in the native cache");
         }
     }
@@ -203,29 +209,58 @@ void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
     }
 }
 
-void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
-    const eld::texture::TextureStore loader(cache);
-    const auto image = eld::graphics::TextureBuilder{}.build(*loader.get(textureId));
+void writePixels(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> bytes,
+                 const fs::path& output) {
     std::ofstream file(output, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(image->rgba.data()), image->rgba.size());
+    file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     if (!file) {
-        throw std::runtime_error("Could not write native texture readback");
+        throw std::runtime_error("Could not write image readback");
     }
-    std::cout << image->width << ',' << image->height << '\n';
+    std::cout << width << ',' << height << '\n';
+}
+
+void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
+    const eld::assets::image::TextureStore store(cache);
+    const auto rgba = eld::graphics::ImageBuilder{}.build(*store.get(textureId));
+    const auto image = eld::graphics::TextureBuilder{}.build(rgba);
+    writePixels(image->width, image->height, image->rgba, output);
+}
+
+eld::assets::image::IndexedImage compileImage(const fs::path& input) {
+    auto extension = input.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return std::tolower(ch); });
+    if (extension == ".png") {
+        return eld::graphics::ImageCompiler{}.compile(eld::graphics::PngReader{}.read(input));
+    }
+    if (extension == ".jpg" || extension == ".jpeg") {
+        return eld::graphics::ImageCompiler{}.compile(eld::graphics::JpegReader{}.read(input));
+    }
+    throw std::invalid_argument("Image input must be PNG or JPEG");
+}
+
+void requireStaging(const fs::path& cachePath) {
+    if (!fs::is_regular_file(cachePath / ".asset-pipeline-copy")) {
+        throw std::runtime_error("Native writes require a marked staging copy");
+    }
 }
 
 std::uint16_t authorTexture(const eld::cache::Cache& cache, const fs::path& path,
-                            const fs::path& png, std::optional<std::uint16_t> textureId) {
-    if (!fs::is_regular_file(path / ".asset-pipeline-copy")) {
-        throw std::runtime_error("Native writes require a marked staging copy");
-    }
-    const auto image = eld::image::ImageCompiler{}.compile(eld::image::PngReader{}.read(png));
-    eld::texture::TextureStore store(cache);
+                            const fs::path& input, std::optional<std::uint16_t> textureId) {
+    requireStaging(path);
+    const auto image = compileImage(input);
+    eld::assets::image::TextureStore store(cache);
     if (textureId) {
         store.update(*textureId, image);
         return *textureId;
     }
     return store.create(image);
+}
+
+eld::assets::image::SpriteArchive spriteArchive(std::string_view input) {
+    using eld::assets::image::SpriteArchive;
+    if (input == "title") return SpriteArchive::Title;
+    if (input == "media") return SpriteArchive::Media;
+    throw std::invalid_argument("Sprite archive must be title or media");
 }
 
 void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
@@ -339,6 +374,36 @@ int main(int argc, char** argv) {
         }
         if (command == "texture-update" && argc == 5) {
             std::cout << authorTexture(cache, cachePath, argv[4], id(argv[3])) << '\n';
+            return 0;
+        }
+        if ((command == "sprite-create" || command == "sprite-update") && argc == 6) {
+            requireStaging(cachePath);
+            const eld::assets::image::SpriteGroup group{compileImage(argv[5])};
+            eld::assets::image::SpriteStore store(cache, spriteArchive(argv[3]));
+            if (command == "sprite-create") {
+                std::cout << store.create(argv[4], group) << '\n';
+            } else {
+                const auto memberId = id(argv[4]);
+                store.update(memberId, group);
+                std::cout << memberId << '\n';
+            }
+            return 0;
+        }
+        if (command == "sprite" && argc == 7) {
+            const eld::assets::image::SpriteStore store(cache, spriteArchive(argv[3]));
+            const auto frame = id(argv[5]);
+            const auto group = store.find(id(argv[4]), frame);
+            if (!group) {
+                throw std::out_of_range("Sprite group or frame does not exist");
+            }
+            const auto image = eld::graphics::SpriteBuilder{}.build(*group, frame);
+            writePixels(image.width, image.height, image.bytes(), argv[6]);
+            return 0;
+        }
+        if (command == "title" && argc == 4) {
+            const eld::assets::image::TitleStore store(cache);
+            const auto image = eld::graphics::JpegReader{}.read(store.jpegBytes());
+            writePixels(image.width, image.height, image.bytes(), argv[3]);
             return 0;
         }
         const auto arg = id(argv[3]);

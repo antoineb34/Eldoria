@@ -1,4 +1,4 @@
-#include "texture/TextureBuilder.h"
+#include "sprite/SpriteBuilder.h"
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -14,7 +14,7 @@
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/LitWorldCamera.h"
 #include "sdl/SdlOpenGLContext.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace {
 
@@ -84,7 +84,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
     const eld::item::ItemStore items(cache);
-    const eld::texture::TextureStore textureAssets(cache);
+    const eld::assets::image::TextureStore textureAssets(cache);
     const eld::region::RegionStore maps(cache);
     eld::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textureAssets);
@@ -128,7 +128,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
-    const eld::texture::TextureStore textureAssets(cache);
+    const eld::assets::image::TextureStore textureAssets(cache);
     eld::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textureAssets);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
@@ -202,7 +202,7 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
 
     const eld::cache::Cache cache(cachePath);
     const eld::font::FontStore fonts(cache);
-    const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
+    const eld::assets::image::SpriteStore sprites(cache, eld::assets::image::SpriteArchive::Media);
     eld::client::NativeCanvasAssets native(fonts, sprites);
     eld::client::CanvasRenderer canvas;
     eld::client::CanvasTransform transform;
@@ -212,9 +212,8 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     native.damageHitmark(canvas, X, Y, "4");
     canvas.endFrame();
 
-    const auto redTexture = eld::graphics::TextureBuilder{}.build(sprites.data("hitmarks.dat"), 1);
-    const auto& red = *redTexture;
-    std::vector<eld::image::Rgba> pixels(red.rgba.size() / 4);
+    const auto red = eld::graphics::SpriteBuilder{}.build(*sprites.get("hitmarks.dat"), 1);
+    std::vector<eld::graphics::Rgba> pixels(red.pixels.size());
     glReadPixels(X - red.width / 2, Height - (Y - red.height / 2 + red.height),
                  red.width, red.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     REQUIRE(glGetError() == GL_NO_ERROR);
@@ -222,7 +221,7 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     int whitePixels = 0;
     for (int y = 0; y < red.height; ++y) {
         for (int x = 0; x < red.width; ++x) {
-            const auto source = eld::image::Rgba::fromBytes(&red.rgba[(y * red.width + x) * 4]);
+            const auto source = red.pixels[y * red.width + x];
             const auto pixel = pixels[(red.height - 1 - y) * red.width + x];
             nativePixels += source.alpha == 255 && source.red > source.green && source.red > source.blue &&
                 pixel.red == source.red && pixel.green == source.green && pixel.blue == source.blue;

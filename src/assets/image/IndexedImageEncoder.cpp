@@ -1,4 +1,4 @@
-#include "texture/ImageEncoder.h"
+#include "image/IndexedImageEncoder.h"
 
 #include <algorithm>
 #include <limits>
@@ -6,14 +6,14 @@
 
 #include "binary/ByteWriter.h"
 
-namespace eld::texture {
+namespace eld::assets::image {
 
-NativeImagePayloads ImageEncoder::encode(const NativeImage& image) const {
+IndexedImagePayloads IndexedImageEncoder::encode(const IndexedImage& image) const {
     if (image.canvasWidth == 0 || image.canvasHeight == 0) {
         throw std::invalid_argument("Native image canvas dimensions must be positive");
     }
-    if (image.palette.empty() || image.palette.size() > MaxNativeImagePaletteSize ||
-        image.palette.front() != 0 ||
+    if (image.palette.empty() || image.palette.size() > MaxIndexedImagePaletteSize ||
+        image.transparentIndex != 0 || image.palette.front() != 0 ||
         std::ranges::any_of(image.palette, [](auto rgb) { return rgb > 0xffffff; })) {
         throw std::invalid_argument("Native image requires a transparent entry zero and up to 254 opaque RGB24 colors");
     }
@@ -32,7 +32,7 @@ NativeImagePayloads ImageEncoder::encode(const NativeImage& image) const {
             throw std::invalid_argument("Invalid native image pixel order");
         }
         if (frame.indices.size() != std::size_t{frame.width} * frame.height ||
-            frame.indices.size() > MaxNativeImageMemberSize - dataSize) {
+            frame.indices.size() > MaxIndexedImageMemberSize - dataSize) {
             throw std::invalid_argument("Native image pixel data exceeds the native member size or mismatches its frame");
         }
         if (std::ranges::any_of(frame.indices, [&](auto index) { return index >= image.palette.size(); })) {

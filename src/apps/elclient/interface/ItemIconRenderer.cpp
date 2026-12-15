@@ -26,7 +26,7 @@ void lightIcon(eld::math::Vec4& color, float brightness) {
     color.z = std::clamp(lit + (color.z - lightness) * saturationScale, 0.0f, 1.0f);
 }
 
-void drawOutline(eld::image::RgbaImage& image) {
+void drawOutline(eld::graphics::RgbaImage& image) {
     if (image.pixels.empty()) {
         return;
     }
@@ -47,7 +47,7 @@ void drawOutline(eld::image::RgbaImage& image) {
     }
 }
 
-void drawShadow(eld::image::RgbaImage& image) {
+void drawShadow(eld::graphics::RgbaImage& image) {
     if (image.pixels.empty()) {
         return;
     }
@@ -81,7 +81,7 @@ std::uint16_t ItemIconRenderer::visualItem(std::uint16_t itemId, std::uint32_t q
     return visualId;
 }
 
-eld::image::RgbaImage ItemIconRenderer::render(std::uint16_t visualId) const {
+eld::graphics::RgbaImage ItemIconRenderer::render(std::uint16_t visualId) const {
     const auto& item = items_.data(visualId);
     const auto& modelItem = item.noteTemplateId ? items_.data(*item.noteTemplateId) : item;
     auto image = renderModel(modelItem, 1.0f);
@@ -100,7 +100,7 @@ eld::image::RgbaImage ItemIconRenderer::render(std::uint16_t visualId) const {
     return image;
 }
 
-eld::image::RgbaImage ItemIconRenderer::renderModel(
+eld::graphics::RgbaImage ItemIconRenderer::renderModel(
     const eld::item::ItemData& item, float zoomScale) const {
     const auto source = eld::graphics::prepareInventoryModel(item, models_);
     if (!source || source->vertices.empty()) {
@@ -150,7 +150,7 @@ eld::image::RgbaImage ItemIconRenderer::renderModel(
     scene.objects.push_back({.model = eld::render::Model::create(std::move(model))});
 
     const auto frame = eld::render::SoftwareRenderer{}.render(scene, {0, 0, 0, 0});
-    eld::image::RgbaImage image{IconSize, IconSize, {}};
+    eld::graphics::RgbaImage image{IconSize, IconSize, {}};
     image.pixels.reserve(IconSize * IconSize);
     for (std::size_t index = 0; index < IconSize * IconSize; ++index) {
         const auto& pixel = frame.color().data()[index];

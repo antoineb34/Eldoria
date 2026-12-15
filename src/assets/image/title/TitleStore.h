@@ -1,17 +1,17 @@
 #pragma once
 
-#include <string_view>
+#include <span>
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
 
-namespace eld::title {
+namespace eld::assets::image {
 
 class TitleStore {
 public:
     explicit TitleStore(const eld::cache::Cache& cache);
 
-    const eld::archive::ArchiveFile* find(std::string_view name) const;
+    std::span<const std::uint8_t> jpegBytes() const;
 
 private:
     eld::archive::Archive archive_;

@@ -2,20 +2,21 @@
 
 #include <stdexcept>
 
-#include "texture/TextureStore.h"
+#include "image/ImageBuilder.h"
+#include "texture/TextureBuilder.h"
 
 namespace eld::graphics {
 
-TextureLibrary::TextureLibrary(const texture::TextureStore& store) : store_(store) {}
+TextureLibrary::TextureLibrary(const assets::image::TextureStore& store) : store_(store) {}
 
-std::shared_ptr<const render::Texture> TextureLibrary::get(texture::TextureId id) {
+std::shared_ptr<const render::Texture> TextureLibrary::get(assets::image::TextureId id) {
     if (auto texture = find(id)) {
         return texture;
     }
     throw std::out_of_range("Texture ID does not exist: " + std::to_string(id));
 }
 
-std::shared_ptr<const render::Texture> TextureLibrary::find(texture::TextureId id) {
+std::shared_ptr<const render::Texture> TextureLibrary::find(assets::image::TextureId id) {
     std::lock_guard lock(mutex_);
     const auto image = store_.find(id);
     if (!image) {
@@ -27,13 +28,13 @@ std::shared_ptr<const render::Texture> TextureLibrary::find(texture::TextureId i
         }
     }
 
-    auto texture = create(*image);
+    auto texture = create(ImageBuilder{}.build(*image));
     textures_.insert_or_assign(id, Entry{image, texture});
     return texture;
 }
 
-std::shared_ptr<const render::Texture> TextureLibrary::create(const texture::NativeImage& image) const {
-    return builder_.build(image);
+std::shared_ptr<const render::Texture> TextureLibrary::create(const RgbaImage& image) const {
+    return TextureBuilder{}.build(image);
 }
 
 }

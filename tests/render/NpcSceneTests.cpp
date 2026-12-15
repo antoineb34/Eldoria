@@ -22,7 +22,7 @@
 #include "world/region/RegionLoader.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "sequence/SequenceStore.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace {
 
@@ -88,7 +88,7 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     }
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
@@ -148,7 +148,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::npc::NpcStore npcs(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
@@ -336,7 +336,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
@@ -491,7 +491,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::cache::Cache cache(cachePath);
     const eld::identity_kit::IdentityKitStore kits(cache);
     const eld::item::ItemStore items(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);

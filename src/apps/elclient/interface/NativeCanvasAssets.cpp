@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <charconv>
 
-#include "texture/TextureBuilder.h"
+#include "sprite/SpriteBuilder.h"
 
 namespace eld::client {
 namespace {
@@ -18,10 +18,10 @@ unsigned char spacingGlyph(NativeFace face, unsigned char character) {
 } // namespace
 
 NativeCanvasAssets::NativeCanvasAssets(const eld::font::FontStore& fonts,
-                                       const eld::sprite::SpriteStore& sprites)
+                                       const eld::assets::image::SpriteStore& sprites)
     : fonts_(fonts), sprites_(sprites) {}
 
-const eld::font::FontData& NativeCanvasAssets::font(NativeFace face) const {
+const eld::font::BitmapFont& NativeCanvasAssets::font(NativeFace face) const {
     // Archive order for the 317 faces p11_full, p12_full, b12_full and q8_full.
     return fonts_.data(static_cast<std::uint16_t>(face));
 }
@@ -51,7 +51,7 @@ void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face) {
     }
     const auto width = static_cast<std::uint16_t>(Columns * (cellWidth + 1));
     const auto height = static_cast<std::uint16_t>(Columns * (cellHeight + 1));
-    eld::image::RgbaImage image{width, height, {}};
+    eld::graphics::RgbaImage image{width, height, {}};
     image.pixels.resize(static_cast<std::size_t>(width) * height);
     for (std::size_t index = 0; index < glyphs.size(); ++index) {
         const auto& glyph = glyphs[index];
@@ -101,8 +101,8 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
     if (found == spriteTextures_.end()) {
         Sprite sprite{};
         if (const auto image = sprites_.find(group, frame)) {
-            const auto texture = eld::graphics::TextureBuilder{}.build(*image, frame);
-            sprite = {canvas.upload(*texture), static_cast<int>(texture->width), static_cast<int>(texture->height)};
+            const auto pixels = eld::graphics::SpriteBuilder{}.build(*image, frame);
+            sprite = {canvas.upload(pixels), static_cast<int>(pixels.width), static_cast<int>(pixels.height)};
         }
         found = spriteTextures_.emplace(std::move(key), sprite).first;
     }
@@ -114,7 +114,7 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
 void NativeCanvasAssets::damageHitmark(CanvasRenderer& canvas, int x, int y, std::string_view amount) {
     constexpr std::string_view Group = "hitmarks.dat";
     constexpr std::uint16_t RedFrame = 1;
-    const auto& image = sprites_.data(Group);
+    const auto& image = sprites_.get(Group)->indexed;
     sprite(canvas, Group, RedFrame, x - image.canvasWidth / 2, y - image.canvasHeight / 2);
 
     constexpr auto Face = NativeFace::Small;

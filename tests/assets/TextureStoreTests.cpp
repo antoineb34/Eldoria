@@ -14,7 +14,10 @@
 #include "archive/ArchiveWriter.h"
 #include "cache/Cache.h"
 #include "texture/TextureLibrary.h"
-#include "texture/TextureStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/IndexedImageEncoder.h"
+#include "image/IndexedImageDecoder.h"
+#include "image/texture/TextureStore.h"
 
 namespace {
 
@@ -27,13 +30,13 @@ using eld::archive::hashName;
 using eld::binary::CompressionType;
 using eld::cache::Cache;
 using eld::cache::IndexId;
-using namespace eld::texture;
+using namespace eld::assets::image;
 
 constexpr std::array CacheFiles{"main_file_cache.dat", "main_file_cache.idx0", "main_file_cache.idx1",
                                 "main_file_cache.idx2", "main_file_cache.idx3", "main_file_cache.idx4"};
 constexpr std::uint16_t ArchiveId = 6;
 
-NativeImage image(std::uint32_t rgb, std::uint8_t first = 1) {
+IndexedImage image(std::uint32_t rgb, std::uint8_t first = 1) {
     return {32, 32, {0, rgb}, {{0, 0, 32, 32, PixelOrder::RowMajor, std::vector<std::uint8_t>(1024, first)}}};
 }
 
@@ -64,7 +67,7 @@ struct TextureFixture {
 
     void install(ArchiveCompression inner, CompressionType outer,
                  std::string_view id = "8.dat", std::size_t indexSize = 0) const {
-        auto initial = ImageEncoder{}.encode(image(0x124865));
+        auto initial = IndexedImageEncoder{}.encode(image(0x124865));
         initial.index.resize(std::max(initial.index.size(), indexSize));
         ArchiveWriter writer({
             {hashName("unrelated"), std::vector<std::uint8_t>(1024, 14)},
@@ -162,7 +165,7 @@ TEST_CASE("TextureStore publishes, cold-reads and preserves image and unrelated 
     const auto updated = reader.read(fixture.config(), ArchiveId);
     REQUIRE(updated.count() == created.count());
     checkPreservation(created, updated, created.get("9.dat").id);
-    CHECK(ImageDecoder{}.decode(updated.get("9.dat").payload, updated.get("index.dat").payload) == second);
+    CHECK(IndexedImageDecoder{}.decode(updated.get("9.dat").payload, updated.get("index.dat").payload) == second);
 
     auto samePalette = second;
     samePalette.frames[0].indices[4] = 0;
@@ -213,4 +216,65 @@ TEST_CASE("TextureStore rejects invalid images, missing IDs and index exhaustion
         CHECK_THROWS_AS(store.create(image(5)), std::length_error);
         CHECK(fixture.snapshot() == before);
     }
+}
+
+TEST_CASE("SpriteStore publishes shared-index groups without changing title or duplicate members",
+          "[native-image][sprites]") {
+    const auto outer = GENERATE(CompressionType::None, CompressionType::Gzip);
+    const auto inner = GENERATE(ArchiveCompression::None, ArchiveCompression::WholeBzip2,
+                                ArchiveCompression::MemberBzip2);
+    const TextureFixture fixture;
+    auto first = image(0x3f1248);
+    first.frames.push_back({2, 3, 2, 2, PixelOrder::ColumnMajor, {0, 1, 1, 0}});
+    const auto payload = IndexedImageEncoder{}.encode(first);
+    const ArchiveWriter writer({
+        {hashName("title.dat"), std::vector<std::uint8_t>(128, 1)},
+        {hashName("logo.dat"), payload.data},
+        {hashName("index.dat"), payload.index},
+        {hashName("logo.dat"), payload.data},
+        {hashName("q8_full.dat"), std::vector<std::uint8_t>(128, 5)},
+    });
+    fixture.config().update(1, {writer.serialize(inner), outer});
+    const ArchiveReader reader;
+    const auto original = reader.read(fixture.config(), 1);
+    SpriteStore sprites(fixture.cache(), SpriteArchive::Title);
+    REQUIRE(sprites.get("logo.dat")->indexed == first);
+    CHECK(sprites.listFrameIds(1) == std::vector<std::uint16_t>{0, 1});
+    CHECK(sprites.find(3)->indexed == first);
+    CHECK_FALSE(sprites.find(0));
+    CHECK_FALSE(sprites.find("q8_full.dat"));
+
+    const auto before = fixture.snapshot();
+    auto invalid = first;
+    invalid.frames.back().indices[1] = 2;
+    CHECK_THROWS_AS(sprites.create("bad.dat", {invalid}), std::invalid_argument);
+    CHECK_THROWS_AS(sprites.update(1, {invalid}), std::invalid_argument);
+    CHECK_THROWS_AS(sprites.create("logo.dat", {first}), std::invalid_argument);
+    CHECK_THROWS_AS(sprites.update(0, {first}), std::invalid_argument);
+    CHECK_THROWS_AS(sprites.update(4, {first}), std::invalid_argument);
+    CHECK(fixture.snapshot() == before);
+
+    SpriteGroup replacement{image(0xf122cc)};
+    const auto id = sprites.create("new.dat", replacement);
+    REQUIRE(id == 5);
+    REQUIRE(sprites.find(id));
+    CHECK(*sprites.find(id) == replacement);
+    CHECK(*SpriteStore(fixture.cache(), SpriteArchive::Title).find(id) == replacement);
+    const auto appended = reader.read(fixture.config(), 1);
+    CHECK(appended.get(id).compressed() == (inner == ArchiveCompression::MemberBzip2));
+    checkPreservation(original, appended, {});
+
+    sprites.update(3, replacement);
+    CHECK(*sprites.find(3) == replacement);
+    CHECK(sprites.get("logo.dat")->indexed == first);
+    const auto revised = reader.read(fixture.config(), 1);
+    checkPreservation(appended, revised, 3);
+    CHECK(IndexedImageDecoder{}.decode(revised.get(3).payload, revised.get("index.dat").payload) == replacement.indexed);
+    CHECK(fixture.config().get(1).compression() == outer);
+
+    const auto after = fixture.snapshot();
+    CHECK(std::ranges::equal(std::span(after.front()).first(before.front().size()), before.front()));
+    CHECK(std::ranges::equal(std::span(after).subspan(2), std::span(before).subspan(2)));
+    CHECK(std::ranges::equal(std::span(after[1]).first(6), std::span(before[1]).first(6)));
+    CHECK(std::ranges::equal(std::span(after[1]).subspan(12), std::span(before[1]).subspan(12)));
 }

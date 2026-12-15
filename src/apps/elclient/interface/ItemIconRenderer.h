@@ -15,10 +15,10 @@ public:
                      eld::graphics::TextureLibrary& textures);
 
     std::uint16_t visualItem(std::uint16_t itemId, std::uint32_t quantity) const;
-    eld::image::RgbaImage render(std::uint16_t visualId) const;
+    eld::graphics::RgbaImage render(std::uint16_t visualId) const;
 
 private:
-    eld::image::RgbaImage renderModel(const eld::item::ItemData& item, float zoomScale) const;
+    eld::graphics::RgbaImage renderModel(const eld::item::ItemData& item, float zoomScale) const;
 
     const eld::item::ItemStore& items_;
     const eld::model::ModelStore& models_;

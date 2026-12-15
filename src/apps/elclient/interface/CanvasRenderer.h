@@ -7,7 +7,6 @@
 
 #include "ClassicLayout.h"
 #include "image/RgbaImage.h"
-#include "render/texture/Texture.h"
 
 namespace eld::client {
 
@@ -36,9 +35,8 @@ public:
     void clip(InterfaceRect bounds);
     void clearClip();
     void endFrame();
-    GLuint upload(const eld::image::RgbaImage& image);
-    GLuint upload(const eld::render::Texture& texture);
-    void updatePixels(GLuint texture, const eld::image::RgbaImage& image);
+    GLuint upload(const eld::graphics::RgbaImage& image);
+    void updatePixels(GLuint texture, const eld::graphics::RgbaImage& image);
 
 private:
     struct Vertex {

@@ -21,8 +21,8 @@ CacheExplorer::CacheExplorer()
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),
       textureStore_(cache_), modelStore_(cache_),
-      titleSpriteStore_(cache_, eld::sprite::SpriteArchive::Title),
-      mediaSpriteStore_(cache_, eld::sprite::SpriteArchive::Media),
+      titleSpriteStore_(cache_, eld::assets::image::SpriteArchive::Title),
+      mediaSpriteStore_(cache_, eld::assets::image::SpriteArchive::Media),
 
       titleStore_(cache_), titleFontStore_(cache_),
       definitionArchive_(std::make_shared<const eld::archive::Archive>(

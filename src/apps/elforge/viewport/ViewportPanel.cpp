@@ -1,6 +1,6 @@
 #include "viewport/ViewportPanel.h"
 
-#include "texture/TextureBuilder.h"
+#include "sprite/SpriteBuilder.h"
 #include "ui/ElForgeTheme.h"
 #include "ui/IconButton.h"
 #include "ui/WorkspaceUi.h"
@@ -35,7 +35,7 @@
 
 #include "interface/WidgetStore.h"
 #include "model/ModelLibrary.h"
-#include "sprite/SpriteStore.h"
+#include "image/sprite/SpriteStore.h"
 
 #include "render/backend/software/SoftwareRenderer.h"
 
@@ -238,7 +238,7 @@ std::string spriteKey(const SpriteRef &ref) {
 class InterfaceSpriteCache {
 public:
   InterfaceSpriteCache(SDL_Renderer *renderer,
-                       eld::sprite::SpriteStore &repository)
+                       eld::assets::image::SpriteStore &repository)
       : renderer_(renderer), repository_(repository) {}
 
   ~InterfaceSpriteCache() {
@@ -270,7 +270,7 @@ public:
       return nullptr;
     }
 
-    SpriteTexture texture = makeTexture(*eld::graphics::TextureBuilder{}.build(*sprite, ref->frame));
+    SpriteTexture texture = makeTexture(eld::graphics::SpriteBuilder{}.build(*sprite, ref->frame));
 
     if (texture.texture == nullptr) {
       return nullptr;
@@ -282,7 +282,7 @@ public:
   }
 
 private:
-  SpriteTexture makeTexture(const eld::render::Texture &image) const {
+  SpriteTexture makeTexture(const eld::graphics::RgbaImage &image) const {
 
     SDL_Texture *texture =
         SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
@@ -297,7 +297,7 @@ private:
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
     if (!SDL_UpdateTexture(
-            texture, nullptr, image.rgba.data(),
+            texture, nullptr, image.bytes().data(),
             static_cast<int>(image.width * 4))) {
       SDL_DestroyTexture(texture);
 
@@ -310,7 +310,7 @@ private:
 
   SDL_Renderer *renderer_ = nullptr;
 
-  eld::sprite::SpriteStore &repository_;
+  eld::assets::image::SpriteStore &repository_;
 
   std::unordered_map<std::string, SpriteTexture> textures_;
 };
@@ -2172,7 +2172,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 void renderInterfaceView(SDL_Renderer *renderer,
                          const CacheExplorerState &state,
                          const InterfaceViewState &viewState,
-                         eld::sprite::SpriteStore &spriteStore,
+                         eld::assets::image::SpriteStore &spriteStore,
                          eld::graphics::ModelLibrary &modelLibrary,
                          const InterfaceViewOptions &options) {
   const SDL_Rect viewportClip{state.viewportX, state.viewportY,
@@ -3040,7 +3040,7 @@ void ViewportPanel::renderViewport(
     CacheExplorerState &state,
     eld::graphics::ModelLibrary &modelLibrary,
     const eld::interface::WidgetStore &interfaces,
-    eld::sprite::SpriteStore &interfaceSprites) {
+    eld::assets::image::SpriteStore &interfaceSprites) {
   viewportRenderer_ = renderer;
 
   if (!viewportSurface_.ensure(renderer, state.viewportWidth,
@@ -3121,7 +3121,7 @@ void ViewportPanel::renderViewport(
 
   if (state.activeSpritePreview) {
     renderImage(renderer, state, state.activeSpritePreview->width, state.activeSpritePreview->height,
-                state.activeSpritePreview->rgba);
+                state.activeSpritePreview->bytes());
 
     return;
   }

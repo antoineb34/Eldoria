@@ -4,7 +4,7 @@
 #include <span>
 #include <vector>
 
-namespace eld::image {
+namespace eld::graphics {
 
 struct Rgba {
     std::uint8_t red = 0;
@@ -23,6 +23,8 @@ struct RgbaImage {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<Rgba> pixels;
+
+    bool operator==(const RgbaImage&) const = default;
 
     std::span<const std::uint8_t> bytes() const {
         static_assert(sizeof(Rgba) == 4);
