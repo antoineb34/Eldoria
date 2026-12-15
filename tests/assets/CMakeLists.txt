@@ -2,6 +2,7 @@ add_executable(eldoria_asset_tests
     AssetsTests.cpp
     DefinitionIndexTests.cpp
     DefinitionWriterTests.cpp
+    FloorAuthoringTests.cpp
     LocationDefinitionTests.cpp
     LocationEncoderTests.cpp
     RegionStoreTests.cpp

@@ -9,8 +9,8 @@
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
+#include "content/definition/DefinitionIndex.h"
 #include "floor/FloorData.h"
-#include "floor/FloorDecoder.h"
 
 namespace eld::floor {
 
@@ -28,9 +28,12 @@ public:
 
   std::size_t count() const;
 
-private:
-  FloorData loadData(std::uint16_t id) const;
+  // Callers serialize writes to the cache. Writes invalidate borrowed data
+  // references once publication begins.
+  std::uint16_t create(const FloorData &data);
+  void update(std::uint16_t id, const FloorData &data);
 
+private:
   static constexpr auto Index = eld::cache::IndexId::Config;
 
   static constexpr std::uint16_t ArchiveId = 2;
@@ -39,9 +42,19 @@ private:
 
   static constexpr std::string_view IndexFile = "flo.idx";
 
-  eld::archive::Archive archive_;
-  FloorDecoder decoder_;
+  struct Tables {
+    explicit Tables(eld::archive::Archive source);
 
+    eld::archive::Archive archive;
+    eld::definition::DefinitionIndex index;
+  };
+
+  const Tables &tables() const;
+  static FloorData decode(const Tables &source, std::uint16_t id);
+  std::uint16_t write(std::optional<std::uint16_t> id, const FloorData &data);
+
+  eld::cache::Store config_;
+  mutable std::optional<Tables> tables_;
   mutable std::unordered_map<std::uint16_t, FloorData> dataCache_;
 };
 

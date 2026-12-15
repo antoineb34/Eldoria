@@ -26,6 +26,7 @@ add_library(eldoria_assets STATIC
     font/FontDecoder.cpp
     font/FontStore.cpp
     floor/FloorDecoder.cpp
+    floor/FloorEncoder.cpp
     floor/FloorStore.cpp
     identity_kit/IdentityKitDecoder.cpp
     identity_kit/IdentityKitStore.cpp

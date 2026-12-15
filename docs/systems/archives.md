@@ -52,6 +52,10 @@ and the cache's 24-bit file size limit including the six-byte archive header.
 `serializePreservingMembers(original)` keeps the original outer compression
 and copies unchanged members' stored bytes at their original IDs. New or
 changed members are stored raw within the archive body.
+`ArchiveReplacementCompression::Preserve` keeps per-member Bzip2 on
+replacements whose original members were compressed. If a headerless
+recompression for that mode would have the same length as the raw bytes,
+the writer retains the framing so the decoder can distinguish the stream.
 
 Pass the resulting bytes to `Store::create` or `Store::update` with
 `CompressionType::None`. The Store overload recognizes native archive headers

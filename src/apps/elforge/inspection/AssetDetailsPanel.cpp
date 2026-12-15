@@ -1125,7 +1125,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Separator();
     ImGui::TextUnformatted("FLOOR");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(floor.id));
+    ImGui::Text("ID: %d", state.selection.definitionId);
 
     ImGui::Text("Name: %s", floor.name.empty() ? "(none)" : floor.name.c_str());
 
@@ -1164,6 +1164,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
       ImGui::TextUnformatted("Secondary RGB: (none)");
     }
 
+    ImGui::Text("Overlay: %s", floor.overlay ? "true" : "false");
     ImGui::Text("Occlude: %s", floor.occlude ? "true" : "false");
   }
 
