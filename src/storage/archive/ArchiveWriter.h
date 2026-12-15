@@ -34,7 +34,15 @@ public:
         ArchiveCompression compression = ArchiveCompression::None
     ) const;
 
+    // Keep the stored bytes of unchanged members at their original IDs.
+    std::vector<std::uint8_t> serializePreservingMembers(const Archive& original) const;
+
 private:
+    std::vector<std::uint8_t> serializeArchive(
+        ArchiveCompression compression,
+        const Archive* original
+    ) const;
+
     std::vector<ArchiveMember> members_;
 };
 

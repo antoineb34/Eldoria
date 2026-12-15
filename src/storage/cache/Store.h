@@ -38,6 +38,9 @@ public:
 
     std::size_t count() const;
 
+    // Includes empty IDX slots. Append starts after the last slot.
+    std::size_t slotCount() const;
+
     std::uint16_t create(
         FileData data,
         FileIdAllocationPolicy policy = FileIdAllocationPolicy::Reuse

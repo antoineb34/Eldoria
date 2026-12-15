@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "RegionData.h"
@@ -15,6 +16,7 @@ public:
     };
 
     Payloads encode(const RegionData& region) const;
+    Payloads encode(std::span<const std::uint8_t> originalTerrain, const RegionData& region) const;
 };
 
 }

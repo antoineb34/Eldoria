@@ -46,6 +46,10 @@ input, since equal size fields mark a raw section. Callers can choose another
 mode in that case. The writer checks the 16-bit count, the 24-bit size fields,
 and the cache's 24-bit file size limit including the six-byte archive header.
 
+`serializePreservingMembers(original)` keeps the original outer compression
+and copies unchanged members' stored bytes at their original IDs. New or
+changed members are stored raw within the archive body.
+
 Pass the resulting bytes to `Store::create` or `Store::update` with
 `CompressionType::None`. `archive::load` recognizes native archive headers
 before applying any outer compression reported by the store.

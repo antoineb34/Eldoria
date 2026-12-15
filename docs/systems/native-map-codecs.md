@@ -16,10 +16,26 @@ those payloads with the same region ID reproduces all tile and placement values.
 
 `RegionStore::read(id)` looks up both file IDs in the map index, reads their
 payloads, and caches the decoded region. A returned reference stays valid
-across later reads and lasts until the store is destroyed. The store retains
-its cache handles. Keep the underlying revision available and unchanged, and
-serialize access to the lazy cache. `contains`, `listIds`, and `count` query
-the index without decoding payloads.
+until the store is destroyed and reflects any update that the same store
+applies to that region. `contains`, `listIds`, and `count` query the index
+without decoding payloads.
+
+`RegionStore::create(region)` uses the ID in `RegionData`. It checks that two
+consecutive append slots are available and unreserved, encodes both map files,
+and appends a native map-index record. The first region can be created in a
+cache with an empty `map_index` member. `RegionStore::update(region)` retains
+both map file IDs and uses the existing terrain bytes to preserve unchanged
+native tags. Updates require exclusive use of both file IDs by that region.
+
+Both operations prepare the encoded map files and config archive before
+writing. Each file carries a two-byte version after its Gzip stream. New
+files start at version 1, and updates increment the version and wrap 65535
+to 1. The CRC covers the Gzip bytes. The store writes the map files before
+updating config archive 5, which holds the map index, versions, and CRCs.
+Existing map-index records and untouched archive member bytes are preserved.
+Use one writer at a time and reopen other stores to refresh their cached
+regions. The cache writes are separate operations, so an I/O failure can
+interrupt a write after one file has been persisted.
 
 ## Map index
 
@@ -73,5 +89,4 @@ The placement editor reads the map index separately for native file IDs and
 publishes encoded payloads through the existing cache revision writer.
 Terrain authoring reads the original uncompressed terrain payload directly
 so the terrain rewrite can preserve existing tag order and bytes.
-`RegionStore` is read-only. The world and render consumers still perform their
-existing conversions from these native fields.
+World and render consumers perform their conversions from these native fields.

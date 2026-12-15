@@ -91,6 +91,10 @@ std::size_t Store::count() const {
     return occupiedCount;
 }
 
+std::size_t Store::slotCount() const {
+    return IndexReader(index_).entryCount();
+}
+
 std::uint16_t Store::create(
     FileData data,
     FileIdAllocationPolicy policy

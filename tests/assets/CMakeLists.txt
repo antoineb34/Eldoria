@@ -3,6 +3,7 @@ add_executable(eldoria_asset_tests
     DefinitionWriterTests.cpp
     LocationDefinitionTests.cpp
     LocationEncoderTests.cpp
+    RegionStoreTests.cpp
 )
 
 target_link_libraries(eldoria_asset_tests PRIVATE
