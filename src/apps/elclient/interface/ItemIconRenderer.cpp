@@ -111,7 +111,7 @@ eld::image::ImageData ItemIconRenderer::renderModel(
         modelHeight = std::max(modelHeight, -vertex.y);
     }
 
-    auto model = eld::graphics::ModelBuilder(textures_).build(*source);
+    auto model = *eld::graphics::ModelBuilder(textures_).build(*source);
     const float pitch = item.rotationX * AngleScale;
     const float yaw = item.rotationY * AngleScale;
     const float roll = item.rotationZ * AngleScale;

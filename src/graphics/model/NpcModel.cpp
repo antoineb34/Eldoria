@@ -7,22 +7,7 @@ namespace eld::graphics {
 
 namespace {
 
-std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelStore& repository,
-    std::uint16_t modelId
-) {
-    const eld::model::ModelData* source =
-        repository.find(modelId);
-
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-
-    return *source;
-}
-
-
-void prepareMesh(eld::model::ModelData &mesh,
+void prepareMesh(eld::model::NativeModel &mesh,
                  const eld::npc::NpcData &definition) {
   for (eld::model::Vertex &vertex : mesh.vertices) {
     vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f;
@@ -42,8 +27,8 @@ void prepareMesh(eld::model::ModelData &mesh,
   }
 }
 
-void appendMesh(eld::model::ModelData &destination,
-                eld::model::ModelData source) {
+void appendMesh(eld::model::NativeModel &destination,
+                eld::model::NativeModel source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
@@ -79,15 +64,15 @@ void appendMesh(eld::model::ModelData &destination,
 
 } // namespace
 
-std::optional<eld::model::ModelData>
+std::optional<eld::model::NativeModel>
 prepareNpcModel(const eld::npc::NpcData &definition,
                 const eld::model::ModelStore &repository) {
-  eld::model::ModelData combined;
+  eld::model::NativeModel combined;
 
   bool found = false;
 
   for (const std::uint16_t modelId : definition.modelIds) {
-    std::optional<eld::model::ModelData> model = copyModel(repository, modelId);
+    std::optional<eld::model::NativeModel> model = repository.find(modelId);
 
     if (!model.has_value()) {
       continue;

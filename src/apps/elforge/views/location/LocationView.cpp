@@ -9,22 +9,7 @@ namespace eld::elforge {
 
 namespace {
 
-std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelStore& repository,
-    std::uint16_t modelId
-) {
-    const eld::model::ModelData* source =
-        repository.find(modelId);
-
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-
-    return *source;
-}
-
-
-void prepareMesh(eld::model::ModelData &mesh,
+void prepareMesh(eld::model::NativeModel &mesh,
                  const eld::location::LocationData &definition) {
   for (eld::model::Vertex &vertex : mesh.vertices) {
     vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f +
@@ -47,8 +32,8 @@ void prepareMesh(eld::model::ModelData &mesh,
   }
 }
 
-void appendMesh(eld::model::ModelData &destination,
-                eld::model::ModelData source) {
+void appendMesh(eld::model::NativeModel &destination,
+                eld::model::NativeModel source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
@@ -119,15 +104,15 @@ selectModels(const eld::location::LocationData &definition) {
 
 } // namespace
 
-std::optional<eld::model::ModelData> LocationView::buildAnimationSource(
+std::optional<eld::model::NativeModel> LocationView::buildAnimationSource(
     const eld::location::LocationData &definition,
     const eld::model::ModelStore &repository) const {
-  eld::model::ModelData combined;
+  eld::model::NativeModel combined;
 
   bool found = false;
 
   for (const std::uint16_t modelId : selectModels(definition)) {
-    std::optional<eld::model::ModelData> model = copyModel(repository, modelId);
+    std::optional<eld::model::NativeModel> model = repository.find(modelId);
 
     if (!model.has_value()) {
       continue;
@@ -143,14 +128,14 @@ std::optional<eld::model::ModelData> LocationView::buildAnimationSource(
 
 void LocationView::prepareAnimatedMesh(
     const eld::location::LocationData &definition,
-    eld::model::ModelData &mesh) const {
+    eld::model::NativeModel &mesh) const {
   prepareMesh(mesh, definition);
 }
 
-std::optional<eld::model::ModelData>
+std::optional<eld::model::NativeModel>
 LocationView::build(const eld::location::LocationData &definition,
                     const eld::model::ModelStore &repository) const {
-  std::optional<eld::model::ModelData> model =
+  std::optional<eld::model::NativeModel> model =
       buildAnimationSource(definition, repository);
 
   if (!model.has_value()) {

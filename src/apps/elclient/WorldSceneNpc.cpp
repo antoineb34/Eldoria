@@ -60,7 +60,7 @@ namespace eld::client
 
             NpcAppearance appearance{.base = {},
                                      .idle = {}, .walk = {}, .attack = {}, .death = {}};
-            const auto makeFrame = [&](const eld::model::ModelData& mesh, std::uint32_t end) {
+            const auto makeFrame = [&](const eld::model::NativeModel& mesh, std::uint32_t end) {
                 const auto model = modelLibrary_.create(mesh);
                 const auto& bounds = model->bounds;
                 return NpcFrame{model, bounds ? -bounds->minimum.y * NpcModelScale : 0.0f, end};

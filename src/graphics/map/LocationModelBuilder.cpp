@@ -70,12 +70,12 @@ modelIdsForType(
     return ids;
 }
 
-eld::model::ModelData combineMeshes(
+eld::model::NativeModel combineMeshes(
     const std::vector<
-        eld::model::ModelData
+        eld::model::NativeModel
     >& meshes
 ) {
-    eld::model::ModelData result;
+    eld::model::NativeModel result;
 
 
     std::size_t vertexCount = 0;
@@ -181,7 +181,7 @@ eld::model::ModelData combineMeshes(
 }
 
 void mirrorModel(
-    eld::model::ModelData& mesh
+    eld::model::NativeModel& mesh
 ) {
     for (
         auto& vertex :
@@ -205,7 +205,7 @@ void mirrorModel(
 }
 
 void rotateY90(
-    eld::model::ModelData& mesh
+    eld::model::NativeModel& mesh
 ) {
     for (
         auto& vertex :
@@ -223,7 +223,7 @@ void rotateY90(
 }
 
 void recolor(
-    eld::model::ModelData& mesh,
+    eld::model::NativeModel& mesh,
     const eld::location::LocationData& definition
 ) {
     for (
@@ -246,7 +246,7 @@ void recolor(
 }
 
 void scaleAndTranslate(
-    eld::model::ModelData& mesh,
+    eld::model::NativeModel& mesh,
     const eld::location::LocationData& definition
 ) {
     constexpr int BaseScale =
@@ -381,7 +381,7 @@ float sourceContourDelta(
 }
 
 void contourToGround(
-    eld::model::ModelData& mesh,
+    eld::model::NativeModel& mesh,
     const eld::world::Location& location
 ) {
     for (
@@ -397,8 +397,8 @@ void contourToGround(
     }
 }
 
-eld::model::ModelData transformModel(
-    eld::model::ModelData mesh,
+eld::model::NativeModel transformModel(
+    eld::model::NativeModel mesh,
 
     const eld::location::LocationData& definition,
 
@@ -538,7 +538,7 @@ LocationModelBuilder::build(
     }
 
 
-    std::vector<eld::model::ModelData>
+    std::vector<eld::model::NativeModel>
         sourceMeshes;
 
     sourceMeshes.reserve(
@@ -556,7 +556,7 @@ LocationModelBuilder::build(
         }
 
         sourceMeshes.push_back(
-            models_.data(sourceId)
+            models_.get(sourceId)
         );
     }
 

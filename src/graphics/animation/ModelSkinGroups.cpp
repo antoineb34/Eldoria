@@ -3,7 +3,7 @@
 namespace eld::graphics {
 
 ModelSkinGroups ModelSkinGroups::build(
-    const eld::model::ModelData& mesh
+    const eld::model::NativeModel& mesh
 ) {
     ModelSkinGroups groups;
 

@@ -23,7 +23,7 @@
 #include "graphics/animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
-#include "model/ModelData.h"
+#include "model/NativeModel.h"
 
 #include "explorer/CacheExplorerState.h"
 #include "explorer/tree/CacheTreeBuilder.h"
@@ -148,7 +148,7 @@ private:
   struct NpcActionEffectState {
     eld::animation::presentation::AnimationEffectBinding binding;
     eld::spot_animation::SpotAnimationData definition;
-    eld::model::ModelData sourceMesh;
+    eld::model::NativeModel sourceMesh;
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
@@ -196,7 +196,7 @@ private:
   int manualActionDelayMilliseconds_ = 0;
   int manualActionDurationMilliseconds_ = 700;
 
-  std::optional<eld::model::ModelData> animationSource_;
+  std::optional<eld::model::NativeModel> animationSource_;
 
   std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::Model>>
       animationModels_;

@@ -119,7 +119,7 @@ eld::math::Vec4 convertColor(
 
 void validateFace(
     const eld::model::Face& face,
-    const eld::model::ModelData& source
+    const eld::model::NativeModel& source
 ) {
     if (
         face.a >= source.vertices.size() ||
@@ -134,7 +134,7 @@ void validateFace(
 
 eld::math::Vec3 calculateFaceNormal(
     const eld::model::Face& face,
-    const eld::model::ModelData& source
+    const eld::model::NativeModel& source
 ) {
     const eld::math::Vec3 a =
         toGraphicsPosition(source.vertices.at(face.a));
@@ -183,7 +183,7 @@ eld::math::Vec2 projectUv(
 
 std::array<eld::math::Vec2, 3> calculateFaceUvs(
     const eld::model::Face& face,
-    const eld::model::ModelData& source
+    const eld::model::NativeModel& source
 ) {
     std::array<eld::math::Vec2, 3> result{
         eld::math::Vec2{0.0f, 0.0f},
@@ -341,9 +341,9 @@ ModelBuilder::ModelBuilder(
     : textures_(textures) {
 }
 
-Model ModelBuilder::build(
-    const eld::model::ModelData& source
-) {
+std::shared_ptr<const Model> ModelBuilder::build(
+    const eld::model::NativeModel& source
+) const {
     Model model;
     RenderMesh mesh;
 
@@ -497,7 +497,7 @@ Model ModelBuilder::build(
 
     model.meshes.push_back(std::move(mesh));
 
-    return model;
+    return Model::create(std::move(model));
 }
 
 }

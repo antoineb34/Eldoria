@@ -4,7 +4,7 @@ A scene describes what to draw. A renderer turns it into pixels. The application
 chooses where those pixels go.
 
 ```text
-ModelStore -> ModelData -> ModelBuilder -> ModelLibrary -> shared_ptr<const Model>
+ModelStore -> NativeModel -> ModelBuilder -> ModelLibrary -> shared_ptr<const Model>
                                                                    |
                                                                    v
 app camera + objects -> RenderScene -> OpenGLRenderer  -> bound GL framebuffer

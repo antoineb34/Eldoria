@@ -6,7 +6,7 @@ cache decoded Data where needed. The animation frame table connects the
 animation and sequence Stores, and the spot animation Store resolves models
 and sequences through their respective Stores.
 
-`ModelStore` provides `ModelData` and `RegionStore` provides `RegionData`.
+`ModelStore` provides `NativeModel` and `RegionStore` provides `RegionData`.
 World Loaders and Graphics Builders consume asset data at their own
 boundaries. Graphics owns `ModelLibrary` and `TextureLibrary` for shared
 immutable render models and textures.

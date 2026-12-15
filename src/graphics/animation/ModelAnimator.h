@@ -4,7 +4,7 @@
 #include <span>
 
 #include "animation/AnimationData.h"
-#include "model/ModelData.h"
+#include "model/NativeModel.h"
 
 namespace eld::graphics {
 
@@ -22,20 +22,20 @@ struct AnimationApplyStats {
 };
 
 struct AnimatedModelFrame {
-    eld::model::ModelData mesh;
+    eld::model::NativeModel mesh;
     AnimationApplyStats stats;
 };
 
 class ModelAnimator {
 public:
     AnimatedModelFrame apply(
-        const eld::model::ModelData& source,
+        const eld::model::NativeModel& source,
         const eld::animation::AnimationFrameData& frame,
         std::span<const eld::animation::SkeletonSlot> skeleton
     ) const;
 
     AnimationApplyStats applyInPlace(
-        eld::model::ModelData& mesh,
+        eld::model::NativeModel& mesh,
         const eld::animation::AnimationFrameData& frame,
         std::span<const eld::animation::SkeletonSlot> skeleton
     ) const;

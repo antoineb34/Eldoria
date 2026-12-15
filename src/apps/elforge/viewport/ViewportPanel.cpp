@@ -1487,7 +1487,7 @@ ModelDebugPoint projectModelPoint(const eld::math::Vec3 &point,
 }
 
 std::vector<ModelDebugPoint>
-projectModelVertices(const eld::model::ModelData &mesh,
+projectModelVertices(const eld::model::NativeModel &mesh,
                      const CacheExplorerState &state) {
   const eld::math::Mat4 modelMatrix =
       eld::render::buildModelMatrix(state.modelTransform);
@@ -1511,7 +1511,7 @@ projectModelVertices(const eld::model::ModelData &mesh,
 }
 
 void renderModelWireframe(SDL_Renderer *renderer,
-                          const eld::model::ModelData &mesh,
+                          const eld::model::NativeModel &mesh,
                           const CacheExplorerState &state) {
   const std::vector<ModelDebugPoint> points = projectModelVertices(mesh, state);
 
@@ -1552,7 +1552,7 @@ void renderModelWireframe(SDL_Renderer *renderer,
 }
 
 void renderModelVertices(SDL_Renderer *renderer,
-                         const eld::model::ModelData &mesh,
+                         const eld::model::NativeModel &mesh,
                          const CacheExplorerState &state) {
   const std::vector<ModelDebugPoint> points = projectModelVertices(mesh, state);
 
@@ -1570,7 +1570,7 @@ void renderModelVertices(SDL_Renderer *renderer,
 }
 
 void renderModelBounds(SDL_Renderer *renderer,
-                       const eld::model::ModelData &mesh,
+                       const eld::model::NativeModel &mesh,
                        const CacheExplorerState &state) {
   if (mesh.vertices.empty()) {
     return;
@@ -1649,7 +1649,7 @@ void renderModelBounds(SDL_Renderer *renderer,
   }
 }
 
-void renderModelAxes(SDL_Renderer *renderer, const eld::model::ModelData &mesh,
+void renderModelAxes(SDL_Renderer *renderer, const eld::model::NativeModel &mesh,
                      const CacheExplorerState &state) {
   if (mesh.vertices.empty()) {
     return;
@@ -1707,7 +1707,7 @@ void renderModelAxes(SDL_Renderer *renderer, const eld::model::ModelData &mesh,
 }
 
 void renderModelOverlays(SDL_Renderer *renderer,
-                         const eld::model::ModelData &mesh,
+                         const eld::model::NativeModel &mesh,
                          const CacheExplorerState &state,
                          const ModelViewOptions &options) {
   if (options.showWireframe) {

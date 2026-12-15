@@ -164,9 +164,9 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.fileId);
 
     try {
-      const eld::model::ModelData* model = modelStore_.find(modelId);
+      const auto model = modelStore_.find(modelId);
 
-      if (model != nullptr) {
+      if (model) {
         const auto renderModel =
             modelLibrary_.get(modelId);
 
@@ -238,9 +238,9 @@ void CacheExplorer::handleSelectionChanged() {
 
         if (definition->type == 6 && definition->modelId.has_value()) {
           try {
-            const eld::model::ModelData* model = modelStore_.find(*definition->modelId);
+            const auto model = modelStore_.find(*definition->modelId);
 
-            if (model != nullptr) {
+            if (model) {
               state_.activeModel = *model;
               state_.activeRenderModel =
                   modelLibrary_.get(*definition->modelId);
@@ -340,7 +340,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const SpotAnimationView view;
 
-      std::optional<eld::model::ModelData> model =
+      std::optional<eld::model::NativeModel> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {
@@ -348,7 +348,7 @@ void CacheExplorer::handleSelectionChanged() {
 
         state_.activeModel = std::move(*model);
 
-        std::optional<eld::model::ModelData> animationSource =
+        std::optional<eld::model::NativeModel> animationSource =
             view.buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
@@ -413,7 +413,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const NpcView view;
 
-      std::optional<eld::model::ModelData> model =
+      std::optional<eld::model::NativeModel> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {
@@ -452,7 +452,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const LocationView view;
 
-      std::optional<eld::model::ModelData> model =
+      std::optional<eld::model::NativeModel> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {
@@ -460,7 +460,7 @@ void CacheExplorer::handleSelectionChanged() {
 
         state_.activeModel = std::move(*model);
 
-        std::optional<eld::model::ModelData> animationSource =
+        std::optional<eld::model::NativeModel> animationSource =
             view.buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
@@ -490,7 +490,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const IdentityKitView view;
 
-      std::optional<eld::model::ModelData> model =
+      std::optional<eld::model::NativeModel> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {

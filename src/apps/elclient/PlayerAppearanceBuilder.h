@@ -3,14 +3,14 @@
 #include <optional>
 
 #include "identity_kit/IdentityKitStore.h"
-#include "model/ModelData.h"
+#include "model/NativeModel.h"
 #include "model/ModelStore.h"
 
 namespace eld::client {
 
 class PlayerAppearanceBuilder {
 public:
-    std::optional<eld::model::ModelData>
+    std::optional<eld::model::NativeModel>
     buildDefaultMale(
         const eld::identity_kit::IdentityKitStore& identityKits,
         const eld::model::ModelStore& models
@@ -24,13 +24,13 @@ private:
     ) const;
 
     void applyRecolors(
-        eld::model::ModelData& model,
+        eld::model::NativeModel& model,
         const eld::identity_kit::IdentityKitData& kit
     ) const;
 
     void appendModel(
-        eld::model::ModelData& destination,
-        eld::model::ModelData source
+        eld::model::NativeModel& destination,
+        eld::model::NativeModel source
     ) const;
 };
 

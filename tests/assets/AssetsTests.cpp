@@ -151,7 +151,7 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         const auto& spot = assets.spotAnimations.resource(0);
         REQUIRE(spot.data.modelId);
         REQUIRE(spot.data.sequenceId);
-        CHECK(spot.model == &assets.models.data(*spot.data.modelId));
+        CHECK(spot.model == assets.models.get(*spot.data.modelId));
         CHECK(spot.sequence == &assets.sequences.resource(*spot.data.sequenceId));
         REQUIRE_FALSE(spot.sequence->resolvedFrames.empty());
         const auto frameId = spot.sequence->data.frames.front().primaryFrameId;

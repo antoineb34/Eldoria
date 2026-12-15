@@ -15,23 +15,8 @@ namespace eld::elforge {
 
 namespace {
 
-std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelStore& repository,
-    std::uint16_t modelId
-) {
-    const eld::model::ModelData* source =
-        repository.find(modelId);
-
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-
-    return *source;
-}
-
-
-void appendMesh(eld::model::ModelData &destination,
-                eld::model::ModelData source) {
+void appendMesh(eld::model::NativeModel &destination,
+                eld::model::NativeModel source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
@@ -66,7 +51,7 @@ void appendMesh(eld::model::ModelData &destination,
 }
 
 void applyIdentityKitRecolors(
-    eld::model::ModelData &mesh,
+    eld::model::NativeModel &mesh,
     const eld::identity_kit::IdentityKitData &definition) {
   for (eld::model::Face &face : mesh.faces) {
     for (std::size_t index = 0; index < definition.recolorSources.size();
@@ -212,7 +197,7 @@ defaultIdentityKit(std::uint8_t bodyPartId,
 
 } // namespace
 
-std::optional<eld::model::ModelData>
+std::optional<eld::model::NativeModel>
 ItemView::build(const eld::item::ItemData &definition,
                 const eld::model::ModelStore &repository) const {
   return eld::graphics::prepareInventoryModel(definition, repository);
@@ -228,7 +213,7 @@ bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
       [](const std::optional<std::uint16_t> &id) { return id.has_value(); });
 }
 
-std::optional<eld::model::ModelData> ItemView::buildEquipped(
+std::optional<eld::model::NativeModel> ItemView::buildEquipped(
     const eld::item::ItemData &definition, ItemViewGender gender,
     const eld::identity_kit::IdentityKitStore &identityKits,
     const eld::model::ModelStore &repository) const {
@@ -236,7 +221,7 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
     return std::nullopt;
   }
 
-  eld::model::ModelData combined;
+  eld::model::NativeModel combined;
 
   const HiddenBobParts hidden = hiddenBodyParts(definition);
   const std::uint8_t genderOffset = gender == ItemViewGender::Male ? 0 : 7;
@@ -256,7 +241,7 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
     }
 
     for (const std::uint16_t modelId : kit->modelIds) {
-      std::optional<eld::model::ModelData> model = copyModel(repository, modelId);
+      std::optional<eld::model::NativeModel> model = repository.find(modelId);
 
       if (!model.has_value()) {
         continue;
@@ -283,7 +268,7 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
       continue;
     }
 
-    std::optional<eld::model::ModelData> model = copyModel(repository, *modelId);
+    std::optional<eld::model::NativeModel> model = repository.find(*modelId);
 
     if (!model.has_value()) {
       continue;

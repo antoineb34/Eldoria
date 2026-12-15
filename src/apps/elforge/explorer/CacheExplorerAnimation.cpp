@@ -142,7 +142,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     const NpcView view;
 
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::model::NativeModel> model =
         view.build(*definition, modelStore_);
 
     if (!model.has_value()) {
@@ -171,10 +171,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     const LocationView view;
 
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::model::NativeModel> model =
         view.build(*definition, modelStore_);
 
-    std::optional<eld::model::ModelData> animationSource =
+    std::optional<eld::model::NativeModel> animationSource =
         view.buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
@@ -203,10 +203,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     const SpotAnimationView view;
 
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::model::NativeModel> model =
         view.build(*definition, modelStore_);
 
-    std::optional<eld::model::ModelData> animationSource =
+    std::optional<eld::model::NativeModel> animationSource =
         view.buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
@@ -289,7 +289,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   const eld::graphics::AnimatedModelFrame animated = modelAnimator_.apply(
       *animationSource_, resolved->frame, resolved->skeleton);
 
-  eld::model::ModelData displayMesh = animated.mesh;
+  eld::model::NativeModel displayMesh = animated.mesh;
 
   if (animationTargetKind_ == AnimationTargetKind::Location &&
       state_.activeLocation) {
@@ -333,7 +333,7 @@ void CacheExplorer::ensureActionGrid() {
     return;
   }
 
-  eld::model::ModelData grid;
+  eld::model::NativeModel grid;
 
   constexpr int HalfLines = 10;
   constexpr float Spacing = 50.0f;
@@ -466,7 +466,7 @@ void CacheExplorer::ensureActionTargetMarker() {
     return;
   }
 
-  eld::model::ModelData marker;
+  eld::model::NativeModel marker;
 
   marker.vertices.resize(5);
   marker.vertices[0].x = 0.0f;
@@ -516,7 +516,7 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
 
   NpcActionEffectState &effect = npcActionEffects_.at(effectIndex);
 
-  eld::model::ModelData displayMesh = effect.sourceMesh;
+  eld::model::NativeModel displayMesh = effect.sourceMesh;
 
   if (effect.player) {
     const auto resolved = effect.player->currentFrame();
@@ -572,7 +572,7 @@ void CacheExplorer::appendActionEffects(
       continue;
     }
 
-    std::optional<eld::model::ModelData> source =
+    std::optional<eld::model::NativeModel> source =
         view.buildAnimationSource(*definition, modelStore_);
 
     if (!source.has_value()) {

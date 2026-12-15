@@ -80,11 +80,11 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(store.contains(id));
     CHECK(store.contains(otherId));
     CHECK_FALSE(store.contains(1));
-    CHECK(store.find(1) == nullptr);
-    CHECK_THROWS_AS(store.data(1), std::runtime_error);
+    CHECK(!store.find(1));
+    CHECK_THROWS_AS(store.get(1), std::runtime_error);
 
-    const auto& source = store.data(id);
-    CHECK(store.find(id) == &source);
+    const auto& source = store.get(id);
+    CHECK(store.find(id) == source);
     const auto& [vertices, faces, mappings] = source;
     REQUIRE(vertices.size() == 3);
     CHECK(vertices[1].x == 2);

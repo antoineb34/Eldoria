@@ -1,6 +1,8 @@
 #pragma once
 
-#include "model/ModelData.h"
+#include <memory>
+
+#include "model/NativeModel.h"
 #include "render/model/Model.h"
 #include "texture/TextureLibrary.h"
 
@@ -11,8 +13,8 @@ public:
     explicit ModelBuilder(
         TextureLibrary& textures);
 
-    eld::render::Model build(
-        const eld::model::ModelData& source);
+    std::shared_ptr<const eld::render::Model> build(
+        const eld::model::NativeModel& source) const;
 
 private:
     TextureLibrary& textures_;

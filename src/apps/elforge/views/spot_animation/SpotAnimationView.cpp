@@ -6,23 +6,8 @@ namespace eld::elforge {
 
 namespace {
 
-std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelStore& repository,
-    std::uint16_t modelId
-) {
-    const eld::model::ModelData* source =
-        repository.find(modelId);
-
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-
-    return *source;
-}
-
-
 void rotate90Degrees(
-    eld::model::ModelData& mesh
+    eld::model::NativeModel& mesh
 ) {
     for (eld::model::Vertex& vertex : mesh.vertices) {
         const float x = vertex.x;
@@ -33,7 +18,7 @@ void rotate90Degrees(
 
 }
 
-std::optional<eld::model::ModelData>
+std::optional<eld::model::NativeModel>
 SpotAnimationView::buildAnimationSource(
     const eld::spot_animation::SpotAnimationData& definition,
     const eld::model::ModelStore& repository
@@ -42,9 +27,8 @@ SpotAnimationView::buildAnimationSource(
         return std::nullopt;
     }
 
-    std::optional<eld::model::ModelData> model =
-        copyModel(repository, 
-            *definition.modelId
+    std::optional<eld::model::NativeModel> model =
+        repository.find(*definition.modelId
         );
 
     if (!model.has_value()) {
@@ -56,7 +40,7 @@ SpotAnimationView::buildAnimationSource(
 
 void SpotAnimationView::prepareAnimatedMesh(
     const eld::spot_animation::SpotAnimationData& definition,
-    eld::model::ModelData& mesh
+    eld::model::NativeModel& mesh
 ) const {
     for (eld::model::Vertex& vertex : mesh.vertices) {
         vertex.x =
@@ -108,12 +92,12 @@ void SpotAnimationView::prepareAnimatedMesh(
     }
 }
 
-std::optional<eld::model::ModelData>
+std::optional<eld::model::NativeModel>
 SpotAnimationView::build(
     const eld::spot_animation::SpotAnimationData& definition,
     const eld::model::ModelStore& repository
 ) const {
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::model::NativeModel> model =
         buildAnimationSource(
             definition,
             repository

@@ -4,7 +4,7 @@ namespace eld::graphics {
 namespace {
 
 void appendWornModel(
-    eld::model::ModelData& player, const eld::model::ModelData& worn, std::int8_t maleYOffset
+    eld::model::NativeModel& player, const eld::model::NativeModel& worn, std::int8_t maleYOffset
 ) {
     const auto vertexStart = static_cast<std::uint32_t>(player.vertices.size());
     const auto mappingStart = static_cast<std::uint32_t>(player.textureMappings.size());
@@ -34,7 +34,7 @@ void appendWornModel(
 
 } // namespace
 
-void applyItemRecolors(eld::model::ModelData& model, const eld::item::ItemData& item) {
+void applyItemRecolors(eld::model::NativeModel& model, const eld::item::ItemData& item) {
     for (auto& face : model.faces) {
         for (const auto& recolor : item.recolors) {
             if (face.color == recolor.source) {
@@ -45,9 +45,9 @@ void applyItemRecolors(eld::model::ModelData& model, const eld::item::ItemData& 
     }
 }
 
-std::optional<eld::model::ModelData> prepareInventoryModel(
+std::optional<eld::model::NativeModel> prepareInventoryModel(
     const eld::item::ItemData& item, const eld::model::ModelStore& models) {
-    const auto* source = item.inventoryModelId ? models.find(*item.inventoryModelId) : nullptr;
+    const auto source = item.inventoryModelId ? models.find(*item.inventoryModelId) : std::nullopt;
     if (!source) {
         return std::nullopt;
     }
@@ -62,8 +62,8 @@ std::optional<eld::model::ModelData> prepareInventoryModel(
     return model;
 }
 
-std::optional<eld::model::ModelData> prepareWornMaleModel(
-    const eld::model::ModelData& body, const eld::item::ItemData& item,
+std::optional<eld::model::NativeModel> prepareWornMaleModel(
+    const eld::model::NativeModel& body, const eld::item::ItemData& item,
     const eld::model::ModelStore& models) {
     auto appearance = body;
     bool attached = false;
@@ -71,7 +71,7 @@ std::optional<eld::model::ModelData> prepareWornMaleModel(
         if (!id) {
             continue;
         }
-        const auto* worn = models.find(*id);
+        const auto worn = models.find(*id);
         if (!worn) {
             return std::nullopt;
         }

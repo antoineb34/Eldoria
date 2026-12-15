@@ -67,7 +67,7 @@ void CacheExplorer::showItemInventoryView() {
   }
 
   const ItemView view;
-  std::optional<eld::model::ModelData> model =
+  std::optional<eld::model::NativeModel> model =
       view.build(*state_.activeItem, modelStore_);
 
   if (!model.has_value()) {
@@ -87,7 +87,7 @@ void CacheExplorer::showItemEquippedView(ItemViewGender gender) {
   }
 
   const ItemView view;
-  std::optional<eld::model::ModelData> model = view.buildEquipped(
+  std::optional<eld::model::NativeModel> model = view.buildEquipped(
       *state_.activeItem, gender, identityKitStore_, modelStore_);
 
   if (!model.has_value()) {

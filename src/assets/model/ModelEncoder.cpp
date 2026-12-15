@@ -56,7 +56,7 @@ int coordinateDeltaSize(int delta) {
 }
 
 ByteWriter encodeAxis(
-    const ModelData& data, float Vertex::* coordinate, char axis,
+    const NativeModel& data, float Vertex::* coordinate, char axis,
     std::uint8_t flag, std::vector<std::uint8_t>& vertexFlags
 ) {
     // With at most 65535 stream bytes and 16384 units per two-byte delta,
@@ -138,7 +138,7 @@ ByteWriter encodeAxis(
     return stream;
 }
 
-std::uint8_t faceInfo(const ModelData& data, const Face& face, std::size_t index) {
+std::uint8_t faceInfo(const NativeModel& data, const Face& face, std::size_t index) {
     const auto invalidFace = [&](const char* reason) {
         return invalidModel("face " + std::to_string(index) + " " + reason);
     };
@@ -163,7 +163,7 @@ std::uint8_t faceInfo(const ModelData& data, const Face& face, std::size_t index
 
 }
 
-std::vector<std::uint8_t> ModelEncoder::encode(const ModelData& data) const {
+std::vector<std::uint8_t> ModelEncoder::encode(const NativeModel& data) const {
     const auto vertexCount = data.vertices.size();
     const auto faceCount = data.faces.size();
     const auto mappingCount = data.textureMappings.size();

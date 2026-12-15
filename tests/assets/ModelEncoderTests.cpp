@@ -28,7 +28,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 using eld::binary::ByteReader;
 using eld::model::Face;
-using eld::model::ModelData;
+using eld::model::NativeModel;
 using eld::model::ModelDecoder;
 using eld::model::ModelEncoder;
 using eld::model::ModelStore;
@@ -38,14 +38,14 @@ using eld::model::Vertex;
 constexpr std::size_t FooterSize = 18;
 constexpr std::size_t MaxU16 = 65535;
 
-ModelData triangle() {
-    ModelData data;
+NativeModel triangle() {
+    NativeModel data;
     data.vertices = {{0, 0, 0}, {32, -32, 0}, {0, 0, 32}};
     data.faces = {{0, 1, 2, 4105}, {0, 2, 1, 65535}};
     return data;
 }
 
-void checkModel(const ModelData& expected, const ModelData& actual) {
+void checkModel(const NativeModel& expected, const NativeModel& actual) {
     const auto vertexFields = [](const Vertex& vertex) {
         return std::tie(vertex.x, vertex.y, vertex.z, vertex.skin);
     };
@@ -61,7 +61,7 @@ void checkModel(const ModelData& expected, const ModelData& actual) {
     CHECK(std::ranges::equal(expected.textureMappings, actual.textureMappings, {}, mappingFields, mappingFields));
 }
 
-Bytes roundTrip(const ModelData& data) {
+Bytes roundTrip(const NativeModel& data) {
     const ModelEncoder encoder;
     const auto payload = encoder.encode(data);
     checkModel(data, ModelDecoder{}.decode(payload));
@@ -95,7 +95,7 @@ TEST_CASE("ModelEncoder canonicalizes native defaults and leaves the ID to the c
     CHECK(roundTrip({}) == Bytes(FooterSize, 0));
 
     // One zero vertex with a two-byte zero X delta and a skin flag on an
-    // empty face table. Both layouts decode to the same ModelData.
+    // empty face table. Both layouts decode to the same NativeModel.
     const Bytes native{
         1, 0xc0, 0,
         0, 1, 0, 0, 0, 0, 42, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0
@@ -171,7 +171,7 @@ TEST_CASE("ModelEncoder preserves textured and typed faces with distinct mapping
 }
 
 TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]") {
-    ModelData data;
+    NativeModel data;
     data.vertices.resize(16);
     data.faces = {{10, 11, 12}, {10, 12, 13}, {13, 12, 14}, {12, 13, 15}};
 
@@ -181,7 +181,7 @@ TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]"
 }
 
 TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "[model]") {
-    ModelData data;
+    NativeModel data;
     data.vertices.resize(32001);
 
     SECTION("Opcode 3 with a positive delta beyond the limit") {
@@ -199,7 +199,7 @@ TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "
 }
 
 TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
-    ModelData data;
+    NativeModel data;
     SECTION("coordinate deltas and unchanged vertices") {
         data.vertices = {{-64, 63, -65}, {-129, -1, -1}, {-16513, 16382, -16385},
                          {-130, -2, -2}, {-130, -2, -2}};
@@ -222,7 +222,7 @@ TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
 }
 
 TEST_CASE("ModelEncoder reconstructs integer deltas when native coordinates round to floats", "[model]") {
-    ModelData data;
+    NativeModel data;
     for (int i = 1; i <= 1024; ++i) {
         data.vertices.push_back({.x = static_cast<float>(i * 16383)});
     }
@@ -236,7 +236,7 @@ TEST_CASE("ModelEncoder reconstructs integer deltas when native coordinates roun
 }
 
 TEST_CASE("ModelEncoder accepts maximum native counts, indices and stream lengths", "[model]") {
-    ModelData data;
+    NativeModel data;
     SECTION("maximum counts and the highest texture triangle vertex index") {
         data.vertices.resize(MaxU16);
         data.faces.resize(MaxU16);
@@ -346,7 +346,7 @@ TEST_CASE("ModelEncoder payloads read back through the cache and ModelStore", "[
     for (const auto id : {uncompressedId, compressedId}) {
         CAPTURE(id);
         CHECK(files.get(id).decodedBytes() == payload);
-        checkModel(source, models.data(id));
+        checkModel(source, models.get(id));
     }
     CHECK(files.get(compressedId).compression() == CompressionType::Gzip);
 }

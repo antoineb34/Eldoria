@@ -4,98 +4,42 @@
 #include <stdexcept>
 #include <string>
 
+#include "model/ModelDecoder.h"
+
 namespace eld::model {
 
-ModelStore::ModelStore(
-    const eld::cache::Cache& cache
-)
-    : store_(
-          cache.open(CacheIndex)
-      ) {
-}
+ModelStore::ModelStore(const eld::cache::Cache& cache)
+    : store_(cache.open(eld::cache::IndexId::Models)) {}
 
-
-const ModelData& ModelStore::data(
-    std::uint16_t id
-) const {
-    const auto existing =
-        modelCache_.find(id);
-
-    if (existing != modelCache_.end()) {
-        return existing->second;
+NativeModel ModelStore::get(ModelId id) const {
+    const auto file = store_.get(id);
+    try {
+        return ModelDecoder{}.decode(file.decodedBytes());
+    } catch (const std::exception& error) {
+        throw std::runtime_error("Failed to decode model " + std::to_string(id) + ": " + error.what());
     }
-
-    const auto inserted =
-        modelCache_.emplace(
-            id,
-            load(id)
-        );
-
-    return inserted.first->second;
 }
 
-
-const ModelData* ModelStore::find(
-    std::uint16_t id
-) const {
-    if (!contains(id)) {
-        return nullptr;
-    }
-
-    return &data(id);
+std::optional<NativeModel> ModelStore::find(ModelId id) const {
+    return contains(id) ? std::optional{get(id)} : std::nullopt;
 }
 
-
-std::vector<std::uint16_t>
-ModelStore::listIds() const {
-    const std::vector<eld::cache::FileEntry> entries =
-        store_.list();
-
-    std::vector<std::uint16_t> ids;
+std::vector<ModelId> ModelStore::listIds() const {
+    const auto entries = store_.list();
+    std::vector<ModelId> ids;
     ids.reserve(entries.size());
-
-    for (const eld::cache::FileEntry& entry : entries) {
-        ids.push_back(
-            entry.fileId
-        );
+    for (const auto& entry : entries) {
+        ids.push_back(entry.fileId);
     }
-
     return ids;
 }
 
-
-bool ModelStore::contains(
-    std::uint16_t id
-) const {
+bool ModelStore::contains(ModelId id) const {
     return store_.contains(id);
 }
 
-
 std::size_t ModelStore::count() const {
     return store_.count();
-}
-
-
-ModelData ModelStore::load(
-    std::uint16_t id
-) const {
-    const eld::cache::File file =
-        store_.get(id);
-
-    const std::vector<std::uint8_t> bytes =
-        file.decodedBytes();
-
-    try {
-        return decoder_.decode(bytes);
-    }
-    catch (const std::exception& error) {
-        throw std::runtime_error(
-            "Failed to decode model " +
-            std::to_string(id) +
-            ": " +
-            error.what()
-        );
-    }
 }
 
 }

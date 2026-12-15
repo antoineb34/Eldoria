@@ -32,7 +32,7 @@ class WoodcuttingPresentation {
 public:
     // Prepare once per axe for the player's base appearance. Clear cached poses when that appearance changes.
     bool prepare(
-        std::uint32_t itemId, std::uint16_t nativeItem, const eld::model::ModelData& body,
+        std::uint32_t itemId, std::uint16_t nativeItem, const eld::model::NativeModel& body,
         const eld::animation::presentation::AnimationPresentationCatalog& catalog,
         const eld::item::ItemStore& items, const eld::model::ModelStore& assets,
         const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
@@ -40,12 +40,12 @@ public:
 
     bool prepareSequence(
         std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
-        const eld::model::ModelData& body, const eld::model::ModelStore& assets,
+        const eld::model::NativeModel& body, const eld::model::ModelStore& assets,
         const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
     );
 
     bool prepareModelSequence(
-        std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::ModelData& model,
+        std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::NativeModel& model,
         const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
     );
 

@@ -8,9 +8,9 @@ Index 2 animation archives
     -> data/animation/AnimationRepository
     -> global frame id -> AnimationFrame + Skeleton
 
-ModelData + AnimationFrameData + Skeleton
+NativeModel + AnimationFrameData + Skeleton
     -> graphics/animation/ModelAnimator
-    -> deformed ModelData
+    -> deformed NativeModel
     -> graphics/model/ModelBuilder
     -> Render
 ```

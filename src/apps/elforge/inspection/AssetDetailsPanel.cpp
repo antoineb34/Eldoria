@@ -169,8 +169,8 @@ const char *animationTransformTypeName(eld::animation::TransformType type) {
 }
 
 std::string buildModelDebugText(const CacheExplorerState &state,
-                                const eld::model::ModelData &model) {
-  const eld::model::ModelData &asset = model;
+                                const eld::model::NativeModel &model) {
+  const eld::model::NativeModel &asset = model;
 
   std::array<int, 12> priorityCounts{};
   std::array<int, 4> renderTypeCounts{};
@@ -1173,9 +1173,9 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeModel) {
-    const eld::model::ModelData &model = *state.activeModel;
+    const eld::model::NativeModel &model = *state.activeModel;
 
-    const eld::model::ModelData &asset = model;
+    const eld::model::NativeModel &asset = model;
 
     ImGui::Spacing();
     ImGui::Separator();

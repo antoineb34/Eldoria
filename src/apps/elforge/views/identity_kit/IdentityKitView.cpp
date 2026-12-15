@@ -9,22 +9,7 @@ namespace eld::elforge {
 
 namespace {
 
-std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelStore& repository,
-    std::uint16_t modelId
-) {
-    const eld::model::ModelData* source =
-        repository.find(modelId);
-
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-
-    return *source;
-}
-
-
-void applyRecolors(eld::model::ModelData &mesh,
+void applyRecolors(eld::model::NativeModel &mesh,
                    const eld::identity_kit::IdentityKitData &definition) {
   for (eld::model::Face &face : mesh.faces) {
     for (std::size_t index = 0; index < definition.recolorSources.size();
@@ -40,8 +25,8 @@ void applyRecolors(eld::model::ModelData &mesh,
   }
 }
 
-void appendMesh(eld::model::ModelData &destination,
-                eld::model::ModelData source) {
+void appendMesh(eld::model::NativeModel &destination,
+                eld::model::NativeModel source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
@@ -77,7 +62,7 @@ void appendMesh(eld::model::ModelData &destination,
 
 } // namespace
 
-std::optional<eld::model::ModelData>
+std::optional<eld::model::NativeModel>
 IdentityKitView::build(const eld::identity_kit::IdentityKitData &definition,
                        const eld::model::ModelStore &repository) const {
   std::vector<std::uint16_t> modelIds = definition.modelIds;
@@ -91,12 +76,12 @@ IdentityKitView::build(const eld::identity_kit::IdentityKitData &definition,
     }
   }
 
-  eld::model::ModelData combined;
+  eld::model::NativeModel combined;
 
   bool foundModel = false;
 
   for (const std::uint16_t modelId : modelIds) {
-    std::optional<eld::model::ModelData> model = copyModel(repository, modelId);
+    std::optional<eld::model::NativeModel> model = repository.find(modelId);
 
     if (!model.has_value()) {
       continue;
