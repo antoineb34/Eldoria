@@ -4,6 +4,7 @@ add_executable(elclient
     interface/ClassicInterface.cpp
     interface/ClassicMinimap.cpp
     interface/ContextMenu.cpp
+    interface/DamageHitsplats.cpp
     interface/ItemIconRenderer.cpp
     interface/NativeCanvasAssets.cpp
     network/ClientSession.cpp

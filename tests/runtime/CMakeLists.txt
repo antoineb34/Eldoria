@@ -35,6 +35,8 @@ catch_discover_tests(eldoria_gameplay_tests)
 
 add_executable(eldoria_interface_tests
     ClassicInterfaceTests.cpp
+    DamageHitsplatTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/DamageHitsplats.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/GameplayInterfaceAdapter.cpp
     ClassicMinimapTests.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/ClassicMinimap.cpp

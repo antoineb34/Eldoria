@@ -178,6 +178,7 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
     const auto previous = player_;
     lastTick_ = update.tick;
     player_ = update.player;
+    hitsplats_.add(update.damage, DamageHitsplats::Clock::now());
     if (tab_ == Tab::Equipment && !equipmentAvailable()) {
         tab_ = Tab::Inventory;
     }
@@ -253,6 +254,7 @@ void ClassicInterface::reset() {
     invalidateMinimap();
     player_.reset();
     lastTick_.reset();
+    hitsplats_ = {};
     if (tab_ == Tab::Equipment) {
         tab_ = Tab::Inventory;
     }
@@ -784,6 +786,26 @@ void ClassicInterface::drawMenu(CanvasRenderer& canvas, const CanvasTransform& t
             const int targetX = x + native_.textWidth(NativeFace::Bold, entry.label + " ");
             native_.text(canvas, NativeFace::Bold, targetX, y, entry.target, entry.targetColor, true);
         }
+    }
+    canvas.clearClip();
+}
+
+void ClassicInterface::drawHitsplats(CanvasRenderer& canvas, const CanvasTransform& transform,
+                                     const DamageHitsplats::FindDrawableAnchor& findAnchor) {
+    if (hitsplats_.empty()) {
+        return;
+    }
+    const auto numbers = hitsplats_.present(DamageHitsplats::Clock::now(), transform, layout_.world,
+                                           findAnchor);
+    if (numbers.empty()) {
+        return;
+    }
+    canvas.clip(layout_.world);
+    for (const auto& number : numbers) {
+        const auto text = std::to_string(number.damage);
+        const int x = static_cast<int>(number.point.x) - native_.textWidth(NativeFace::Bold, text) / 2;
+        const int y = static_cast<int>(number.point.y) - native_.lineHeight(NativeFace::Bold);
+        native_.text(canvas, NativeFace::Bold, x, y, text, Yellow, true);
     }
     canvas.clearClip();
 }

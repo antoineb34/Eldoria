@@ -158,6 +158,13 @@ namespace eld::client
         };
         for (const auto& event : tick.combatEvents) {
             if (const auto* swing = std::get_if<protocol::MeleeSwing>(&event)) {
+                if (swing->accurate && swing->appliedDamage > 0) {
+                    const auto& target = swing->target;
+                    const auto kind = target.kind == protocol::CombatActorKind::Player
+                        ? DamageTarget::Kind::Player : DamageTarget::Kind::Npc;
+                    update.damage.push_back({swing->serial, {kind, target.id, target.generation},
+                                             swing->appliedDamage});
+                }
                 if (isLocal(swing->attacker)) {
                     const auto npc = npcDefinition(swing->target);
                     update.combatFeedback.push_back(

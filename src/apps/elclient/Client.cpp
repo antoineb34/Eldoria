@@ -1015,6 +1015,11 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     interface_.drawFrame(interfaceRenderer_, interfaceTransform_, pointer,
                          minimap ? &minimapMap_ : nullptr, minimap, walkingDestination);
     interfaceRenderer_.drawWorld(interface_.layout().world);
+    interface_.drawHitsplats(interfaceRenderer_, interfaceTransform_, [this](DamageTarget target) {
+        const auto kind = target.kind == DamageTarget::Kind::Player
+            ? protocol::CombatActorKind::Player : protocol::CombatActorKind::Npc;
+        return combatActorDrawableAnchor({kind, target.id, target.generation});
+    });
     drawClickCross();
     interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);
     interfaceRenderer_.endFrame();

@@ -10,6 +10,7 @@
 
 #include "ClassicMinimap.h"
 #include "ContextMenu.h"
+#include "DamageHitsplats.h"
 #include "ItemIconRenderer.h"
 #include "NativeCanvasAssets.h"
 #include "assets/AssetManager.h"
@@ -44,6 +45,8 @@ public:
                    std::optional<eld::world::TilePosition> walkingDestination);
     void drawMenu(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
     void drawCross(CanvasRenderer& canvas, int x, int y, std::uint16_t frame);
+    void drawHitsplats(CanvasRenderer& canvas, const CanvasTransform& transform,
+                       const DamageHitsplats::FindDrawableAnchor& findAnchor);
 
 private:
     enum class Tab { Inventory, Skills, Equipment };
@@ -85,6 +88,7 @@ private:
     ContextMenu menu_;
     std::optional<ConfirmedPlayerView> player_;
     std::optional<std::uint32_t> lastTick_;
+    DamageHitsplats hitsplats_;
     std::deque<std::string> messages_;
     std::unordered_map<std::uint16_t, GLuint> itemTextures_;
 };

@@ -129,11 +129,26 @@ struct CombatFeedback {
     std::uint16_t damage = 0;
 };
 
+struct DamageTarget {
+    enum class Kind { Player, Npc };
+    Kind kind;
+    std::uint32_t id;
+    std::uint32_t generation;
+    bool operator==(const DamageTarget&) const = default;
+};
+
+struct ConfirmedDamage {
+    std::uint64_t serial;
+    DamageTarget target;
+    std::uint16_t appliedDamage;
+};
+
 struct ConfirmedGameplayUpdate {
     std::uint32_t tick;
     ConfirmedPlayerView player;
     std::vector<GameplayOutcome> outcomes;
     std::vector<CombatFeedback> combatFeedback;
+    std::vector<ConfirmedDamage> damage;
 };
 
 } // namespace eld::client
