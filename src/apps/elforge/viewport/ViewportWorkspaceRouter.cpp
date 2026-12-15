@@ -28,7 +28,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
     }
 
     if (
-        state.activeLocation.has_value() &&
+        state.activeLocation &&
         state.activeModel.has_value() &&
         state.activeRenderModel
     ) {
@@ -44,7 +44,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
     }
 
     if (
-        state.activeNpc.has_value() &&
+        state.activeNpc &&
         state.activeModel.has_value() &&
         state.activeRenderModel
     ) {

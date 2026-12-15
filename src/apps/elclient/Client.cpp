@@ -319,7 +319,6 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
       ),
       worldScene_(
           assets_.floors,
-          assets_.locations,
           assets_.models,
           textureSystem_,
           modelLibrary_
@@ -491,7 +490,7 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
             }
             bindings.push_back({site.key,
                 {copperRegion->id, (*placement).ordinal},
-                site.anchor, site.readyLocation, site.depletedLocation});
+                site.anchor, site.readyLocation, assets_.locations.find(site.depletedLocation)});
         }
         piles = {
             {static_cast<std::uint32_t>(OrdinaryLogs), 1511},
@@ -504,11 +503,12 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     if (online_ && (!skillingEnabled() || meleeEnabled())) {
         using namespace eld::app::oakwatch;
         const auto* oakwatch = world_.region(RegionId);
-        if (!oakwatch || !assets_.locations.contains(StumpLocation)) {
+        const auto stump = oakwatch ? assets_.locations.find(StumpLocation) : nullptr;
+        if (!stump) {
             throw std::runtime_error("Oakwatch tree and stump bindings are unavailable in this cache");
         }
         bindings.push_back({std::string(TreePlacementKey), {RegionId, treePlacement(*oakwatch)},
-                            TreeAnchor, ReadyLocation, StumpLocation});
+                            TreeAnchor, ReadyLocation, stump});
         if (!skillingEnabled()) {
             piles.push_back({Logs, NativeLogs.nativeItem});
         }
@@ -944,7 +944,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
         if (minimapPlane_ != player_.tile.plane) {
             minimapMap_ = eld::graphics::buildClassicMinimapMap(
                 world_, player_.tile.plane, assets_.floors, assets_.textures,
-                assets_.locations, assets_.sprites, minimapScenery_);
+                assets_.sprites, minimapScenery_);
             minimapPlane_ = player_.tile.plane;
             interface_.invalidateMinimap();
         }

@@ -118,9 +118,9 @@ struct CacheExplorerState {
   std::optional<eld::floor::FloorData> activeFloor;
   std::optional<eld::identity_kit::IdentityKitData> activeIdentityKit;
 
-  std::optional<eld::location::LocationData> activeLocation;
+  std::shared_ptr<const eld::location::LocationData> activeLocation;
 
-  std::optional<eld::npc::NpcData> activeNpc;
+  std::shared_ptr<const eld::npc::NpcData> activeNpc;
 
   std::optional<eld::item::ItemData> activeItem;
 

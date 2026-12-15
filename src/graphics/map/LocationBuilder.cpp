@@ -141,7 +141,6 @@ LocationBuildResult buildLocations(
     const auto& placements,
     std::size_t scenePlane,
 
-    const eld::location::LocationStore& definitions,
     const eld::model::ModelStore& models,
     eld::graphics::ModelLibrary& modelLibrary
 ) {
@@ -169,13 +168,7 @@ LocationBuildResult buildLocations(
         ++result.locations;
 
 
-        const auto definition =
-            definitions.find(
-                location.id
-            );
-
-
-        if (!definition.has_value()) {
+        if (!location.definition) {
             ++result.missingDefinitions;
             continue;
         }
@@ -209,7 +202,6 @@ LocationBuildResult buildLocations(
             const auto first =
                 modelBuilder.build(
                     location,
-                    *definition,
                     2,
                     rotation + 4
                 );
@@ -231,7 +223,6 @@ LocationBuildResult buildLocations(
             const auto second =
                 modelBuilder.build(
                     location,
-                    *definition,
                     2,
                     nextRotation
                 );
@@ -266,7 +257,6 @@ LocationBuildResult buildLocations(
             const auto variant =
                 modelBuilder.build(
                     location,
-                    *definition,
                     4,
                     0
                 );
@@ -432,7 +422,6 @@ LocationBuildResult buildLocations(
         const auto variant =
             modelBuilder.build(
                 location,
-                *definition,
                 modelTypeForShape(
                     shape
                 ),
@@ -463,18 +452,18 @@ LocationBuildResult buildLocations(
 
 LocationBuildResult LocationBuilder::build(
     const eld::world::Region& region, std::size_t scenePlane,
-    const eld::location::LocationStore& definitions, const eld::model::ModelStore& models,
+    const eld::model::ModelStore& models,
     ModelLibrary& modelLibrary
 ) const {
-    return buildLocations(region.origin(), region.locations(), scenePlane, definitions, models, modelLibrary);
+    return buildLocations(region.origin(), region.locations(), scenePlane, models, modelLibrary);
 }
 
 LocationBuildResult LocationBuilder::build(
     eld::world::TerrainOrigin origin, std::span<const eld::world::Location> placements, std::size_t scenePlane,
-    const eld::location::LocationStore& definitions, const eld::model::ModelStore& models,
+    const eld::model::ModelStore& models,
     ModelLibrary& modelLibrary
 ) const {
-    return buildLocations(origin, placements, scenePlane, definitions, models, modelLibrary);
+    return buildLocations(origin, placements, scenePlane, models, modelLibrary);
 }
 
 }

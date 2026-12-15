@@ -79,6 +79,66 @@ eld::math::Vec2 findNpcPixel(const WorldScene& view, const eld::render::RenderSc
 
 } // namespace
 
+TEST_CASE("Live NPCs retain shared native definitions with independent movement and animation", "[shared-definitions]")
+{
+    const auto* cachePath = std::getenv("ELDORIA_NPC_TEST_CACHE");
+    if (!cachePath) {
+        SKIP("Set ELDORIA_NPC_TEST_CACHE to the native cache");
+    }
+    const eld::cache::Cache cache(cachePath);
+    const eld::floor::FloorStore floors(cache);
+    const eld::texture::TextureStore textures(cache);
+    const eld::animation::AnimationStore animations(cache);
+    const eld::animation::AnimationFrameTable animationFrames(animations);
+    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::model::ModelStore models(cache);
+    eld::render::TextureManager renderTextures;
+    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
+    eld::graphics::ModelLibrary modelLibrary(models, textureSystem);
+
+    const auto world = flatWorld();
+    eld::render::RenderScene scene;
+    WorldScene view(floors, models, textureSystem, modelLibrary);
+    view.buildLoadedRegions(world, Origin, scene);
+    const auto firstSlot = scene.objects.size();
+
+    std::weak_ptr<const eld::npc::NpcData> definition;
+    std::array visible{
+        ConfirmedNpc{17, 1, NativeGoblin, Home, FacingDirection::South, false, {}, {}},
+        ConfirmedNpc{18, 1, NativeGoblin, {Home.x + 2, Home.y, Home.plane}, FacingDirection::South, false, {}, {}},
+    };
+    {
+        const eld::npc::NpcStore store(cache);
+        visible[0].definition = store.data(NativeGoblin);
+        visible[1].definition = store.find(NativeGoblin);
+        definition = visible[0].definition;
+        view.presentNpcs(visible, {}, sequences, world, Origin, scene);
+    }
+    for (auto& npc : visible) {
+        npc.definition.reset();
+    }
+
+    REQUIRE(scene.objects.size() == firstSlot + 2);
+    REQUIRE_FALSE(definition.expired());
+    CHECK(view.npcDefinition(17, 1) == definition.lock());
+    CHECK(view.npcDefinition(18, 1) == definition.lock());
+    const auto firstStart = scene.objects[firstSlot].transform.position.x;
+    const auto secondStart = scene.objects[firstSlot + 1].transform.position.x;
+    ++visible[0].tile.x;
+    visible[0].definition = view.npcDefinition(17, 1);
+    visible[1].definition = view.npcDefinition(18, 1);
+    view.presentNpcs(visible, {}, sequences, world, Origin, scene);
+    view.updateNpcs(0.3f, world, Origin, scene);
+    CHECK(scene.objects[firstSlot].transform.position.x == Catch::Approx(firstStart + 0.5f));
+    CHECK(scene.objects[firstSlot + 1].transform.position.x == secondStart);
+    CHECK(scene.objects[firstSlot].model != scene.objects[firstSlot + 1].model);
+
+    visible[0].definition.reset();
+    visible[1].definition.reset();
+    view.clearNpcs(scene);
+    CHECK(definition.expired());
+}
+
 TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 {
     const auto* cachePath = std::getenv("ELDORIA_NPC_TEST_CACHE");
@@ -88,7 +148,6 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
-    const eld::location::LocationStore locations(cache);
     const eld::texture::TextureStore textures(cache);
     const eld::npc::NpcStore npcs(cache);
     const eld::animation::AnimationStore animations(cache);
@@ -101,13 +160,13 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     auto world = flatWorld();
     eld::render::RenderScene scene;
-    WorldScene view(floors, locations, meshes, textureSystem, modelLibrary);
+    WorldScene view(floors, meshes, textureSystem, modelLibrary);
     view.buildLoadedRegions(world, Origin, scene);
     const auto scenerySlots = scene.objects.size();
 
-    std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false}};
+    std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false, npcs.data(NativeGoblin), {}}};
     const auto present = [&](std::span<const NpcSwing> swings = {}) {
-        view.presentNpcs(visible, swings, npcs, sequences, world, Origin, scene, 600);
+        view.presentNpcs(visible, swings, sequences, world, Origin, scene, 600);
     };
     present();
     REQUIRE(scene.objects.size() == scenerySlots + 1);
@@ -189,12 +248,12 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         view.updateNpcs(3.0f, world, Origin, scene);
         CHECK(scene.objects[slot].model != death);
 
-        view.presentNpcs({}, {}, npcs, sequences, world, Origin, scene);
+        view.presentNpcs({}, {}, sequences, world, Origin, scene);
         CHECK_FALSE(scene.objects[slot].visible);
         CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
         CHECK_FALSE(scene.objects[slot].model);
         CHECK_FALSE(idle.expired());
-        visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false};
+        visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false, npcs.data(NativeGoblin), {}};
         present(swing); // An older generation's event cannot animate a respawn.
         REQUIRE(scene.objects.size() == scenerySlots + 1);
         CHECK(scene.objects[slot].model == idle.lock());
@@ -287,7 +346,8 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
     eld::graphics::WoodcuttingPresentation frames;
-    const auto& fire = locations.data(FireLocation);
+    const auto fireDefinition = locations.data(FireLocation);
+    const auto& fire = *fireDefinition;
     REQUIRE(fire.animationId == FireLocationSequence);
     REQUIRE(fire.models.size() == 1);
     const auto meshId = fire.models.front().id;
@@ -305,12 +365,12 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     auto world = flatWorld(1);
     constexpr eld::world::TerrainOrigin RenderOrigin{3202, 3203};
     eld::render::RenderScene scene;
-    WorldScene continuous(floors, locations, meshes, textureSystem, modelLibrary);
+    WorldScene continuous(floors, meshes, textureSystem, modelLibrary);
     continuous.buildLoadedRegions(world, RenderOrigin, scene);
     const auto slot = scene.objects.size();
     const std::array burning{VisibleFire{50, Home}};
     const auto present = [&](std::span<const VisibleFire> fires) {
-        continuous.presentFires(fires, FireLocation, world, RenderOrigin, scene);
+        continuous.presentFires(fires, fireDefinition, world, RenderOrigin, scene);
     };
 
     present(burning);
@@ -347,10 +407,10 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     CHECK(scene.objects[slot].model == later);
 
     eld::render::RenderScene lateScene;
-    WorldScene late(floors, locations, meshes, textureSystem, modelLibrary);
+    WorldScene late(floors, meshes, textureSystem, modelLibrary);
     late.buildLoadedRegions(world, RenderOrigin, lateScene);
     const auto lateSlot = lateScene.objects.size();
-    late.presentFires(burning, FireLocation, world, RenderOrigin, lateScene);
+    late.presentFires(burning, fireDefinition, world, RenderOrigin, lateScene);
     late.setFireFrame(50, 0, sample(50, 214, 215, 360), lateScene);
     REQUIRE(lateScene.objects.size() == lateSlot + 1);
     CHECK(lateScene.objects[lateSlot].model == scene.objects[slot].model);

@@ -3,9 +3,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <variant>
 #include <vector>
+
+namespace eld::location { struct LocationData; }
+namespace eld::npc { struct NpcData; }
 
 namespace eld::client {
 
@@ -61,6 +65,7 @@ struct LocationTarget {
     ObjectRef object;
     std::optional<std::uint16_t> cacheDefinitionId;
     bool canChop;
+    std::shared_ptr<const eld::location::LocationData> definition;
 };
 
 struct PileTarget {
@@ -76,12 +81,14 @@ struct NpcRef {
 struct NpcTarget {
     NpcRef npc;
     std::uint16_t cacheDefinitionId;
+    std::shared_ptr<const eld::npc::NpcData> definition;
 };
 
 struct RockTarget {
     ObjectRef object;
     std::uint16_t cacheDefinitionId;
     bool ready;
+    std::shared_ptr<const eld::location::LocationData> definition;
 };
 
 using WorldTarget = std::variant<LocationTarget, PileTarget, NpcTarget, RockTarget>;

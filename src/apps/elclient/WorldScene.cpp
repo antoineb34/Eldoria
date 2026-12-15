@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "location/LocationData.h"
+#include "npc/NpcData.h"
 #include "map/LocationBatchBuilder.h"
 #include "map/LocationBuilder.h"
 #include "map/LocationModelBuilder.h"
@@ -116,11 +118,10 @@ namespace eld::client
         for (const auto& [id, npc] : npcs_) {
             if (npc.slot == hit->objectIndex) {
                 const auto& state = npc.confirmed;
-                const auto& appearance = npcAppearances_.at(state.cacheDefinition);
-                if (state.dying || !appearance->clickable) {
+                if (state.dying || !state.definition->clickable) {
                     return std::nullopt;
                 }
-                return PickedNpc{id, state.generation, state.cacheDefinition};
+                return PickedNpc{id, state.generation, state.cacheDefinition, state.definition};
             }
         }
         for (const auto& [id, tree] : trees_) {
@@ -163,16 +164,12 @@ namespace eld::client
 
     WorldScene::WorldScene(
         const eld::floor::FloorStore& floors,
-        const eld::location::LocationStore& locations,
         const eld::model::ModelStore& models,
         eld::graphics::TextureSystem& textureSystem,
         eld::graphics::ModelLibrary& modelLibrary
     )
         : floors_(
               floors
-          ),
-          locations_(
-              locations
           ),
           models_(
               models
@@ -319,7 +316,7 @@ namespace eld::client
         PreparedScenery result;
         const auto origin = region.origin();
         const eld::math::Vec3 offset{float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
-        auto locations = eld::graphics::LocationBuilder{}.build(region, effectivePlane_, locations_,
+        auto locations = eld::graphics::LocationBuilder{}.build(region, effectivePlane_,
                                                                models_, modelLibrary_);
         std::erase_if(locations.objects, [this, &region](const auto& placed) {
             return std::ranges::any_of(treeBindings_, [&](const auto& entry) {
@@ -434,7 +431,7 @@ namespace eld::client
         const eld::math::Vec4& tint, bool ghost) const
     {
         auto build = eld::graphics::LocationBuilder{}.build(origin, std::span(&location, 1),
-            effectivePlane_, locations_, models_, modelLibrary_);
+            effectivePlane_, models_, modelLibrary_);
         std::vector<eld::render::RenderObject> result;
         for (auto& instance : build.objects) {
             auto resource = *instance.object.model;
@@ -602,8 +599,7 @@ namespace eld::client
         std::map<std::string, TreeSceneBinding, std::less<>> byKey;
         std::set<std::pair<std::uint16_t, std::size_t>> placements;
         for (auto& binding : bindings) {
-            if (binding.placementKey.empty() || !locations_.contains(binding.readyDefinition) ||
-                !locations_.contains(binding.stumpDefinition) ||
+            if (binding.placementKey.empty() || !binding.depletedDefinition ||
                 !placements.emplace(binding.placement.regionId, binding.placement.locationIndex).second) {
                 throw std::invalid_argument("Invalid or repeated tree scene binding: " + binding.placementKey);
             }
@@ -625,7 +621,8 @@ namespace eld::client
         }
     }
 
-    void WorldScene::presentFires(std::span<const VisibleFire> fires, std::uint16_t definitionId,
+    void WorldScene::presentFires(std::span<const VisibleFire> fires,
+                                  const std::shared_ptr<const eld::location::LocationData>& definition,
                                   const eld::world::World& world, const eld::world::TerrainOrigin& origin,
                                   eld::render::RenderScene& scene)
     {
@@ -642,11 +639,10 @@ namespace eld::client
             if (!height) {
                 continue;
             }
-            const auto& definition = locations_.data(definitionId);
-            if (definition.models.size() != 1) {
+            if (!definition || definition->models.size() != 1) {
                 throw std::runtime_error("Expected one native model for the skilling fire");
             }
-            eld::render::RenderObject object{modelLibrary_.get(definition.models.front().id), {}};
+            eld::render::RenderObject object{modelLibrary_.get(definition->models.front().id), {}};
             object.transform.position = {
                 static_cast<float>(fire.tile.x - origin.x) + 0.5f,
                 *height,
@@ -699,13 +695,17 @@ namespace eld::client
                 return entry.second.region == placement.regionId &&
                     entry.second.locationIndex == placement.locationIndex;
             });
-            std::optional<std::uint16_t> definition;
-            if (live != trees_.end()) {
-                definition = live->second.depleted ? binding.stumpDefinition : binding.readyDefinition;
-            }
-            result.push_back({placement.regionId, placement.locationIndex, definition});
+            result.push_back({placement.regionId, placement.locationIndex,
+                              live == trees_.end() ? nullptr : live->second.definition});
         }
         return result;
+    }
+
+    std::shared_ptr<const eld::location::LocationData> WorldScene::sceneryDefinition(WorldObjectRef placement) const
+    {
+        const auto found = trees_.find(placement.id);
+        return found != trees_.end() && found->second.ref.revision == placement.revision
+            ? found->second.definition : nullptr;
     }
 
     void WorldScene::presentConfirmed(
@@ -744,13 +744,13 @@ namespace eld::client
                 continue;
             }
 
-            const auto definition = locations_.find(tree.depleted ? binding->second.stumpDefinition : binding->second.readyDefinition);
-            if (!definition) {
-                continue;
+            auto displayed = location;
+            if (tree.depleted) {
+                displayed.definition = binding->second.depletedDefinition;
             }
             eld::graphics::LocationModelBuilder builder(models_, modelLibrary_);
             const auto shape = location.shape == 11 ? 10 : location.shape;
-            const auto model = builder.build(location, *definition, shape, eld::world::quarterTurns(location.rotation));
+            const auto model = builder.build(displayed, shape, eld::world::quarterTurns(location.rotation));
             if (!model) {
                 continue;
             }
@@ -762,13 +762,13 @@ namespace eld::client
             eld::render::RenderObject object{model, transform};
             if (live == trees_.end()) {
                 auto entry = trees_.emplace(tree.ref.id, LiveTree{
-                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, 0}).first;
+                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, 0, displayed.definition}).first;
                 entry->second.slot = placeObject(object, scene);
             } else {
                 const auto slot = live->second.slot;
                 scene.objects.at(slot) = object;
                 live->second = LiveTree{
-                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, slot};
+                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, slot, displayed.definition};
             }
             keptTrees.insert(tree.ref.id);
         }

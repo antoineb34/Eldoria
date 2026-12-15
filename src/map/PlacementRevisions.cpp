@@ -319,7 +319,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
     if (oldLocations.contains(locationId) || locations.listIds().size() != oldLocations.listIds().size() + 1) {
         throw std::runtime_error("Registration did not append a unique location");
     }
-    const auto& location = locations.data(locationId);
+    const auto& location = *locations.data(locationId);
     if (location.name.empty() || location.name == "null" || location.models.size() != 1 ||
         location.models.front().id != modelId || location.models.front().type.value_or(10) != 10) {
         throw std::runtime_error("Registration requires a named static shape-10 location with the allocated model");

@@ -494,10 +494,13 @@ LocationModelBuilder::LocationModelBuilder(
 std::shared_ptr<const eld::render::Model>
 LocationModelBuilder::build(
     const eld::world::Location& location,
-    const eld::location::LocationData& definition,
     std::uint8_t modelType,
     int modelRotation
 ) {
+    if (!location.definition) {
+        return {};
+    }
+    const auto& definition = *location.definition;
     const VariantKey key{
         definition.id,
         modelType,

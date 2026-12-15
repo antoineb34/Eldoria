@@ -7,7 +7,6 @@
 
 #include "PlacedLocation.h"
 
-#include "location/LocationStore.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
 #include "render/scene/RenderScene.h"
@@ -48,7 +47,6 @@ public:
         std::span<const eld::world::Location> placements,
         std::size_t scenePlane,
 
-        const eld::location::LocationStore& definitions,
         const eld::model::ModelStore& models,
         eld::graphics::ModelLibrary& modelLibrary
     ) const;
@@ -56,7 +54,6 @@ public:
         const eld::world::Region& region,
         std::size_t scenePlane,
 
-        const eld::location::LocationStore& definitions,
         const eld::model::ModelStore& models,
         eld::graphics::ModelLibrary& modelLibrary
     ) const;

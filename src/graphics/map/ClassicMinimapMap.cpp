@@ -7,7 +7,7 @@
 
 #include "ClassicTerrainShape.h"
 #include "floor/FloorStore.h"
-#include "location/LocationStore.h"
+#include "location/LocationData.h"
 #include "sprite/SpriteStore.h"
 #include "texture/TextureStore.h"
 #include "world/World.h"
@@ -296,7 +296,7 @@ ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions
 ClassicMinimapMap buildClassicMinimapMap(
     const eld::world::World& world, int effectivePlane,
     const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures,
-    const eld::location::LocationStore& locations, const eld::sprite::SpriteStore& sprites,
+    const eld::sprite::SpriteStore& sprites,
     std::span<const ClassicMinimapSceneryOverride> overrides) {
     std::vector<const eld::world::Region*> regions;
     for (const auto id : world.loadedRegionIds()) {
@@ -313,7 +313,6 @@ ClassicMinimapMap buildClassicMinimapMap(
         paintTerrain(map, *region, effectivePlane, colours);
     }
 
-    const auto locationCount = locations.count();
     const auto sceneCount = sprites.countFrames(SceneSprites);
     const auto functionCount = sprites.countFrames(FunctionSprites);
     for (const auto* region : regions) {
@@ -325,21 +324,19 @@ ClassicMinimapMap buildClassicMinimapMap(
             const auto replacement = std::ranges::find_if(overrides, [&](const auto& entry) {
                 return entry.regionId == region->id && entry.locationIndex == index;
             });
-            const auto definitionId = replacement == overrides.end()
-                ? std::optional{location.id} : replacement->definitionId;
-            if (!definitionId || *definitionId >= locationCount) {
+            const auto& definition = replacement == overrides.end() ? location.definition : replacement->definition;
+            if (!definition) {
                 continue;
             }
-            const auto& definition = locations.data(*definitionId);
             const auto corner = tileCorner(map, location.tile.x, location.tile.y);
-            if (definition.mapSceneId && *definition.mapSceneId < sceneCount) {
-                stampSceneSprite(map.image, corner, location, sprites.data(SceneSprites, *definition.mapSceneId));
+            if (definition->mapSceneId && *definition->mapSceneId < sceneCount) {
+                stampSceneSprite(map.image, corner, location, sprites.data(SceneSprites, *definition->mapSceneId));
             } else {
                 paintWall(map.image, corner, location);
             }
-            if (definition.mapFunctionId && *definition.mapFunctionId < functionCount
+            if (definition->mapFunctionId && *definition->mapFunctionId < functionCount
                 && covered(map.image, corner.x + TilePixels / 2, corner.y + TilePixels / 2)) {
-                map.icons.push_back({location.tile, *definition.mapFunctionId});
+                map.icons.push_back({location.tile, *definition->mapFunctionId});
             }
         }
     }

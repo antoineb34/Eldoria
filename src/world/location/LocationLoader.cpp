@@ -7,7 +7,7 @@ namespace eld::world {
 
 std::pair<int, int> LocationLoader::footprint(
     const eld::region::RegionData::Location& spawn,
-    const std::optional<eld::location::LocationData>& definition) {
+    const std::shared_ptr<const eld::location::LocationData>& definition) {
     if (!definition || (spawn.shape != 10 && spawn.shape != 11)) {
         return {1, 1};
     }
@@ -18,10 +18,11 @@ std::pair<int, int> LocationLoader::footprint(
 }
 
 Location LocationLoader::loadClipping(const eld::region::RegionData::Location& spawn,
-                                      const std::optional<eld::location::LocationData>& definition,
+                                      const std::shared_ptr<const eld::location::LocationData>& definition,
                                       TerrainOrigin origin, int scenePlane) const {
     Location location{};
     location.id = spawn.definitionId;
+    location.definition = definition;
     location.shape = spawn.shape;
     location.rotation = static_cast<QuarterTurn>(spawn.rotation & 3u);
     location.sourcePlane = spawn.level;
@@ -39,7 +40,7 @@ Location LocationLoader::loadClipping(const eld::region::RegionData::Location& s
 }
 
 Location LocationLoader::load(const eld::region::RegionData::Location& spawn,
-                              const std::optional<eld::location::LocationData>& definition,
+                              const std::shared_ptr<const eld::location::LocationData>& definition,
                               TerrainOrigin origin, int scenePlane, const Terrain& terrain, int displacement) const {
     auto location = loadClipping(spawn, definition, origin, scenePlane);
     const auto ground = terrain.cornerHeights({spawn.position.x, spawn.position.y});

@@ -48,7 +48,7 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& m
     const eld::location::LocationStore locations(cache);
     std::set<std::uint16_t> presented;
     for (const auto& spawn : maps.read(region).locations) {
-        const auto& definition = locations.data(spawn.definitionId);
+        const auto& definition = *locations.data(spawn.definitionId);
         if (!hasChopAction(definition) && lowercase(definition.name).find("stump") == std::string::npos) {
             continue;
         }
@@ -58,7 +58,7 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& m
                   << '\n';
     }
     for (const auto locId : locations.listIds()) {
-        const auto& definition = locations.data(locId);
+        const auto& definition = *locations.data(locId);
         if (lowercase(definition.name).find("stump") == std::string::npos && !presented.contains(locId)) {
             continue;
         }

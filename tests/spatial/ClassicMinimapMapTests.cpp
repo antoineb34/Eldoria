@@ -37,7 +37,7 @@ struct NativeAssets {
 
     ClassicMinimapMap build(const World& world, int plane = 0,
                             std::span<const ClassicMinimapSceneryOverride> overrides = {}) const {
-        return eld::graphics::buildClassicMinimapMap(world, plane, floors, textures, locations, sprites, overrides);
+        return eld::graphics::buildClassicMinimapMap(world, plane, floors, textures, sprites, overrides);
     }
 };
 
@@ -55,8 +55,11 @@ Region::Terrains floorTiles(eld::world::FloorId floor) {
     return terrains;
 }
 
-void addRegion(World& world, RegionCoord region, Region::Terrains terrains,
+void addRegion(const NativeAssets& assets, World& world, RegionCoord region, Region::Terrains terrains,
                std::vector<Location> locations = {}) {
+    for (auto& location : locations) {
+        location.definition = assets.locations.data(location.id);
+    }
     world.insertRegion({World::regionId(region).value(), std::move(terrains), std::move(locations)});
 }
 
@@ -93,9 +96,9 @@ TEST_CASE("Classic minimap bakes north-up surfaces at region seams and on bridge
     upper.surface.underlay = 12;
     upper.scenePlane = 1;
 
-    addRegion(world, {51, 50}, floorTiles(1));
-    addRegion(world, {50, 51}, floorTiles(2));
-    addRegion(world, {50, 50}, std::move(tiles));
+    addRegion(assets, world, {51, 50}, floorTiles(1));
+    addRegion(assets, world, {50, 51}, floorTiles(2));
+    addRegion(assets, world, {50, 50}, std::move(tiles));
     const auto map = assets.build(world);
 
     REQUIRE(map.origin == eld::world::TerrainOrigin{3200, 3200});
@@ -133,11 +136,11 @@ TEST_CASE("Classic minimap paints native scenery across regions and honors confi
     constexpr TilePosition SceneTile{3263, 3210, 0};
     constexpr TilePosition WallTile{3262, 3215, 0};
     constexpr TilePosition IconTile{3265, 3217, 0};
-    addRegion(world, {50, 50}, floorTiles(0), {
+    addRegion(assets, world, {50, 50}, floorTiles(0), {
         {.id = 10, .tile = SceneTile, .shape = 10, .footprintWidth = 2},
         {.id = 0, .tile = WallTile, .shape = 2, .rotation = QuarterTurn::Two},
     });
-    addRegion(world, {51, 50}, floorTiles(1), {{.id = 738, .tile = IconTile, .shape = 22}});
+    addRegion(assets, world, {51, 50}, floorTiles(1), {{.id = 738, .tile = IconTile, .shape = 22}});
     const auto map = assets.build(world);
 
     CHECK(rgba(pixel(map, WallTile, 3, 0)) == 0xeeeeeeff);
@@ -163,8 +166,8 @@ TEST_CASE("Classic minimap paints native scenery across regions and honors confi
     REQUIRE(stampedOnEast > 0);
 
     const std::array replacements{
-        ClassicMinimapSceneryOverride{World::regionId({50, 50}).value(), 0, 2733},
-        ClassicMinimapSceneryOverride{World::regionId({51, 50}).value(), 0, std::nullopt},
+        ClassicMinimapSceneryOverride{World::regionId({50, 50}).value(), 0, assets.locations.data(2733)},
+        ClassicMinimapSceneryOverride{World::regionId({51, 50}).value(), 0, nullptr},
     };
     const auto changed = assets.build(world, 0, replacements);
     REQUIRE(changed.icons.size() == 1);

@@ -80,7 +80,7 @@ bool CacheExplorer::initialize() {
 }
 
 void CacheExplorer::handleEvent(const SDL_Event &event) {
-  if (!placeActionTargetOnClick_ || !state_.activeNpc.has_value() ||
+  if (!placeActionTargetOnClick_ || !state_.activeNpc ||
       event.type != SDL_EVENT_MOUSE_BUTTON_DOWN ||
       event.button.button != SDL_BUTTON_LEFT) {
     return;
@@ -166,7 +166,7 @@ void CacheExplorer::update() {
   // Moving the NPC or moving the target therefore recomputes yaw every
   // frame instead of taking a one-time snapshot at action start.
   if (lockNpcFacingToActionTarget_ && activeNpcAction_.has_value() &&
-      state_.activeNpc.has_value()) {
+      state_.activeNpc) {
     faceNpcTowardActionTarget();
   }
 }

@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <span>
 #include <vector>
 
-#include "location/LocationStore.h"
+#include "location/LocationData.h"
 #include "region/RegionData.h"
 
 namespace eld::render::map {
@@ -19,7 +21,13 @@ enum class SceneLocationKind : std::uint8_t {
   Roof
 };
 
+struct SceneLocationSource {
+  eld::region::RegionData::Location spawn;
+  std::shared_ptr<const eld::location::LocationData> definition;
+};
+
 struct SceneLocationPlacement {
+  std::shared_ptr<const eld::location::LocationData> definition;
   std::uint16_t id = 0;
   std::uint8_t shape = 0;
   std::uint8_t rotation = 0;
@@ -85,8 +93,7 @@ public:
   }
 
   std::vector<SceneLocationPlacement>
-  build(const std::vector<eld::region::RegionData::Location> &spawns,
-        const eld::location::LocationStore &locations,
+  build(std::span<const SceneLocationSource> sources,
         const SceneLocationTileSampler &sampleTile) const;
 };
 

@@ -409,7 +409,7 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
-      state_.activeNpc = *definition;
+      state_.activeNpc = definition;
 
       const NpcView view;
 
@@ -447,8 +447,8 @@ void CacheExplorer::handleSelectionChanged() {
     const auto definition = locationStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
-    if (definition.has_value()) {
-      state_.activeLocation = *definition;
+    if (definition) {
+      state_.activeLocation = definition;
 
       const LocationView view;
 

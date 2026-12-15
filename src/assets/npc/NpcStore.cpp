@@ -35,12 +35,12 @@ NpcData NpcStore::loadData(std::uint16_t id) const {
   }
 }
 
-std::optional<NpcData> NpcStore::find(std::uint16_t id) const {
-  if (!contains(id)) {
-    return std::nullopt;
+std::shared_ptr<const NpcData> NpcStore::find(std::uint16_t id) const {
+  const std::lock_guard lock(cacheMutex_);
+  if (id >= definitionIndex().count()) {
+    return {};
   }
-
-  return data(id);
+  return cachedDefinition(id);
 }
 
 std::vector<std::uint16_t> NpcStore::listIds() const {
@@ -59,7 +59,10 @@ std::vector<std::uint16_t> NpcStore::listIds() const {
 
 bool NpcStore::contains(std::uint16_t id) const { return id < count(); }
 
-std::size_t NpcStore::count() const { return definitionIndex().count(); }
+std::size_t NpcStore::count() const {
+  const std::lock_guard lock(cacheMutex_);
+  return definitionIndex().count();
+}
 
 const eld::definition::DefinitionIndex &NpcStore::definitionIndex() const {
   if (!definitionIndex_) {
@@ -69,14 +72,19 @@ const eld::definition::DefinitionIndex &NpcStore::definitionIndex() const {
   return *definitionIndex_;
 }
 
-const NpcData &NpcStore::data(std::uint16_t id) const {
+std::shared_ptr<const NpcData> NpcStore::data(std::uint16_t id) const {
+  const std::lock_guard lock(cacheMutex_);
+  return cachedDefinition(id);
+}
+
+std::shared_ptr<const NpcData> NpcStore::cachedDefinition(std::uint16_t id) const {
   const auto cached = dataCache_.find(id);
 
   if (cached != dataCache_.end()) {
     return cached->second;
   }
 
-  const auto entry = dataCache_.emplace(id, loadData(id));
+  const auto entry = dataCache_.emplace(id, std::make_shared<const NpcData>(loadData(id)));
 
   return entry.first->second;
 }

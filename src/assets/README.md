@@ -59,6 +59,11 @@ end. `DefinitionIndex` validates the table and retains the record offsets. The
 Stores pass views of individual records to their domain decoders and cache
 the decoded results by ID.
 
+`LocationStore` and `NpcStore` return shared pointers to immutable decoded
+definitions. Each Store creates one definition object for each loaded ID and
+returns that same object on subsequent reads. A placement or live NPC can keep
+its definition after the originating Store is destroyed.
+
 `DefinitionWriter` accepts a data/index pair and an encoded record. It returns
 the resulting file payloads and the affected ID. Appending adds the next ID and
 updates both counts. Replacing keeps the existing ID and updates its length.

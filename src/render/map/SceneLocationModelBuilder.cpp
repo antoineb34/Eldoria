@@ -203,7 +203,6 @@ eld::model::ModelData SceneLocationModelBuilder::transformModel(
 
 SceneLocationModelBuildResult SceneLocationModelBuilder::build(
     const std::vector<SceneLocationPlacement> &placements,
-    const eld::location::LocationStore &locations,
     const eld::model::ModelStore &models) const {
   SceneLocationModelBuildResult result;
   result.instances.reserve(placements.size());
@@ -258,9 +257,9 @@ SceneLocationModelBuildResult SceneLocationModelBuilder::build(
   };
 
   for (const SceneLocationPlacement &placement : placements) {
-    const auto definition = locations.find(placement.id);
+    const auto &definition = placement.definition;
 
-    if (!definition.has_value()) {
+    if (!definition) {
       ++result.stats.missingDefinitions;
       continue;
     }

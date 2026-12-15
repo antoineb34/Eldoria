@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -78,9 +79,13 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
     const eld::location::LocationStore locations(cache);
     const auto loaded = eld::world::RegionLoader(maps, locations).load(maps.read(regionId));
     const auto& origin = loaded.origin();
+    std::shared_ptr<const eld::location::LocationData> definition;
     for (const auto& place : loaded.locations()) {
         if (place.id != locationId) {
             continue;
+        }
+        if (!definition) {
+            definition = place.definition;
         }
         int blockedTiles = 0;
         for (int dx = 0; dx < place.footprintWidth; ++dx) {
@@ -97,8 +102,10 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
                   << place.footprintLength << ',' << place.solid << ','
                   << loaded.collision.blocked(place.tile) << ',' << blockedTiles << '\n';
     }
-    const auto& definition = locations.data(locationId);
-    for (const auto& model : definition.models) {
+    if (!definition) {
+        definition = locations.data(locationId);
+    }
+    for (const auto& model : definition->models) {
         std::cout << "model-id," << model.id << '\n';
     }
 }

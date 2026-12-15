@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "SceneLocationBuilder.h"
-#include "location/LocationStore.h"
 #include "model/ModelData.h"
 #include "model/ModelStore.h"
 
@@ -80,7 +79,6 @@ public:
 
   SceneLocationModelBuildResult
   build(const std::vector<SceneLocationPlacement> &placements,
-        const eld::location::LocationStore &locations,
         const eld::model::ModelStore &models) const;
 
   // Exposed as a small deterministic conversion primitive so the cache
