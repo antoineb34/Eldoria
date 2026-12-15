@@ -11,15 +11,10 @@ namespace eld::runtime::map
         eld::world::World& world,
         const eld::region::RegionStore& maps,
         const eld::location::LocationStore& locations,
-            SpawnSource source, TerrainSource terrainSource
+        eld::world::SpawnSource source, eld::world::TerrainSource terrainSource
     )
-        : world_(
-              world
-          ),
-          provider_(
-              maps,
-              locations, std::move(source), std::move(terrainSource)
-          )
+        : world_(world), maps_(maps), loader_(maps, locations),
+          source_(std::move(source)), terrainSource_(std::move(terrainSource))
     {
     }
 
@@ -45,15 +40,12 @@ namespace eld::runtime::map
             const auto id :
             result.plan.toLoad
         ) {
-            if (!provider_.contains(id)) {
+            if (!maps_.contains(id)) {
                 continue;
             }
             try {
-                world_.insertRegion(
-                    provider_.load(
-                        id
-                    )
-                );
+                const auto& data = terrainSource_ ? terrainSource_(id) : maps_.read(id);
+                world_.insertRegion(loader_.load(data, source_, terrainSource_));
 
 
                 result.loaded.push_back(

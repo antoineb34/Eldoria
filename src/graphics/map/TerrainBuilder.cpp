@@ -204,7 +204,7 @@ namespace eld::graphics::terrain
                 .has_value())
         {
             if (
-                tile.surface.shape >
+                tile.surface.overlayShape() >
                 12)
             {
                 return std::nullopt;
@@ -212,7 +212,7 @@ namespace eld::graphics::terrain
 
             appearance.shape =
                 static_cast<int>(
-                    tile.surface.shape);
+                    tile.surface.overlayShape());
 
             appearance.rotation =
                 static_cast<int>(
@@ -245,7 +245,7 @@ namespace eld::graphics::terrain
 
         eld::render::RenderVertex
         vertexForPoint(
-            const eld::world::Terrain &terrain,
+            const eld::world::Region &terrain,
             const eld::world::TerrainLayerPosition &position,
             int type)
         {
@@ -405,7 +405,7 @@ namespace eld::graphics::terrain
         eld::render::Model &model,
         eld::render::RenderMesh &mesh,
 
-        const eld::world::Terrain &terrain,
+        const eld::world::Region &terrain,
         const eld::world::TerrainLayerPosition &position,
 
         const eld::floor::FloorStore &floors,
@@ -910,7 +910,7 @@ namespace eld::graphics
 
     eld::render::Model
     TerrainBuilder::build(
-        const eld::world::Terrain &terrain,
+        const eld::world::Region &terrain,
         std::size_t scenePlane,
         const eld::floor::FloorStore &floors,
         eld::graphics::TextureSystem &textures,
@@ -918,7 +918,7 @@ namespace eld::graphics
     {
         if (
             scenePlane >=
-            terrain.sourcePlaneCount())
+            eld::world::Region::PlaneCount)
         {
             throw std::out_of_range(
                 "TerrainBuilder scene plane is outside terrain");
@@ -936,7 +936,7 @@ namespace eld::graphics
         for (
             std::size_t sourcePlane = 0;
             sourcePlane <
-            terrain.sourcePlaneCount();
+            eld::world::Region::PlaneCount;
             ++sourcePlane)
         {
             eld::render::RenderMesh mesh;

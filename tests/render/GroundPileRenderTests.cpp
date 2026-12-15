@@ -9,7 +9,7 @@
 #include "WorldScene.h"
 #include "interface/CanvasRenderer.h"
 #include "interface/NativeCanvasAssets.h"
-#include "map/RegionProvider.h"
+#include "world/region/RegionLoader.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/LitWorldCamera.h"
 #include "sdl/SdlOpenGLContext.h"
@@ -92,7 +92,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     eld::client::WorldScene view(floors, locations, models, textureSystem, modelLibrary);
 
     eld::world::World world;
-    world.insertRegion(eld::runtime::map::RegionProvider(maps, locations).load(12850));
+    world.insertRegion(eld::world::RegionLoader(maps, locations).load(maps.read(12850)));
     const std::array bindings{eld::client::GroundItemSceneBinding{4, 1511}};
     view.setGroundItemBindings(bindings);
     eld::render::RenderScene scene;

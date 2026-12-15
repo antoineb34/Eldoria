@@ -19,6 +19,7 @@ using eld::graphics::ClassicMinimapPixelsPerTile;
 using eld::graphics::ClassicMinimapSceneryOverride;
 using eld::world::Location;
 using eld::world::QuarterTurn;
+using eld::world::Region;
 using eld::world::RegionCoord;
 using eld::world::Tile;
 using eld::world::TilePosition;
@@ -40,29 +41,23 @@ struct NativeAssets {
     }
 };
 
-Tile& tileAt(std::vector<Tile>& tiles, int sourcePlane, int localX, int localY) {
-    return tiles.at(sourcePlane * RegionSize * RegionSize + localX * RegionSize + localY);
+Tile& tileAt(Region::Terrains& terrains, int sourcePlane, int localX, int localY) {
+    return terrains.at(sourcePlane).tile({localX, localY});
 }
 
-std::vector<Tile> floorTiles(eld::world::FloorId floor, int planes = 1) {
-    std::vector<Tile> tiles(planes * RegionSize * RegionSize);
+Region::Terrains floorTiles(eld::world::FloorId floor) {
+    Region::Terrains terrains;
     for (int x = 0; x < RegionSize; ++x) {
         for (int y = 0; y < RegionSize; ++y) {
-            tileAt(tiles, 0, x, y).surface.underlay = floor;
+            tileAt(terrains, 0, x, y).surface.underlay = floor;
         }
     }
-    return tiles;
+    return terrains;
 }
 
-void addRegion(World& world, RegionCoord region, std::vector<Tile> tiles,
+void addRegion(World& world, RegionCoord region, Region::Terrains terrains,
                std::vector<Location> locations = {}) {
-    const auto planes = tiles.size() / (RegionSize * RegionSize);
-    world.insertRegion({
-        World::regionId(region).value(),
-        {{region.x * RegionSize, region.y * RegionSize}, RegionSize, RegionSize, planes,
-            std::vector<float>(planes * (RegionSize + 1) * (RegionSize + 1)), std::move(tiles)},
-        std::move(locations),
-    });
+    world.insertRegion({World::regionId(region).value(), std::move(terrains), std::move(locations)});
 }
 
 const eld::image::RgbaPixel& pixel(const ClassicMinimapMap& map, TilePosition tile, int dx = 0, int dy = 0) {
@@ -85,19 +80,17 @@ TEST_CASE("Classic minimap bakes north-up surfaces at region seams and on bridge
     }
     const NativeAssets assets{eld::cache::Cache(cache)};
     World world;
-    auto tiles = floorTiles(0, 2);
-    tileAt(tiles, 0, 8, 11).surface = {.underlay = 0, .overlay = 12, .shape = 2};
+    auto tiles = floorTiles(0);
+    tileAt(tiles, 0, 8, 11).surface = {.underlay = 0, .overlay = 12, .shape = 1};
     tileAt(tiles, 0, 9, 11).surface = {
-        .underlay = 0, .overlay = 12, .shape = 2, .rotation = QuarterTurn::One,
+        .underlay = 0, .overlay = 12, .shape = 1, .rotation = QuarterTurn::One,
     };
     auto& bridge = tileAt(tiles, 1, 10, 11);
-    bridge.surface = {.underlay = std::nullopt, .overlay = 12, .shape = 1};
+    bridge.surface = {.underlay = std::nullopt, .overlay = 12};
     bridge.flags.bridge = true;
-    bridge.sourcePlane = 1;
     bridge.scenePlane = 0;
     auto& upper = tileAt(tiles, 1, 11, 11);
     upper.surface.underlay = 12;
-    upper.sourcePlane = 1;
     upper.scenePlane = 1;
 
     addRegion(world, {51, 50}, floorTiles(1));

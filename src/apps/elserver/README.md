@@ -2,7 +2,7 @@
 
 ElServer is authoritative for online players. GameWorld owns the player
 registry and composes the shared World for decoded regions and collision.
-The app preloads the demonstration area with RegionProvider before it opens
+The app preloads the demonstration area with RegionLoader before it opens
 the loopback TCP listener.
 
 A single Asio executor runs socket callbacks and the simulation timer.

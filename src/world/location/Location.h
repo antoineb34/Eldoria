@@ -1,9 +1,10 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
-#include "Position.h"
+#include "world/Position.h"
 
 namespace eld::world
 {
@@ -18,7 +19,11 @@ namespace eld::world
         // plane is the effective World plane.
         TilePosition tile{};
 
-        // Resolved position in World units.
+        // The source plane owns the anchor. The tile above carries the effective plane.
+        std::uint8_t sourcePlane = 0;
+        std::size_t ordinal = 0;
+
+        // Resolved position in legacy east, height, north order.
         WorldPosition position{};
 
         // Location shape/type from the map.

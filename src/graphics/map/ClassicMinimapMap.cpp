@@ -174,16 +174,16 @@ const auto& overlayMasks() {
     return masks;
 }
 
-void paintTerrain(ClassicMinimapMap& map, const eld::world::Terrain& terrain,
+void paintTerrain(ClassicMinimapMap& map, const eld::world::Region& terrain,
                   int plane, FloorColours& colours) {
     const auto& masks = overlayMasks();
     // Draw upward through eligible source layers so a bridge deck covers its lower surface.
-    for (std::size_t source = 0; source < terrain.sourcePlaneCount(); ++source) {
+    for (std::size_t source = 0; source < eld::world::Region::PlaneCount; ++source) {
         for (std::size_t x = 0; x < terrain.width(); ++x) {
             for (std::size_t y = 0; y < terrain.height(); ++y) {
                 const auto position = terrain.layerPosition(source, x, y);
                 const auto& tile = terrain.tile(position);
-                if (tile.scenePlane != plane || tile.surface.shape >= masks.size()) {
+                if (tile.scenePlane != plane || tile.surface.overlayShape() >= masks.size()) {
                     continue;
                 }
                 const auto underlay = colours.get(tile.surface.underlay);
@@ -192,7 +192,8 @@ void paintTerrain(ClassicMinimapMap& map, const eld::world::Terrain& terrain,
                     continue;
                 }
 
-                const auto mask = masks[tile.surface.shape][eld::world::quarterTurns(tile.surface.rotation)];
+                const auto turn = tile.surface.overlay ? eld::world::quarterTurns(tile.surface.rotation) : 0;
+                const auto mask = masks[tile.surface.overlayShape()][turn];
                 const auto corner = tileCorner(map, position.x, position.y);
                 for (int row = 0; row < TilePixels; ++row) {
                     for (int column = 0; column < TilePixels; ++column) {
@@ -267,12 +268,12 @@ ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions
     if (regions.empty()) {
         return {};
     }
-    int west = regions.front()->terrain.origin().x;
-    int south = regions.front()->terrain.origin().y;
+    int west = regions.front()->origin().x;
+    int south = regions.front()->origin().y;
     int east = west;
     int north = south;
     for (const auto* region : regions) {
-        const auto& terrain = region->terrain;
+        const auto& terrain = *region;
         west = std::min(west, terrain.origin().x);
         south = std::min(south, terrain.origin().y);
         east = std::max(east, terrain.origin().x + static_cast<int>(terrain.width()));
@@ -309,15 +310,15 @@ ClassicMinimapMap buildClassicMinimapMap(
 
     FloorColours colours(floors, textures);
     for (const auto* region : regions) {
-        paintTerrain(map, region->terrain, effectivePlane, colours);
+        paintTerrain(map, *region, effectivePlane, colours);
     }
 
     const auto locationCount = locations.count();
     const auto sceneCount = sprites.countFrames(SceneSprites);
     const auto functionCount = sprites.countFrames(FunctionSprites);
     for (const auto* region : regions) {
-        for (std::size_t index = 0; index < region->locations.size(); ++index) {
-            const auto& location = region->locations[index];
+        for (std::size_t index = 0; index < region->locations().size(); ++index) {
+            const auto& location = region->location(index);
             if (location.tile.plane != effectivePlane) {
                 continue;
             }

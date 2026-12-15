@@ -25,7 +25,7 @@
 #include "model/ModelLibrary.h"
 #include "render/scene/RenderScene.h"
 #include "texture/TextureSystem.h"
-#include "world/Region.h"
+#include "world/region/Region.h"
 #include "world/World.h"
 
 
@@ -203,7 +203,7 @@ namespace eld::client
             float x, float y) const;
 
         static std::optional<float> supportHeight(
-            const eld::world::Terrain& terrain, eld::world::TilePosition tile,
+            const eld::world::Region& terrain, eld::world::TilePosition tile,
             eld::world::TileLocalPosition local
         );
 

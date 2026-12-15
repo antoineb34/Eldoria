@@ -30,14 +30,8 @@ namespace
 
     eld::world::Region region(int originX)
     {
-        constexpr std::size_t size = 64;
-        return {
-            static_cast<std::uint16_t>((originX / size) << 8),
-            eld::world::Terrain(
-                {originX, 0}, size, size, 1, std::vector<float>((size + 1) * (size + 1)),
-                std::vector<eld::world::Tile>(size * size)),
-            {}
-        };
+        const auto id = eld::world::World::regionId({originX / eld::world::World::RegionSize, 0});
+        return eld::world::Region(id.value());
     }
 
     GameWorld testWorld()

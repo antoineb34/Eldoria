@@ -1,5 +1,8 @@
 #include "PlacementEditor.h"
 
+#include "world/CollisionBuilder.h"
+#include "world/location/LocationLoader.h"
+
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -77,7 +80,7 @@ PlacementEditor::PlacementEditor(const eld::region::RegionStore& maps,
                                  TerrainAuthoring* terrainAuthoring)
     : maps_(maps), definitions_(definitions), identities_(std::move(identities)),
       groups_(std::move(groups)), nextGroupId_(nextGroupId),
-      terrainAuthoring_(terrainAuthoring), nextId_(nextId)
+      terrainAuthoring_(terrainAuthoring), nextId_(nextId), loader_(maps, definitions)
 {
     if (nextId_ < FirstNewId) {
         throw std::invalid_argument("Invalid next placement identity");
@@ -161,9 +164,9 @@ eld::world::TerrainLayerPosition PlacementEditor::anchor(const Placement& placem
 }
 
 eld::world::Location PlacementEditor::preview(const Placement& placement,
-                                               const eld::world::Terrain& terrain) const
+                                               const eld::world::Region& region) const
 {
-    return builder_.preview(placement.region, placement.spawn, spawns(placement.region), maps_, definitions_, terrain);
+    return loader_.preview(placement.spawn, spawns(placement.region), region);
 }
 
 const PlacementGroup* PlacementEditor::groupFor(PlacementId id) const
@@ -197,9 +200,9 @@ PlacementEdit PlacementEditor::transform(std::span<const PlacementId> selection,
         auto after = *before;
         const auto at = anchor(*before);
         const auto definition = definitions_.find(before->spawn.definitionId);
-        const auto [oldWidth, oldLength] = locationFootprint(before->spawn, definition);
+        const auto [oldWidth, oldLength] = eld::world::LocationLoader::footprint(before->spawn, definition);
         after.spawn.rotation = static_cast<std::uint8_t>((after.spawn.rotation + turns) % 4);
-        const auto [width, length] = locationFootprint(after.spawn, definition);
+        const auto [width, length] = eld::world::LocationLoader::footprint(after.spawn, definition);
         // Rotate the footprint midpoint on a doubled grid, then recover its
         // southwest anchor. This preserves rectangular and even-width pieces.
         const auto [east, north] = rotateOffset(2 * (at.x - origin.x) + oldWidth - 1,
@@ -308,7 +311,7 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
         collision.insert(placement.region);
         const auto* current = world.region(placement.region);
         auto offscreen = current ? std::nullopt : std::optional{buildRegion(placement.region, spawnSource())};
-        const auto resolved = preview(placement, (current ? current : &*offscreen)->terrain);
+        const auto resolved = preview(placement, current ? *current : *offscreen);
         const auto addTile = [&](TilePosition position) {
             const auto id = World::regionId(World::regionCoordAt(position));
             if (id && maps_.contains(*id)) {
@@ -363,7 +366,7 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
         nextChanged.insert(region);
     }
 
-    const SpawnSource source = [&](std::uint16_t region) -> const auto& {
+    const eld::world::SpawnSource source = [&](std::uint16_t region) -> const auto& {
         const auto edited = nextSpawns.find(region);
         return edited == nextSpawns.end() ? maps_.read(region).locations : edited->second;
     };
@@ -375,7 +378,7 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
         if (!loaded && !protectsTile) {
             continue;
         }
-        auto rebuilt = buildRegion(region, source, loaded ? &loaded->terrain : nullptr);
+        auto rebuilt = buildRegion(region, source);
         for (const auto& tile : protectedTiles) {
             if (rebuilt.collision.contains(tile) && rebuilt.collision.blocked(tile)) {
                 throw std::invalid_argument("Placement would block the player or playtest spawn");
@@ -462,16 +465,14 @@ void PlacementEditor::applyEdit(PlacementEdit edit, const World& world,
     ++generation_;
 }
 
-SpawnSource PlacementEditor::spawnSource() const
+eld::world::SpawnSource PlacementEditor::spawnSource() const
 {
     return [this](std::uint16_t region) -> const auto& { return spawns(region); };
 }
 
-eld::world::Region PlacementEditor::buildRegion(std::uint16_t region, const SpawnSource& spawns,
-                                               const eld::world::Terrain* loadedTerrain) const
+eld::world::Region PlacementEditor::buildRegion(std::uint16_t region, const eld::world::SpawnSource& spawns) const
 {
-    return builder_.build(region, maps_, definitions_, spawns, loadedTerrain,
-                          [this](std::uint16_t id) -> const auto& { return terrain(id); });
+    return loader_.load(terrain(region), spawns, [this](std::uint16_t id) -> const auto& { return terrain(id); });
 }
 
 const eld::region::RegionData& PlacementEditor::terrain(std::uint16_t region) const

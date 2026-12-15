@@ -130,30 +130,21 @@ eld::render::Transform locationRenderTransform(
     const eld::world::Region& region,
     const eld::world::Location& location
 ) {
-    return locationRenderTransform(region.terrain.origin(), location);
+    return locationRenderTransform(region.origin(), location);
 }
 
 
-LocationBuildResult LocationBuilder::build(
-    const eld::world::Region& region,
-    std::size_t scenePlane,
+namespace {
 
-    const eld::location::LocationStore& definitions,
-    const eld::model::ModelStore& models,
-    eld::graphics::ModelLibrary& modelLibrary
-) const {
-    return build(region.terrain.origin(), region.locations, scenePlane, definitions, models, modelLibrary);
-}
-
-LocationBuildResult LocationBuilder::build(
+LocationBuildResult buildLocations(
     eld::world::TerrainOrigin origin,
-    std::span<const eld::world::Location> placements,
+    const auto& placements,
     std::size_t scenePlane,
 
     const eld::location::LocationStore& definitions,
     const eld::model::ModelStore& models,
     eld::graphics::ModelLibrary& modelLibrary
-) const {
+) {
     LocationBuildResult result;
 
 
@@ -466,6 +457,24 @@ LocationBuildResult LocationBuilder::build(
 
 
     return result;
+}
+
+}
+
+LocationBuildResult LocationBuilder::build(
+    const eld::world::Region& region, std::size_t scenePlane,
+    const eld::location::LocationStore& definitions, const eld::model::ModelStore& models,
+    ModelLibrary& modelLibrary
+) const {
+    return buildLocations(region.origin(), region.locations(), scenePlane, definitions, models, modelLibrary);
+}
+
+LocationBuildResult LocationBuilder::build(
+    eld::world::TerrainOrigin origin, std::span<const eld::world::Location> placements, std::size_t scenePlane,
+    const eld::location::LocationStore& definitions, const eld::model::ModelStore& models,
+    ModelLibrary& modelLibrary
+) const {
+    return buildLocations(origin, placements, scenePlane, definitions, models, modelLibrary);
 }
 
 }

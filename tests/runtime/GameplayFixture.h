@@ -29,15 +29,8 @@ namespace eld::game::test
 
     inline world::Region region(int originX)
     {
-        constexpr int size = world::World::RegionSize;
-        constexpr int planes = 2;
-        return {
-            static_cast<std::uint16_t>((originX / size) << 8),
-            world::Terrain({originX, 0}, size, size, planes,
-                std::vector<float>(planes * (size + 1) * (size + 1)),
-                std::vector<world::Tile>(planes * size * size)),
-            {}
-        };
+        const auto id = world::World::regionId({originX / world::World::RegionSize, 0});
+        return world::Region(id.value());
     }
 
     inline world::World spatialWorld(const GameplayContent& content)

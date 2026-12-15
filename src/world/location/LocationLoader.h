@@ -1,0 +1,29 @@
+#pragma once
+
+#include <optional>
+#include <utility>
+
+#include "location/LocationData.h"
+#include "region/RegionData.h"
+#include "world/location/Location.h"
+#include "world/region/Terrain.h"
+
+namespace eld::world {
+
+class LocationLoader {
+public:
+    static std::pair<int, int> footprint(
+        const eld::region::RegionData::Location& spawn,
+        const std::optional<eld::location::LocationData>& definition);
+
+    Location load(const eld::region::RegionData::Location& spawn,
+                  const std::optional<eld::location::LocationData>& definition,
+                  TerrainOrigin origin, int scenePlane, const Terrain& terrain, int displacement) const;
+
+    // Neighboring locations can affect clipping without contributing geometry.
+    Location loadClipping(const eld::region::RegionData::Location& spawn,
+                          const std::optional<eld::location::LocationData>& definition,
+                          TerrainOrigin origin, int scenePlane) const;
+};
+
+}

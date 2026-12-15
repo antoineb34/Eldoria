@@ -10,7 +10,7 @@
 #include "map/LocationSpawnDecoder.h"
 #include "map/LocationSpawnEncoder.h"
 #include "map/PlacementRevisions.h"
-#include "map/RegionProvider.h"
+#include "world/region/RegionLoader.h"
 #include "map/TerrainStrokeGesture.h"
 #include "map/TerrainDecoder.h"
 
@@ -98,6 +98,48 @@ private:
 
 } // namespace
 
+TEST_CASE("RegionLoader anchors each native placement once and preserves its ordinal", "[world-region]")
+{
+    const Fixture fixture;
+    const eld::cache::Cache cache(fixture.root / "base");
+    const eld::region::RegionStore maps(cache);
+    const eld::location::LocationStore definitions(cache);
+    const eld::world::RegionLoader loader(maps, definitions);
+    auto data = maps.read(West);
+    data.locations.push_back({1, 2, {10, 15}, 10, 1});
+    const auto region = loader.load(data);
+
+    REQUIRE(region.locations().size() == 3);
+    const auto& seam = region.plane(0).terrain().tile({63, 20});
+    REQUIRE(seam.locations.size() == 2);
+    CHECK(&region.location(0) == &seam.locations[0]);
+    CHECK(&region.location(1) == &seam.locations[1]);
+    CHECK(region.location(0).ordinal == 0);
+    CHECK(region.location(1).ordinal == 1);
+
+    const auto& terrain = region.plane(2).terrain();
+    const auto& anchor = terrain.tile({10, 15});
+    REQUIRE(anchor.locations.size() == 1);
+    const auto& location = anchor.locations.front();
+    CHECK(&region.location(2) == &location);
+    CHECK(location.ordinal == 2);
+    CHECK(location.sourcePlane == 2);
+    CHECK(location.id == 1);
+    CHECK(location.footprintWidth == 4);
+    CHECK(location.footprintLength == 3);
+    CHECK(terrain.tile({13, 17}).locations.empty());
+    CHECK(region.collision.blocked({region.origin().x + 13, region.origin().y + 17, 2}));
+
+    World world;
+    world.insertRegion(loader.load(maps.read(East)));
+    CHECK(world.region(East)->locations().empty());
+    CHECK(world.region(East)->collision.blocked({Seam, Y, 0}));
+    world.insertRegion(region);
+    CHECK_FALSE(world.canMove({Seam - 1, Y, 0}, {Seam, Y, 0}));
+    CHECK(world.canMove({Seam - 1, Y + 1, 0}, {Seam, Y + 1, 0}));
+    CHECK(&world.region(West)->location(2) == &world.region(West)->plane(2).terrain().tile({10, 15}).locations.front());
+}
+
 TEST_CASE("Native scenery encoding retains duplicate spawns and rejects unrepresentable records")
 {
     const std::vector<eld::region::RegionData::Location> spawns{{4, 1, {63, 0}, 2, 3}, {4, 1, {63, 0}, 2, 3},
@@ -118,10 +160,10 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     REQUIRE(definitions.data(1).width == 3);
     REQUIRE(definitions.data(1).length == 4);
     REQUIRE(definitions.data(0).width == 2);
-    const RegionProvider provider(maps, definitions);
+    const eld::world::RegionLoader loader(maps, definitions);
     World world;
-    world.insertRegion(provider.load(West));
-    world.insertRegion(provider.load(East));
+    world.insertRegion(loader.load(maps.read(West)));
+    world.insertRegion(loader.load(maps.read(East)));
     const TilePosition spill{Seam, Y, 0};
     REQUIRE(world.region(East)->collision.blocked(spill));
     CHECK_FALSE(world.canMove({Seam, Y + 1, 0}, spill));
@@ -168,8 +210,8 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     const PlacementEditor recovered(savedMaps, savedDefinitions, reopened.identities(), reopened.nextId());
     CHECK(recovered.find(second.id) == moved);
     CHECK_FALSE(recovered.find(first.id));
-    CHECK(RegionProvider(savedMaps, savedDefinitions).load(East).collision == world.region(East)->collision);
-    CHECK(RegionProvider(maps, definitions).load(East).collision.blocked(spill));
+    CHECK(eld::world::RegionLoader(savedMaps, savedDefinitions).load(savedMaps.read(East)).collision == world.region(East)->collision);
+    CHECK(eld::world::RegionLoader(maps, definitions).load(maps.read(East)).collision.blocked(spill));
     const auto later = workspace.save(editor, world, {Seam, Y + 1, 0});
     CHECK(later != revision);
     CHECK(fs::is_directory(reopened.cache()));
@@ -181,10 +223,10 @@ TEST_CASE("A building selection can move in one command and roll back as a unit"
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
-    const RegionProvider provider(maps, definitions);
+    const eld::world::RegionLoader loader(maps, definitions);
     World world;
-    world.insertRegion(provider.load(West));
-    world.insertRegion(provider.load(East));
+    world.insertRegion(loader.load(maps.read(West)));
+    world.insertRegion(loader.load(maps.read(East)));
     PlacementEditor editor(maps, definitions);
     const auto shell = *editor.placementAt(West, 0);
     const auto furnishing = *editor.placementAt(West, 1);
@@ -220,10 +262,10 @@ TEST_CASE("Named placement groups rotate rectangular footprints across seams and
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
-    const RegionProvider provider(maps, definitions);
+    const eld::world::RegionLoader loader(maps, definitions);
     World world;
-    world.insertRegion(provider.load(West));
-    world.insertRegion(provider.load(East));
+    world.insertRegion(loader.load(maps.read(West)));
+    world.insertRegion(loader.load(maps.read(East)));
     PlacementEditor editor(maps, definitions);
     const auto shell = *editor.placementAt(West, 0);
     const auto roof = *editor.placementAt(West, 1);
@@ -290,7 +332,7 @@ TEST_CASE("Named placement groups rotate rectangular footprints across seams and
     CHECK(recovered.groups() == editor.groups());
     CHECK(recovered.find(furniture.id) == editor.find(furniture.id));
     CHECK(reopened.nextGroupId() > static_cast<std::uint64_t>(copied.id));
-    CHECK(RegionProvider(savedMaps, savedDefinitions).load(East).collision == world.region(East)->collision);
+    CHECK(eld::world::RegionLoader(savedMaps, savedDefinitions).load(savedMaps.read(East)).collision == world.region(East)->collision);
 }
 
 TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted single-placement editor")
@@ -300,7 +342,7 @@ TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
     World world;
-    world.insertRegion(RegionProvider(maps, definitions).load(West));
+    world.insertRegion(eld::world::RegionLoader(maps, definitions).load(maps.read(West)));
     PlacementEditor editor(maps, definitions);
     const auto first = *editor.placementAt(West, 0);
     const auto second = *editor.placementAt(West, 1);
@@ -364,7 +406,7 @@ public:
         return region == East && height_ != 68 ? candidateTerrain_ : maps_.read(region);
     }
 
-    TerrainPreview preview(const TerrainStroke& stroke, const World&, const SpawnSource&,
+    TerrainPreview preview(const TerrainStroke& stroke, const World&, const eld::world::SpawnSource&,
                            std::span<const TilePosition>) const override
     {
         TerrainPreview result;
@@ -376,7 +418,7 @@ public:
         return result;
     }
 
-    void apply(const TerrainEdit& edit, const World& world, const SpawnSource&,
+    void apply(const TerrainEdit& edit, const World& world, const eld::world::SpawnSource&,
                std::span<const TilePosition>, const Publish& publish) override
     {
         const auto& corner = edit.corners.at(0);
@@ -422,10 +464,10 @@ TEST_CASE("Terrain and scenery share one generation, undo order, and native cach
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
-    const RegionProvider provider(maps, definitions);
+    const eld::world::RegionLoader loader(maps, definitions);
     World world;
-    world.insertRegion(provider.load(West));
-    world.insertRegion(provider.load(East));
+    world.insertRegion(loader.load(maps.read(West)));
+    world.insertRegion(loader.load(maps.read(East)));
     MillbankFixtureBackend backend(maps);
     PlacementEditor editor(maps, definitions, {}, PlacementEditor::FirstNewId, {}, 1, &backend);
     std::set<std::uint16_t> terrainRebuilt;

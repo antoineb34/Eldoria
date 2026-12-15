@@ -38,7 +38,7 @@ viewport click. The approved 765×503 Eldoria frame supplies the map opening at
   carries absolute placement tiles, shape, turn and rotated footprint. The
   location definitions already decode `mapSceneId` and `mapFunctionId`.
   [World streaming](../../../src/map/WorldStreamer.h) ·
-  [Terrain tile](../../../src/world/Tile.h) ·
+  [Terrain tile](../../../src/world/region/Tile.h) ·
   [Location metadata](../../../src/assets/location/LocationData.h)
 - The integrated client at `f59f04f` includes the approved frame and uses
   `Client::dispatch` and `walkPlayerTo` for viewport movement. Offline, this

@@ -4,7 +4,7 @@
 
 #include "floor/FloorStore.h"
 #include "math/Vec4.h"
-#include "world/Terrain.h"
+#include "world/region/Region.h"
 
 namespace eld::graphics::terrain
 {
@@ -30,7 +30,7 @@ struct ClassicTileLighting
 };
 
 ClassicTileLighting buildClassicTerrainLighting(
-    const eld::world::Terrain& terrain,
+    const eld::world::Region& terrain,
     const eld::world::TerrainLayerPosition& position,
     const eld::floor::FloorStore& floors
 );

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <stdexcept>
 
 #include "archive/ArchiveHashes.h"
@@ -140,8 +141,8 @@ struct Session {
 
     Session()
     {
-        const RegionProvider provider(maps, locations);
-        for (const auto region : Regions) world.insertRegion(provider.load(region));
+        const eld::world::RegionLoader loader(maps, locations);
+        for (const auto region : Regions) world.insertRegion(loader.load(maps.read(region)));
     }
 
     void apply(const TerrainEdit& edit)
@@ -206,6 +207,79 @@ int height(const RegionData& terrain, int x, int y, int sourcePlane = 0)
 }
 } // namespace
 
+TEST_CASE("RegionLoader preserves four native planes and their shared terrain corners", "[world-region]")
+{
+    const Session session;
+    auto native = session.maps.read(NE);
+    native.tile(3, {5, 5}) = {.height = -2048, .underlay = 12, .overlay = 34,
+                             .shape = 11, .rotation = 3, .flags = 0x3d};
+    const auto region = eld::world::RegionLoader(session.maps, session.locations).load(native);
+    REQUIRE(region.id == native.id);
+    REQUIRE(region.planes().size() == 4);
+    CHECK_THROWS_AS(region.plane(4), std::out_of_range);
+    const auto floor = [](std::uint8_t id) -> std::optional<eld::world::FloorId> {
+        if (id == 0) return std::nullopt;
+        return static_cast<eld::world::FloorId>(id - 1);
+    };
+
+    for (std::size_t level = 0; level < region.planes().size(); ++level) {
+        CAPTURE(level);
+        const auto& plane = region.plane(level);
+        const auto& terrain = plane.terrain();
+        CHECK(plane.level() == level);
+        CHECK(terrain.tiles().size() == 64 * 64);
+        CHECK(terrain.corners().size() == 65 * 65);
+        CHECK_THROWS_AS(terrain.tile({64, 0}), std::out_of_range);
+        CHECK_THROWS_AS(terrain.corner({0, 65}), std::out_of_range);
+
+        const auto& tile = terrain.tile({5, 5});
+        const auto& source = native.tile(level, {5, 5});
+        CHECK(tile.position == eld::world::Position{5, 5});
+        CHECK(tile.corners == std::array<eld::world::Position, 4>{{{5, 5}, {6, 5}, {6, 6}, {5, 6}}});
+        CHECK(&terrain.corner(tile.corners[1]) == &terrain.corner(terrain.tile({6, 5}).corners[0]));
+        CHECK(&terrain.corner(tile.corners[2]) == &terrain.corner(terrain.tile({5, 6}).corners[1]));
+        CHECK(&terrain.corner(tile.corners[2]) == &terrain.corner(terrain.tile({6, 6}).corners[0]));
+        CHECK(terrain.corner(tile.corners[0]).position == tile.position);
+        CHECK(terrain.corner(tile.corners[0]).height == -float(source.height) / 128.0f);
+        CHECK(tile.surface.underlay == floor(source.underlay));
+        CHECK(tile.surface.overlay == floor(source.overlay));
+        CHECK(tile.surface.shape == source.shape);
+        CHECK(eld::world::quarterTurns(tile.surface.rotation) == source.rotation);
+        CHECK(tile.flags.solid == source.hasFlag(eld::region::TileFlag::Solid));
+        CHECK(tile.flags.bridge == source.hasFlag(eld::region::TileFlag::Bridge));
+        CHECK(tile.flags.roof == source.hasFlag(eld::region::TileFlag::Roof));
+        CHECK(tile.flags.forceLevelZero == source.hasFlag(eld::region::TileFlag::ForceLevelZero));
+        CHECK(tile.flags.lowMemoryHidden == source.hasFlag(eld::region::TileFlag::LowMemoryHidden));
+        CHECK(tile.flags.unknown20 == source.hasFlag(eld::region::TileFlag::Unknown20));
+        CHECK(tile.scenePlane == (level == 0 ? 0 : level - 1));
+        const auto& west = session.world.region(NW)->plane(level).terrain();
+        CHECK(west.corner({64, 5}).height == terrain.corner({0, 5}).height);
+    }
+}
+
+TEST_CASE("WorldStreamer owns and releases loaded four-plane regions across windows", "[world-region]")
+{
+    const Session session;
+    World world;
+    WorldStreamer streamer(world, session.maps, session.locations);
+    const auto first = streamer.update({Seam, Seam, 0});
+    CHECK(first.failures.empty());
+    CHECK(first.loaded.size() == Regions.size());
+    REQUIRE(world.loadedRegionCount() == Regions.size());
+    CHECK(world.region(NE)->plane(3).terrain().corners().size() == 65 * 65);
+    CHECK(world.canMove({Seam - 1, Seam - 2, 0}, {Seam, Seam - 2, 0}));
+
+    const auto distant = streamer.update({Seam + 512, Seam, 0});
+    CHECK(distant.unloaded.size() == Regions.size());
+    CHECK(world.loadedRegionCount() == 0);
+    CHECK_FALSE(world.canMove({Seam - 1, Seam - 2, 0}, {Seam, Seam - 2, 0}));
+
+    const auto returned = streamer.update({Seam, Seam, 0});
+    CHECK(returned.loaded.size() == Regions.size());
+    REQUIRE(world.region(NE));
+    CHECK(world.region(NE)->collision == session.world.region(NE)->collision);
+}
+
 TEST_CASE("An authored corner joins four native regions and reopens at the same height")
 {
     Session session;
@@ -230,10 +304,10 @@ TEST_CASE("An authored corner joins four native regions and reopens at the same 
 
     session.apply(preview.edit);
     const auto joined = [&](const World& world) {
-        const auto sw = world.region(SW)->terrain.cornerHeights({Seam - 1, Seam - 1, 0});
-        const auto nw = world.region(NW)->terrain.cornerHeights({Seam - 1, Seam, 0});
-        const auto se = world.region(SE)->terrain.cornerHeights({Seam, Seam - 1, 0});
-        const auto ne = world.region(NE)->terrain.cornerHeights(SeamCorner);
+        const auto sw = world.region(SW)->cornerHeights({Seam - 1, Seam - 1, 0});
+        const auto nw = world.region(NW)->cornerHeights({Seam - 1, Seam, 0});
+        const auto se = world.region(SE)->cornerHeights({Seam, Seam - 1, 0});
+        const auto ne = world.region(NE)->cornerHeights(SeamCorner);
         CHECK(sw.northeast == 2.125f);
         CHECK(nw.southeast == sw.northeast);
         CHECK(se.northwest == sw.northeast);
@@ -250,11 +324,11 @@ TEST_CASE("An authored corner joins four native regions and reopens at the same 
     CHECK(readTerrainPayload(output, SW) == readTerrainPayload(session.cache, SW));
 
     World cold;
-    const RegionProvider reopened(savedMaps, session.locations);
-    for (const auto region : Regions) cold.insertRegion(reopened.load(region));
+    const eld::world::RegionLoader reopened(savedMaps, session.locations);
+    for (const auto region : Regions) cold.insertRegion(reopened.load(savedMaps.read(region)));
     joined(cold);
 
-    const TerrainSource committed = [&](std::uint16_t region) -> const RegionData& {
+    const eld::world::TerrainSource committed = [&](std::uint16_t region) -> const RegionData& {
         return session.authoring->terrain(region);
     };
     World streamed;
@@ -350,7 +424,7 @@ TEST_CASE("Native terrain paint and explicit clipping reopen and preserve wall e
     CHECK(saved.shape == 7);
     CHECK(saved.rotation == 2);
     CHECK(saved.hasFlag(eld::region::TileFlag::Solid));
-    CHECK(RegionProvider(savedMaps, session.locations).load(NE).collision == session.world.region(NE)->collision);
+    CHECK(eld::world::RegionLoader(savedMaps, session.locations).load(savedMaps.read(NE)).collision == session.world.region(NE)->collision);
 
     session.apply(reversed(clipped.edit));
     CHECK(session.world.canMove(source, target));
@@ -375,7 +449,7 @@ TEST_CASE("Ground edits preserve an occupied bridge layer and can reject an unre
     session.apply(safe.edit);
     CHECK(height(session.authoring->terrain(NE), at.x, at.y) == 134);
     CHECK(height(session.authoring->terrain(NE), at.x, at.y, 1) == 152);
-    const auto& runtime = session.world.region(NE)->terrain;
+    const auto& runtime = *session.world.region(NE);
     CHECK(runtime.tile({at.x, at.y, 1}).scenePlane == 0);
 
     raise.brush.strength = 17.0 / 16;
@@ -469,11 +543,11 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     const eld::cache::Cache cache(reopened.cache());
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
-    const RegionProvider provider(maps, definitions);
-    const auto wetSide = provider.load(NE);
-    const auto westSide = provider.load(SW);
-    CHECK(wetSide.terrain.cornerHeights(SeamCorner).southwest == 2.125f);
-    CHECK(westSide.terrain.cornerHeights({Seam - 1, Seam - 1, 0}).northeast == 2.125f);
+    const eld::world::RegionLoader loader(maps, definitions);
+    const auto wetSide = loader.load(maps.read(NE));
+    const auto westSide = loader.load(maps.read(SW));
+    CHECK(wetSide.cornerHeights(SeamCorner).southwest == 2.125f);
+    CHECK(westSide.cornerHeights({Seam - 1, Seam - 1, 0}).northeast == 2.125f);
     CHECK(wetSide.collision == session.world.region(NE)->collision);
     CHECK(wetSide.collision.blocked({Seam, Seam + 2, 0}));
     CHECK(readTerrainPayload(cache, NW) == readTerrainPayload(session.cache, NW));
@@ -532,9 +606,9 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     const eld::cache::Cache originalCache(publisher.cache());
     const eld::region::RegionStore maps(originalCache);
     const eld::location::LocationStore definitions(originalCache);
-    const RegionProvider provider(maps, definitions);
+    const eld::world::RegionLoader loader(maps, definitions);
     World world;
-    for (const auto id : Regions) world.insertRegion(provider.load(id));
+    for (const auto id : Regions) world.insertRegion(loader.load(maps.read(id)));
     auto authoring = makeTerrainAuthoring(maps, definitions, originalCache);
     PlacementEditor editor(maps, definitions, publisher.identities(), publisher.nextId(),
                            publisher.groups(), publisher.nextGroupId(), authoring.get());
@@ -649,7 +723,7 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     CHECK(coldMaps.read(SE).tile(0, {0, 48}).underlay == 49);
     CHECK(coldMaps.read(SE).tile(0, {0, 48}).height == -68 * 8);
     CHECK(coldMaps.read(SE).tile(0, {0, 48}).overlay == maps.read(SE).tile(0, {0, 48}).overlay);
-    CHECK(RegionProvider(coldMaps, coldDefinitions).load(SE).collision == collision);
+    CHECK(eld::world::RegionLoader(coldMaps, coldDefinitions).load(coldMaps.read(SE)).collision == collision);
     CHECK(maps.read(SE).tile(0, {0, 48}).underlay == 29);
     CHECK(contents(child / "spawn.txt") == contents(parent / "spawn.txt"));
     for (const auto* name : {"scenery-bindings.json", "scenery-bindings.sha256"}) {

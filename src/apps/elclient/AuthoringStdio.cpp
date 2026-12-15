@@ -150,16 +150,16 @@ void inspectTiles(Arguments& args, std::ostream& out, const World& world, const 
         for (int north = y; north < y + height; ++north) {
             const TerrainLayerPosition layer{east, north, plane};
             const auto* region = world.regionAt({east, north, 0});
-            if (!region || !region->terrain.contains(layer)) {
+            if (!region || !region->contains(layer)) {
                 out << " unloaded=";
                 writeLayer(out, layer);
                 continue;
             }
             owners.insert(region->id);
-            const auto& origin = region->terrain.origin();
+            const auto& origin = region->origin();
             const auto& raw = editor.terrain(region->id).tile(plane, {east - origin.x, north - origin.y});
-            const auto& tile = region->terrain.tile(layer);
-            const auto [sw, se, ne, nw] = region->terrain.cornerHeights(layer);
+            const auto& tile = region->tile(layer);
+            const auto [sw, se, ne, nw] = region->cornerHeights(layer);
             const TilePosition effective{east, north, tile.scenePlane};
             out << " tile=";
             writeLayer(out, layer);

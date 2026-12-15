@@ -5,8 +5,6 @@ add_library(eldoria_runtime_map STATIC
     PlacementRevisions.cpp
     TerrainAuthoring.cpp
     TerrainStrokeGesture.cpp
-    RegionBuilder.cpp
-    RegionProvider.cpp
     WorldStreamer.cpp
 )
 

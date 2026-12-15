@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "Position.h"
-#include "Region.h"
+#include "world/region/Region.h"
 
 
 namespace eld::world
@@ -45,7 +45,7 @@ namespace eld::world
     {
     public:
         static constexpr int
-            RegionSize = 64;
+            RegionSize = Terrain::Size;
 
 
         // ----------------------------------------------------
@@ -148,16 +148,6 @@ namespace eld::world
         // ----------------------------------------------------
         // World queries
         // ----------------------------------------------------
-
-        Terrain* terrainAt(
-            const TilePosition& tile
-        );
-
-
-        const Terrain* terrainAt(
-            const TilePosition& tile
-        ) const;
-
 
         bool canMove(
             const TilePosition& from,

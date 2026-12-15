@@ -6,7 +6,7 @@
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelStore.h"
 #include "assets/texture/TextureStore.h"
-#include "map/RegionBuilder.h"
+#include "world/region/RegionLoader.h"
 #include "storage/archive/Archive.h"
 #include "storage/cache/Cache.h"
 
@@ -76,9 +76,9 @@ void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
 void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint16_t locationId) {
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore locations(cache);
-    const auto loaded = eld::runtime::map::RegionBuilder{}.build(regionId, maps, locations);
-    const auto& origin = loaded.terrain.origin();
-    for (const auto& place : loaded.locations) {
+    const auto loaded = eld::world::RegionLoader(maps, locations).load(maps.read(regionId));
+    const auto& origin = loaded.origin();
+    for (const auto& place : loaded.locations()) {
         if (place.id != locationId) {
             continue;
         }

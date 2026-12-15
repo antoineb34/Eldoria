@@ -519,7 +519,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
             }
         }
         for (const auto region : world.loadedRegionIds()) {
-            const auto loaded = RegionBuilder{}.build(region, reopened, definitions);
+            const auto loaded = eld::world::RegionLoader(reopened, definitions).load(reopened.read(region));
             if (loaded.collision != world.region(region)->collision) {
                 throw std::runtime_error("Native collision readback differs in region " + std::to_string(region));
             }
@@ -585,7 +585,7 @@ std::string PlacementRevisions::adoptRegistration(const fs::path& registration,
         const eld::location::LocationStore locations(staged);
         const auto region = eld::world::World::regionId(eld::world::World::regionCoordAt(*baseSpawn));
         if (!region || !maps.contains(*region) ||
-            RegionBuilder{}.build(*region, maps, locations).collision.blocked(*baseSpawn)) {
+            eld::world::RegionLoader(maps, locations).load(maps.read(*region)).collision.blocked(*baseSpawn)) {
             throw std::runtime_error("Static registration playtest spawn is absent or blocked");
         }
         const PlacementEditor validated(maps, locations, identities_, nextId_, groups_, nextGroupId_);

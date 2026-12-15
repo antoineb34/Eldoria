@@ -16,7 +16,7 @@
 #include "app/ServerRunLoop.h"
 #include "assets/Assets.h"
 #include "game/GameWorld.h"
-#include "map/RegionProvider.h"
+#include "world/region/RegionLoader.h"
 #include "TcpServer.h"
 
 namespace eld::elserver
@@ -54,7 +54,7 @@ namespace eld::elserver
             constexpr std::size_t MilestonePlayerLimit = 8;
             const auto center = skilling ? app::starter::CopperApproach : world::TilePosition{3232, 3232, 0};
             eld::asset::Assets assets;
-            const eld::runtime::map::RegionProvider provider(assets.regions, assets.locations);
+            const eld::world::RegionLoader regionLoader(assets.regions, assets.locations);
             eld::world::World regions;
             auto regionIds = eld::world::World::desiredRegionIds(
                 eld::world::World::regionCoordAt(center));
@@ -69,7 +69,7 @@ namespace eld::elserver
             }
             for (const auto id : regionIds) {
                 try {
-                    regions.insertRegion(provider.load(id));
+                    regions.insertRegion(regionLoader.load(assets.regions.read(id)));
                 } catch (const std::exception& error) {
                     std::cerr << "world | could not load region " << id << " | " << error.what() << '\n';
                 }

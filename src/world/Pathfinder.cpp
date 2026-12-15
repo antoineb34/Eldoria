@@ -100,8 +100,7 @@ namespace eld::world
             }
 
 
-            const auto& terrain =
-                region->terrain;
+            const auto& terrain = *region;
 
 
             const int terrainWidth =

@@ -49,10 +49,10 @@ namespace eld::client
 
 
     std::optional<float> WorldScene::supportHeight(
-        const eld::world::Terrain& terrain, eld::world::TilePosition tile, eld::world::TileLocalPosition local
+        const eld::world::Region& terrain, eld::world::TilePosition tile, eld::world::TileLocalPosition local
     ) {
         std::optional<float> highest;
-        for (std::size_t i = 0; i < terrain.sourcePlaneCount(); ++i) {
+        for (std::size_t i = 0; i < eld::world::Region::PlaneCount; ++i) {
             const eld::world::TerrainLayerPosition layer{tile.x, tile.y, static_cast<int>(i)};
             if (!terrain.contains(layer)) {
                 continue;
@@ -291,8 +291,8 @@ namespace eld::client
 
 
         RenderedRegion rendered;
-        const auto origin = region.terrain.origin();
-        auto terrain = eld::graphics::TerrainBuilder{}.build(region.terrain, effectivePlane_, floors_,
+        const auto origin = region.origin();
+        auto terrain = eld::graphics::TerrainBuilder{}.build(region, effectivePlane_, floors_,
                                                              textureSystem_, &rendered.terrainLayers);
         auto scenery = prepareScenery(region, sceneOrigin);
         eld::render::RenderObject terrainObject{.visible = !terrain.meshes.empty()};
@@ -317,7 +317,7 @@ namespace eld::client
         const eld::world::Region& region, const eld::world::TerrainOrigin& sceneOrigin) const
     {
         PreparedScenery result;
-        const auto origin = region.terrain.origin();
+        const auto origin = region.origin();
         const eld::math::Vec3 offset{float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
         auto locations = eld::graphics::LocationBuilder{}.build(region, effectivePlane_, locations_,
                                                                models_, modelLibrary_);
@@ -325,7 +325,7 @@ namespace eld::client
             return std::ranges::any_of(treeBindings_, [&](const auto& entry) {
                 const auto& binding = entry.second;
                 return binding.placement.regionId == region.id && binding.placement.locationIndex == placed.locationIndex &&
-                    matchesTreePlacement(binding, region.locations[placed.locationIndex]);
+                    matchesTreePlacement(binding, region.location(placed.locationIndex));
             });
         });
 
@@ -384,11 +384,11 @@ namespace eld::client
             }
             if (update.terrain.contains(region.id)) {
                 PreparedTerrain terrain{&current->second, {}, {}};
-                auto resource = eld::graphics::TerrainBuilder{}.build(region.terrain, effectivePlane_, floors_,
+                auto resource = eld::graphics::TerrainBuilder{}.build(region, effectivePlane_, floors_,
                                                                      textureSystem_, &terrain.layers);
                 terrain.object.visible = !resource.meshes.empty();
                 if (terrain.object.visible) {
-                    const auto local = region.terrain.origin();
+                    const auto local = region.origin();
                     terrain.object.model = eld::render::Model::create(std::move(resource));
                     terrain.object.transform.position = {float(local.x - origin.x), 0, float(origin.y - local.y)};
                 }
@@ -406,14 +406,7 @@ namespace eld::client
         scene.objects.reserve(scene.objects.size() + incoming);
         freeObjectSlots_.reserve(freeObjectSlots_.size() + outgoing);
         for (auto& region : update.regions) {
-            auto* current = world.region(region.id);
-            current->collision = std::move(region.collision);
-            if (update.terrain.contains(region.id)) {
-                current->terrain = std::move(region.terrain);
-            }
-            if (update.scenery.contains(region.id)) {
-                current->locations = std::move(region.locations);
-            }
+            *world.region(region.id) = std::move(region);
         }
         for (auto& terrain : ground) {
             scene.objects[terrain.region->terrainSlot] = std::move(terrain.object);
@@ -645,7 +638,7 @@ namespace eld::client
             if (!region || !renderedRegions_.contains(region->id)) {
                 continue;
             }
-            const auto height = supportHeight(region->terrain, fire.tile, {0.5f, 0.5f});
+            const auto height = supportHeight(*region, fire.tile, {0.5f, 0.5f});
             if (!height) {
                 continue;
             }
@@ -730,10 +723,10 @@ namespace eld::client
             const auto placement = binding->second.placement;
             const auto* region = world.region(placement.regionId);
             if (!region || !renderedRegions_.contains(placement.regionId) ||
-                placement.locationIndex >= region->locations.size()) {
+                placement.locationIndex >= region->locations().size()) {
                 continue;
             }
-            const auto& location = region->locations[placement.locationIndex];
+            const auto& location = region->location(placement.locationIndex);
             if (tree.anchor != binding->second.anchor || tree.anchor.plane != effectivePlane_ ||
                 !matchesTreePlacement(binding->second, location)) {
                 continue;
@@ -763,7 +756,7 @@ namespace eld::client
             }
 
             auto transform = eld::graphics::locationRenderTransform(*region, location);
-            const auto& origin = region->terrain.origin();
+            const auto& origin = region->origin();
             transform.position.x += static_cast<float>(origin.x - sceneOrigin.x);
             transform.position.z -= static_cast<float>(origin.y - sceneOrigin.y);
             eld::render::RenderObject object{model, transform};
@@ -811,7 +804,7 @@ namespace eld::client
                 const auto local = eld::world::TileLocalPosition{
                     0.1f + (static_cast<float>(i % columns) + 0.5f) * spacing,
                     0.1f + (static_cast<float>(i / columns) + 0.5f) * spacing};
-                const auto height = supportHeight(region->terrain, pile.tile, local);
+                const auto height = supportHeight(*region, pile.tile, local);
                 const auto binding = itemBindings_.find(pile.itemId);
                 const auto* definition = binding == itemBindings_.end()
                     ? nullptr : pileDefinition(items, binding->second, pile.quantity);
