@@ -13,12 +13,14 @@ receive queue can collapse consecutive snapshots with identical state. Roster
 and movement changes keep their order. Online and offline clicks pick from
 the terrain drawn by ElClient. Clicks and I/J/K/L use the same online movement
 requests. The local avatar predicts at most one tile ahead from the latest
-authoritative tile. A sequence and route index identify
-which tile the server accepted, including routes that revisit a tile.
-Rejection or interruption clears speculative movement and applies the
-authoritative tile. Remote actors interpolate received positions and own
-their playback clocks and scene slots. They share the online avatar's
-read-only animation models and use the existing scene and renderer.
+authoritative tile. A sequence and route index identify which tile the
+server accepted, including routes that revisit a tile. A confirmation of an
+in-flight prediction lets that step finish. Further confirmed adjacent
+steps wait in playback order for the local avatar and for each observer.
+Rejection or interruption ends the affected route. A conflicting
+prediction or a discontinuous position applies an authoritative correction.
+Remote players share the local avatar's read-only animation models and use
+the existing scene and renderer.
 
 Run ElClient with `--offline` for the single-client mode. Movement,
 running, and the local appearance controls remain available in that mode.
@@ -58,6 +60,13 @@ receipts keep their order. An interaction takes its movement and facing
 from the server. A manual walk predicts against the sequence returned by
 the same session allocator. Both paths use absolute east x, north y and
 the effective movement plane.
+
+Online playback advances on elapsed frame time and carries unused time into
+the next available step. ElClient advances already available movement before
+applying newly received ticks, so a batch received after a stall starts from
+the current pose. A queued destination normally waits for the current step to
+settle. When confirmed steps are buffered, a replacement can use the latest
+authoritative tile immediately while the older confirmed steps keep playing.
 
 The Interface and Graphics adapters receive those complete ticks from
 ElClient's SDL thread. The session resets local inventory and menus on

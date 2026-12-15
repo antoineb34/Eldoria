@@ -1,5 +1,8 @@
 #include "OnlineMovement.h"
 
+#include "PlayerController.h"
+
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -8,7 +11,9 @@ namespace eld::client
     std::optional<OnlineMovement::WalkIntent> OnlineMovement::takeReadyWalk(
         eld::world::TilePosition localTile, bool moving) noexcept
     {
-        if (pending_ || moving || position_ != localTile) {
+        // A confirmed backlog can play independently of a replacement sent from the latest server tile.
+        const bool settled = !moving && position_ == localTile;
+        if (!position_ || pending_ || predictedStep_ || (!settled && confirmedSteps_.empty())) {
             return std::nullopt;
         }
         return std::exchange(queuedWalk_, std::nullopt);
@@ -50,11 +55,35 @@ namespace eld::client
         pending_ = Route{sequence, position_.value(), std::move(route)};
     }
 
-    OnlineMovement::Correction OnlineMovement::apply(
+    OnlineMovement::SnapshotResult OnlineMovement::apply(
         const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position,
         std::uint32_t interactionSequence)
     {
-        position_ = position;
+        const auto previous = std::exchange(position_, position);
+        const auto correction = acknowledgeRoute(snapshot, position, interactionSequence);
+        const bool moved = previous && *previous != position;
+        const bool matchedPrediction = predictedStep_ == position;
+        const bool invalidPrediction = predictedStep_ && !matchedPrediction &&
+            (moved || correction != Correction::None);
+        if (correction == Correction::Diverged || invalidPrediction ||
+            (moved && !adjacentPlayerStep(*previous, position))) {
+            resetPlayback();
+            return {correction == Correction::None ? Correction::Diverged : correction, true};
+        }
+
+        if (matchedPrediction) {
+            // The controller already started this exact step, even if it is still in flight.
+            predictedStep_.reset();
+        } else if (moved) {
+            confirmedSteps_.push_back(position);
+        }
+        return {correction};
+    }
+
+    OnlineMovement::Correction OnlineMovement::acknowledgeRoute(
+        const eld::protocol::WorldSnapshot& snapshot, eld::world::TilePosition position,
+        std::uint32_t interactionSequence)
+    {
         const bool interruptPending = pending_ && pending_->sequence < interactionSequence;
         const bool interruptActive = active_ && active_->sequence < interactionSequence;
         if (interruptPending) {
@@ -110,6 +139,34 @@ namespace eld::client
     {
         pending_.reset();
         active_.reset();
+        resetPlayback();
+    }
+
+    void OnlineMovement::resetPlayback() noexcept
+    {
+        predictedStep_.reset();
+        confirmedSteps_.clear();
+    }
+
+    bool OnlineMovement::startStep(PlayerController& controller, const eld::world::TilePosition& localTile,
+                                   bool allowPrediction)
+    {
+        if (!confirmedSteps_.empty()) {
+            if (!controller.moveConfirmedTo(confirmedSteps_.front())) {
+                return false;
+            }
+            confirmedSteps_.pop_front();
+            return true;
+        }
+        if (!allowPrediction || predictedStep_ || position_ != localTile) {
+            return false;
+        }
+        const auto next = nextStep();
+        if (!next || !controller.moveBy(next->x - localTile.x, next->y - localTile.y)) {
+            return false;
+        }
+        predictedStep_ = next;
+        return true;
     }
 
     std::optional<eld::world::TilePosition> OnlineMovement::walkDestination() const noexcept
@@ -130,5 +187,56 @@ namespace eld::client
             return active_->tiles[active_->confirmed];
         }
         return std::nullopt;
+    }
+
+    void RemoteMovement::reset(const eld::world::TilePosition& tile)
+    {
+        from_ = to_ = tile;
+        elapsed_ = 0.0f;
+        confirmedSteps_.clear();
+    }
+
+    void RemoteMovement::confirm(const eld::world::TilePosition& tile)
+    {
+        const auto& latest = confirmedSteps_.empty() ? to_ : confirmedSteps_.back();
+        if (tile == latest) {
+            return;
+        }
+        if (!adjacentPlayerStep(latest, tile)) {
+            reset(tile);
+        } else if (moving()) {
+            confirmedSteps_.push_back(tile);
+        } else {
+            to_ = tile;
+        }
+    }
+
+    void RemoteMovement::advance(float dt, float stepDuration)
+    {
+        if (!moving()) {
+            return;
+        }
+        elapsed_ += dt;
+        while (elapsed_ >= stepDuration) {
+            from_ = to_;
+            if (confirmedSteps_.empty()) {
+                elapsed_ = 0.0f;
+                return;
+            }
+            to_ = confirmedSteps_.front();
+            confirmedSteps_.pop_front();
+            elapsed_ -= stepDuration;
+        }
+    }
+
+    Player RemoteMovement::pose(float stepDuration, FacingDirection idleFacing) const
+    {
+        const float progress = elapsed_ / stepDuration;
+        const float x = std::lerp(float(from_.x), float(to_.x), progress) + 0.5f;
+        const float y = std::lerp(float(from_.y), float(to_.y), progress) + 0.5f;
+        const auto tileX = static_cast<int>(std::floor(x));
+        const auto tileY = static_cast<int>(std::floor(y));
+        const auto facing = moving() ? eld::world::facingForStep(to_.x - from_.x, to_.y - from_.y) : idleFacing;
+        return {{tileX, tileY, to_.plane}, {x - tileX, y - tileY}, facing};
     }
 }

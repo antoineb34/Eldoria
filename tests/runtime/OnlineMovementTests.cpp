@@ -1,5 +1,6 @@
 #include <array>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -26,22 +27,22 @@ TEST_CASE("Online movement reconciles repeated tiles by request sequence and ste
 
     CHECK_FALSE(movement.request(std::array{east}));
     CHECK_FALSE(movement.walkDestination());
-    CHECK(movement.apply(WorldSnapshot{1}, start) == None);
+    CHECK(movement.apply(WorldSnapshot{1}, start).correction == None);
     const auto command = movement.request(std::array{east, start, west});
     REQUIRE(command);
     movement.predict(4, {east, start, west});
     CHECK(movement.nextStep() == east);
     CHECK(movement.walkDestination() == west);
     CHECK_FALSE(movement.request(std::array{west}));
-    CHECK(movement.apply(WorldSnapshot{2}, start) == None);
+    CHECK(movement.apply(WorldSnapshot{2}, start).correction == None);
     CHECK(movement.awaitingReply());
-    CHECK(movement.apply(WorldSnapshot{3, 4, WalkOutcome::Accepted, 1}, east) == None);
+    CHECK(movement.apply(WorldSnapshot{3, 4, WalkOutcome::Accepted, 1}, east).correction == None);
     CHECK_FALSE(movement.awaitingReply());
     CHECK(movement.nextStep() == start);
     CHECK(movement.walkDestination() == west);
-    CHECK(movement.apply(WorldSnapshot{4, 4, WalkOutcome::Accepted, 2}, start) == None);
+    CHECK(movement.apply(WorldSnapshot{4, 4, WalkOutcome::Accepted, 2}, start).correction == None);
     CHECK(movement.nextStep() == west);
-    CHECK(movement.apply(WorldSnapshot{5, 4, WalkOutcome::Accepted, 3}, west) == None);
+    CHECK(movement.apply(WorldSnapshot{5, 4, WalkOutcome::Accepted, 3}, west).correction == None);
     CHECK_FALSE(movement.nextStep());
     CHECK_FALSE(movement.walkDestination());
 }
@@ -60,21 +61,21 @@ TEST_CASE("Online movement stops prediction once when a route is rejected or int
     CHECK(movement.walkDestination() == further);
 
     SECTION("Rejection on the same position still corrects speculation") {
-        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Rejected, 0}, start) == Rejected);
-        CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Rejected, 0}, start) == None);
+        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Rejected, 0}, start).correction == Rejected);
+        CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Rejected, 0}, start).correction == None);
     }
     SECTION("Interruption cancels the remainder of an accepted route") {
-        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, east) == None);
+        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, east).correction == None);
         CHECK(movement.nextStep() == further);
-        CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Interrupted, 1}, east) == Interrupted);
-        CHECK(movement.apply(WorldSnapshot{4, 1, WalkOutcome::Interrupted, 1}, east) == None);
+        CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Interrupted, 1}, east).correction == Interrupted);
+        CHECK(movement.apply(WorldSnapshot{4, 1, WalkOutcome::Interrupted, 1}, east).correction == None);
     }
     SECTION("A newer server interaction interrupts a manual destination") {
-        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, east) == None);
-        CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Accepted, 1}, east, 2) == Interrupted);
+        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, east).correction == None);
+        CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Accepted, 1}, east, 2).correction == Interrupted);
     }
     SECTION("An authoritative step outside the route drops speculation") {
-        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, west) == Diverged);
+        CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, west).correction == Diverged);
         CHECK(movement.position() == west);
     }
 
@@ -164,14 +165,14 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
     OnlineMovement movement;
     const auto initial = step();
     REQUIRE(initial.world.tick == 1);
-    CHECK(movement.apply(initial.world, authoritative(initial)) == None);
+    CHECK(movement.apply(initial.world, authoritative(initial)).correction == None);
     REQUIRE(controller.correctTo(authoritative(initial)));
 
     auto first = movement.request(std::array{east, oldGoal});
     REQUIRE(first);
     send(*first, 1);
     movement.predict(1, {east, oldGoal});
-    REQUIRE(controller.moveBy(1, 0));
+    REQUIRE(movement.startStep(controller, player.tile, true));
     CHECK(controller.update(0.2f).positionChanged);
     CHECK(player.tile == start);
 
@@ -185,7 +186,7 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
     CHECK(accepted.world.stepsTaken == 1);
     CHECK(accepted.world.walkOutcome == WalkOutcome::Accepted);
     CHECK(authoritative(accepted) == east);
-    CHECK(movement.apply(accepted.world, authoritative(accepted)) == None);
+    CHECK(movement.apply(accepted.world, authoritative(accepted)).correction == None);
     CHECK_FALSE(movement.awaitingReply());
     CHECK(controller.moving());
     CHECK(controller.destinationTile() == east);
@@ -202,8 +203,8 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
         CHECK(early.world.tick == 3);
         CHECK(early.world.walkOutcome == WalkOutcome::Accepted);
         CHECK(authoritative(early) == newGoal);
-        CHECK(movement.apply(early.world, authoritative(early)) == None);
-        // applySnapshot's correction branch saw the old animation headed elsewhere.
+        CHECK(movement.apply(early.world, authoritative(early)).correction == None);
+        // The old renderer would have treated this newer tile as a position correction.
         CHECK(player.tile == start);
         CHECK(controller.moving());
         CHECK(controller.destinationTile() != authoritative(early));
@@ -241,7 +242,7 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
     CHECK(outgoing->source == Tile{9, 8, 0});
     send(*outgoing, 2);
     movement.predict(2, route.tiles);
-    REQUIRE(controller.moveBy(0, 1));
+    REQUIRE(movement.startStep(controller, player.tile, true));
     const auto replaced = step();
     CHECK(replaced.world.tick == 3);
     CHECK(replaced.world.lastWalkSequence == 2);
@@ -250,7 +251,9 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
         CHECK(replaced.world.stepsTaken == 0);
         CHECK(authoritative(replaced) == east);
         CHECK(replaced.events == std::vector<GameplayEvent>{CommandReceipt{3, 2, OutcomeCode::InvalidWalk}});
-        CHECK(movement.apply(replaced.world, authoritative(replaced)) == Rejected);
+        const auto result = movement.apply(replaced.world, authoritative(replaced));
+        CHECK(result.correction == Rejected);
+        CHECK(result.resetPosition);
         REQUIRE(controller.correctTo(authoritative(replaced)));
         CHECK(player.tile == east);
         CHECK_FALSE(controller.moving());
@@ -260,6 +263,151 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
         CHECK(replaced.world.stepsTaken == 1);
         CHECK(authoritative(replaced) == newGoal);
         CHECK(controller.destinationTile() == newGoal);
-        CHECK(movement.apply(replaced.world, authoritative(replaced)) == None);
+        CHECK(movement.apply(replaced.world, authoritative(replaced)).correction == None);
+    }
+}
+
+TEST_CASE("Batched walk confirmations preserve every step for the mover and observer")
+{
+    using namespace eld::protocol;
+    using eld::client::RemoteMovement;
+    using eld::world::FacingDirection;
+    using enum OnlineMovement::Correction;
+
+    constexpr float Interval = 0.6f;
+    const TilePosition start{8, 8, 0};
+    const TilePosition east{9, 8, 0};
+    const TilePosition north{9, 9, 0};
+    const std::vector<TilePosition> route{east, north, {8, 9, 0}, start, east,
+        {10, 8, 0}, {11, 8, 0}, {12, 8, 0}, {13, 8, 0}, {14, 8, 0}, {15, 8, 0}, {16, 8, 0}};
+
+    eld::game::GameWorld server(eld::game::test::spatialWorld({}), {start, {8, 7, 0}}, 2);
+    const auto mover = server.join().value();
+    const auto observer = server.join().value();
+    eld::elserver::GameplayIngress ingress;
+    const auto map = eld::game::test::spatialWorld({});
+    const eld::world::Pathfinder pathfinder;
+    eld::client::Player player{start};
+    eld::client::PlayerController controller(player, map, pathfinder);
+    OnlineMovement movement;
+    RemoteMovement remote;
+    REQUIRE(controller.correctTo(start));
+    remote.reset(start);
+
+    const auto publish = [&](TilePosition expected, std::uint16_t steps) {
+        const auto events = eld::elserver::advanceGameplayTick(server, ingress.take());
+        const auto owner = eld::elserver::makeGameplayView(server, mover, events);
+        const auto peer = eld::elserver::makeGameplayView(server, observer, events);
+        REQUIRE(owner.world.stepsTaken == steps);
+        const auto tile = owner.world.players.front().tile;
+        CHECK(peer.world.players.front().tile == tile);
+        const TilePosition position{tile.x, tile.y, tile.plane};
+        REQUIRE(position == expected);
+        const auto result = movement.apply(owner.world, position);
+        CHECK(result.correction == None);
+        CHECK_FALSE(result.resetPosition);
+        remote.confirm(position);
+    };
+
+    publish(start, 0);
+    auto request = movement.request(route);
+    REQUIRE(request);
+    request->sequence = 1;
+    REQUIRE(ingress.enqueue(mover, GameplayRequest{*request}) == eld::elserver::GameplayIngress::Result::Enqueued);
+    movement.predict(1, route);
+    REQUIRE(movement.startStep(controller, player.tile, true));
+    CHECK(controller.update(0.15f, Interval).positionChanged);
+
+    publish(east, 1);
+    remote.advance(0.15f, Interval);
+    const auto before = remote.pose(Interval, FacingDirection::South);
+    for (std::size_t i = 1; i < 5; ++i) {
+        publish(route[i], static_cast<std::uint16_t>(i + 1));
+    }
+    CHECK(controller.destinationTile() == east);
+    CHECK(player.tile == start);
+    CHECK(remote.pose(Interval, FacingDirection::South).tile == before.tile);
+    CHECK(remote.pose(Interval, FacingDirection::South).local == before.local);
+
+    const auto first = controller.update(0.55f, Interval);
+    REQUIRE(first.stepCompleted);
+    CHECK(first.remainingTime == Catch::Approx(0.1f));
+    CHECK(player.tile == east);
+    REQUIRE(movement.startStep(controller, player.tile, false));
+    CHECK(controller.destinationTile() == north);
+    CHECK(controller.update(first.remainingTime, Interval).positionChanged);
+    remote.advance(0.55f, Interval);
+    const auto atTurn = remote.pose(Interval, FacingDirection::South);
+    CHECK(atTurn.tile == player.tile);
+    CHECK(atTurn.local.x == Catch::Approx(player.local.x));
+    CHECK(atTurn.local.y == Catch::Approx(player.local.y));
+    CHECK(atTurn.facing == FacingDirection::North);
+
+    for (std::size_t i = 1; i < route.size(); ++i) {
+        if (i >= 5) {
+            publish(route[i], static_cast<std::uint16_t>(i + 1));
+            REQUIRE(movement.startStep(controller, player.tile, false));
+        }
+        REQUIRE(controller.update(Interval, Interval).stepCompleted);
+        remote.advance(Interval, Interval);
+        CHECK(player.tile == route[i]);
+        CHECK(remote.pose(Interval, FacingDirection::South).tile == route[i]);
+        if (i < 4) {
+            REQUIRE(movement.startStep(controller, player.tile, false));
+        }
+    }
+    CHECK_FALSE(remote.moving());
+}
+
+TEST_CASE("A queued destination can replace a route while its confirmed steps are playing")
+{
+    using namespace eld::protocol;
+    using enum OnlineMovement::Correction;
+
+    const TilePosition start{8, 8, 0};
+    const TilePosition east{9, 8, 0};
+    const TilePosition further{10, 8, 0};
+    const TilePosition oldGoal{11, 8, 0};
+    const TilePosition newGoal{10, 9, 0};
+    const auto map = eld::game::test::spatialWorld({});
+    const eld::world::Pathfinder pathfinder;
+    eld::client::Player player{start};
+    eld::client::PlayerController controller(player, map, pathfinder);
+    REQUIRE(controller.correctTo(start));
+    OnlineMovement movement;
+    movement.apply(WorldSnapshot{1}, start);
+    movement.predict(1, {east, further, oldGoal});
+    REQUIRE(movement.startStep(controller, player.tile, true));
+    movement.queueWalk({oldGoal});
+    movement.queueWalk({newGoal});
+    CHECK_FALSE(movement.takeReadyWalk(player.tile, controller.moving()));
+
+    CHECK(movement.apply(WorldSnapshot{2, 1, WalkOutcome::Accepted, 1}, east).correction == None);
+    CHECK(movement.apply(WorldSnapshot{3, 1, WalkOutcome::Accepted, 2}, further).correction == None);
+    const auto replacement = movement.takeReadyWalk(player.tile, controller.moving());
+    REQUIRE(replacement);
+    CHECK(replacement->destination == newGoal);
+    const auto request = movement.request(std::array{newGoal});
+    REQUIRE(request);
+    CHECK(request->source == Tile{10, 8, 0});
+    movement.predict(2, {newGoal});
+    CHECK_FALSE(movement.startStep(controller, player.tile, true));
+    CHECK(controller.destinationTile() == east);
+
+    const bool accepted = GENERATE(false, true);
+    const auto snapshot = accepted ? WorldSnapshot{4, 2, WalkOutcome::Accepted, 1}
+                                   : WorldSnapshot{4, 2, WalkOutcome::Rejected, 0};
+    const auto result = movement.apply(snapshot, accepted ? newGoal : further);
+    CHECK(result.correction == (accepted ? None : Rejected));
+    CHECK_FALSE(result.resetPosition);
+    REQUIRE(controller.update(0.6f).stepCompleted);
+    CHECK(player.tile == east);
+    REQUIRE(movement.startStep(controller, player.tile, true));
+    REQUIRE(controller.update(0.6f).stepCompleted);
+    CHECK(player.tile == further);
+    CHECK(movement.startStep(controller, player.tile, true) == accepted);
+    if (accepted) {
+        REQUIRE(controller.update(0.6f).stepCompleted);
+        CHECK(player.tile == newGoal);
     }
 }

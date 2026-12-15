@@ -211,28 +211,26 @@ namespace eld::client
         }
 
 
-        setFacing(
-            dx,
-            dy
-        );
-
-
-        startTile_ =
-            player_.tile;
-
-
-        destinationTile_ =
-            destination;
-
-
-        elapsed_ =
-            0.0f;
-
-        moving_ =
-            true;
-
-
+        beginStep(destination);
         return true;
+    }
+
+    bool PlayerController::moveConfirmedTo(const eld::world::TilePosition& destination)
+    {
+        if (moving_ || !adjacentPlayerStep(player_.tile, destination)) {
+            return false;
+        }
+        beginStep(destination);
+        return true;
+    }
+
+    void PlayerController::beginStep(const eld::world::TilePosition& destination)
+    {
+        setFacing(destination.x - player_.tile.x, destination.y - player_.tile.y);
+        startTile_ = player_.tile;
+        destinationTile_ = destination;
+        elapsed_ = 0.0f;
+        moving_ = true;
     }
 
 
@@ -407,6 +405,7 @@ namespace eld::client
             return result;
         }
 
+        result.remainingTime = std::max(0.0f, elapsed_ - moveDuration);
 
         player_.tile =
             destinationTile_;

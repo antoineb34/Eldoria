@@ -6,7 +6,6 @@
 #include "PlayerWorkPose.h"
 
 #include <algorithm>
-#include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -25,11 +24,6 @@ namespace eld::client
             return {tile.x, tile.y, tile.plane};
         }
 
-        bool adjacent(const eld::world::TilePosition& from, const eld::world::TilePosition& to)
-        {
-            return from != to && from.plane == to.plane &&
-                std::abs(from.x - to.x) <= 1 && std::abs(from.y - to.y) <= 1;
-        }
     }
 
     void Client::reconcileServerPositions()
@@ -53,8 +47,10 @@ namespace eld::client
             }
         }
 
-        if (dispatchOnlineWalk()) {
-            startOnlineStep();
+        dispatchOnlineWalk();
+        startOnlineStep();
+        if (!playerController_.moving()) {
+            setPlayerWalking(false);
         }
     }
 
@@ -101,7 +97,7 @@ namespace eld::client
             if (actor.id == joined_->selfId && playerObjectIndex_ && player_.tile.plane == worldScene_.plane()) {
                 pixel = worldScene_.actorViewportAnchor(scene_, *playerObjectIndex_);
             } else if (const auto remote = remotePlayers_.find(actor.id);
-                       remote != remotePlayers_.end() && remote->second.to.plane == worldScene_.plane()) {
+                       remote != remotePlayers_.end() && remote->second.movement.plane() == worldScene_.plane()) {
                 pixel = worldScene_.actorViewportAnchor(scene_, remote->second.sceneSlot);
             }
         }
@@ -402,7 +398,7 @@ namespace eld::client
             snapshot.players, joined_->selfId, &eld::protocol::PlayerState::playerId);
         const auto tile = tilePosition(self->tile);
         const auto previous = onlineMovement_.position();
-        const auto correction = onlineMovement_.apply(snapshot, tile, interactionSequence);
+        const auto result = onlineMovement_.apply(snapshot, tile, interactionSequence);
 
         if (!previous) {
             buildWorld(tile);
@@ -412,32 +408,25 @@ namespace eld::client
             std::cout << "online | joined as player " << joined_->selfId << std::endl;
         }
 
-        if (!previous || resetPrediction || pendingCorrection_ || correction != OnlineMovement::Correction::None) {
+        if (!previous || resetPrediction || pendingCorrection_ || result.resetPosition) {
+            onlineMovement_.resetPlayback();
             pendingCorrection_ = *self;
             correctLocalPlayer();
-        } else if (*previous != tile) {
-            const bool headedToTile = playerController_.moving() &&
-                playerController_.destinationTile() == tile;
-            if (!headedToTile && (playerController_.moving() || player_.tile != tile)) {
-                if (!playerController_.moving() && player_.tile == *previous &&
-                    adjacent(*previous, tile) &&
-                    playerController_.moveBy(tile.x - previous->x, tile.y - previous->y)) {
-                    setPlayerWalking(true);
-                } else {
-                    pendingCorrection_ = *self;
-                    correctLocalPlayer();
-                }
-            }
         }
 
         const auto previousRemoteCount = remotePlayers_.size();
         updateRemoteRoster(snapshot.players);
-        if (correction != OnlineMovement::Correction::None) {
-            std::cout << "online | movement corrected | player=" << joined_->selfId
+        if (result.correction != OnlineMovement::Correction::None) {
+            std::cout << (result.resetPosition ? "online | movement corrected | player="
+                                               : "online | walk ended | player=") << joined_->selfId
                       << " | sequence=" << snapshot.lastWalkSequence
                       << " | tile=" << tile.x << ',' << tile.y << std::endl;
-            setOnlineTitle(correction == OnlineMovement::Correction::Rejected
-                ? "Walk rejected - position corrected" : "Position corrected");
+            if (result.resetPosition) {
+                setOnlineTitle(result.correction == OnlineMovement::Correction::Rejected
+                    ? "Walk rejected - position corrected" : "Position corrected");
+            } else {
+                setOnlineTitle(result.correction == OnlineMovement::Correction::Rejected ? "Walk rejected" : "Walk interrupted");
+            }
         } else if (!previous || previousRemoteCount != remotePlayers_.size() || *previous != tile) {
             setOnlineTitle({});
         }
@@ -510,16 +499,14 @@ namespace eld::client
         return true;
     }
 
-    bool Client::startOnlineStep()
+    bool Client::startOnlineStep(bool allowPrediction)
     {
-        if (pendingCorrection_ || !canWalkOnline() || playerController_.moving()
-            || onlineMovement_.position() != player_.tile
-            || (confirmedGameplay_ && confirmedGameplay_->owner.action.sequence != 0)
-            || (skillingEnabled() && skillingRequests_.active)) {
+        if (disconnected_ || pendingCorrection_ || !canWalkOnline() || playerController_.moving()) {
             return false;
         }
-        if (const auto next = onlineMovement_.nextStep();
-            next && playerController_.moveBy(next->x - player_.tile.x, next->y - player_.tile.y)) {
+        const bool interactionActive = (confirmedGameplay_ && confirmedGameplay_->owner.action.sequence != 0) ||
+            (skillingEnabled() && skillingRequests_.active);
+        if (onlineMovement_.startStep(playerController_, player_.tile, allowPrediction && !interactionActive)) {
             setPlayerWalking(true);
             syncPlayerRenderObject();
             return true;
@@ -549,6 +536,14 @@ namespace eld::client
             auto [where, added] = remotePlayers_.try_emplace(player.playerId);
             auto& remote = where->second;
             remote.facing = static_cast<FacingDirection>(player.facing);
+            const auto* actor = combatPlayer(player.playerId);
+            const auto generation = actor ? actor->generation : 0;
+            if (added || remote.generation != generation || (actor && actor->phase != protocol::LifePhase::Alive)) {
+                remote.movement.reset(tile);
+            } else {
+                remote.movement.confirm(tile);
+            }
+            remote.generation = generation;
             if (added) {
                 const auto& local = scene_.objects.at(*playerObjectIndex_);
                 eld::render::RenderObject object;
@@ -562,13 +557,7 @@ namespace eld::client
                     freeRemoteSlots_.pop_back();
                     scene_.objects[remote.sceneSlot] = object;
                 }
-                remote.from = tile;
-                remote.to = tile;
                 std::cout << "online | remote joined | id=" << player.playerId << std::endl;
-            } else if (tile != remote.to) {
-                remote.from = adjacent(remote.to, tile) ? remote.to : tile;
-                remote.to = tile;
-                remote.elapsed = 0.0f;
             }
         }
     }
@@ -577,9 +566,8 @@ namespace eld::client
     {
         for (auto& [id, remote] : remotePlayers_) {
             const float interval = joined_->tickMilliseconds / 1000.0f;
-            remote.elapsed = std::min(remote.elapsed + dt, interval);
-            const float progress = remote.elapsed / interval;
-            const bool walking = remote.from != remote.to && progress < 1.0f;
+            const bool walking = remote.movement.moving();
+            auto pose = remote.movement.pose(interval, remote.facing);
             auto& object = scene_.objects[remote.sceneSlot];
             if (const auto* actor = combatPlayer(id); actor && actor->phase == protocol::LifePhase::WaitingRespawn) {
                 object.visible = false;
@@ -588,7 +576,7 @@ namespace eld::client
             if (!walking) {
                 if (const auto frame = workFrame(id)) {
                     object.model = frame->model;
-                    const Player pose{remote.to, {0.5f, 0.5f}, frame->facing};
+                    pose.facing = frame->facing;
                     object.visible = placePlayerObject(pose, frame->groundOffset, object);
                     continue;
                 }
@@ -621,15 +609,12 @@ namespace eld::client
                 offset = offsets[frame];
             }
 
-            const float x = std::lerp(float(remote.from.x), float(remote.to.x), progress) + 0.5f;
-            const float y = std::lerp(float(remote.from.y), float(remote.to.y), progress) + 0.5f;
-            const auto tileX = static_cast<int>(std::floor(x));
-            const auto tileY = static_cast<int>(std::floor(y));
-            Player pose{{tileX, tileY, remote.to.plane}, {x - tileX, y - tileY}, remote.facing};
             if (const auto frame = meleeFrame(id, walking)) {
                 object.model = frame->model;
                 offset = frame->groundOffset;
-                pose.facing = frame->facing;
+                if (!walking) {
+                    pose.facing = frame->facing;
+                }
             }
             object.visible = placePlayerObject(pose, offset, object);
         }

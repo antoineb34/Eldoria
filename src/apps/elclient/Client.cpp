@@ -1630,54 +1630,33 @@ void Client::updatePlayerMovement(
         return;
     }
     const float walkDuration = joined_ ? joined_->tickMilliseconds / 1000.0f : 0.60f;
-    const auto movement = playerController_.update(dt, walkDuration);
-
-
-    if (
-        movement.positionChanged
-    ) {
+    for (;;) {
+        const auto movement = playerController_.update(dt, walkDuration);
+        if (!movement.positionChanged) {
+            return;
+        }
         syncPlayerRenderObject();
+        if (!movement.stepCompleted) {
+            return;
+        }
+
+        std::cout << "player tile = " << player_.tile.x << ", " << player_.tile.y
+                  << ", plane " << player_.tile.plane << '\n';
+
+        if (!online_) {
+            if (playerController_.continuePath()) {
+                syncPlayerRenderObject();
+            } else {
+                setPlayerWalking(false);
+            }
+            return;
+        }
+
+        if (!startOnlineStep(false) || movement.remainingTime <= 0.0f) {
+            return;
+        }
+        dt = movement.remainingTime;
     }
-
-
-    if (
-        !movement.stepCompleted
-    ) {
-        return;
-    }
-
-
-    std::cout
-        << "player tile = "
-        << player_.tile.x
-        << ", "
-        << player_.tile.y
-        << ", plane "
-        << player_.tile.plane
-        << "\n";
-
-
-    if (online_) {
-        dispatchOnlineWalk();
-    }
-
-    // Keep the current walk/run animation playing continuously
-    // while there are still queued path steps.
-    //
-    // Previously we switched to idle here and immediately back
-    // to walk/run, which restarted the animation every tile.
-    if (
-        online_ ? startOnlineStep() : playerController_.continuePath()
-    ) {
-        syncPlayerRenderObject();
-        return;
-    }
-
-
-    // Only return to idle once the entire path is finished.
-    setPlayerWalking(
-        false
-    );
 }
 
 std::optional<eld::world::TilePosition> Client::pickTerrainTile(
@@ -2874,7 +2853,20 @@ int Client::run()
     int fpsFrameCount = 0;
 
     while (running) {
+        const auto now = Clock::now();
+        const float frameTime = std::chrono::duration<float>(now - previousFrame).count();
+        previousFrame = now;
+
         if (online_ && !disconnected_) {
+            // Only already-available steps may consume the elapsed frame time.
+            // A batch received after a stall begins playback from the current pose.
+            updatePlayerMovement(frameTime);
+            if (joined_) {
+                const float interval = joined_->tickMilliseconds / 1000.0f;
+                for (auto& [id, remote] : remotePlayers_) {
+                    remote.movement.advance(frameTime, interval);
+                }
+            }
             reconcileServerPositions();
             if (!playerObjectIndex_ && Clock::now() >= joinDeadline) {
                 endOnlineSession("initial world synchronization timed out");
@@ -2886,18 +2878,7 @@ int Client::run()
             break;
         }
 
-        const auto now = Clock::now();
-
-        float dt =
-            std::chrono::duration<float>(
-                now - previousFrame
-            ).count();
-
-        previousFrame = now;
-
-        if (dt > 0.1f) {
-            dt = 0.1f;
-        }
+        const float dt = std::min(frameTime, 0.1f);
 
         const auto viewport = interfaceTransform_.drawable(interface_.layout().world);
         if (!interfaceTransform_.valid() || viewport.width <= 0 || viewport.height <= 0) {
@@ -2928,7 +2909,7 @@ int Client::run()
             continue;
         }
 
-        if (!editor_ || !editor_->active()) {
+        if (!online_ && (!editor_ || !editor_->active())) {
             updatePlayerMovement(dt);
         }
         if (editor_) {

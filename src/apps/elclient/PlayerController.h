@@ -28,6 +28,9 @@ namespace eld::client
 
         bool stepCompleted =
             false;
+
+        float remainingTime =
+            0.0f;
     };
 
 
@@ -50,6 +53,8 @@ namespace eld::client
             int dx,
             int dy
         );
+
+        bool moveConfirmedTo(const eld::world::TilePosition& destination);
 
 
         PlayerMovementUpdate update(
@@ -79,6 +84,8 @@ namespace eld::client
 
 
     private:
+        void beginStep(const eld::world::TilePosition& destination);
+
         void setFacing(
             int dx,
             int dy

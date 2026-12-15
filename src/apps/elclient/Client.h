@@ -110,11 +110,10 @@ private:
 
 
     struct RemotePlayer {
-        eld::world::TilePosition from;
-        eld::world::TilePosition to;
+        RemoteMovement movement;
+        std::uint32_t generation = 0;
         FacingDirection facing = FacingDirection::South;
         std::size_t sceneSlot = 0;
-        float elapsed = 0.0f;
         bool walking = false;
         eld::render::AnimationPlayer animation;
         double animationRemainder = 0.0;
@@ -140,7 +139,7 @@ private:
     void correctLocalPlayer();
     void submitOnlineWalk(OnlineMovement::WalkIntent intent);
     bool dispatchOnlineWalk();
-    bool startOnlineStep();
+    bool startOnlineStep(bool allowPrediction = true);
     void updateRemoteRoster(const std::vector<eld::protocol::PlayerState>& players);
     std::uint32_t elapsedGameplayTick() const;
     void updateFireAnimation();
