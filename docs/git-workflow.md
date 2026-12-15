@@ -1,99 +1,102 @@
 # Eldoria Git workflow
 
+The opening prompt assigns each agent an identity for the task. Use the exact
+bracketed identity at the start of every user-facing response. The task
+specifies the assigned worktree and the approved base for implementation.
+
 | Branch | Purpose |
 | --- | --- |
-| `main` | Stable releases. Update it for an approved release. |
-| `dev` | Approved shared development baseline. All new specialist branches start here. |
-| `development/integration` | Candidate composition, verification, and human acceptance. Engineering Boy owns this branch. |
-| `development/<agent>` | The specialist's own branch and worktree for implementation, commits, builds, and tests. |
+| Topic branch | One feature or focused change. The implementation agent commits and pushes only this branch. |
+| Shared integration branch | The assigned Integration Agent reviews completed topics, merges them here, verifies the combined result, and pushes the candidate. |
+| `dev` | Approved shared development history. Use it as a topic base when the task specifies it. |
+| `main` | Stable releases. |
 
-Open each specialist's worktree as its own Zed project. Use that worktree's
-source files, build directory, and test output. The team can use the same
-pinned dependency sources and read-only fixtures described in the
-[developer setup](development-setup.md).
+Never push feature work directly to the shared integration branch, `dev`, or
+`main`. Only the assigned Integration Agent may merge into and push the shared
+integration branch. Preserve uncommitted work and never rewrite or discard
+another agent's work.
 
-## Create a specialist worktree
+<a name="create-a-specialist-worktree"></a>
 
-Create specialist worktrees after the common baseline is approved and
-published. Run this from the main Eldoria repository. Replace `graphics` with
-the assigned specialist name. Reuse the existing checkout if that specialist
-already has a branch and worktree.
+## Start a topic branch
+
+Run the commands in your assigned worktree. Set `approved_base` to the ref or
+commit specified in the task and `topic_branch` to a branch name unused locally
+and on the remote. Check the worktree status and preserve any unfinished work
+before switching branches.
 
 ```bash
-agent=graphics
-checkout="../eldoria-$agent"
-git fetch origin &&
-  git worktree add -b "development/$agent" "$checkout" origin/dev &&
-  cd "$checkout" &&
-  git submodule update --init -- libs/imgui
+git status --short --branch
+test -n "$approved_base" && test -n "$topic_branch" &&
+  test -z "$(git status --porcelain)" &&
+  git fetch origin &&
+  git switch -c "$topic_branch" "$approved_base"
 ```
 
-Use the [developer setup](development-setup.md) to configure and verify the
-build in the new worktree. For offline work, use the most recent approved
-`dev` commit supplied by Engineering Boy and the setup's local submodule
+Use the assigned worktree's source files, build directory, and test output.
+Initialize dependencies and configure the build as described in the
+[developer setup](development-setup.md). For offline work, use the exact
+approved commit already available locally and follow the local submodule
 instructions.
+
+Keep changes within the assigned scope. Report overlaps with other work and
+coordinate with the Integration Agent before expanding the task. Use the
+approved base specified for each new task. If the approved base changes during
+an active task, coordinate any update with the Integration Agent and preserve
+existing history and unfinished work.
+
+## Submit a completed topic
+
+Build the affected CMake targets and run relevant tests. For visual changes,
+compare against a known-good render or reference with matching inputs, camera,
+and settings where applicable. Commit the completed change on your topic
+branch, then publish that branch explicitly.
+
+```bash
+test -n "$topic_branch" &&
+  test "$(git branch --show-current)" = "$topic_branch" &&
+  git push --set-upstream origin "refs/heads/$topic_branch:refs/heads/$topic_branch"
+```
+
+Send the assigned Integration Agent the topic branch, approved base, exact
+commit hash, scope, architectural decisions, and verification results. Include
+known limitations, checks you could not run, and dependencies or overlaps
+with other work.
 
 ## Review and integrate completed work
 
-Give Engineering Boy the specialist branch, exact commit hash, scope,
-architectural decisions, and verification results. Include any known
-limitations or dependencies on other changes. The submitted commit and its
-history since the baseline should contain the work you intend to integrate.
-Keep unfinished edits in your worktree or stash.
-
-Engineering Boy reviews the submitted range and merges the reviewed commit
-into a clean `development/integration` worktree. Set `reviewed_commit` to
-the exact reviewed hash. Set `ELDORIA_REVIEW_FIXTURES` using the developer
-setup before running qualification.
+The assigned Integration Agent reviews the changes from the approved base to
+the submitted commit and confirms that the commit is published on the topic
+branch. Work in a clean integration worktree. Set `integration_branch` to the
+assigned shared branch and `reviewed_commit` to the exact commit hash reviewed.
+Fetch first to review the published topic and the current integration tip.
 
 ```bash
 git status --short --branch
-test "$(git branch --show-current)" = development/integration &&
+test -n "$integration_branch" &&
+  test "$(git branch --show-current)" = "$integration_branch" &&
   test -z "$(git status --porcelain)" &&
-  git fetch origin &&
-  git merge --ff-only origin/dev &&
-  git merge --no-ff "$reviewed_commit" &&
-  tools/dev-heavy.sh build build &&
-  tools/review/consolidation/regressions.sh host build
+  git fetch origin
 ```
 
-Verify the resulting candidate and record its commit for human acceptance.
-After approval, Engineering Boy fast-forwards `dev` to the exact approved
-candidate, tags that commit, and publishes the approved baseline. Keep the
-current candidate on `development/integration` through acceptance.
-
-## Synchronize a specialist worktree
-
-After Engineering Boy announces an approved update to `dev`, merge it into
-your own specialist branch. Confirm the branch and check for local changes
-before merging. Merge-based synchronization preserves your committed history.
+If the shared integration branch is already published, run
+`git merge --ff-only "origin/$integration_branch"` before merging the topic.
+Coordinate any divergence or overlapping changes before proceeding.
 
 ```bash
-git status --short --branch
-test -z "$(git status --porcelain)" &&
-  git fetch origin && git merge --no-edit origin/dev
+test -n "$reviewed_commit" && git merge --no-ff "$reviewed_commit"
 ```
 
-If you have unfinished edits, capture your staged, unstaged, and untracked
-work first. Ignored files stay in your worktree. Run these commands from your
-own worktree and record the hash for your named stash from the list. Leave
-existing stashes in place.
+Build and test the combined candidate. Use the
+[shared fixtures and qualification commands](development-setup.md#shared-private-fixtures)
+when applicable. After verification, the assigned Integration Agent publishes
+the candidate and reports its exact commit, verification results, and any
+remaining limitations for human review.
 
 ```bash
-git stash push --include-untracked -m 'graphics: before approved dev sync' &&
-  git stash list --format='%H %gs'
+test -n "$integration_branch" &&
+  test "$(git branch --show-current)" = "$integration_branch" &&
+  test -z "$(git status --porcelain)" &&
+  git push --set-upstream origin \
+    "refs/heads/$integration_branch:refs/heads/$integration_branch"
 ```
-
-After recording the hash, use the synchronization commands above. Resolve
-any merge conflicts before restoring the stash. Set `stash_commit` to the
-recorded hash and restore the original staging with `--index`.
-
-```bash
-git stash apply --index "$stash_commit"
-git status --short --branch
-```
-
-Keep the stash until the restored work is verified. If restoration reports
-conflicts, inspect the worktree and retain the stash while resolving them.
-Preserve uncommitted work in every worktree. Get explicit approval before
-discarding it or rewriting another agent's history.

@@ -11,22 +11,39 @@
 - Inspect the relevant implementation and callers first. Reuse existing systems
   before adding new ones. Keep changes small and reviewable, and avoid
   speculative abstractions and unrelated refactoring.
+- Keep work within the assigned task. Report overlaps with other tasks or
+  changes before expanding scope.
 - Keep experiments, format probes, and prototypes separate from production code.
 - Document each temporary implementation's purpose, limitations, and intended
   replacement or removal. Make the decision explicit before promoting an
   experiment into production architecture.
 
-## Reference implementations
+## Architecture and reference implementations
+
+- **Assets.** `Store ↔ Data`. A `Store` locates assets and manages access to
+  their `Data`, which represents the decoded source format. A `Decoder`
+  validates and reads the native format. An `Encoder` writes the native format
+  where encoding is supported.
+- **World.** `Data → Loader → world object`. A `Loader` converts source data
+  into world objects and applies world conventions at that boundary.
+- **Graphics.** `asset/world object → Builder → render representation`. A
+  `Builder` converts assets or world objects into data the renderer can use.
+- **Render.** Render owns generic rendering concepts such as models,
+  transforms, and render objects.
 
 - **Cache storage.** `Cache` opens a `Store` for an index. `Store` exposes file
   operations. A `File` owns its `Payload`, which owns the ordered `Sector`s.
   Updates preserve the logical file ID while replacing the sector chain.
   [Cache source](src/storage/cache/)
-- **Data–Decoder–Loader assets.** `Data` represents the decoded source format.
-  A `Decoder` turns bytes into that data and validates the format. A `Loader`
-  locates and retrieves source bytes, calls the decoder, and manages lookup and
-  caching as needed. See how `ModelData`, `ModelDecoder`, and `ModelLoader`
-  express these responsibilities. [Model asset source](src/assets/model/)
+- **Models.**
+  `ModelStore → ModelData → ModelBuilder → ModelLibrary → shared_ptr<const render::Model> → RenderObject`.
+  `ModelLibrary` shares immutable models, and each `RenderObject` holds its
+  own transform and visibility. [Model assets](src/assets/model/) ·
+  [Graphics model pipeline](src/graphics/model/) · [Render objects](src/render/scene/)
+- **Native regions.** `RegionStore → RegionData → RegionDecoder/RegionEncoder`.
+  `RegionStore` reads and caches `RegionData` through `RegionDecoder`.
+  `RegionEncoder` converts `RegionData` into native terrain and location
+  payloads. [Region asset source](src/assets/region/)
 
 ## Conventions
 
@@ -46,27 +63,24 @@
 
 ## Communication
 
-Begin every user-facing response with your assigned identity in brackets,
-including progress updates, questions, warnings, and final reports. Use the
-same identity across sessions and worktrees.
-
-Use your exact assigned label. The labels are `[Gameplay Boy]`, `[Graphics Boy]`,
-`[Networking Boy]`, `[Interface Boy]`, `[Assets Boy]`, `[World Boy]`,
-`[Editor Boy]`, `[Engineering Boy]`, `[Content Boy]`, or `[Janitor Boy]`.
+Use the exact identity assigned in the opening prompt, such as `[Agent 1]`,
+`[Agent 2]`, or `[Integration Agent]`. Begin every user-facing response with
+that bracketed identity, including progress updates, questions, warnings, and
+final reports.
 
 ## Git workflow
 
-- Start each specialist branch `development/<agent>` from the latest approved
-  `dev`. Work, commit, build, and test in your own worktree.
-- Submit completed commits and verification results to Engineering Boy for
-  architectural review. Engineering Boy owns `development/integration` and
-  prepares the candidate for human approval. `dev` is the approved shared
-  baseline, and `main` holds stable releases.
-- Synchronize your worktree after each approved update to `dev`. Preserve
-  uncommitted work and obtain approval before discarding anyone's work or
-  rewriting another agent's history.
+- Start each feature on a fresh topic branch in your assigned worktree. Use
+  the approved base specified in the task. Build and test in that worktree.
+- Implementation agents commit and push only their topic branches. Never push
+  feature work directly to the shared integration branch, `dev`, or `main`.
+- Submit the topic branch, exact commit, and verification results to the
+  assigned Integration Agent for review. Only that agent may merge into and
+  push the shared integration branch. The Integration Agent verifies the
+  combined result.
+- Preserve uncommitted work. Never rewrite or discard another agent's work.
 - Follow the [Git workflow](docs/git-workflow.md) for the commands to create,
-  integrate, and synchronize worktrees.
+  publish, and integrate topic branches.
 
 ## Verification
 
