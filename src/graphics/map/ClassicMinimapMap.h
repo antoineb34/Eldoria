@@ -2,7 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -10,7 +10,7 @@
 #include "world/Position.h"
 
 namespace eld::floor { class FloorStore; }
-namespace eld::location { class LocationStore; }
+namespace eld::location { struct LocationData; }
 namespace eld::sprite { class SpriteStore; }
 namespace eld::texture { class TextureStore; }
 namespace eld::world { class World; }
@@ -22,8 +22,8 @@ inline constexpr int ClassicMinimapPixelsPerTile = 4;
 struct ClassicMinimapSceneryOverride {
     std::uint16_t regionId;
     std::size_t locationIndex;
-    // An empty ID hides the authored placement.
-    std::optional<std::uint16_t> definitionId;
+    // An empty definition hides the authored placement.
+    std::shared_ptr<const eld::location::LocationData> definition;
 
     bool operator==(const ClassicMinimapSceneryOverride&) const = default;
 };
@@ -44,7 +44,7 @@ struct ClassicMinimapMap {
 ClassicMinimapMap buildClassicMinimapMap(
     const eld::world::World& world, int effectivePlane,
     const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures,
-    const eld::location::LocationStore& locations, const eld::sprite::SpriteStore& sprites,
+    const eld::sprite::SpriteStore& sprites,
     std::span<const ClassicMinimapSceneryOverride> overrides = {});
 
 }

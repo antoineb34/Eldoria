@@ -827,7 +827,7 @@ bool dumpActiveAsset(
             }
         }
 
-        if (state.activeNpc.has_value()) {
+        if (state.activeNpc) {
             const auto& value =
                 *state.activeNpc;
 
@@ -870,7 +870,7 @@ bool dumpActiveAsset(
             }
         }
 
-        if (state.activeLocation.has_value()) {
+        if (state.activeLocation) {
             const auto& value =
                 *state.activeLocation;
 
@@ -1065,8 +1065,8 @@ bool dumpActiveAsset(
             !state.activeSpotAnimation.has_value() &&
             !state.activeSequence.has_value() &&
             !state.activeItem.has_value() &&
-            !state.activeNpc.has_value() &&
-            !state.activeLocation.has_value() &&
+            !state.activeNpc &&
+            !state.activeLocation &&
             !state.activeIdentityKit.has_value() &&
             !state.activeFloor.has_value() &&
             !state.activeFont.has_value() &&

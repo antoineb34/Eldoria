@@ -1,6 +1,6 @@
 #pragma once
 
-#include <optional>
+#include <memory>
 #include <utility>
 
 #include "location/LocationData.h"
@@ -14,15 +14,15 @@ class LocationLoader {
 public:
     static std::pair<int, int> footprint(
         const eld::region::RegionData::Location& spawn,
-        const std::optional<eld::location::LocationData>& definition);
+        const std::shared_ptr<const eld::location::LocationData>& definition);
 
     Location load(const eld::region::RegionData::Location& spawn,
-                  const std::optional<eld::location::LocationData>& definition,
+                  const std::shared_ptr<const eld::location::LocationData>& definition,
                   TerrainOrigin origin, int scenePlane, const Terrain& terrain, int displacement) const;
 
     // Neighboring locations can affect clipping without contributing geometry.
     Location loadClipping(const eld::region::RegionData::Location& spawn,
-                          const std::optional<eld::location::LocationData>& definition,
+                          const std::shared_ptr<const eld::location::LocationData>& definition,
                           TerrainOrigin origin, int scenePlane) const;
 };
 

@@ -46,27 +46,21 @@ template<class Store>
 void checkDefinitionLookup(const Store& store, const char* decodeError) {
     CHECK(store.count() == 3);
     CHECK(store.listIds() == std::vector<std::uint16_t>{0, 1, 2});
-    CHECK(store.data(0).id == 0);
-    CHECK(store.data(0).name == "null");
-    CHECK(store.data(1).id == 1);
+    const auto empty = store.find(0);
+    REQUIRE(empty);
+    CHECK(empty->id == 0);
+    CHECK(empty->name == "null");
     const auto found = store.find(1);
     REQUIRE(found);
-    CHECK(found->name == store.data(1).name);
+    CHECK(found->id == 1);
     CHECK_FALSE(store.find(3));
     CHECK_THROWS_WITH(store.data(3), "Definition ID 3 is outside the index");
     CHECK_THROWS_WITH(store.data(2), decodeError);
 }
 
-template<class Store>
-void checkArchiveOwner(const Store& store, const std::weak_ptr<const eld::archive::Archive>& archive) {
-    const auto owners = archive.use_count();
-    const Store copy = store;
-    CHECK(archive.use_count() == owners + 1);
 }
 
-}
-
-TEST_CASE("Definition Stores preserve native values, ID order and lookup errors", "[assets-composition]") {
+TEST_CASE("Definition Stores preserve native values, ID order and lookup errors", "[assets-composition][shared-definitions]") {
     eld::archive::ArchiveWriter writer;
     addDefinitionTable(writer, "loc.dat", "loc.idx", {
         1, 2, 0, 42, 10, 0, 7, 4, 2, 'G', 'a', 't', 'e', 10, 14, 3, 17, 0,
@@ -86,7 +80,13 @@ TEST_CASE("Definition Stores preserve native values, ID order and lookup errors"
     archive.reset();
 
     checkDefinitionLookup(locations, "Failed to decode location 2: Unknown location opcode 255");
-    const auto& location = locations.data(1);
+    const auto locationDefinition = locations.data(1);
+    static_assert(std::is_same_v<std::remove_cv_t<decltype(locationDefinition)>,
+                                 std::shared_ptr<const eld::location::LocationData>>);
+    CHECK(locationDefinition == locations.data(1));
+    CHECK(locationDefinition == locations.find(1));
+    CHECK(locationDefinition != locations.data(0));
+    const auto& location = *locationDefinition;
     CHECK(location.name == "Gate");
     CHECK(location.width == 3);
     CHECK_FALSE(location.solid);
@@ -104,7 +104,13 @@ TEST_CASE("Definition Stores preserve native values, ID order and lookup errors"
     CHECK(item.value == 300);
 
     checkDefinitionLookup(npcs, "Failed to decode NPC 2: Unknown NPC opcode");
-    const auto& npc = npcs.data(1);
+    const auto npcDefinition = npcs.data(1);
+    static_assert(std::is_same_v<std::remove_cv_t<decltype(npcDefinition)>,
+                                 std::shared_ptr<const eld::npc::NpcData>>);
+    CHECK(npcDefinition == npcs.data(1));
+    CHECK(npcDefinition == npcs.find(1));
+    CHECK(npcDefinition != npcs.data(0));
+    const auto& npc = *npcDefinition;
     CHECK(npc.name == "Guard");
     CHECK(npc.modelIds == std::vector<std::uint16_t>{42, 7});
     CHECK(npc.combatLevel == 21);
@@ -122,9 +128,6 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         const eld::asset::Assets assets(cachePath);
         archive = eld::asset::AssetsTestAccess::definitionArchive(assets);
         REQUIRE(archive.use_count() == 4);
-        checkArchiveOwner(assets.locations, archive);
-        checkArchiveOwner(assets.items, archive);
-        checkArchiveOwner(assets.npcs, archive);
 
         CHECK(assets.animations.count() > 0);
         CHECK(assets.floors.count() > 0);

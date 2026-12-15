@@ -243,7 +243,7 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
 }
 
 void ClassicInterface::showCombatFeedback(const CombatFeedback& feedback) {
-    const auto npc = feedback.npcDefinition ? assets_.npcs.find(*feedback.npcDefinition) : std::nullopt;
+    const auto npc = feedback.npcDefinition ? assets_.npcs.find(*feedback.npcDefinition) : nullptr;
     const std::string target = npc ? "the " + npc->name : "your opponent";
     const auto damage = std::to_string(feedback.damage);
     using Kind = CombatFeedback::Kind;
@@ -465,8 +465,7 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
         std::visit([&](const auto& target) {
             using Target = std::decay_t<decltype(target)>;
             if constexpr (std::is_same_v<Target, LocationTarget>) {
-                const auto location = target.cacheDefinitionId
-                    ? assets_.locations.find(*target.cacheDefinitionId) : std::nullopt;
+                const auto& location = target.definition;
                 const std::string name = location ? location->name : "object";
                 if (target.canChop) {
                     entries.push_back({"Chop down", GameplayIntent{ChopIntent{target.object}},
@@ -476,7 +475,7 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
                     examine(name, location ? location->description : std::string_view{})},
                     name, LocationNameColor};
             } else if constexpr (std::is_same_v<Target, RockTarget>) {
-                const auto location = assets_.locations.find(target.cacheDefinitionId);
+                const auto& location = target.definition;
                 const std::string name = location ? location->name : "Copper rock";
                 if (player_ && player_->skilling) {
                     if (const auto mine = mineIntent(target, copperRocks_)) {
@@ -494,7 +493,7 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
                     examine(name, known ? displayItem(*target.cacheItemId).description : std::string_view{})},
                     name, ItemNameColor};
             } else {
-                const auto npc = assets_.npcs.find(target.cacheDefinitionId);
+                const auto& npc = target.definition;
                 const std::string name = npc ? npc->name : "NPC";
                 const auto targetName = npc && npc->combatLevel
                     ? name + " (level-" + std::to_string(*npc->combatLevel) + ")" : name;

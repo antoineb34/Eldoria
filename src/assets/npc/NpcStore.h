@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -21,9 +22,9 @@ public:
   explicit NpcStore(const eld::cache::Cache &cache);
   explicit NpcStore(std::shared_ptr<const eld::archive::Archive> archive);
 
-  const NpcData &data(std::uint16_t id) const;
+  std::shared_ptr<const NpcData> data(std::uint16_t id) const;
 
-  std::optional<NpcData> find(std::uint16_t id) const;
+  std::shared_ptr<const NpcData> find(std::uint16_t id) const;
 
   std::vector<std::uint16_t> listIds() const;
 
@@ -33,6 +34,9 @@ public:
 
 private:
   NpcData loadData(std::uint16_t id) const;
+
+  // Both helpers are called with cacheMutex_ held.
+  std::shared_ptr<const NpcData> cachedDefinition(std::uint16_t id) const;
 
   const eld::definition::DefinitionIndex &definitionIndex() const;
 
@@ -47,8 +51,9 @@ private:
   std::shared_ptr<const eld::archive::Archive> archive_;
   NpcDecoder decoder_;
 
+  mutable std::mutex cacheMutex_;
   mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;
-  mutable std::unordered_map<std::uint16_t, NpcData> dataCache_;
+  mutable std::unordered_map<std::uint16_t, std::shared_ptr<const NpcData>> dataCache_;
 };
 
 } // namespace eld::npc

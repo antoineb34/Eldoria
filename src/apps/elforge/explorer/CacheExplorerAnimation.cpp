@@ -152,7 +152,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
       return false;
     }
 
-    state_.activeNpc = *definition;
+    state_.activeNpc = definition;
 
     state_.activeModel = std::move(*model);
 
@@ -162,7 +162,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   } else if (use.source == "Location") {
     const auto definition = locationStore_.find(use.sourceId);
 
-    if (!definition.has_value()) {
+    if (!definition) {
       viewState.previewStatus =
           "Location " + std::to_string(use.sourceId) + " was not found";
 
@@ -184,7 +184,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
       return false;
     }
 
-    state_.activeLocation = *definition;
+    state_.activeLocation = definition;
 
     state_.activeModel = std::move(*model);
 
@@ -292,7 +292,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   eld::model::ModelData displayMesh = animated.mesh;
 
   if (animationTargetKind_ == AnimationTargetKind::Location &&
-      state_.activeLocation.has_value()) {
+      state_.activeLocation) {
     const LocationView view;
     view.prepareAnimatedMesh(*state_.activeLocation, displayMesh);
   } else if (animationTargetKind_ == AnimationTargetKind::SpotAnimation &&
@@ -536,7 +536,7 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
 }
 
 void CacheExplorer::faceNpcTowardActionTarget() {
-  if (!state_.activeNpc.has_value()) {
+  if (!state_.activeNpc) {
     return;
   }
 
@@ -618,7 +618,7 @@ void CacheExplorer::startNpcActionView(
 void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
   state_.presentationObjects.clear();
 
-  if (state_.activeNpc.has_value() && showActionGrid_) {
+  if (state_.activeNpc && showActionGrid_) {
     ensureActionGrid();
 
     if (actionGridModel_) {
@@ -627,7 +627,7 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
     }
   }
 
-  bool showTargetMarker = state_.activeNpc.has_value();
+  bool showTargetMarker = bool(state_.activeNpc);
 
   for (std::size_t index = 0; index < npcActionEffects_.size(); ++index) {
     NpcActionEffectState &effect = npcActionEffects_.at(index);
@@ -834,7 +834,7 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
 }
 
 void CacheExplorer::renderManualNpcActionComposer() {
-  if (!state_.activeNpc.has_value()) {
+  if (!state_.activeNpc) {
     return;
   }
 
@@ -1486,7 +1486,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
 }
 
 void CacheExplorer::selectNextNpcWithProjectile() {
-  if (!state_.activeNpc.has_value()) {
+  if (!state_.activeNpc) {
     return;
   }
 
@@ -1541,7 +1541,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
   const auto npcIds = npcStore_.listIds();
 
   for (const auto id : npcIds) {
-    const eld::npc::NpcData npc = npcStore_.data(id);
+    const eld::npc::NpcData &npc = *npcStore_.data(id);
     if (npc.id > currentId && hasProjectile(npc)) {
       selectNpc(npc);
       return;
@@ -1550,7 +1550,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
 
   // Wrap so the button can be hammered continuously while reviewing NPCs.
   for (const auto id : npcIds) {
-    const eld::npc::NpcData npc = npcStore_.data(id);
+    const eld::npc::NpcData &npc = *npcStore_.data(id);
     if (npc.id <= currentId && hasProjectile(npc)) {
       selectNpc(npc);
       return;
@@ -1559,7 +1559,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
 }
 
 void CacheExplorer::renderNpcAnimationControls() {
-  if (!state_.activeNpc.has_value() || !animationSource_.has_value()) {
+  if (!state_.activeNpc || !animationSource_.has_value()) {
     return;
   }
 
@@ -1673,7 +1673,7 @@ void CacheExplorer::renderNpcAnimationControls() {
 }
 
 void CacheExplorer::renderLocationAnimationControls() {
-  if (!state_.activeLocation.has_value()) {
+  if (!state_.activeLocation) {
     return;
   }
 
@@ -1720,7 +1720,7 @@ void CacheExplorer::renderAnimationControls() {
     return;
   }
 
-  if (state_.activeNpc.has_value()) {
+  if (state_.activeNpc) {
     renderNpcAnimationControls();
     return;
   }
@@ -1730,7 +1730,7 @@ void CacheExplorer::renderAnimationControls() {
     return;
   }
 
-  if (state_.activeLocation.has_value()) {
+  if (state_.activeLocation) {
     renderLocationAnimationControls();
     return;
   }

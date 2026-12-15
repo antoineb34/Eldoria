@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -23,9 +24,9 @@ namespace eld::location
     explicit LocationStore(const eld::cache::Cache &cache);
     explicit LocationStore(std::shared_ptr<const eld::archive::Archive> archive);
 
-    const LocationData &data(std::uint16_t id) const;
+    std::shared_ptr<const LocationData> data(std::uint16_t id) const;
 
-    std::optional<LocationData> find(std::uint16_t id) const;
+    std::shared_ptr<const LocationData> find(std::uint16_t id) const;
 
     std::vector<std::uint16_t> listIds() const;
 
@@ -35,6 +36,9 @@ namespace eld::location
 
   private:
     LocationData loadData(std::uint16_t id) const;
+
+    // Both helpers are called with cacheMutex_ held.
+    std::shared_ptr<const LocationData> cachedDefinition(std::uint16_t id) const;
 
     const eld::definition::DefinitionIndex &definitionIndex() const;
 
@@ -49,8 +53,9 @@ namespace eld::location
     std::shared_ptr<const eld::archive::Archive> archive_;
     LocationDecoder decoder_;
 
+    mutable std::mutex cacheMutex_;
     mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;
-    mutable std::unordered_map<std::uint16_t, LocationData> dataCache_;
+    mutable std::unordered_map<std::uint16_t, std::shared_ptr<const LocationData>> dataCache_;
   };
 
 } // namespace eld::location

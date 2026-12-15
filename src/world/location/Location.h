@@ -3,8 +3,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 #include "world/Position.h"
+
+namespace eld::location { struct LocationData; }
 
 namespace eld::world
 {
@@ -50,6 +53,8 @@ namespace eld::world
         //
         // Used by terrain-contoured location models.
         std::array<float, 4> groundHeights{};
+
+        std::shared_ptr<const eld::location::LocationData> definition;
     };
 
 }

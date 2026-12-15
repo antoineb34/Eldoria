@@ -782,7 +782,7 @@ CacheTreeNode makeNpcGroupNode(eld::cache::IndexId index,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::npc::NpcData definition = repository.data(id);
+    const eld::npc::NpcData &definition = *repository.data(id);
     node.children.push_back(makeNpcNode(index, archiveId, file.id, definition));
   }
 
@@ -835,7 +835,7 @@ makeLocationGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::location::LocationData definition = repository.data(id);
+    const eld::location::LocationData &definition = *repository.data(id);
     node.children.push_back(
         makeLocationNode(index, archiveId, file.id, definition));
   }

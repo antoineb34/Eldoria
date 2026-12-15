@@ -35,12 +35,12 @@ LocationData LocationStore::loadData(std::uint16_t id) const {
   }
 }
 
-std::optional<LocationData> LocationStore::find(std::uint16_t id) const {
-  if (!contains(id)) {
-    return std::nullopt;
+std::shared_ptr<const LocationData> LocationStore::find(std::uint16_t id) const {
+  const std::lock_guard lock(cacheMutex_);
+  if (id >= definitionIndex().count()) {
+    return {};
   }
-
-  return data(id);
+  return cachedDefinition(id);
 }
 
 std::vector<std::uint16_t> LocationStore::listIds() const {
@@ -59,7 +59,10 @@ std::vector<std::uint16_t> LocationStore::listIds() const {
 
 bool LocationStore::contains(std::uint16_t id) const { return id < count(); }
 
-std::size_t LocationStore::count() const { return definitionIndex().count(); }
+std::size_t LocationStore::count() const {
+  const std::lock_guard lock(cacheMutex_);
+  return definitionIndex().count();
+}
 
 const eld::definition::DefinitionIndex &LocationStore::definitionIndex() const {
   if (!definitionIndex_) {
@@ -69,14 +72,19 @@ const eld::definition::DefinitionIndex &LocationStore::definitionIndex() const {
   return *definitionIndex_;
 }
 
-const LocationData &LocationStore::data(std::uint16_t id) const {
+std::shared_ptr<const LocationData> LocationStore::data(std::uint16_t id) const {
+  const std::lock_guard lock(cacheMutex_);
+  return cachedDefinition(id);
+}
+
+std::shared_ptr<const LocationData> LocationStore::cachedDefinition(std::uint16_t id) const {
   const auto cached = dataCache_.find(id);
 
   if (cached != dataCache_.end()) {
     return cached->second;
   }
 
-  const auto entry = dataCache_.emplace(id, loadData(id));
+  const auto entry = dataCache_.emplace(id, std::make_shared<const LocationData>(loadData(id)));
 
   return entry.first->second;
 }

@@ -10,7 +10,7 @@
 
 #include "../OakwatchMelee.h"
 #include "model/NpcModel.h"
-#include "npc/NpcStore.h"
+#include "npc/NpcData.h"
 #include "render/animation/AnimationPlayer.h"
 #include "render/animation/ModelAnimator.h"
 #include "render/camera/LitWorldCamera.h"
@@ -34,27 +34,31 @@ namespace eld::client
     }
 
     const WorldScene::NpcAppearance* WorldScene::prepareNpcAppearance(
-        std::uint16_t cacheDefinition, const eld::npc::NpcStore& definitions,
+        const ConfirmedNpc& npc,
         const eld::sequence::SequenceStore& sequences
     ) {
+        const auto cacheDefinition = npc.cacheDefinition;
         const auto [entry, inserted] = npcAppearances_.try_emplace(cacheDefinition);
         if (!inserted) {
-            return entry->second ? &*entry->second : nullptr;
+            return npc.definition && entry->second ? &*entry->second : nullptr;
         }
 
         try {
-            if (!definitions.contains(cacheDefinition)) {
+            if (npc.definitionError) {
+                std::rethrow_exception(npc.definitionError);
+            }
+            if (!npc.definition) {
                 std::cerr << "NPC presentation | missing cache definition " << cacheDefinition << '\n';
                 return nullptr;
             }
-            const auto& definition = definitions.data(cacheDefinition);
+            const auto& definition = *npc.definition;
             const auto body = eld::graphics::prepareNpcModel(definition, models_);
             if (!body || body->faces.empty()) {
                 std::cerr << "NPC presentation | no native mesh for definition " << cacheDefinition << '\n';
                 return nullptr;
             }
 
-            NpcAppearance appearance{.base = {}, .clickable = definition.clickable,
+            NpcAppearance appearance{.base = {},
                                      .idle = {}, .walk = {}, .attack = {}, .death = {}};
             const auto makeFrame = [&](const eld::model::ModelData& mesh, std::uint32_t end) {
                 const auto model = modelLibrary_.create(mesh);
@@ -114,7 +118,7 @@ namespace eld::client
 
     void WorldScene::presentNpcs(
         std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-        const eld::npc::NpcStore& definitions, const eld::sequence::SequenceStore& sequences,
+        const eld::sequence::SequenceStore& sequences,
         const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
         eld::render::RenderScene& scene, std::uint16_t tickMilliseconds
     ) {
@@ -128,7 +132,7 @@ namespace eld::client
             }
             const auto* region = world.regionAt(state.tile);
             if (state.tile.plane != effectivePlane_ || !region || !renderedRegions_.contains(region->id)
-                || !prepareNpcAppearance(state.cacheDefinition, definitions, sequences)) {
+                || !prepareNpcAppearance(state, sequences)) {
                 continue;
             }
 
@@ -314,6 +318,13 @@ namespace eld::client
             return std::nullopt;
         }
         return actorViewportAnchor(scene, npc->second.slot);
+    }
+
+    std::shared_ptr<const eld::npc::NpcData> WorldScene::npcDefinition(std::uint32_t id, std::uint32_t generation) const
+    {
+        const auto found = npcs_.find(id);
+        return found != npcs_.end() && found->second.confirmed.generation == generation
+            ? found->second.confirmed.definition : nullptr;
     }
 
     void WorldScene::clearNpcs(eld::render::RenderScene& scene)

@@ -226,7 +226,7 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   }
 
   for (const auto id : npcs_->listIds()) {
-    const eld::npc::NpcData npc = npcs_->data(id);
+    const eld::npc::NpcData &npc = *npcs_->data(id);
     addNpcCacheUse(info.uses, referencedSequenceIds, npc, npc.idleAnimationId,
                    "Idle");
 
@@ -254,7 +254,7 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   }
 
   for (const auto id : locations_->listIds()) {
-    const eld::location::LocationData location = locations_->data(id);
+    const eld::location::LocationData &location = *locations_->data(id);
     if (!sequenceMatches(referencedSequenceIds, location.animationId)) {
       continue;
     }

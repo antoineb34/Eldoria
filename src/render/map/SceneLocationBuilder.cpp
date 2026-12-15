@@ -49,18 +49,17 @@ SceneLocationKind kindForShape(std::uint8_t shape) {
 } // namespace
 
 std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
-    const std::vector<eld::region::RegionData::Location> &spawns,
-    const eld::location::LocationStore &locations,
+    std::span<const SceneLocationSource> sources,
     const SceneLocationTileSampler &sampleTile) const {
   std::vector<SceneLocationPlacement> result;
-  result.reserve(spawns.size());
+  result.reserve(sources.size());
 
   // World3D starts wall-decoration displacement at 16. Straight and L walls
   // can replace it for later type-5 wall decorations on the same tile.
   std::array<std::uint8_t, WallOffsetCount> wallOffsets{};
   wallOffsets.fill(16);
 
-  for (const eld::region::RegionData::Location &spawn : spawns) {
+  for (const auto &[spawn, definition] : sources) {
     if (spawn.level >= eld::region::RegionData::LevelCount ||
         spawn.position.x < 0 || spawn.position.x >= eld::region::RegionData::Size ||
         spawn.position.y < 0 || spawn.position.y >= eld::region::RegionData::Size ||
@@ -68,8 +67,7 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
       continue;
     }
 
-    const auto definition = locations.find(spawn.definitionId);
-    if (!definition.has_value()) {
+    if (!definition) {
       continue;
     }
 
@@ -99,6 +97,7 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
     }
 
     SceneLocationPlacement placement;
+    placement.definition = definition;
     placement.id = spawn.definitionId;
     placement.shape = spawn.shape;
     placement.rotation = spawn.rotation;

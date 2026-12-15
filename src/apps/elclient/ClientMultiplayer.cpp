@@ -210,18 +210,31 @@ namespace eld::client
                 fires.push_back({fire.id, tilePosition(fire.tile)});
             }
         }
-        worldScene_.presentFires(fires, app::starter::FireLocation, world_, sceneOrigin_, scene_);
+        if (!fires.empty() && !fireDefinition_) {
+            fireDefinition_ = assets_.locations.data(app::starter::FireLocation);
+        }
+        worldScene_.presentFires(fires, fireDefinition_, world_, sceneOrigin_, scene_);
         if (meleeEnabled() && confirmedGameplay_ && confirmedGameplay_->combat) {
             std::vector<ConfirmedNpc> npcs;
             for (const auto& npc : confirmedGameplay_->combat->npcs) {
                 if (const auto id = nativeNpc(npc.definitionId);
                     id && npc.phase != protocol::LifePhase::WaitingRespawn) {
-                    npcs.push_back({npc.ref.id, npc.ref.generation, *id, tilePosition(npc.tile),
-                                    static_cast<FacingDirection>(npc.facing),
-                                    npc.phase == protocol::LifePhase::Dying});
+                    ConfirmedNpc state{npc.ref.id, npc.ref.generation, *id, tilePosition(npc.tile),
+                                       static_cast<FacingDirection>(npc.facing),
+                                       npc.phase == protocol::LifePhase::Dying, {}, {}};
+                    state.definition = worldScene_.npcDefinition(state.id, state.generation);
+                    if (!state.definition || state.definition->id != *id) {
+                        try {
+                            state.definition = assets_.npcs.find(*id);
+                        } catch (const std::exception&) {
+                            state.definition.reset();
+                            state.definitionError = std::current_exception();
+                        }
+                    }
+                    npcs.push_back(std::move(state));
                 }
             }
-            worldScene_.presentNpcs(npcs, npcSwings_, assets_.npcs, assets_.sequences,
+            worldScene_.presentNpcs(npcs, npcSwings_, assets_.sequences,
                                    world_, sceneOrigin_, scene_, app::ClassicGameplayTick.count());
             npcSwings_.clear();
         }
@@ -248,12 +261,13 @@ namespace eld::client
         if (const auto* npc = std::get_if<PickedNpc>(&*target)) {
             const NpcRef ref{npc->id, npc->generation};
             if (currentNpc(ref)) {
-                return NpcTarget{ref, npc->cacheDefinition};
+                return NpcTarget{ref, npc->cacheDefinition, npc->definition};
             }
         }
         if (const auto* tree = std::get_if<WorldObjectRef>(&*target)) {
             if (skillingEnabled() && confirmedGameplay_->skilling) {
-                if (const auto rock = pickConfirmedRock(*confirmedGameplay_->skilling, {tree->id, tree->revision})) {
+                if (auto rock = pickConfirmedRock(*confirmedGameplay_->skilling, {tree->id, tree->revision})) {
+                    rock->definition = worldScene.sceneryDefinition(*tree);
                     return *rock;
                 }
             }
@@ -263,7 +277,7 @@ namespace eld::client
             if (object != confirmedGameplay_->objects.end()) {
                 const bool ready = object->stage == eld::protocol::ObjectStage::Ready;
                 return LocationTarget{{tree->id, tree->revision},
-                    ready ? eld::app::oakwatch::ReadyLocation : eld::app::oakwatch::StumpLocation, ready};
+                    ready ? eld::app::oakwatch::ReadyLocation : eld::app::oakwatch::StumpLocation, ready, worldScene.sceneryDefinition(*tree)};
             }
         }
         return std::nullopt;
@@ -283,7 +297,10 @@ namespace eld::client
         prepare(BronzePickaxe, BronzeMiningSequence);
         prepare(Tinderbox, LightLogSequence);
 
-        const auto& fire = assets_.locations.data(FireLocation);
+        if (!fireDefinition_) {
+            fireDefinition_ = assets_.locations.data(FireLocation);
+        }
+        const auto& fire = *fireDefinition_;
         if (fire.animationId != FireLocationSequence || fire.models.size() != 1) {
             return;
         }

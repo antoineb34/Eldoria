@@ -98,6 +98,38 @@ private:
 
 } // namespace
 
+TEST_CASE("Placed Locations retain shared definitions with independent placement state", "[shared-definitions]")
+{
+    const Fixture fixture;
+    const eld::cache::Cache cache(fixture.root / "base");
+    const eld::region::RegionStore maps(cache);
+    std::weak_ptr<const eld::location::LocationData> definition;
+    {
+        World world;
+        {
+            const eld::location::LocationStore definitions(cache);
+            definition = definitions.data(0);
+            auto data = maps.read(West);
+            data.locations[1].position.y += 1;
+            data.locations[1].rotation = 1;
+            world.insertRegion(eld::world::RegionLoader(maps, definitions).load(data));
+        }
+        REQUIRE_FALSE(definition.expired());
+        const auto* region = world.region(West);
+        REQUIRE(region);
+        const auto& first = region->location(0);
+        const auto& second = region->location(1);
+        CHECK(first.definition == definition.lock());
+        CHECK(second.definition == first.definition);
+        CHECK(first.tile != second.tile);
+        CHECK(first.ordinal != second.ordinal);
+        CHECK(first.rotation != second.rotation);
+        CHECK(first.footprintWidth == 2);
+        CHECK(second.footprintWidth == 1);
+    }
+    CHECK(definition.expired());
+}
+
 TEST_CASE("RegionLoader anchors each native placement once and preserves its ordinal", "[world-region]")
 {
     const Fixture fixture;
@@ -157,9 +189,9 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
-    REQUIRE(definitions.data(1).width == 3);
-    REQUIRE(definitions.data(1).length == 4);
-    REQUIRE(definitions.data(0).width == 2);
+    REQUIRE(definitions.data(1)->width == 3);
+    REQUIRE(definitions.data(1)->length == 4);
+    REQUIRE(definitions.data(0)->width == 2);
     const eld::world::RegionLoader loader(maps, definitions);
     World world;
     world.insertRegion(loader.load(maps.read(West)));

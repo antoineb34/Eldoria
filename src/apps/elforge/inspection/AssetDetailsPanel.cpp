@@ -941,7 +941,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     }
   }
 
-  if (state.activeNpc.has_value()) {
+  if (state.activeNpc) {
     const eld::npc::NpcData &npc = *state.activeNpc;
 
     ImGui::Spacing();
@@ -998,7 +998,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     }
   }
 
-  if (state.activeLocation.has_value()) {
+  if (state.activeLocation) {
     const eld::location::LocationData &location = *state.activeLocation;
 
     ImGui::Spacing();

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
 #include <optional>
@@ -14,7 +15,6 @@
 
 #include "floor/FloorStore.h"
 #include "item/ItemStore.h"
-#include "location/LocationStore.h"
 #include "map/ClassicMinimapMap.h"
 #include "map/LocationBatchBuilder.h"
 #include "map/TerrainPicker.h"
@@ -29,7 +29,7 @@
 #include "world/World.h"
 
 
-namespace eld::npc { class NpcStore; }
+namespace eld::npc { struct NpcData; }
 namespace eld::sequence { class SequenceStore; }
 
 namespace eld::client
@@ -69,7 +69,7 @@ namespace eld::client
         PickedScenery placement;
         eld::world::TilePosition anchor;
         std::uint16_t readyDefinition;
-        std::uint16_t stumpDefinition;
+        std::shared_ptr<const eld::location::LocationData> depletedDefinition;
     };
 
     struct PickedGroundPile
@@ -98,6 +98,8 @@ namespace eld::client
         eld::world::TilePosition tile;
         eld::world::FacingDirection facing;
         bool dying;
+        std::shared_ptr<const eld::npc::NpcData> definition;
+        std::exception_ptr definitionError;
     };
 
     struct NpcSwing
@@ -112,6 +114,7 @@ namespace eld::client
         std::uint32_t id;
         std::uint32_t generation;
         std::uint16_t cacheDefinition;
+        std::shared_ptr<const eld::npc::NpcData> definition;
     };
 
     using SceneTarget = std::variant<PickedScenery, WorldObjectRef, PickedGroundPile, PickedNpc>;
@@ -121,7 +124,6 @@ namespace eld::client
     public:
         WorldScene(
             const eld::floor::FloorStore& floors,
-            const eld::location::LocationStore& locations,
             const eld::model::ModelStore& models,
             eld::graphics::TextureSystem& textureSystem,
             eld::graphics::ModelLibrary& modelLibrary
@@ -162,7 +164,8 @@ namespace eld::client
         // Apply the complete tree and recipient-visible pile view after region streaming.
         void setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::Model> model,
                           eld::render::RenderScene& scene);
-        void presentFires(std::span<const VisibleFire> fires, std::uint16_t definitionId,
+        void presentFires(std::span<const VisibleFire> fires,
+                          const std::shared_ptr<const eld::location::LocationData>& definition,
                           const eld::world::World& world, const eld::world::TerrainOrigin& origin,
                           eld::render::RenderScene& scene);
         void presentConfirmed(
@@ -174,7 +177,7 @@ namespace eld::client
         // Apply a complete, recipient-visible list of living and dying NPCs.
         void presentNpcs(
             std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-            const eld::npc::NpcStore& definitions, const eld::sequence::SequenceStore& sequences,
+            const eld::sequence::SequenceStore& sequences,
             const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
             eld::render::RenderScene& scene, std::uint16_t tickMilliseconds = 600
         );
@@ -183,6 +186,8 @@ namespace eld::client
             const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
         );
         void clearNpcs(eld::render::RenderScene& scene);
+        std::shared_ptr<const eld::npc::NpcData> npcDefinition(std::uint32_t id, std::uint32_t generation) const;
+        std::shared_ptr<const eld::location::LocationData> sceneryDefinition(WorldObjectRef placement) const;
 
         // Top-left world viewport pixels from the current visible render object.
         std::optional<eld::math::Vec2> actorViewportAnchor(
@@ -230,6 +235,7 @@ namespace eld::client
             std::size_t locationIndex;
             bool depleted;
             std::size_t slot;
+            std::shared_ptr<const eld::location::LocationData> definition;
         };
 
         struct LivePile
@@ -256,7 +262,6 @@ namespace eld::client
         struct NpcAppearance
         {
             NpcFrame base;
-            bool clickable;
             std::vector<NpcFrame> idle;
             std::vector<NpcFrame> walk;
             std::vector<NpcFrame> attack;
@@ -314,7 +319,7 @@ namespace eld::client
         void releaseObject(std::size_t slot, eld::render::RenderScene& scene);
         void retirePileModels();
         const NpcAppearance* prepareNpcAppearance(
-            std::uint16_t cacheDefinition, const eld::npc::NpcStore& definitions,
+            const ConfirmedNpc& npc,
             const eld::sequence::SequenceStore& sequences
         );
         void updateNpcObject(
@@ -337,9 +342,6 @@ namespace eld::client
 
         const eld::floor::FloorStore&
             floors_;
-
-        const eld::location::LocationStore&
-            locations_;
 
         const eld::model::ModelStore&
             models_;

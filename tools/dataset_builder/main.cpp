@@ -161,7 +161,7 @@ static ReferenceIndex buildReferenceIndex(
     // -------------------------------------------------
     for (const std::uint16_t npcId : assets.npcs.listIds()) {
         const auto& npc =
-            assets.npcs.data(npcId);
+            *assets.npcs.data(npcId);
 
         for (const std::uint16_t modelId : npc.modelIds) {
             addReference(
@@ -208,7 +208,7 @@ static ReferenceIndex buildReferenceIndex(
          assets.locations.listIds()) {
 
         const auto& location =
-            assets.locations.data(locationId);
+            *assets.locations.data(locationId);
 
         for (const auto& model : location.models) {
             addReference(

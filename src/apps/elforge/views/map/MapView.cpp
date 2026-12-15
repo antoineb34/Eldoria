@@ -195,18 +195,24 @@ MapViewState MapView::build(const eld::map::MapIndexEntry &indexEntry) const {
         return sampleTerrainNeighborhood(neighborhood, plane, x, y);
       };
 
+  std::vector<eld::render::map::SceneLocationSource> sources;
+  sources.reserve(centerTerrain->locations.size());
+  for (const auto &spawn : centerTerrain->locations) {
+    if (spawn.shape <= 22) {
+      sources.push_back({spawn, locations_.find(spawn.definitionId)});
+    }
+  }
   eld::render::map::SceneLocationBuilder locBuilder;
 
   const std::vector<eld::render::map::SceneLocationPlacement> sceneLocs =
-      locBuilder.build(centerTerrain->locations, locations_,
-                       locSampler);
+      locBuilder.build(sources, locSampler);
 
   viewState.sceneLocs = sceneLocs;
 
   eld::render::map::SceneLocationModelBuilder locModelBuilder;
 
   const eld::render::map::SceneLocationModelBuildResult locModels =
-      locModelBuilder.build(sceneLocs, locations_, models_);
+      locModelBuilder.build(sceneLocs, models_);
 
   std::vector<std::shared_ptr<const eld::render::Model>> variants;
 

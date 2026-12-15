@@ -26,6 +26,11 @@ placement ordinal so scenery and picking retain their order. Neighboring
 placements contribute clipping across seams while their anchors stay in
 their owning regions.
 
+Each Location retains its shared, immutable native definition. Scenery and
+minimap rendering use that definition on the placement. The client attaches
+native NPC definitions to the live actors fed by confirmed snapshots. Those
+actors retain their own interpolation and animation state.
+
 `WorldStreamer` loads decoded data into World, which owns the Regions until
 they leave the streaming window. The editor can supply draft terrain and
 placement data to the same loader. It replaces the affected Regions after
