@@ -304,56 +304,14 @@ Reader::readCompressionType(
     const Payload& payload,
     std::uint32_t fileSize
 ) const {
-    std::vector<std::uint8_t> bytes;
-
-    bytes.reserve(
-        fileSize
+    // readPayload has already validated the complete chain and nonempty size.
+    const auto& firstSector = payload.getSectors().front();
+    const auto prefixSize = std::min<std::size_t>(
+        fileSize,
+        eld::binary::CompressionHeaderSize
     );
-
-    for (
-        const Sector& sector :
-        payload.getSectors()
-    ) {
-        const std::size_t remaining =
-            static_cast<std::size_t>(
-                fileSize
-            ) -
-            bytes.size();
-
-        const std::size_t amount =
-            std::min(
-                remaining,
-                sector.data.size()
-            );
-
-        bytes.insert(
-            bytes.end(),
-            sector.data.begin(),
-            sector.data.begin() +
-                static_cast<std::ptrdiff_t>(
-                    amount
-                )
-        );
-
-        if (
-            bytes.size() ==
-            fileSize
-        ) {
-            break;
-        }
-    }
-
-    if (
-        bytes.size() !=
-        fileSize
-    ) {
-        throw std::runtime_error(
-            "Cache payload does not contain the complete file"
-        );
-    }
-
     return eld::binary::getCompressionType(
-        bytes
+        std::span<const std::uint8_t>(firstSector.data).first(prefixSize)
     );
 }
 

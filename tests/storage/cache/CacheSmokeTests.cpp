@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <random>
 #include <stdexcept>
 
 #include "binary/ByteWriter.h"
@@ -162,6 +163,35 @@ TEST_CASE("Both cache allocation policies start at zero and write readable secto
     CHECK(store.get(0).getBytes() == payload);
     CHECK(store.get(1).getBytes() == OriginalPayload);
     CHECK(fs::file_size(fixture.indexPath) == 2 * EntrySize);
+}
+
+TEST_CASE("Cache compression detection reads the prefix of a multisector payload") {
+    const auto type = GENERATE(CompressionType::None, CompressionType::Gzip, CompressionType::Bzip2);
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    std::mt19937 random(317);
+    std::vector<std::uint8_t> payload(2048);
+    for (auto& byte : payload) {
+        byte = static_cast<std::uint8_t>(random());
+    }
+
+    const auto id = store.create({payload, type});
+    const auto file = store.get(id);
+    REQUIRE(file.getEntry().size > Sector::DataSize);
+    CHECK(file.getCompressionType() == type);
+    CHECK(file.getBytes() == payload);
+}
+
+TEST_CASE("An incomplete compression signature remains an uncompressed cache payload") {
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const auto payload = GENERATE(
+        std::vector<std::uint8_t>{0x1f},
+        std::vector<std::uint8_t>{'B', 'Z', 'h'}
+    );
+    const auto file = store.get(store.create({payload, CompressionType::None}));
+    CHECK(file.getCompressionType() == CompressionType::None);
+    CHECK(file.getBytes() == payload);
 }
 
 TEST_CASE("Cache allocation preserves existing files and respects internal and trailing gaps") {

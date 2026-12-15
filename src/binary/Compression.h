@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace eld::binary {
@@ -11,8 +13,10 @@ enum class CompressionType {
     Bzip2
 };
 
+constexpr std::size_t CompressionHeaderSize = 4;
+
 CompressionType getCompressionType(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes
 );
 
 std::vector<std::uint8_t> compress(

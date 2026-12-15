@@ -14,7 +14,7 @@ namespace eld::binary {
 namespace {
 
 bool hasGzipHeader(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes
 ) {
     return
         bytes.size() >= 2 &&
@@ -23,10 +23,10 @@ bool hasGzipHeader(
 }
 
 bool hasBzip2Header(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes
 ) {
     return
-        bytes.size() >= 4 &&
+        bytes.size() >= CompressionHeaderSize &&
         bytes[0] == 'B' &&
         bytes[1] == 'Z' &&
         bytes[2] == 'h' &&
@@ -392,7 +392,7 @@ std::vector<std::uint8_t> decompressBzip2(
 }
 
 CompressionType getCompressionType(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes
 ) {
     if (hasGzipHeader(bytes)) {
         return CompressionType::Gzip;
