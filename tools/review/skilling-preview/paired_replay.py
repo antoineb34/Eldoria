@@ -5,7 +5,12 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass, field
 import json
+from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from loopback_relay import open_relay
 
 DRAFT = 0x534B4C01
 MINE, LIGHT, TAKE = 0x0B, 0x0C, 0x05
@@ -147,43 +152,6 @@ class Trace:
         reader.end()
 
 
-async def relay(trace, client, client_writer, upstream_port):
-    if trace.connected:
-        trace.error = "A replay port received a second connection"
-        client_writer.close()
-        return
-    trace.connected = True
-    upstream_writer = None
-    tasks = []
-
-    async def copy(reader, writer, server):
-        while True:
-            header = await reader.readexactly(3)
-            length, opcode = struct.unpack(">HB", header)
-            require(length <= 4096, "Oversized frame")
-            payload = await reader.readexactly(length)
-            trace.frame(server, opcode, payload)
-            writer.write(header + payload)
-            await writer.drain()
-
-    try:
-        upstream, upstream_writer = await asyncio.open_connection("127.0.0.1", upstream_port)
-        tasks = [asyncio.create_task(copy(client, upstream_writer, False)),
-                 asyncio.create_task(copy(upstream, client_writer, True))]
-        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        for task in done:
-            task.result()
-    except (RuntimeError, OSError, EOFError, struct.error) as error:
-        trace.error = f"{type(error).__name__}: {error}"
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        client_writer.close()
-        if upstream_writer:
-            upstream_writer.close()
-
-
 def emit(label, tick, **data):
     print(json.dumps(dict(label=label, tick=tick, **data), sort_keys=True), flush=True)
 
@@ -302,9 +270,7 @@ async def run(port, timeout):
 
     try:
         for trace in traces:
-            async def accept(reader, writer, trace=trace):
-                await relay(trace, reader, writer, port)
-            listeners.append(await asyncio.start_server(accept, "127.0.0.1", 0))
+            listeners.append(await open_relay(trace, port))
         emit("relay-ports", None, ports=[server.sockets[0].getsockname()[1] for server in listeners])
         before = await match("two admitted clients", 0, lambda ticks: all(COPPER in t.rocks for t in ticks))
         require(before[0].owner != before[1].owner, "Both relays reported the same owner")

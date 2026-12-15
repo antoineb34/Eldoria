@@ -1,5 +1,7 @@
 # Autonomous game testing pilot
 
+[Live toolkit with Woodcutting and melee results](toolkit.md)
+
 ## Live result
 
 On 2026-12-14, the Oakwatch Woodcutting build served two ElClient windows on

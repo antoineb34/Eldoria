@@ -102,7 +102,8 @@ case "$mode" in
             profile=${1:-default}
         fi
         port=${2:-43594}
-        [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((10#$port > 0 && 10#$port <= 65535)) || exit 2
+        [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((10#$port <= 65535)) || exit 2
+        [[ "$mode" == server ]] || ((10#$port > 0)) || exit 2
         opt=()
         case "$profile" in
             default) ;;
