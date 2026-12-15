@@ -1,6 +1,6 @@
 #pragma once
 
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "sequence/SequenceLoader.h"
 #include "spot_animation/SpotAnimationData.h"
 #include "spot_animation/SpotAnimationResource.h"
@@ -12,7 +12,7 @@ public:
     SpotAnimationAssembler() = default;
 
     SpotAnimationAssembler(
-        const eld::model::ModelLoader& models,
+        const eld::model::ModelStore& models,
         const eld::sequence::SequenceLoader& sequences
     );
 
@@ -21,7 +21,7 @@ public:
     ) const;
 
 private:
-    const eld::model::ModelLoader* models_ = nullptr;
+    const eld::model::ModelStore* models_ = nullptr;
     const eld::sequence::SequenceLoader* sequences_ = nullptr;
 };
 

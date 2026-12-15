@@ -1,20 +1,24 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
+#include "archive/ArchiveWriter.h"
+#include "model/ModelLibrary.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/model/ModelManager.h"
-#include "render/model/OwnedModels.h"
 #include "render/texture/TextureManager.h"
 
 using namespace eld::render;
 
 namespace {
 
-ModelResource triangle() {
-    ModelResource model;
+Model triangle() {
+    Model model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices.resize(3);
     mesh.indices = {0, 1, 2};
@@ -29,19 +33,61 @@ TextureResource pixel() {
 
 }
 
-TEST_CASE("Recycled model slots reject earlier generations") {
-    ModelManager models;
-    const auto old = models.create(triangle());
-    models.destroy(old);
-    const auto replacement = models.create(triangle());
+TEST_CASE("The model library shares native IDs and publishes transient models independently") {
+    namespace fs = std::filesystem;
+    auto pattern = (fs::temp_directory_path() / "eldoria-model-test-XXXXXX").string();
+    const auto* directory = ::mkdtemp(pattern.data());
+    REQUIRE(directory != nullptr);
+    struct TemporaryCache {
+        fs::path root;
 
-    REQUIRE(replacement.index == old.index);
-    REQUIRE(replacement.generation != old.generation);
-    CHECK(models.find(old) == nullptr);
-    CHECK_THROWS_AS(models.get(old), std::out_of_range);
-    CHECK_THROWS_AS(models.destroy(old), std::out_of_range);
-    CHECK(models.isValid(replacement));
-    CHECK(models.size() == 1);
+        ~TemporaryCache() {
+            std::error_code error;
+            fs::remove_all(root, error);
+        }
+    } cacheDirectory{directory};
+
+    REQUIRE(std::ofstream(cacheDirectory.root / "main_file_cache.dat").is_open());
+    for (int index = 0; index < 5; ++index) {
+        const auto name = "main_file_cache.idx" + std::to_string(index);
+        REQUIRE(std::ofstream(cacheDirectory.root / name).is_open());
+    }
+
+    using eld::binary::CompressionType;
+    const eld::cache::Cache cache(cacheDirectory.root);
+    auto config = cache.open(eld::cache::IndexId::Config);
+    const auto archive = eld::archive::ArchiveWriter{}.serialize();
+    for (std::uint16_t id = 0; id <= 6; ++id) {
+        REQUIRE(config.create({archive, CompressionType::None}) == id);
+    }
+
+    auto nativeModels = cache.open(eld::cache::IndexId::Models);
+    // An 18-byte zero footer is a valid native model with empty geometry.
+    const auto id = nativeModels.create({std::vector<std::uint8_t>(18), CompressionType::None});
+    const eld::model::ModelStore store(cache);
+    const eld::texture::TextureLoader textureLoader(cache);
+    TextureManager textures;
+    eld::graphics::TextureSystem textureSystem(textureLoader, textures);
+    eld::graphics::ModelLibrary library(store, textureSystem);
+
+    auto native = library.get(id);
+    REQUIRE(native);
+    CHECK_FALSE(native->bounds.has_value());
+    CHECK(library.get(id) == native);
+    const std::weak_ptr<const Model> nativeLifetime = native;
+    native.reset();
+    REQUIRE_FALSE(nativeLifetime.expired());
+
+    auto modified = store.get(id);
+    modified.vertices = {{-1, 0, 0}, {2, 0, 0}, {0, 3, 0}};
+    modified.faces = {{.b = 1, .c = 2}};
+    const auto transient = library.create(modified);
+    REQUIRE(transient->bounds);
+    CHECK(transient->bounds->minimum.x == -1.0f);
+    CHECK(transient->bounds->maximum.x == 2.0f);
+    CHECK(transient->bounds->minimum.y == -3.0f);
+    CHECK(library.create(modified) != transient);
+    CHECK(library.get(id) == nativeLifetime.lock());
 }
 
 TEST_CASE("Recycled texture slots reject earlier generations") {
@@ -59,43 +105,39 @@ TEST_CASE("Recycled texture slots reject earlier generations") {
     CHECK(textures.size() == 1);
 }
 
-TEST_CASE("A model owner retires only its own resources") {
-    ModelManager models;
-    const auto borrowed = models.create(triangle());
-    OwnedModels owner(models);
-    const auto retired = owner.create(triangle());
-    owner.retire(retired);
-    const auto kept = owner.create(triangle());
-    owner.retire(retired);
-    owner.retire(borrowed);
+TEST_CASE("Each render object keeps its shared model alive") {
+    RenderObject first{Model::create(triangle()), {}};
+    RenderObject second = first;
+    const std::weak_ptr<const Model> model = first.model;
 
-    {
-        OwnedModels moved(std::move(owner));
-        owner.clear();
-        REQUIRE(models.isValid(kept));
-        REQUIRE(models.size() == 2);
-    }
-
-    CHECK_FALSE(models.isValid(kept));
-    CHECK(models.isValid(borrowed));
-    CHECK(models.size() == 1);
+    first = {};
+    CHECK_FALSE(model.expired());
+    CHECK(second.model == model.lock());
+    second = {};
+    CHECK(model.expired());
 }
 
-TEST_CASE("Malformed resources fail before occupying a handle slot") {
-    ModelManager models;
+TEST_CASE("Malformed geometry fails before model publication") {
     auto model = triangle();
 
     model.meshes[0].indices[0] = 3;
-    CHECK_THROWS_AS(models.create(model), std::invalid_argument);
+    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
     model.meshes[0].indices[0] = 0;
 
     model.meshes[0].sections[0].indexCount = 6;
-    CHECK_THROWS_AS(models.create(model), std::invalid_argument);
+    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
     model.meshes[0].sections[0].indexCount = 3;
 
     model.meshes[0].sections[0].materialIndex = 1;
-    CHECK_THROWS_AS(models.create(model), std::invalid_argument);
-    CHECK(models.size() == 0);
+    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
+
+    model.meshes[0].sections[0].materialIndex = 0;
+    model.meshes[0].indices.push_back(0);
+    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
+    model.meshes[0].indices.pop_back();
+
+    model.meshes[0].vertices[0].position.x = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(Model::create(model)->bounds.has_value());
 
     TextureManager textures;
     CHECK_THROWS_AS(textures.create({0, 1, {}}), std::invalid_argument);
@@ -103,26 +145,23 @@ TEST_CASE("Malformed resources fail before occupying a handle slot") {
     CHECK(textures.size() == 0);
 }
 
-TEST_CASE("Only directly used model variants transfer to the scene lifetime") {
-    ModelManager models;
-    OwnedModels variants(models);
-    OwnedModels scene(models);
-    const auto direct = variants.create(triangle());
-    const auto batched = variants.create(triangle());
+TEST_CASE("Only referenced model variants survive publication of a scene") {
+    auto direct = Model::create(triangle());
+    auto batched = Model::create(triangle());
+    const std::weak_ptr<const Model> directLifetime = direct;
+    const std::weak_ptr<const Model> batchedLifetime = batched;
+    RenderScene scene;
+    scene.objects = {{direct, {}}, {direct, {}}, {Model::create(*batched), {}}};
 
-    variants.transfer(direct, scene);
-    variants.transfer(direct, scene);
-    variants.clear();
-
-    CHECK(models.isValid(direct));
-    CHECK_FALSE(models.isValid(batched));
-    CHECK(models.size() == 1);
-    scene.clear();
-    CHECK(models.size() == 0);
+    direct.reset();
+    batched.reset();
+    CHECK_FALSE(directLifetime.expired());
+    CHECK(batchedLifetime.expired());
+    scene.objects.clear();
+    CHECK(directLifetime.expired());
 }
 
-TEST_CASE("Software scenes return CPU pixels and depth from live resource handles") {
-    ModelManager models;
+TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
     TextureManager textures;
     const auto red = textures.create({1, 1, {255, 0, 0, 255}});
 
@@ -133,15 +172,14 @@ TEST_CASE("Software scenes return CPU pixels and depth from live resource handle
     mesh.vertices[2].position = {0.0f, 1.0f, 3.0f};
     mesh.sections.front().depthBias = -0.25f;
     model.materials.front().texture = red;
-    const auto handle = models.create(model);
 
     RenderScene scene;
     scene.camera.viewportWidth = 32;
     scene.camera.viewportHeight = 32;
-    scene.objects.push_back({handle, {}});
+    scene.objects.push_back({Model::create(std::move(model)), {}});
     const SoftwareRenderer renderer;
     const ColorPixel transparent{0, 0, 0, 0};
-    const auto frame = renderer.render(scene, models, textures, transparent);
+    const auto frame = renderer.render(scene, textures, transparent);
 
     REQUIRE(frame.color().width() == 32);
     REQUIRE(frame.color().height() == 32);
@@ -156,15 +194,14 @@ TEST_CASE("Software scenes return CPU pixels and depth from live resource handle
     textures.destroy(red);
     const auto green = textures.create({1, 1, {0, 255, 0, 255}});
     REQUIRE(green.index == red.index);
-    const auto untextured = renderer.render(scene, models, textures, transparent);
+    const auto untextured = renderer.render(scene, textures, transparent);
     const auto untexturedCenter = untextured.color().at(16, 16);
     CHECK(untexturedCenter.red >= 254);
     CHECK(untexturedCenter.green >= 254);
     CHECK(untexturedCenter.blue >= 254);
 
-    models.destroy(handle);
-    REQUIRE(models.create(std::move(model)).index == handle.index);
-    const auto empty = renderer.render(scene, models, textures, transparent);
+    scene.objects.front().model.reset();
+    const auto empty = renderer.render(scene, textures, transparent);
     CHECK(empty.color().at(16, 16).alpha == 0);
     CHECK(frame.color().at(16, 16).green == 0);
 }

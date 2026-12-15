@@ -17,7 +17,7 @@ SpotAnimationLoader::SpotAnimationLoader(
 
 SpotAnimationLoader::SpotAnimationLoader(
     const eld::cache::Cache& cache,
-    const eld::model::ModelLoader& models,
+    const eld::model::ModelStore& models,
     const eld::sequence::SequenceLoader& sequences
 )
     : SpotAnimationLoader(cache) {

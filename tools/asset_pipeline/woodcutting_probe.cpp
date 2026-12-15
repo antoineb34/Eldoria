@@ -6,7 +6,7 @@
 #include "item/ItemLoader.h"
 #include "location/LocationLoader.h"
 #include "map/MapLoader.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "render/animation/ModelAnimator.h"
 #include "sequence/SequenceLoader.h"
 #include "views/item/ItemAnimationPresets.h"
@@ -43,7 +43,7 @@ bool hasChopAction(const eld::location::LocationData& definition) {
     });
 }
 
-void listScenery(const eld::cache::Cache& cache, const eld::model::ModelLoader& models, std::uint16_t region) {
+void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& models, std::uint16_t region) {
     const eld::map::MapLoader maps(cache);
     const eld::location::LocationLoader locations(cache);
     std::set<std::uint16_t> presented;
@@ -73,7 +73,7 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelLoader& 
     }
 }
 
-void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelLoader& models,
+void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& models,
               std::uint16_t itemId) {
     const eld::item::ItemLoader items(cache);
     const eld::identity_kit::IdentityKitLoader kits(cache);
@@ -150,7 +150,7 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("Usage: woodcutting-probe CACHE REGION AXE_ID [AXE_ID ...]");
         }
         const eld::cache::Cache cache(argv[1]);
-        const eld::model::ModelLoader models(cache);
+        const eld::model::ModelStore models(cache);
         listScenery(cache, models, id(argv[2]));
         for (int index = 3; index < argc; ++index) {
             checkAxe(cache, models, id(argv[index]));

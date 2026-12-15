@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -14,9 +16,7 @@
 #include "math/Vec4.h"
 
 #include "render/camera/Camera.h"
-#include "render/model/ModelHandle.h"
-#include "render/model/ModelManager.h"
-#include "render/model/ModelResource.h"
+#include "render/model/Model.h"
 #include "render/scene/RenderScene.h"
 #include "render/scene/Transform.h"
 #include "render/texture/TextureManager.h"
@@ -85,9 +85,8 @@ public:
         std::size_t shadowMapBytes = 0;
     };
 
-    // The managers and the current OpenGL context must outlive the renderer.
+    // The texture manager and the current OpenGL context must outlive the renderer.
     OpenGLRenderer(
-        const ModelManager& models,
         const TextureManager& textures,
         Style style
     );
@@ -117,8 +116,7 @@ private:
     void setLitWorldCamera(const Camera& camera);
 
     void drawModel(
-        ModelHandle handle,
-        const ModelResource& model,
+        const std::shared_ptr<const Model>& model,
         const eld::math::Mat4& modelMatrix
     );
 
@@ -141,7 +139,6 @@ private:
     };
 
     struct GpuModel {
-        ModelHandle handle;
         std::vector<GpuMesh> meshes;
         std::size_t bytes = 0;
     };
@@ -157,7 +154,7 @@ private:
 
     static const eld::math::Vec3 SunDirection;
     static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
-    static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const ModelResource& model);
+    static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const Model& model);
     void initializeShadowMap();
     void renderShadowMap(const RenderScene& scene);
     void destroyShadowMap();
@@ -177,10 +174,7 @@ private:
     GLint shadowSamplerLocation_ = -1;
     bool shadowsEnabled_ = false;
 
-    const GpuModel& ensureModel(
-        ModelHandle handle,
-        const ModelResource& model
-    );
+    const GpuModel& ensureModel(const std::shared_ptr<const Model>& model);
 
     GpuTexture& ensureTexture(
         TextureHandle handle
@@ -192,23 +186,16 @@ private:
         GpuModel& model
     );
 
-    static std::uint64_t modelKey(
-        ModelHandle handle
-    );
-
     static std::uint64_t textureKey(
         TextureHandle handle
     );
 
-    const ModelManager& models_;
     const TextureManager& textures_;
     const Style style_;
     const SDL_GLContext context_;
 
-    std::unordered_map<
-        std::uint64_t,
-        GpuModel
-    > modelCache_;
+    // Track uploads by shared ownership without extending the model lifetime.
+    std::map<std::weak_ptr<const Model>, GpuModel, std::owner_less<>> modelCache_;
 
     std::unordered_map<
         std::uint64_t,
@@ -247,8 +234,7 @@ private:
     bool pixelMipmaps_ = false;
     FrameStats stats_{};
 
-    std::unordered_set<std::uint64_t>
-        frameModels_;
+    std::unordered_set<const Model*> frameModels_;
 
     std::unordered_set<std::uint64_t>
         frameTextures_;

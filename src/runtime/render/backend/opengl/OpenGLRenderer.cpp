@@ -196,11 +196,9 @@ void main() {
         eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized();
 
     OpenGLRenderer::OpenGLRenderer(
-        const ModelManager &models,
         const TextureManager &textures,
         Style style)
-        : models_(models),
-          textures_(textures),
+        : textures_(textures),
           style_(style),
           context_(SDL_GL_GetCurrentContext())
     {
@@ -576,7 +574,7 @@ void main() {
     {
         for (auto it = modelCache_.begin(); it != modelCache_.end();)
         {
-            if (models_.isValid(it->second.handle))
+            if (!it->first.expired())
             {
                 stats_.residentMeshBytes += it->second.bytes;
                 ++it;
@@ -606,18 +604,6 @@ void main() {
 
         stats_.residentModels = modelCache_.size();
         stats_.residentTextures = textureCache_.size();
-    }
-
-    std::uint64_t
-    OpenGLRenderer::modelKey(
-        ModelHandle handle)
-    {
-        return (
-                   static_cast<std::uint64_t>(
-                       handle.generation)
-                   << 32u) |
-               static_cast<std::uint64_t>(
-                   handle.index);
     }
 
     std::uint64_t
@@ -663,15 +649,9 @@ void main() {
     }
 
     const OpenGLRenderer::GpuModel &
-    OpenGLRenderer::ensureModel(
-        ModelHandle handle,
-        const ModelResource &model)
+    OpenGLRenderer::ensureModel(const std::shared_ptr<const Model>& model)
     {
-        const std::uint64_t key =
-            modelKey(handle);
-
-        const auto existing =
-            modelCache_.find(key);
+        const auto existing = modelCache_.find(model);
 
         if (
             existing !=
@@ -682,7 +662,7 @@ void main() {
 
         constexpr auto maxDrawCount =
             static_cast<std::size_t>(std::numeric_limits<GLsizei>::max());
-        if (std::any_of(model.meshes.begin(), model.meshes.end(), [maxDrawCount](const RenderMesh &mesh)
+        if (std::any_of(model->meshes.begin(), model->meshes.end(), [maxDrawCount](const RenderMesh &mesh)
         {
             return mesh.vertices.size() > maxDrawCount || mesh.indices.size() > maxDrawCount;
         }))
@@ -690,14 +670,13 @@ void main() {
             throw std::overflow_error("Render mesh is too large for OpenGL draw counts");
         }
 
-        auto entry = modelCache_.try_emplace(key).first;
+        auto entry = modelCache_.try_emplace(model).first;
         auto &gpuModel = entry->second;
-        gpuModel.handle = handle;
 
         try
         {
-            gpuModel.meshes.reserve(model.meshes.size());
-            for (const auto &mesh : model.meshes)
+            gpuModel.meshes.reserve(model->meshes.size());
+            for (const auto &mesh : model->meshes)
             {
                 constexpr GLsizei stride = 12 * sizeof(float);
                 std::vector<float> vertices;
@@ -716,7 +695,7 @@ void main() {
                 gpuMesh.indexCount = static_cast<GLsizei>(mesh.indices.size());
                 if (style_ == Style::LitWorld)
                 {
-                    prepareShadowMesh(gpuMesh, mesh, model);
+                    prepareShadowMesh(gpuMesh, mesh, *model);
                 }
 
                 glGenVertexArrays(1, &gpuMesh.vao);
@@ -749,9 +728,7 @@ void main() {
                 {
                     throw std::runtime_error(
                         "OpenGL error " + std::to_string(error) +
-                        " uploading model handle " + std::to_string(handle.index) +
-                        " generation " + std::to_string(handle.generation) +
-                        " mesh " + std::to_string(gpuModel.meshes.size() - 1));
+                        " uploading model mesh " + std::to_string(gpuModel.meshes.size() - 1));
                 }
 
                 gpuModel.bytes += vertices.size() * sizeof(float) +
@@ -895,12 +872,12 @@ void main() {
         try
         {
             const auto drawObject = [&](const RenderObject& object) {
-                if (const auto* model = models_.find(object.model)) {
+                if (const auto& model = object.model) {
                     const auto matrix = buildModelMatrix(object.transform);
                     if (view && model->bounds && outsideCameraFrustum(*model->bounds, matrix, scene.camera, *view)) {
                         return;
                     }
-                    drawModel(object.model, *model, matrix);
+                    drawModel(model, matrix);
                 } else {
                     ++stats_.staleModels;
                 }
@@ -1095,23 +1072,18 @@ void main() {
     }
 
     void OpenGLRenderer::drawModel(
-        ModelHandle handle,
-        const ModelResource &model,
+        const std::shared_ptr<const Model>& model,
         const eld::math::Mat4 &modelMatrix)
     {
         ++stats_.objects;
 
-        frameModels_.insert(
-            modelKey(handle)
-        );
+        frameModels_.insert(model.get());
 
         stats_.uniqueModels =
             frameModels_.size();
 
         const GpuModel &gpuModel =
-            ensureModel(
-                handle,
-                model);
+            ensureModel(model);
 
         const bool preview = style_ == Style::UnlitPreview;
         const auto transformMatrix = preview
@@ -1127,13 +1099,13 @@ void main() {
         for (
             std::size_t meshIndex = 0;
             meshIndex <
-            model.meshes.size();
+            model->meshes.size();
             ++meshIndex)
         {
             ++stats_.meshes;
 
             const RenderMesh &mesh =
-                model.meshes.at(
+                model->meshes.at(
                     meshIndex);
 
             const GpuMesh &gpuMesh =
@@ -1195,7 +1167,7 @@ void main() {
                 mesh.sections)
             {
                 GpuTexture* gpuTexture = nullptr;
-                const auto &material = model.materials[section.materialIndex];
+                const auto &material = model->materials[section.materialIndex];
 
                 if (material.texture)
                 {

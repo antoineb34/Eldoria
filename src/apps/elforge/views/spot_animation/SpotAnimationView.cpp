@@ -7,7 +7,7 @@ namespace eld::elforge {
 namespace {
 
 std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelLoader& repository,
+    const eld::model::ModelStore& repository,
     std::uint16_t modelId
 ) {
     const eld::model::ModelData* source =
@@ -36,7 +36,7 @@ void rotate90Degrees(
 std::optional<eld::model::ModelData>
 SpotAnimationView::buildAnimationSource(
     const eld::spot_animation::SpotAnimationData& definition,
-    const eld::model::ModelLoader& repository
+    const eld::model::ModelStore& repository
 ) const {
     if (!definition.modelId.has_value()) {
         return std::nullopt;
@@ -112,7 +112,7 @@ void SpotAnimationView::prepareAnimatedMesh(
 std::optional<eld::model::ModelData>
 SpotAnimationView::build(
     const eld::spot_animation::SpotAnimationData& definition,
-    const eld::model::ModelLoader& repository
+    const eld::model::ModelStore& repository
 ) const {
     std::optional<eld::model::ModelData> model =
         buildAnimationSource(

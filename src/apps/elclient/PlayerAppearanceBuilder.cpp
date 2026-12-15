@@ -142,7 +142,7 @@ void PlayerAppearanceBuilder::appendModel(
 std::optional<eld::model::ModelData>
 PlayerAppearanceBuilder::buildDefaultMale(
     const eld::identity_kit::IdentityKitLoader& identityKits,
-    const eld::model::ModelLoader& models
+    const eld::model::ModelStore& models
 ) const {
     eld::model::ModelData combined;
 

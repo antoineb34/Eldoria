@@ -4,7 +4,7 @@
 
 #include "identity_kit/IdentityKitLoader.h"
 #include "model/ModelData.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 
 namespace eld::client {
 
@@ -13,7 +13,7 @@ public:
     std::optional<eld::model::ModelData>
     buildDefaultMale(
         const eld::identity_kit::IdentityKitLoader& identityKits,
-        const eld::model::ModelLoader& models
+        const eld::model::ModelStore& models
     ) const;
 
 private:

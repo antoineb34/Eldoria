@@ -10,7 +10,7 @@ namespace eld::elforge {
 namespace {
 
 std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelLoader& repository,
+    const eld::model::ModelStore& repository,
     std::uint16_t modelId
 ) {
     const eld::model::ModelData* source =
@@ -121,7 +121,7 @@ selectModels(const eld::location::LocationData &definition) {
 
 std::optional<eld::model::ModelData> LocationView::buildAnimationSource(
     const eld::location::LocationData &definition,
-    const eld::model::ModelLoader &repository) const {
+    const eld::model::ModelStore &repository) const {
   eld::model::ModelData combined;
   combined.id = definition.id;
 
@@ -150,7 +150,7 @@ void LocationView::prepareAnimatedMesh(
 
 std::optional<eld::model::ModelData>
 LocationView::build(const eld::location::LocationData &definition,
-                    const eld::model::ModelLoader &repository) const {
+                    const eld::model::ModelStore &repository) const {
   std::optional<eld::model::ModelData> model =
       buildAnimationSource(definition, repository);
 

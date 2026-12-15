@@ -50,8 +50,8 @@ Camera camera() {
     return view;
 }
 
-ModelResource panel(AlphaMode alpha = AlphaMode::Opaque) {
-    ModelResource model;
+Model panel(AlphaMode alpha = AlphaMode::Opaque) {
+    Model model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices = {{{-0.5f, 0, 0}, {}, {0, 0}},
                      {{ 0.5f, 0, 0}, {}, {1, 0}},
@@ -78,9 +78,8 @@ eld::math::Vec2 project(const Camera& cam, Vec3 point) {
 }
 
 TEST_CASE("Scene geometry wins by rendered depth across camera rotations and viewport sizes") {
-    ModelManager models;
     TextureManager textures;
-    const auto wall = models.create(panel());
+    const auto wall = Model::create(panel());
     auto cam = camera();
     ScenePicker picker;
     const float quarterTurn = std::numbers::pi_v<float> * 0.5f;
@@ -100,56 +99,52 @@ TEST_CASE("Scene geometry wins by rendered depth across camera rotations and vie
             front.position = direction * 4;
             const RenderScene scene{cam, {{wall, behind}, {wall, front}}};
             const auto pixel = project(cam, front.position + Vec3{0, 2, 0});
-            const auto hit = picker.pick(scene, models, textures, pixel.x, pixel.y);
+            const auto hit = picker.pick(scene, textures, pixel.x, pixel.y);
             REQUIRE(hit);
             CHECK(hit->objectIndex == 1);
             CHECK(hit->depth == Catch::Approx(4.0f));
-            CHECK_FALSE(picker.pick(scene, models, textures, -1, pixel.y));
+            CHECK_FALSE(picker.pick(scene, textures, -1, pixel.y));
         }
     }
 }
 
-TEST_CASE("Scene picking respects visibility, stale handles, clip depth, and alpha holes") {
-    ModelManager models;
+TEST_CASE("Scene picking respects visibility, missing models, clip depth, and alpha holes") {
     TextureManager textures;
     const ScenePicker picker;
-    const auto opaque = models.create(panel());
+    const auto opaque = Model::create(panel());
     auto maskedPanel = panel(AlphaMode::Masked);
     maskedPanel.materials.front().texture = textures.create({2, 1, {255,255,255,0, 255,255,255,255}});
-    const auto mask = models.create(std::move(maskedPanel));
-    const auto stale = models.create(panel());
-    models.destroy(stale);
+    const auto mask = Model::create(std::move(maskedPanel));
 
     RenderScene scene{camera(), {
         {opaque, {{0, -2, -8}}},
         {mask, {{0, -2, -4}}},
         {opaque, {{0, -2, -0.5f}}},
         {opaque, {{0, -2, -2}}, false},
-        {stale, {{0, -2, -2}}}
+        {nullptr, {{0, -2, -2}}}
     }};
     const auto throughHole = project(scene.camera, {-0.1f, 0, -4});
     const auto solid = project(scene.camera, {0.1f, 0, -4});
-    const auto far = picker.pick(scene, models, textures, throughHole.x, throughHole.y);
+    const auto far = picker.pick(scene, textures, throughHole.x, throughHole.y);
     REQUIRE(far);
     CHECK(far->objectIndex == 0);
-    const auto near = picker.pick(scene, models, textures, solid.x, solid.y);
+    const auto near = picker.pick(scene, textures, solid.x, solid.y);
     REQUIRE(near);
     CHECK(near->objectIndex == 1);
     scene.camera.farPlane = 7.0f;
-    CHECK_FALSE(picker.pick(scene, models, textures, throughHole.x, throughHole.y));
+    CHECK_FALSE(picker.pick(scene, textures, throughHole.x, throughHole.y));
 }
 
 TEST_CASE("Batched same-definition placements retain separate triangle ranges across a region seam") {
-    ModelManager models;
     TextureManager textures;
-    const auto model = models.create(panel());
+    const auto model = Model::create(panel());
     const std::vector<PlacedLocation> west = {{5, {model, {{63.5f, -2, -4}}}}};
     const std::vector<PlacedLocation> east = {
         {3, {model, {{0.5f, -2, -4}}}},
         {4, {model, {{1.5f, -2, -4}}}}
     };
-    auto left = LocationBatchBuilder{}.build(west, models);
-    auto right = LocationBatchBuilder{}.build(east, models);
+    auto left = LocationBatchBuilder{}.build(west);
+    auto right = LocationBatchBuilder{}.build(east);
     REQUIRE(left.batches.size() == 1);
     REQUIRE(right.batches.size() == 1);
     const auto& ranges = right.batches.front().placements;
@@ -160,13 +155,13 @@ TEST_CASE("Batched same-definition placements retain separate triangle ranges ac
     CHECK(ranges[1].locationIndex == 4);
 
     RenderScene scene{camera(), {
-        {models.create(std::move(left.batches.front().model)), {}},
-        {models.create(std::move(right.batches.front().model)), {{64, 0, 0}}}
+        {Model::create(std::move(left.batches.front().model)), {}},
+        {Model::create(std::move(right.batches.front().model)), {{64, 0, 0}}}
     }};
     scene.camera.position = {64.5f, 0, 0};
     for (int i = 0; i < 3; ++i) {
         const auto pixel = project(scene.camera, {63.5f + i, 0, -4});
-        const auto hit = ScenePicker{}.pick(scene, models, textures, pixel.x, pixel.y);
+        const auto hit = ScenePicker{}.pick(scene, textures, pixel.x, pixel.y);
         REQUIRE(hit);
         CHECK(hit->objectIndex == (i == 0 ? 0 : 1));
         if (i > 0) {

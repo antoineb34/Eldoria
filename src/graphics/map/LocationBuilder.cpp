@@ -41,7 +41,7 @@ std::uint8_t modelTypeForShape(
 
 
 eld::render::RenderObject objectFor(
-    eld::render::ModelHandle model,
+    const std::shared_ptr<const eld::render::Model>& model,
     eld::render::Transform transform
 ) {
     eld::render::RenderObject object;
@@ -139,11 +139,10 @@ LocationBuildResult LocationBuilder::build(
     std::size_t scenePlane,
 
     const eld::location::LocationLoader& definitions,
-    eld::model::ModelLoader& models,
-    eld::graphics::ModelSystem& modelSystem,
-    eld::render::OwnedModels& modelsOwner
+    const eld::model::ModelStore& models,
+    eld::graphics::ModelLibrary& modelLibrary
 ) const {
-    return build(region.terrain.origin(), region.locations, scenePlane, definitions, models, modelSystem, modelsOwner);
+    return build(region.terrain.origin(), region.locations, scenePlane, definitions, models, modelLibrary);
 }
 
 LocationBuildResult LocationBuilder::build(
@@ -152,17 +151,15 @@ LocationBuildResult LocationBuilder::build(
     std::size_t scenePlane,
 
     const eld::location::LocationLoader& definitions,
-    eld::model::ModelLoader& models,
-    eld::graphics::ModelSystem& modelSystem,
-    eld::render::OwnedModels& modelsOwner
+    const eld::model::ModelStore& models,
+    eld::graphics::ModelLibrary& modelLibrary
 ) const {
     LocationBuildResult result;
 
 
     LocationModelBuilder modelBuilder(
         models,
-        modelSystem,
-        modelsOwner
+        modelLibrary
     );
 
 
@@ -227,10 +224,10 @@ LocationBuildResult LocationBuilder::build(
                 );
 
 
-            if (first.has_value()) {
+            if (first) {
                 addObject(
                     objectFor(
-                        *first,
+                        first,
                         locationRenderTransform(
                             origin,
                             location
@@ -249,10 +246,10 @@ LocationBuildResult LocationBuilder::build(
                 );
 
 
-            if (second.has_value()) {
+            if (second) {
                 addObject(
                     objectFor(
-                        *second,
+                        second,
                         locationRenderTransform(
                             origin,
                             location
@@ -284,7 +281,7 @@ LocationBuildResult LocationBuilder::build(
                 );
 
 
-            if (!variant.has_value()) {
+            if (!variant) {
                 continue;
             }
 
@@ -311,7 +308,7 @@ LocationBuildResult LocationBuilder::build(
 
                 addObject(
                     objectFor(
-                        *variant,
+                        variant,
                         transform
                     )
                 );
@@ -390,7 +387,7 @@ LocationBuildResult LocationBuilder::build(
             if (shape == 6) {
                 addObject(
                     objectFor(
-                        *variant,
+                        variant,
                         inset
                     )
                 );
@@ -398,7 +395,7 @@ LocationBuildResult LocationBuilder::build(
             else if (shape == 7) {
                 addObject(
                     objectFor(
-                        *variant,
+                        variant,
                         outset
                     )
                 );
@@ -415,13 +412,13 @@ LocationBuildResult LocationBuilder::build(
 
                 cameraLocation.inset =
                     objectFor(
-                        *variant,
+                        variant,
                         inset
                     );
 
                 cameraLocation.outset =
                     objectFor(
-                        *variant,
+                        variant,
                         outset
                     );
 
@@ -452,12 +449,12 @@ LocationBuildResult LocationBuilder::build(
             );
 
 
-        if (!variant.has_value()) {
+        if (!variant) {
             continue;
         }
 
 
-        addObject(objectFor(*variant, locationRenderTransform(origin, location)));
+        addObject(objectFor(variant, locationRenderTransform(origin, location)));
     }
 
 

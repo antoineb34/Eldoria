@@ -41,7 +41,7 @@
 #include "location/LocationLoader.h"
 #include "message/MessageLoader.h"
 #include "message_animation/MessageAnimationLoader.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "npc/NpcLoader.h"
 #include "parameter/ParameterLoader.h"
 #include "sequence/SequenceLoader.h"
@@ -52,10 +52,9 @@
 #include "varbit/VarbitLoader.h"
 #include "varp/VarpLoader.h"
 
-#include "model/ModelSystem.h"
+#include "model/ModelLibrary.h"
 #include "texture/TextureSystem.h"
 
-#include "render/model/ModelManager.h"
 #include "render/texture/TextureManager.h"
 
 namespace eld::elforge {
@@ -152,7 +151,7 @@ private:
 
     std::unique_ptr<eld::render::AnimationPlayer> player;
 
-    std::optional<eld::render::ModelHandle> modelHandle;
+    std::shared_ptr<const eld::render::Model> model;
 
     std::uint64_t elapsedMilliseconds = 0;
   };
@@ -173,9 +172,9 @@ private:
 
   ItemViewMode itemViewMode_ = ItemViewMode::Inventory;
 
-  std::optional<eld::render::ModelHandle> actionTargetHandle_;
+  std::shared_ptr<const eld::render::Model> actionTargetModel_;
 
-  std::optional<eld::render::ModelHandle> actionGridHandle_;
+  std::shared_ptr<const eld::render::Model> actionGridModel_;
 
   eld::math::Vec3 actionTargetWorld_{220.0f, 0.0f, 0.0f};
 
@@ -198,13 +197,13 @@ private:
 
   std::optional<eld::model::ModelData> animationSource_;
 
-  std::map<std::pair<std::uint16_t, std::size_t>, eld::render::ModelHandle>
-      animationHandles_;
+  std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::Model>>
+      animationModels_;
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
   eld::texture::TextureLoader textureLoader_;
-  eld::model::ModelLoader modelLoader_;
+  eld::model::ModelStore modelStore_;
   eld::sprite::SpriteLoader titleSpriteLoader_;
   eld::sprite::SpriteLoader mediaSpriteLoader_;
   eld::title::TitleLoader titleLoader_;
@@ -227,9 +226,7 @@ private:
   eld::render::TextureManager textureManager_;
   eld::graphics::TextureSystem textureSystem_;
 
-  eld::render::ModelManager modelManager_;
-  eld::render::OwnedModels previewModels_;
-  eld::graphics::ModelSystem modelSystem_;
+  eld::graphics::ModelLibrary modelLibrary_;
 
   CacheExplorerState state_;
   CacheTreeBuilder treeBuilder_;

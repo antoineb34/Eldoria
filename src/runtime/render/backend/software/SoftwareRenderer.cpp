@@ -6,7 +6,6 @@ namespace eld::render {
 
 Framebuffer SoftwareRenderer::render(
     const RenderScene& scene,
-    const ModelManager& models,
     const TextureManager& textures,
     ColorPixel clearColor
 ) const {
@@ -23,7 +22,7 @@ Framebuffer SoftwareRenderer::render(
             continue;
         }
 
-        if (const auto* model = models.find(object.model)) {
+        if (const auto& model = object.model) {
             drawModel(framebuffer, *model, object.transform, scene.camera, textures);
         }
     }
@@ -33,7 +32,7 @@ Framebuffer SoftwareRenderer::render(
 
 void SoftwareRenderer::drawModel(
     Framebuffer& framebuffer,
-    const ModelResource& model,
+    const Model& model,
     const Transform& transform,
     const Camera& camera,
     const TextureManager& textures

@@ -1,7 +1,6 @@
 add_library(eldoria_render STATIC
     backend/software/SoftwareRenderer.cpp
-    model/ModelManager.cpp
-    model/OwnedModels.cpp
+    model/Model.cpp
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
     animation/ModelAnimator.cpp

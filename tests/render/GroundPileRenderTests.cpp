@@ -20,13 +20,12 @@ using eld::render::opengl::OpenGLRenderer;
 
 void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemLoader& items,
                     const eld::world::World& world, eld::render::RenderScene& scene,
-                    const eld::render::ModelManager& models, OpenGLRenderer& renderer,
+                    OpenGLRenderer& renderer,
                     OpenGLRenderer::WorldPreset preset) {
     constexpr eld::world::TerrainOrigin Origin{3200, 3200};
     constexpr eld::world::TilePosition DropTile{3234, 3230, 0};
     const OpenGLRenderer::FrameOptions options{.worldPreset = preset};
     const auto baseline = renderer.render(scene, options);
-    const auto staticModels = models.size();
     const auto staticSlots = scene.objects.size();
 
     for (std::uint32_t id = 1; id <= 12; ++id) {
@@ -34,8 +33,8 @@ void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemLoader& 
         const std::array pile{eld::client::VisibleGroundPile{id, 4, 1, DropTile}};
         view.presentConfirmed({}, pile, items, world, Origin, scene);
         REQUIRE(scene.objects.size() == staticSlots + 1);
-        REQUIRE(models.size() == staticModels + 1);
-        const auto handle = scene.objects.back().model;
+        REQUIRE(scene.objects.back().model);
+        const std::weak_ptr<const eld::render::Model> model = scene.objects.back().model;
         const auto dropped = renderer.render(scene, options);
         CHECK(dropped.modelUploads == 1);
         CHECK(dropped.residentModels == baseline.residentModels + 1);
@@ -44,8 +43,7 @@ void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemLoader& 
         for (int snapshot = 0; snapshot < 8; ++snapshot) {
             view.presentConfirmed({}, pile, items, world, Origin, scene);
             CHECK(scene.objects.size() == staticSlots + 1);
-            CHECK(scene.objects.back().model == handle);
-            CHECK(models.size() == staticModels + 1);
+            CHECK(scene.objects.back().model == model.lock());
             const auto unchanged = renderer.render(scene, options);
             CHECK(unchanged.modelUploads == 0);
             CHECK(unchanged.modelReleases == 0);
@@ -56,9 +54,9 @@ void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemLoader& 
         }
 
         view.presentConfirmed({}, {}, items, world, Origin, scene);
-        CHECK_FALSE(models.isValid(handle));
+        CHECK(model.expired());
         CHECK_FALSE(scene.objects.back().visible);
-        CHECK(models.size() == staticModels);
+        CHECK_FALSE(scene.objects.back().model);
         const auto pickedUp = renderer.render(scene, options);
         CHECK(pickedUp.modelReleases == 1);
         CHECK(pickedUp.residentModels == baseline.residentModels);
@@ -86,13 +84,12 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     const eld::item::ItemLoader items(cache);
     const eld::texture::TextureLoader textureAssets(cache);
     const eld::map::MapLoader maps(cache);
-    eld::model::ModelLoader models(cache);
-    eld::render::ModelManager renderModels;
+    eld::model::ModelStore models(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);
-    eld::graphics::ModelSystem modelSystem(models, textureSystem, renderModels);
-    OpenGLRenderer renderer(renderModels, renderTextures, OpenGLRenderer::Style::LitWorld);
-    eld::client::WorldScene view(floors, locations, models, textureSystem, modelSystem, renderModels);
+    eld::graphics::ModelLibrary modelLibrary(models, textureSystem);
+    OpenGLRenderer renderer(renderTextures, OpenGLRenderer::Style::LitWorld);
+    eld::client::WorldScene view(floors, locations, models, textureSystem, modelLibrary);
 
     eld::world::World world;
     world.insertRegion(eld::runtime::map::RegionProvider(maps, locations).load(12850));
@@ -107,12 +104,12 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     scene.camera.position = eld::math::Vec3{34.5f, 1.4f, -30.5f}
         - eld::render::opengl::buildLitWorldCamera(scene.camera).forward * 6.0f;
     view.buildLoadedRegions(world, {3200, 3200}, scene);
-    checkPileCycle(view, items, world, scene, renderModels, renderer, OpenGLRenderer::WorldPreset::Classic);
+    checkPileCycle(view, items, world, scene, renderer, OpenGLRenderer::WorldPreset::Classic);
 
     view.reset();
     scene.objects.clear();
     view.buildLoadedRegions(world, {3200, 3200}, scene);
-    checkPileCycle(view, items, world, scene, renderModels, renderer,
+    checkPileCycle(view, items, world, scene, renderer,
                    OpenGLRenderer::WorldPreset::EnhancedClassic);
 }
 
@@ -131,15 +128,14 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     const eld::floor::FloorLoader floors(cache);
     const eld::location::LocationLoader locations(cache);
     const eld::texture::TextureLoader textureAssets(cache);
-    eld::model::ModelLoader models(cache);
-    eld::render::ModelManager renderModels;
+    eld::model::ModelStore models(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);
-    eld::graphics::ModelSystem modelSystem(models, textureSystem, renderModels);
-    eld::client::WorldScene view(floors, locations, models, textureSystem, modelSystem, renderModels);
+    eld::graphics::ModelLibrary modelLibrary(models, textureSystem);
+    eld::client::WorldScene view(floors, locations, models, textureSystem, modelLibrary);
     eld::client::CanvasRenderer canvas;
 
-    eld::render::ModelResource marker;
+    eld::render::Model marker;
     auto& material = marker.materials.emplace_back();
     material.doubleSided = true;
     material.unlit = true;
@@ -155,7 +151,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     mesh.indices = {0, 1, 2, 0, 2, 3};
     mesh.sections = {{0, 6, 0}};
     eld::render::RenderScene scene;
-    scene.objects.push_back({renderModels.create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
+    scene.objects.push_back({eld::render::Model::create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
     scene.camera.rotation = {-0.07f, 0.1f, 0.0f};
     const eld::client::ClassicLayout layout;
 
@@ -174,7 +170,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
         for (const auto preset : {OpenGLRenderer::WorldPreset::Classic,
                                   OpenGLRenderer::WorldPreset::EnhancedClassic}) {
             CAPTURE(static_cast<int>(preset));
-            OpenGLRenderer renderer(renderModels, renderTextures, OpenGLRenderer::Style::LitWorld);
+            OpenGLRenderer renderer(renderTextures, OpenGLRenderer::Style::LitWorld);
             canvas.beginWorld(viewport.width, viewport.height);
             const auto frame = renderer.render(scene, {.worldPreset = preset});
             REQUIRE(frame.triangles == 2);

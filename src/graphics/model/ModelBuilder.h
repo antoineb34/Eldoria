@@ -1,7 +1,7 @@
 #pragma once
 
 #include "model/ModelData.h"
-#include "render/model/ModelResource.h"
+#include "render/model/Model.h"
 #include "texture/TextureSystem.h"
 
 namespace eld::graphics {
@@ -11,7 +11,7 @@ public:
     explicit ModelBuilder(
         TextureSystem& textures);
 
-    eld::render::ModelResource build(
+    eld::render::Model build(
         const eld::model::ModelData& source);
 
 private:

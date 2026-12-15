@@ -59,13 +59,14 @@ import runpy
 import sys
 
 discovered_log, evidence = map(Path, sys.argv[1:])
-read_passes = runpy.run_path("tools/check_combined_ctest.py")["read_passes"]
+checker = runpy.run_path("tools/check_combined_ctest.py")
+read_passes = checker["read_passes"]
 authoring = read_passes(evidence / "58560a3-consolidated-ctest.log")
 melee = read_passes(evidence / "d2bb9f1-live-ctest.log")
 required = authoring | melee
 assert (len(authoring), len(melee), len(authoring & melee), len(required)) == (79, 104, 74, 109)
 discovered = set(re.findall(r"^\s*Test\s+#\d+:\s+(.+)$", discovered_log.read_text(), re.M))
-missing = sorted(required - discovered)
+missing = sorted(checker["missing_cases"](required, discovered))
 if missing:
     raise SystemExit("Missing required CTest cases: " + ", ".join(missing))
 print(f"Discovered all {len(required)} required CTest names among {len(discovered)} cases.")

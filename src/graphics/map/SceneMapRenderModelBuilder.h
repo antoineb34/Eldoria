@@ -3,13 +3,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "render/map/ClassicTerrainAppearance.h"
-#include "model/ModelManager.h"
 #include "render/map/SceneLocationModelBuilder.h"
 #include "floor/FloorLoader.h"
-#include "model/ModelResource.h"
+#include "model/Model.h"
 
 namespace eld::graphics {
 class TextureSystem;
@@ -25,7 +25,7 @@ struct SceneTerrainRenderStats {
 };
 
 struct SceneTerrainRenderBuildResult {
-  eld::render::ModelResource model;
+  eld::render::Model model;
   SceneTerrainRenderStats stats;
 };
 
@@ -35,8 +35,8 @@ struct SceneLocationCameraRenderVariant {
   int sceneX = 0;
   int sceneZ = 0;
 
-  eld::render::ModelResource insetModel;
-  eld::render::ModelResource outsetModel;
+  eld::render::Model insetModel;
+  eld::render::Model outsetModel;
 };
 
 struct SceneLocationRenderStats {
@@ -48,12 +48,12 @@ struct SceneLocationRenderStats {
 };
 
 struct SceneLocationRenderBuildResult {
-  std::array<eld::render::ModelResource, eld::map::PlaneCount> staticPlaneModels;
+  std::array<eld::render::Model, eld::map::PlaneCount> staticPlaneModels;
   std::vector<SceneLocationCameraRenderVariant> cameraVariants;
   SceneLocationRenderStats stats;
 };
 
-// Converts already-decoded/classified map graphics into generic ModelResource
+// Converts already-decoded/classified map graphics into generic Model
 // resources. The output stays in classic scene units (128 units per tile), so
 // callers can place/chunk it with an ordinary render::Transform.
 class SceneMapRenderModelBuilder {
@@ -67,8 +67,7 @@ public:
 
   SceneLocationRenderBuildResult
   buildLocs(const SceneLocationModelBuildResult &locModels,
-            const std::vector<eld::render::ModelHandle> &variantHandles,
-            const eld::render::ModelManager &models) const;
+            const std::vector<std::shared_ptr<const eld::render::Model>> &variants) const;
 };
 
 } // namespace eld::render::map

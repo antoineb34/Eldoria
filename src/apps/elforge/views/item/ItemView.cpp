@@ -16,7 +16,7 @@ namespace eld::elforge {
 namespace {
 
 std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelLoader& repository,
+    const eld::model::ModelStore& repository,
     std::uint16_t modelId
 ) {
     const eld::model::ModelData* source =
@@ -214,7 +214,7 @@ defaultIdentityKit(std::uint8_t bodyPartId,
 
 std::optional<eld::model::ModelData>
 ItemView::build(const eld::item::ItemData &definition,
-                const eld::model::ModelLoader &repository) const {
+                const eld::model::ModelStore &repository) const {
   return eld::graphics::prepareInventoryModel(definition, repository);
 }
 
@@ -231,7 +231,7 @@ bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
 std::optional<eld::model::ModelData> ItemView::buildEquipped(
     const eld::item::ItemData &definition, ItemViewGender gender,
     const eld::identity_kit::IdentityKitLoader &identityKits,
-    const eld::model::ModelLoader &repository) const {
+    const eld::model::ModelStore &repository) const {
   if (!hasEquippedModel(definition, gender)) {
     return std::nullopt;
   }

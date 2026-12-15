@@ -46,7 +46,7 @@ void applyItemRecolors(eld::model::ModelData& model, const eld::item::ItemData& 
 }
 
 std::optional<eld::model::ModelData> prepareInventoryModel(
-    const eld::item::ItemData& item, const eld::model::ModelLoader& models) {
+    const eld::item::ItemData& item, const eld::model::ModelStore& models) {
     const auto* source = item.inventoryModelId ? models.find(*item.inventoryModelId) : nullptr;
     if (!source) {
         return std::nullopt;
@@ -65,7 +65,7 @@ std::optional<eld::model::ModelData> prepareInventoryModel(
 
 std::optional<eld::model::ModelData> prepareWornMaleModel(
     const eld::model::ModelData& body, const eld::item::ItemData& item,
-    const eld::model::ModelLoader& models) {
+    const eld::model::ModelStore& models) {
     auto appearance = body;
     bool attached = false;
     for (const auto id : item.maleModelIds) {

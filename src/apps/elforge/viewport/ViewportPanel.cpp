@@ -32,8 +32,7 @@
 #include "views/interface/InterfaceView.h"
 
 #include "interface/WidgetLoader.h"
-#include "model/ModelSystem.h"
-#include "render/model/ModelManager.h"
+#include "model/ModelLibrary.h"
 #include "render/texture/TextureManager.h"
 #include "sprite/SpriteLoader.h"
 
@@ -469,7 +468,7 @@ float worldUnitsPerPixel(const CacheExplorerState &state, float depth) {
 
 void drawEditorGrid(CacheExplorerState &state, const ImVec2 &viewportPosition,
                     ImDrawList *drawList) {
-  if (!state.showEditorGrid || !state.activeModelHandle.has_value()) {
+  if (!state.showEditorGrid || !state.activeRenderModel) {
     return;
   }
 
@@ -892,7 +891,7 @@ void resetEditorCamera(CacheExplorerState &state) {
 void updateEditorNavigation(CacheExplorerState &state,
                             const ImVec2 &viewportPosition,
                             const ImVec2 &viewportSize) {
-  if (!state.activeModelHandle.has_value()) {
+  if (!state.activeRenderModel) {
     return;
   }
 
@@ -1021,7 +1020,7 @@ void renderViewportToolbar(CacheExplorerState &state, const ImVec2 &) {
 void renderEditorOverlay(CacheExplorerState &state,
                          const ImVec2 &viewportPosition,
                          const ImVec2 &viewportSize) {
-  if (!state.activeModelHandle.has_value()) {
+  if (!state.activeRenderModel) {
     return;
   }
 
@@ -1092,7 +1091,7 @@ void setAxisDrawColor(SDL_Renderer *renderer, GizmoAxis axis, bool active) {
 void drawEditorGridSdl(SDL_Renderer *renderer, CacheExplorerState &state,
                        const ImVec2 &viewportPosition) {
   if (renderer == nullptr || !state.showEditorGrid ||
-      !state.activeModelHandle.has_value()) {
+      !state.activeRenderModel) {
     return;
   }
 
@@ -1254,7 +1253,7 @@ void drawRotateGizmoSdl(SDL_Renderer *renderer, CacheExplorerState &state,
 }
 
 void drawEditorOverlaySdl(SDL_Renderer *renderer, CacheExplorerState &state) {
-  if (renderer == nullptr || !state.activeModelHandle.has_value()) {
+  if (renderer == nullptr || !state.activeRenderModel) {
     return;
   }
 
@@ -1912,20 +1911,19 @@ float interfaceVerticalFov(float focalLength) {
 void renderInterfaceModel(SDL_Renderer *renderer,
                           const InterfaceViewState &viewState,
                           const InterfaceViewNode &node, int x, int y,
-                          eld::graphics::ModelSystem &modelSystem,
-                          eld::render::ModelManager &models,
+                          eld::graphics::ModelLibrary &modelLibrary,
                           eld::render::TextureManager &textures) {
   if (!node.model.has_value()) {
     return;
   }
 
   try {
-    const eld::render::ModelHandle handle =
-        modelSystem.get(node.model->modelId);
+    const auto renderModel =
+        modelLibrary.get(node.model->modelId);
 
     eld::render::RenderObject object;
 
-    object.model = handle;
+    object.model = renderModel;
 
     object.transform.rotation = node.model->rotation;
 
@@ -1952,7 +1950,7 @@ void renderInterfaceModel(SDL_Renderer *renderer,
     const PixelSize size = widgetPixelSize(node.widget);
 
     const auto frame = eld::render::SoftwareRenderer{}.render(
-        scene, models, textures, {0, 0, 0, 0});
+        scene, textures, {0, 0, 0, 0});
 
     drawSoftwarePixels(
         renderer, frame.color(),
@@ -2002,8 +2000,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
                          const InterfaceViewNode &node, int parentX,
                          int parentY, const SDL_Rect &clip,
                          InterfaceSpriteCache &spriteCache,
-                         eld::graphics::ModelSystem &modelSystem,
-                          eld::render::ModelManager &models,
+                         eld::graphics::ModelLibrary &modelLibrary,
                           eld::render::TextureManager &textures,
                          const InterfaceViewOptions &options) {
   if (node.widget.hidden && !options.showHiddenWidgets) {
@@ -2060,7 +2057,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 
   case 6:
     if (options.showModels) {
-      renderInterfaceModel(renderer, viewState, node, x, y, modelSystem, models, textures);
+      renderInterfaceModel(renderer, viewState, node, x, y, modelLibrary, textures);
     }
     break;
 
@@ -2103,7 +2100,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
     }
 
     renderInterfaceNode(renderer, viewState, child, x, y, childClip,
-                        spriteCache, modelSystem, models, textures, options);
+                        spriteCache, modelLibrary, textures, options);
 
     SDL_SetRenderClipRect(renderer, &childClip);
   }
@@ -2183,8 +2180,7 @@ void renderInterfaceView(SDL_Renderer *renderer,
                          const CacheExplorerState &state,
                          const InterfaceViewState &viewState,
                          eld::sprite::SpriteLoader &spriteLoader,
-                         eld::graphics::ModelSystem &modelSystem,
-                          eld::render::ModelManager &models,
+                         eld::graphics::ModelLibrary &modelLibrary,
                           eld::render::TextureManager &textures,
                          const InterfaceViewOptions &options) {
   const SDL_Rect viewportClip{state.viewportX, state.viewportY,
@@ -2234,7 +2230,7 @@ void renderInterfaceView(SDL_Renderer *renderer,
   InterfaceSpriteCache spriteCache(renderer, spriteLoader);
 
   renderInterfaceNode(renderer, viewState, viewState.root, originX, originY,
-                      viewportClip, spriteCache, modelSystem, models, textures, options);
+                      viewportClip, spriteCache, modelLibrary, textures, options);
 
   SDL_SetRenderClipRect(renderer, nullptr);
 
@@ -2983,7 +2979,7 @@ void ViewportPanel::render(
   // SHARED 3D TOOL RAIL
   // --------------------------------------------------------
 
-  if (modelWorkspace && state.activeModelHandle.has_value()) {
+  if (modelWorkspace && state.activeRenderModel) {
     ui::workspace::beginToolRail("##ViewportToolRail", viewportPosition);
 
     renderViewportToolRail(state);
@@ -3084,14 +3080,13 @@ void ViewportPanel::render(
 void ViewportPanel::prepareViewport(
     SDL_Renderer *renderer,
     CacheExplorerState &state,
-    eld::render::ModelManager &models,
     eld::render::TextureManager &textures) {
   if (!state.activeMap.has_value()) {
     mapViewSurface_.shutdown();
     return;
   }
 
-  if (!mapViewSurface_.prepare(renderer, state, models, textures)) {
+  if (!mapViewSurface_.prepare(renderer, state, textures)) {
     state.mapViewError = mapViewSurface_.error();
   } else {
     state.mapViewError.clear();
@@ -3101,8 +3096,7 @@ void ViewportPanel::prepareViewport(
 void ViewportPanel::renderViewport(
     SDL_Renderer *renderer,
     CacheExplorerState &state,
-    eld::graphics::ModelSystem &modelSystem,
-    eld::render::ModelManager &models,
+    eld::graphics::ModelLibrary &modelLibrary,
     eld::render::TextureManager &textures,
     const eld::interface::WidgetLoader &interfaces,
     eld::sprite::SpriteLoader &interfaceSprites) {
@@ -3171,7 +3165,7 @@ void ViewportPanel::renderViewport(
 
     if (viewState.has_value()) {
       renderInterfaceView(renderer, state, *viewState, interfaceSprites,
-                          modelSystem, models, textures, workspaceRouter_.interfaceOptions());
+                          modelLibrary, textures, workspaceRouter_.interfaceOptions());
     }
 
     return;
@@ -3196,7 +3190,7 @@ void ViewportPanel::renderViewport(
     return;
   }
 
-  if (!state.activeModelHandle.has_value()) {
+  if (!state.activeRenderModel) {
     return;
   }
 
@@ -3212,7 +3206,7 @@ void ViewportPanel::renderViewport(
 
   eld::render::RenderObject object;
 
-  object.model = *state.activeModelHandle;
+  object.model = state.activeRenderModel;
 
   object.transform = state.modelTransform;
 
@@ -3237,7 +3231,7 @@ void ViewportPanel::renderViewport(
 
   if (modelOptions.showSolid) {
     const auto frame = eld::render::SoftwareRenderer{}.render(
-        scene, models, textures,
+        scene, textures,
         {background[0], background[1], background[2], background[3]});
     drawSoftwarePixels(renderer, frame.color(), state.viewportX, state.viewportY);
   } else {

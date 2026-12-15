@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -79,12 +80,14 @@ struct ModelBounds {
     eld::math::Vec3 maximum;
 };
 
-struct ModelResource {
+struct Model {
     std::vector<RenderMesh> meshes;
     std::vector<RenderMaterial> materials;
 
-    // ModelManager computes local bounds before publishing the resource.
+    // Computed from the mesh vertices when the model is published.
     std::optional<ModelBounds> bounds;
+
+    static std::shared_ptr<const Model> create(Model model);
 };
 
 }

@@ -177,7 +177,7 @@ TextureHandle
 TextureManager
 TextureSampler
 
-RenderModel
+Model
 RenderMesh
 RenderMaterial
 RenderObject
@@ -258,14 +258,7 @@ slot 3, generation 2
 Handle {3,1} is now invalid
 ```
 
-This pattern may later be reused for resources such as:
-
-```text
-ModelHandle
-AnimationHandle
-```
-
-but only when shared ownership/lifetime actually requires it.
+Render objects share immutable models. See [Model pipeline](#15-model-pipeline).
 
 ---
 
@@ -532,114 +525,32 @@ OpenGL GLuint objects
 
 ---
 
-## 13. RenderModel
+## 13. Model
 
-A RenderModel describes reusable renderable geometry.
-
-```text
-RenderModel
-|-- RenderMesh
-|   |-- vertices
-|   |-- indices
-|   `-- sections
-|
-`-- RenderMaterial
-    |-- baseColor
-    |-- TextureHandle
-    |-- TextureSampler
-    `-- render state
-```
-
-A RenderModel is generic runtime rendering data.
-
-It should not know how its original source model was stored.
-
----
+A `render::Model` holds reusable meshes, material sections and local bounds.
+`Model::create` checks the geometry and calculates bounds before publishing an
+immutable shared model.
 
 ## 14. RenderObject
 
-Conceptually:
+Each `RenderObject` holds a `std::shared_ptr<const render::Model>` and its own
+transform and visibility. Two trees can share one model while keeping their
+positions independent.
+
+## 15. Model pipeline
 
 ```text
-RenderModel
-    what can be drawn
-
-RenderObject
-    an instance of something being drawn
+ModelStore -> ModelData -> ModelBuilder -> ModelLibrary
+                                               |
+                                               v
+                              shared_ptr<const render::Model> -> RenderObject
 ```
 
-Example:
-
-```text
-one tree RenderModel
-
-RenderObject A
-    tree
-    transform at location A
-
-RenderObject B
-    tree
-    transform at location B
-```
-
-The current implementation may still store a RenderModel directly.
-
-If RenderModels later become shared runtime resources, the intended direction
-is:
-
-```text
-ModelManager
-    owns RenderModel
-
-ModelHandle
-    identifies RenderModel
-
-RenderObject
-|-- ModelHandle
-`-- Transform
-```
-
-Do not introduce this purely for symmetry. Introduce it when model sharing and
-lifetime management require it.
-
----
-
-## 15. Likely Model Pipeline
-
-The likely long-term model equivalent is:
-
-```text
-ASSETS
-ModelLoader
-    |
-    v
-ModelData
-
-GRAPHICS
-ModelBuilder
-    |
-    v
-RenderModel
-
-RUNTIME
-ModelManager
-    |
-    v
-ModelHandle
-```
-
-Then:
-
-```text
-RenderObject
-|-- ModelHandle
-`-- Transform
-```
-
-This is an intended direction, not something that must be implemented
-immediately.
-
----
+The store reads native assets by ID. The builder converts decoded geometry and
+materials into render data. The library keeps one shared model per native ID
+and builds independent models for modified source data. OpenGL tracks uploads
+with weak references and releases them after the last CPU owner goes away.
+[Runtime rendering](../src/runtime/render/README.md)
 
 ## 16. Client / Application Boundary
 
@@ -730,7 +641,7 @@ RenderMaterial
     owns rendering settings and Handles
     does not own texture pixels
 
-RenderModel
+Model
     owns reusable generic mesh/material data
 
 RenderObject
@@ -892,7 +803,7 @@ Client
 high-level graphics operation
    |
    v
-RenderModel / Handle
+shared_ptr<const Model>
    |
    v
 Renderer

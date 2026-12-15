@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "PlacedLocation.h"
-#include "render/model/ModelManager.h"
 
 namespace eld::graphics {
 
@@ -17,7 +16,7 @@ struct LocationIndexRange {
 };
 
 struct LocationBatch {
-    eld::render::ModelResource model;
+    eld::render::Model model;
     // Ranges describe triangle indices in the batch's single mesh.
     std::vector<LocationIndexRange> placements;
 };
@@ -33,7 +32,7 @@ struct LocationBatchBuildResult {
 class LocationBatchBuilder {
 public:
     LocationBatchBuildResult build(
-        std::span<const PlacedLocation> objects, const eld::render::ModelManager& models
+        std::span<const PlacedLocation> objects
     ) const;
 };
 

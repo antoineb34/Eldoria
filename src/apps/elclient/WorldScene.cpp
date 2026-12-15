@@ -88,7 +88,7 @@ namespace eld::client
             if (!object.visible) {
                 continue;
             }
-            if (const auto* model = modelManager_.find(object.model)) {
+            if (const auto& model = object.model) {
                 surfaces.push_back({*model, object.transform.position, effectivePlane_, region.terrainLayers});
             }
         }
@@ -109,7 +109,7 @@ namespace eld::client
         const eld::render::RenderScene& scene, float viewportX, float viewportY
     ) const {
         const auto hit = eld::graphics::ScenePicker{}.pick(
-            scene, modelManager_, textureSystem_.resources(), viewportX, viewportY);
+            scene, textureSystem_.resources(), viewportX, viewportY);
         if (!hit) {
             return std::nullopt;
         }
@@ -164,10 +164,9 @@ namespace eld::client
     WorldScene::WorldScene(
         const eld::floor::FloorLoader& floors,
         const eld::location::LocationLoader& locations,
-        eld::model::ModelLoader& models,
+        const eld::model::ModelStore& models,
         eld::graphics::TextureSystem& textureSystem,
-        eld::graphics::ModelSystem& modelSystem,
-        eld::render::ModelManager& modelManager
+        eld::graphics::ModelLibrary& modelLibrary
     )
         : floors_(
               floors
@@ -181,13 +180,9 @@ namespace eld::client
           textureSystem_(
               textureSystem
           ),
-          modelSystem_(
-              modelSystem
-          ),
-          modelManager_(
-              modelManager
-          ),
-          pileOwners_(modelManager)
+          modelLibrary_(
+              modelLibrary
+          )
     {
     }
 
@@ -213,7 +208,6 @@ namespace eld::client
         fires_.clear();
         npcs_.clear();
         npcAppearances_.clear();
-        pileOwners_.clear();
         pileModels_.clear();
         renderedRegions_.clear();
         freeObjectSlots_.clear();
@@ -296,35 +290,37 @@ namespace eld::client
         }
 
 
-        RenderedRegion rendered{{}, eld::render::OwnedModels(modelManager_),
-                                eld::render::OwnedModels(modelManager_), 0, {}, {}};
+        RenderedRegion rendered;
         const auto origin = region.terrain.origin();
         auto terrain = eld::graphics::TerrainBuilder{}.build(region.terrain, effectivePlane_, floors_,
                                                              textureSystem_, &rendered.terrainLayers);
         auto scenery = prepareScenery(region, sceneOrigin);
-        if (terrain.meshes.empty()) {
-            rendered.terrainSlot = placeObject({.visible = false}, scene);
-        } else {
-            const auto handle = rendered.terrainModels.create(std::move(terrain));
-            eld::render::RenderObject object{.model = handle, .transform = {}};
-            object.transform.position = {float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
-            rendered.terrainSlot = placeObject(object, scene);
+        eld::render::RenderObject terrainObject{.visible = !terrain.meshes.empty()};
+        if (terrainObject.visible) {
+            terrainObject.model = eld::render::Model::create(std::move(terrain));
+            terrainObject.transform.position = {float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
         }
-        rendered.objectSlots.push_back(rendered.terrainSlot);
-        rendered.placements.emplace_back();
+
+        const auto objectCount = 1 + scenery.objects.size();
+        rendered.objectSlots.reserve(objectCount);
+        rendered.placements.reserve(objectCount);
+        scene.objects.reserve(scene.objects.size() + objectCount);
+        freeObjectSlots_.reserve(freeObjectSlots_.size() + 1);
         auto& entry = renderedRegions_.emplace(region.id, std::move(rendered)).first->second;
+        entry.terrainSlot = placeObject(std::move(terrainObject), scene);
+        entry.objectSlots.push_back(entry.terrainSlot);
+        entry.placements.emplace_back();
         installScenery(entry, std::move(scenery), scene);
     }
 
     WorldScene::PreparedScenery WorldScene::prepareScenery(
         const eld::world::Region& region, const eld::world::TerrainOrigin& sceneOrigin) const
     {
-        PreparedScenery result{eld::render::OwnedModels(modelManager_), {}, {}};
-        eld::render::OwnedModels variants(modelManager_);
+        PreparedScenery result;
         const auto origin = region.terrain.origin();
         const eld::math::Vec3 offset{float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
         auto locations = eld::graphics::LocationBuilder{}.build(region, effectivePlane_, locations_,
-                                                               models_, modelSystem_, variants);
+                                                               models_, modelLibrary_);
         std::erase_if(locations.objects, [this, &region](const auto& placed) {
             return std::ranges::any_of(treeBindings_, [&](const auto& entry) {
                 const auto& binding = entry.second;
@@ -333,17 +329,16 @@ namespace eld::client
             });
         });
 
-        auto batches = eld::graphics::LocationBatchBuilder{}.build(locations.objects, modelManager_);
+        auto batches = eld::graphics::LocationBatchBuilder{}.build(locations.objects);
         for (auto& batch : batches.batches) {
-            eld::render::RenderObject object{.model = result.models.create(std::move(batch.model)), .transform = {}};
+            eld::render::RenderObject object{.model = eld::render::Model::create(std::move(batch.model)), .transform = {}};
             object.transform.position = offset;
-            result.objects.push_back(object);
+            result.objects.push_back(std::move(object));
             result.placements.push_back({std::nullopt, std::move(batch.placements)});
         }
         for (auto& placed : batches.passthroughObjects) {
-            variants.transfer(placed.object.model, result.models);
             placed.object.transform.position = placed.object.transform.position + offset;
-            result.objects.push_back(placed.object);
+            result.objects.push_back(std::move(placed.object));
             result.placements.push_back({placed.locationIndex, {}});
         }
         return result;
@@ -357,14 +352,12 @@ namespace eld::client
         freeObjectSlots_.reserve(freeObjectSlots_.size() + region.objectSlots.size());
         for (std::size_t index = 1; index < region.objectSlots.size(); ++index) {
             const auto slot = region.objectSlots[index];
-            scene.objects[slot].visible = false;
-            freeObjectSlots_.push_back(slot);
+            releaseObject(slot, scene);
         }
         region.objectSlots.resize(1);
         region.placements.resize(1);
-        region.sceneryModels = std::move(scenery.models);
         for (std::size_t index = 0; index < scenery.objects.size(); ++index) {
-            region.objectSlots.push_back(placeObject(scenery.objects[index], scene));
+            region.objectSlots.push_back(placeObject(std::move(scenery.objects[index]), scene));
             region.placements.push_back(std::move(scenery.placements[index]));
         }
     }
@@ -374,7 +367,6 @@ namespace eld::client
     {
         struct PreparedTerrain {
             RenderedRegion* region;
-            eld::render::OwnedModels models;
             std::vector<int> layers;
             eld::render::RenderObject object;
         };
@@ -391,13 +383,13 @@ namespace eld::client
                 continue;
             }
             if (update.terrain.contains(region.id)) {
-                PreparedTerrain terrain{&current->second, eld::render::OwnedModels(modelManager_), {}, {}};
+                PreparedTerrain terrain{&current->second, {}, {}};
                 auto resource = eld::graphics::TerrainBuilder{}.build(region.terrain, effectivePlane_, floors_,
                                                                      textureSystem_, &terrain.layers);
                 terrain.object.visible = !resource.meshes.empty();
                 if (terrain.object.visible) {
                     const auto local = region.terrain.origin();
-                    terrain.object.model = terrain.models.create(std::move(resource));
+                    terrain.object.model = eld::render::Model::create(std::move(resource));
                     terrain.object.transform.position = {float(local.x - origin.x), 0, float(origin.y - local.y)};
                 }
                 ground.push_back(std::move(terrain));
@@ -424,8 +416,7 @@ namespace eld::client
             }
         }
         for (auto& terrain : ground) {
-            scene.objects[terrain.region->terrainSlot] = terrain.object;
-            terrain.region->terrainModels = std::move(terrain.models);
+            scene.objects[terrain.region->terrainSlot] = std::move(terrain.object);
             terrain.region->terrainLayers = std::move(terrain.layers);
         }
         for (auto& [region, scenery] : prepared) {
@@ -447,14 +438,13 @@ namespace eld::client
 
     std::vector<eld::render::RenderObject> WorldScene::placementOverlay(
         const eld::world::Location& location, const eld::world::TerrainOrigin& origin,
-        eld::render::OwnedModels& owner, const eld::math::Vec4& tint, bool ghost) const
+        const eld::math::Vec4& tint, bool ghost) const
     {
-        eld::render::OwnedModels source(modelManager_);
         auto build = eld::graphics::LocationBuilder{}.build(origin, std::span(&location, 1),
-            effectivePlane_, locations_, models_, modelSystem_, source);
+            effectivePlane_, locations_, models_, modelLibrary_);
         std::vector<eld::render::RenderObject> result;
         for (auto& instance : build.objects) {
-            auto resource = modelManager_.get(instance.object.model);
+            auto resource = *instance.object.model;
             for (auto& material : resource.materials) {
                 material.unlit = true;
                 if (ghost) {
@@ -466,9 +456,9 @@ namespace eld::client
                     vertex.color = {tint.x, tint.y, tint.z, vertex.color.w * tint.w};
                 }
             }
-            instance.object.model = owner.create(std::move(resource));
+            instance.object.model = eld::render::Model::create(std::move(resource));
             instance.object.overlay = true;
-            result.push_back(instance.object);
+            result.push_back(std::move(instance.object));
         }
         return result;
     }
@@ -632,12 +622,12 @@ namespace eld::client
         treeBindings_ = std::move(byKey);
     }
 
-    void WorldScene::setFireFrame(std::uint32_t id, int plane, eld::render::ModelHandle model,
+    void WorldScene::setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::Model> model,
                                   eld::render::RenderScene& scene)
     {
         if (plane == effectivePlane_) {
             if (const auto slot = fires_.find(id); slot != fires_.end()) {
-                scene.objects.at(slot->second.slot).model = model;
+                scene.objects.at(slot->second.slot).model = std::move(model);
             }
         }
     }
@@ -663,7 +653,7 @@ namespace eld::client
             if (definition.models.size() != 1) {
                 throw std::runtime_error("Expected one native model for the skilling fire");
             }
-            eld::render::RenderObject object{modelSystem_.get(definition.models.front().id), {}};
+            eld::render::RenderObject object{modelLibrary_.get(definition.models.front().id), {}};
             object.transform.position = {
                 static_cast<float>(fire.tile.x - origin.x) + 0.5f,
                 *height,
@@ -765,8 +755,7 @@ namespace eld::client
             if (!definition) {
                 continue;
             }
-            eld::render::OwnedModels owner(modelManager_);
-            eld::graphics::LocationModelBuilder builder(models_, modelSystem_, owner);
+            eld::graphics::LocationModelBuilder builder(models_, modelLibrary_);
             const auto shape = location.shape == 11 ? 10 : location.shape;
             const auto model = builder.build(location, *definition, shape, eld::world::quarterTurns(location.rotation));
             if (!model) {
@@ -777,16 +766,16 @@ namespace eld::client
             const auto& origin = region->terrain.origin();
             transform.position.x += static_cast<float>(origin.x - sceneOrigin.x);
             transform.position.z -= static_cast<float>(origin.y - sceneOrigin.y);
-            eld::render::RenderObject object{*model, transform};
+            eld::render::RenderObject object{model, transform};
             if (live == trees_.end()) {
                 auto entry = trees_.emplace(tree.ref.id, LiveTree{
-                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, 0, std::move(owner)}).first;
+                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, 0}).first;
                 entry->second.slot = placeObject(object, scene);
             } else {
                 const auto slot = live->second.slot;
                 scene.objects.at(slot) = object;
                 live->second = LiveTree{
-                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, slot, std::move(owner)};
+                    tree.ref, placement.regionId, placement.locationIndex, tree.depleted, slot};
             }
             keptTrees.insert(tree.ref.id);
         }
@@ -837,10 +826,10 @@ namespace eld::client
                     if (!appearance) {
                         continue;
                     }
-                    cached = pileModels_.emplace(variant, modelSystem_.create(*appearance, pileOwners_)).first;
+                    cached = pileModels_.emplace(variant, modelLibrary_.create(*appearance)).first;
                 }
 
-                const auto& model = modelManager_.get(cached->second);
+                const auto& model = *cached->second;
                 if (!model.bounds) {
                     continue;
                 }
@@ -888,11 +877,7 @@ namespace eld::client
             usedVariants.insert(pile.modelVariant);
         }
         std::erase_if(pileModels_, [&](const auto& entry) {
-            if (usedVariants.contains(entry.first)) {
-                return false;
-            }
-            pileOwners_.retire(entry.second);
-            return true;
+            return !usedVariants.contains(entry.first);
         });
     }
 

@@ -1,12 +1,14 @@
 #pragma once
 
-#include "render/model/ModelHandle.h"
+#include <memory>
+
+#include "render/model/Model.h"
 #include "Transform.h"
 
 namespace eld::render {
 
 struct RenderObject {
-    ModelHandle model;
+    std::shared_ptr<const Model> model;
     Transform transform;
     bool visible = true;
     bool overlay = false;

@@ -88,7 +88,7 @@ bool sameMaterial(
 
 
 bool containsBlendedMaterial(
-    const eld::render::ModelResource& model
+    const eld::render::Model& model
 ) {
     for (
         const auto& material :
@@ -299,7 +299,7 @@ void appendObject(
 
     const PlacedLocation& placed,
 
-    const eld::render::ModelResource& model
+    const eld::render::Model& model
 ) {
     const auto transform =
         eld::render::buildModelMatrix(
@@ -475,10 +475,7 @@ buildChunkModel(
 
 LocationBatchBuildResult
 LocationBatchBuilder::build(
-    std::span<const PlacedLocation> objects,
-
-    const eld::render::ModelManager&
-        models
+    std::span<const PlacedLocation> objects
 ) const {
     LocationBatchBuildResult result;
 
@@ -498,12 +495,7 @@ LocationBatchBuilder::build(
         objects
     ) {
         const auto& object = placed.object;
-        if (
-            !object.visible ||
-            !models.isValid(
-                object.model
-            )
-        ) {
+        if (!object.visible || !object.model) {
             result.passthroughObjects
                 .push_back(
                     placed
@@ -513,10 +505,7 @@ LocationBatchBuilder::build(
         }
 
 
-        const auto& model =
-            models.get(
-                object.model
-            );
+        const auto& model = *object.model;
 
 
         // Keep true alpha-blended models separate for now.

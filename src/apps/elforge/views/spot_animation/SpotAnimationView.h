@@ -4,7 +4,7 @@
 
 #include "spot_animation/SpotAnimationData.h"
 #include "model/ModelData.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 
 namespace eld::elforge {
 
@@ -12,12 +12,12 @@ class SpotAnimationView {
 public:
     std::optional<eld::model::ModelData> build(
         const eld::spot_animation::SpotAnimationData& definition,
-        const eld::model::ModelLoader& repository
+        const eld::model::ModelStore& repository
     ) const;
 
     std::optional<eld::model::ModelData> buildAnimationSource(
         const eld::spot_animation::SpotAnimationData& definition,
-        const eld::model::ModelLoader& repository
+        const eld::model::ModelStore& repository
     ) const;
 
     void prepareAnimatedMesh(

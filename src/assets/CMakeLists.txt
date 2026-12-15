@@ -18,7 +18,7 @@ add_library(eldoria_assets STATIC
     midi/MidiDecoder.cpp
     midi/MidiLoader.cpp
     model/ModelDecoder.cpp
-    model/ModelLoader.cpp
+    model/ModelStore.cpp
     image/ImageDecoder.cpp
     title/TitleLoader.cpp
     font/FontDecoder.cpp

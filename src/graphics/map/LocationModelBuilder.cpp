@@ -483,17 +483,15 @@ LocationModelBuilder::VariantKeyHash::operator()(
 
 
 LocationModelBuilder::LocationModelBuilder(
-    eld::model::ModelLoader& models,
-    ModelSystem& modelSystem,
-    eld::render::OwnedModels& modelsOwner
+    const eld::model::ModelStore& models,
+    ModelLibrary& modelLibrary
 )
     : models_(models),
-      modelSystem_(modelSystem),
-      modelsOwner_(modelsOwner) {
+      modelLibrary_(modelLibrary) {
 }
 
 
-std::optional<eld::render::ModelHandle>
+std::shared_ptr<const eld::render::Model>
 LocationModelBuilder::build(
     const eld::world::Location& location,
     const eld::location::LocationData& definition,
@@ -533,7 +531,7 @@ LocationModelBuilder::build(
         );
 
     if (sourceIds.empty()) {
-        return std::nullopt;
+        return {};
     }
 
 
@@ -551,7 +549,7 @@ LocationModelBuilder::build(
     ) {
         if (!models_.contains(sourceId)) {
             ++missingModels_;
-            return std::nullopt;
+            return {};
         }
 
         sourceMeshes.push_back(
@@ -579,21 +577,20 @@ LocationModelBuilder::build(
         );
 
 
-    const auto handle =
-        modelSystem_.create(mesh, modelsOwner_);
+    const auto model = modelLibrary_.create(mesh);
 
 
     if (!definition.contouredGround) {
         variants_.emplace(
             key,
-            handle
+            model
         );
     }
 
 
     ++createdVariants_;
 
-    return handle;
+    return model;
 }
 
 

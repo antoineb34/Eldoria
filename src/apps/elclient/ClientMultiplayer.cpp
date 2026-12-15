@@ -276,7 +276,7 @@ namespace eld::client
             const auto id = static_cast<std::uint16_t>(item);
             const auto tool = assets_.items.find(id);
             if (!tool || !woodcutting_.prepareSequence(id, *tool, sequence, body, assets_.models,
-                                                       assets_.sequences, modelSystem_)) {
+                                                       assets_.sequences, modelLibrary_)) {
                 throw std::runtime_error("Missing native skilling pose for item " + std::to_string(id));
             }
         };
@@ -290,7 +290,7 @@ namespace eld::client
         const auto& mesh = assets_.models.get(fire.models.front().id);
         try {
             woodcutting_.prepareModelSequence(FireLocation, FireLocationSequence, mesh,
-                                              assets_.sequences, modelSystem_);
+                                              assets_.sequences, modelLibrary_);
         } catch (const std::runtime_error& error) {
             std::cerr << "Native fire animation unavailable: " << error.what() << '\n';
         }
@@ -525,7 +525,7 @@ namespace eld::client
                 return false;
             }
             const auto slot = entry.second.sceneSlot;
-            scene_.objects[slot].visible = false;
+            scene_.objects[slot] = {.visible = false};
             freeRemoteSlots_.push_back(slot);
             std::cout << "online | remote left | id=" << entry.first << std::endl;
             return true;

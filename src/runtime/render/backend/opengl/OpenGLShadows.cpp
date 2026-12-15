@@ -75,7 +75,7 @@ void main() {
 }
 
 void OpenGLRenderer::prepareShadowMesh(
-    GpuMesh& gpuMesh, const RenderMesh& mesh, const ModelResource& model
+    GpuMesh& gpuMesh, const RenderMesh& mesh, const Model& model
 ) {
     for (const auto& section : mesh.sections) {
         const auto& material = model.materials[section.materialIndex];
@@ -225,7 +225,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
             if (!object.visible || object.overlay) {
                 continue;
             }
-            const auto* model = models_.find(object.model);
+            const auto& model = object.model;
             if (!model) {
                 continue;
             }
@@ -236,7 +236,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
                 continue;
             }
 
-            const auto& gpuModel = ensureModel(object.model, *model);
+            const auto& gpuModel = ensureModel(model);
             bool modelMatrixSet = false;
 
             for (const auto& mesh : gpuModel.meshes) {

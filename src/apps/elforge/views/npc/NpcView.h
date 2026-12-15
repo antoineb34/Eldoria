@@ -3,7 +3,7 @@
 #include <optional>
 
 #include "model/ModelData.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "npc/NpcData.h"
 
 namespace eld::elforge {
@@ -12,7 +12,7 @@ class NpcView {
 public:
   std::optional<eld::model::ModelData>
   build(const eld::npc::NpcData &definition,
-        const eld::model::ModelLoader &repository) const;
+        const eld::model::ModelStore &repository) const;
 };
 
 } // namespace eld::elforge

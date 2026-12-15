@@ -8,7 +8,7 @@ namespace eld::graphics {
 namespace {
 
 std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelLoader& repository,
+    const eld::model::ModelStore& repository,
     std::uint16_t modelId
 ) {
     const eld::model::ModelData* source =
@@ -81,7 +81,7 @@ void appendMesh(eld::model::ModelData &destination,
 
 std::optional<eld::model::ModelData>
 prepareNpcModel(const eld::npc::NpcData &definition,
-                const eld::model::ModelLoader &repository) {
+                const eld::model::ModelStore &repository) {
   eld::model::ModelData combined;
   combined.id = definition.id;
 

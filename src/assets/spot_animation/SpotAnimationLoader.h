@@ -9,7 +9,7 @@
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "sequence/SequenceLoader.h"
 #include "spot_animation/SpotAnimationAssembler.h"
 #include "spot_animation/SpotAnimationData.h"
@@ -26,7 +26,7 @@ public:
 
     SpotAnimationLoader(
         const eld::cache::Cache& cache,
-        const eld::model::ModelLoader& models,
+        const eld::model::ModelStore& models,
         const eld::sequence::SequenceLoader& sequences
     );
 

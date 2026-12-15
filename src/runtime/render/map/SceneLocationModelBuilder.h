@@ -8,7 +8,7 @@
 #include "SceneLocationBuilder.h"
 #include "location/LocationLoader.h"
 #include "model/ModelData.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 
 namespace eld::render::map {
 
@@ -81,7 +81,7 @@ public:
   SceneLocationModelBuildResult
   build(const std::vector<SceneLocationPlacement> &placements,
         const eld::location::LocationLoader &locations,
-        const eld::model::ModelLoader &models) const;
+        const eld::model::ModelStore &models) const;
 
   // Exposed as a small deterministic conversion primitive so the cache
   // reader stays in data/model while location-specific source transforms stay

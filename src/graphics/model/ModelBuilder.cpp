@@ -13,7 +13,7 @@
 namespace eld::graphics {
 
 using eld::render::AlphaMode;
-using eld::render::ModelResource;
+using eld::render::Model;
 using eld::render::RenderMaterial;
 using eld::render::RenderMesh;
 using eld::render::RenderMeshSection;
@@ -254,7 +254,7 @@ std::array<eld::math::Vec2, 3> calculateFaceUvs(
 }
 
 std::uint32_t findOrCreateMaterial(
-    ModelResource& model,
+    Model& model,
     const std::optional<TextureHandle>& texture,
     AlphaMode alphaMode
 ) {
@@ -341,10 +341,10 @@ ModelBuilder::ModelBuilder(
     : textures_(textures) {
 }
 
-ModelResource ModelBuilder::build(
+Model ModelBuilder::build(
     const eld::model::ModelData& source
 ) {
-    ModelResource model;
+    Model model;
     RenderMesh mesh;
 
     std::vector<eld::math::Vec3> faceNormals(

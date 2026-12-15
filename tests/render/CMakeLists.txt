@@ -1,6 +1,6 @@
 add_executable(eldoria_render_resource_tests RenderResourceTests.cpp)
 target_link_libraries(eldoria_render_resource_tests PRIVATE
-    Eldoria::Render
+    Eldoria::Graphics
     Catch2::Catch2WithMain
 )
 

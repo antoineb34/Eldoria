@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,10 +21,8 @@
 #include "map/PlacementEditor.h"
 #include "map/WorldStreamer.h"
 #include "math/Vec2.h"
-#include "model/ModelLoader.h"
-#include "model/ModelSystem.h"
-#include "render/model/ModelManager.h"
-#include "render/model/OwnedModels.h"
+#include "model/ModelStore.h"
+#include "model/ModelLibrary.h"
 #include "render/scene/RenderScene.h"
 #include "texture/TextureSystem.h"
 #include "world/Region.h"
@@ -123,10 +122,9 @@ namespace eld::client
         WorldScene(
             const eld::floor::FloorLoader& floors,
             const eld::location::LocationLoader& locations,
-            eld::model::ModelLoader& models,
+            const eld::model::ModelStore& models,
             eld::graphics::TextureSystem& textureSystem,
-            eld::graphics::ModelSystem& modelSystem,
-            eld::render::ModelManager& modelManager
+            eld::graphics::ModelLibrary& modelLibrary
         );
 
 
@@ -162,7 +160,7 @@ namespace eld::client
         void setTreeBindings(std::vector<TreeSceneBinding> bindings);
         void setGroundItemBindings(std::span<const GroundItemSceneBinding> bindings);
         // Apply the complete tree and recipient-visible pile view after region streaming.
-        void setFireFrame(std::uint32_t id, int plane, eld::render::ModelHandle model,
+        void setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::Model> model,
                           eld::render::RenderScene& scene);
         void presentFires(std::span<const VisibleFire> fires, std::uint16_t definitionId,
                           const eld::world::World& world, const eld::world::TerrainOrigin& origin,
@@ -218,7 +216,7 @@ namespace eld::client
 
         std::vector<eld::render::RenderObject> placementOverlay(
             const eld::world::Location& location, const eld::world::TerrainOrigin& origin,
-            eld::render::OwnedModels& owner, const eld::math::Vec4& tint, bool ghost) const;
+            const eld::math::Vec4& tint, bool ghost) const;
 
         std::size_t renderedRegionCount() const noexcept;
         std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery() const;
@@ -232,7 +230,6 @@ namespace eld::client
             std::size_t locationIndex;
             bool depleted;
             std::size_t slot;
-            eld::render::OwnedModels models;
         };
 
         struct LivePile
@@ -251,14 +248,13 @@ namespace eld::client
 
         struct NpcFrame
         {
-            eld::render::ModelHandle model;
+            std::shared_ptr<const eld::render::Model> model;
             float groundOffset;
             std::uint32_t endMilliseconds;
         };
 
         struct NpcAppearance
         {
-            eld::render::OwnedModels models;
             NpcFrame base;
             bool clickable;
             std::vector<NpcFrame> idle;
@@ -294,16 +290,13 @@ namespace eld::client
             std::vector<std::size_t>
                 objectSlots;
 
-            eld::render::OwnedModels terrainModels;
-            eld::render::OwnedModels sceneryModels;
-            std::size_t terrainSlot;
+            std::size_t terrainSlot = 0;
             std::vector<SceneryPlacements> placements;
             std::vector<int> terrainLayers;
         };
 
 
         struct PreparedScenery {
-            eld::render::OwnedModels models;
             std::vector<eld::render::RenderObject> objects;
             std::vector<SceneryPlacements> placements;
         };
@@ -348,17 +341,14 @@ namespace eld::client
         const eld::location::LocationLoader&
             locations_;
 
-        eld::model::ModelLoader&
+        const eld::model::ModelStore&
             models_;
 
         eld::graphics::TextureSystem&
             textureSystem_;
 
-        eld::graphics::ModelSystem&
-            modelSystem_;
-
-        eld::render::ModelManager&
-            modelManager_;
+        eld::graphics::ModelLibrary&
+            modelLibrary_;
 
 
         std::unordered_map<
@@ -376,8 +366,7 @@ namespace eld::client
         std::map<std::string, TreeSceneBinding, std::less<>> treeBindings_;
         std::map<std::uint32_t, LiveTree> trees_;
         std::map<std::uint32_t, std::uint16_t> itemBindings_;
-        eld::render::OwnedModels pileOwners_;
-        std::map<std::uint16_t, eld::render::ModelHandle> pileModels_;
+        std::map<std::uint16_t, std::shared_ptr<const eld::render::Model>> pileModels_;
         std::map<std::uint32_t, LivePile> piles_;
         std::map<std::uint32_t, LiveFire> fires_;
         std::map<std::uint16_t, std::optional<NpcAppearance>> npcAppearances_;

@@ -3,7 +3,7 @@
 #include "Framebuffer.h"
 #include "SoftwareMeshProjector.h"
 #include "render/texture/TextureResource.h"
-#include "render/model/ModelResource.h"
+#include "render/model/Model.h"
 
 namespace eld::render {
 

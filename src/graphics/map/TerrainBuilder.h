@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "floor/FloorLoader.h"
-#include "render/model/ModelResource.h"
+#include "render/model/Model.h"
 #include "texture/TextureSystem.h"
 #include "world/Terrain.h"
 
@@ -16,7 +16,7 @@ public:
     //
     // The builder internally selects every source terrain
     // layer that projects onto it.
-    eld::render::ModelResource build(
+    eld::render::Model build(
         const eld::world::Terrain& terrain,
         std::size_t scenePlane,
         const eld::floor::FloorLoader& floors,

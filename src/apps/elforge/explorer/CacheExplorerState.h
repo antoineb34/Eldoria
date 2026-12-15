@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -28,7 +29,6 @@
 #include "model/ModelData.h"
 #include "npc/NpcData.h"
 #include "parameter/ParameterData.h"
-#include "render/model/ModelHandle.h"
 #include "sequence/SequenceResource.h"
 #include "spot_animation/SpotAnimationData.h"
 #include "sprite/SpriteResource.h"
@@ -43,7 +43,7 @@ namespace eld::elforge {
 enum class ViewportGizmoMode : std::uint8_t { Move, Rotate, Scale };
 
 struct PresentationRenderObject {
-  eld::render::ModelHandle model;
+  std::shared_ptr<const eld::render::Model> model;
   eld::render::Transform transform;
 };
 
@@ -106,7 +106,7 @@ struct CacheExplorerState {
 
   std::optional<eld::model::ModelData> activeModel;
 
-  std::optional<eld::render::ModelHandle> activeModelHandle;
+  std::shared_ptr<const eld::render::Model> activeRenderModel;
 
   std::vector<PresentationRenderObject> presentationObjects;
 

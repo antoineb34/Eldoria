@@ -18,7 +18,7 @@ CacheExplorer::CacheExplorer()
       animationLoader_(cache_), animationFrameTable_(animationLoader_),
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),
-      textureLoader_(cache_), modelLoader_(cache_),
+      textureLoader_(cache_), modelStore_(cache_),
       titleSpriteLoader_(cache_, eld::sprite::SpriteArchive::Title),
       mediaSpriteLoader_(cache_, eld::sprite::SpriteArchive::Media),
 
@@ -33,9 +33,7 @@ CacheExplorer::CacheExplorer()
       messageAnimationLoader_(cache_), widgetLoader_(cache_),
       textureManager_(),
       textureSystem_(textureLoader_, textureManager_),
-      modelManager_(),
-      previewModels_(modelManager_),
-      modelSystem_(modelLoader_, textureSystem_, modelManager_) {}
+      modelLibrary_(modelStore_, textureSystem_) {}
 
 void CacheExplorer::shutdown() {
   midiPlayer_.shutdown();
@@ -177,7 +175,6 @@ void CacheExplorer::prepareViewport(SDL_Renderer *renderer) {
   viewportPanel_.prepareViewport(
       renderer,
       state_,
-      modelManager_,
       textureManager_);
 }
 
@@ -185,8 +182,7 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
   viewportPanel_.renderViewport(
       renderer,
       state_,
-      modelSystem_,
-      modelManager_,
+      modelLibrary_,
       textureManager_,
       widgetLoader_,
       mediaSpriteLoader_);

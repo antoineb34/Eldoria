@@ -4,7 +4,7 @@
 
 #include "identity_kit/IdentityKitData.h"
 #include "model/ModelData.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 
 namespace eld::elforge {
 
@@ -12,7 +12,7 @@ class IdentityKitView {
 public:
   std::optional<eld::model::ModelData>
   build(const eld::identity_kit::IdentityKitData &definition,
-        const eld::model::ModelLoader &repository) const;
+        const eld::model::ModelStore &repository) const;
 };
 
 } // namespace eld::elforge

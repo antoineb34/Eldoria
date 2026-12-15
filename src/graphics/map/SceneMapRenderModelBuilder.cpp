@@ -65,8 +65,8 @@ void appendTriangle(RenderBucket &bucket, eld::render::RenderVertex a,
   bucket.mesh.indices.push_back(first + 2u);
 }
 
-eld::render::ModelResource finishBuckets(std::vector<RenderBucket> buckets) {
-  eld::render::ModelResource model;
+eld::render::Model finishBuckets(std::vector<RenderBucket> buckets) {
+  eld::render::Model model;
   model.materials.reserve(buckets.size());
   model.meshes.reserve(buckets.size());
 
@@ -224,14 +224,13 @@ appendLocPart(std::vector<RenderBucket> &buckets,
               const SceneLocationModelInstance &instance,
               const SceneLocationModelPart &part,
               const SceneLocationDrawTransform &draw,
-              const std::vector<eld::render::ModelHandle> &variantHandles,
-              const eld::render::ModelManager &models) {
-  if (part.variantIndex >= variantHandles.size()) {
+              const std::vector<std::shared_ptr<const eld::render::Model>> &variants) {
+  if (part.variantIndex >= variants.size()) {
     return 0;
   }
 
-  const eld::render::ModelResource &model =
-      models.get(variantHandles[part.variantIndex]);
+  const eld::render::Model &model =
+      *variants[part.variantIndex];
 
   std::size_t triangles = 0;
 
@@ -420,8 +419,7 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
 
 SceneLocationRenderBuildResult SceneMapRenderModelBuilder::buildLocs(
     const SceneLocationModelBuildResult &locModels,
-    const std::vector<eld::render::ModelHandle> &variantHandles,
-    const eld::render::ModelManager &models) const {
+    const std::vector<std::shared_ptr<const eld::render::Model>> &variants) const {
   SceneLocationRenderBuildResult result;
   std::array<std::vector<RenderBucket>, eld::map::PlaneCount> planeBuckets;
 
@@ -443,11 +441,10 @@ SceneLocationRenderBuildResult SceneMapRenderModelBuilder::buildLocs(
 
         result.stats.triangles += appendLocPart(
             insetBuckets, instance, part,
-            locDrawTransform(instance, part, true), variantHandles, models);
+            locDrawTransform(instance, part, true), variants);
 
         appendLocPart(outsetBuckets, instance, part,
-                      locDrawTransform(instance, part, false), variantHandles,
-                      models);
+                      locDrawTransform(instance, part, false), variants);
 
         SceneLocationCameraRenderVariant variant;
         variant.scenePlane = instance.scenePlane;
@@ -464,7 +461,7 @@ SceneLocationRenderBuildResult SceneMapRenderModelBuilder::buildLocs(
 
       result.stats.triangles += appendLocPart(
           planeBuckets[instance.scenePlane], instance, part,
-          locDrawTransform(instance, part, true), variantHandles, models);
+          locDrawTransform(instance, part, true), variants);
     }
   }
 

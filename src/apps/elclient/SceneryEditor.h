@@ -25,7 +25,7 @@ public:
 
     SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::runtime::map::PlacementRevisions workspace,
                   const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
-                  eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
+                  eld::world::World& world, WorldScene& worldScene,
                   eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
                   const eld::floor::FloorLoader& floors,
                   std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring = {});
@@ -115,7 +115,6 @@ private:
     WorldScene& worldScene_;
     eld::render::RenderScene& scene_;
     const eld::world::TerrainOrigin& origin_;
-    eld::render::OwnedModels overlayModels_;
 
     bool active_ = false;
     bool terrainMode_ = false;

@@ -30,7 +30,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
     if (
         state.activeLocation.has_value() &&
         state.activeModel.has_value() &&
-        state.activeModelHandle.has_value()
+        state.activeRenderModel
     ) {
         return ViewportViewKind::Location;
     }
@@ -38,7 +38,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
     if (
         state.activeSpotAnimation.has_value() &&
         state.activeModel.has_value() &&
-        state.activeModelHandle.has_value()
+        state.activeRenderModel
     ) {
         return ViewportViewKind::SpotAnimation;
     }
@@ -46,14 +46,14 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
     if (
         state.activeNpc.has_value() &&
         state.activeModel.has_value() &&
-        state.activeModelHandle.has_value()
+        state.activeRenderModel
     ) {
         return ViewportViewKind::Npc;
     }
 
     if (
         state.activeModel.has_value() &&
-        state.activeModelHandle.has_value()
+        state.activeRenderModel
     ) {
         return ViewportViewKind::Model;
     }

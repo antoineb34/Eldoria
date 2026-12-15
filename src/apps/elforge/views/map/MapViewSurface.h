@@ -7,7 +7,6 @@
 
 #include <SDL3/SDL.h>
 
-#include "render/model/ModelManager.h"
 #include "render/texture/TextureManager.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 
@@ -35,7 +34,6 @@ public:
     bool prepare(
         SDL_Renderer* renderer,
         CacheExplorerState& state,
-        const eld::render::ModelManager& models,
         const eld::render::TextureManager& textures
     );
 
@@ -50,7 +48,6 @@ private:
     bool ensureOpenGLContext(
         int width,
         int height,
-        const eld::render::ModelManager& models,
         const eld::render::TextureManager& textures
     );
 

@@ -68,7 +68,7 @@ TilePosition offset(TilePosition tile, const Direction& direction) {
     return {tile.x + direction.dx, tile.y + direction.dy, tile.plane};
 }
 
-void addTerrainTile(eld::render::ModelResource& model, int x, int y, float height) {
+void addTerrainTile(eld::render::Model& model, int x, int y, float height) {
     if (model.meshes.empty()) {
         model.meshes.emplace_back();
     }
@@ -355,7 +355,7 @@ TEST_CASE("OpenGL terrain picking keeps world directions when the camera rotates
     const TerrainOrigin origin{3200, 3200};
     const eld::graphics::TerrainPicker picker;
 
-    eld::render::ModelResource terrain;
+    eld::render::Model terrain;
     for (const auto& direction : Directions) {
         addTerrainTile(terrain, 32 + direction.dx, 32 + direction.dy, 0.0f);
     }
@@ -383,8 +383,8 @@ TEST_CASE("OpenGL terrain picking keeps world directions when the camera rotates
 TEST_CASE("Terrain picking clips intersections by camera forward depth") {
     const eld::graphics::TerrainPicker picker;
     auto camera = topDownCamera(0.5f, 10.0f, -0.5f);
-    eld::render::ModelResource ground;
-    eld::render::ModelResource clipped;
+    eld::render::Model ground;
+    eld::render::Model clipped;
     addTerrainTile(ground, 0, 0, 0.0f);
     addTerrainTile(ground, 10, 0, 0.0f);
     addTerrainTile(clipped, 0, 0, 9.5f);
@@ -412,13 +412,13 @@ TEST_CASE("Terrain picking uses visible bridge decks and effective planes") {
     camera.position = {0.5f, 3.0f, 0.5f};
     camera.rotation.x = -std::numbers::pi_v<float> / 4.0f;
 
-    eld::render::ModelResource groundWithBridge;
+    eld::render::Model groundWithBridge;
     addTerrainTile(groundWithBridge, 0, 2, 0.0f);
-    eld::render::ModelResource deck;
+    eld::render::Model deck;
     addTerrainTile(deck, 0, 1, 1.0f);
     groundWithBridge.meshes.push_back(std::move(deck.meshes.front()));
     const std::array layers{0, 1};
-    eld::render::ModelResource upperPlane;
+    eld::render::Model upperPlane;
     addTerrainTile(upperPlane, 0, 0, 2.0f);
     const std::array surfaces{
         eld::graphics::TerrainPickSurface{groundWithBridge, {}, 0, layers},
@@ -439,8 +439,8 @@ TEST_CASE("Terrain picking uses visible bridge decks and effective planes") {
 
 TEST_CASE("Terrain picking keeps half-open ownership across a rendered region seam") {
     const eld::graphics::TerrainPicker picker;
-    eld::render::ModelResource west;
-    eld::render::ModelResource east;
+    eld::render::Model west;
+    eld::render::Model east;
     addTerrainTile(west, 63, 13, 0.0f);
     addTerrainTile(east, 0, 13, 0.0f);
     const std::array surfaces{

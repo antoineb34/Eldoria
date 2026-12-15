@@ -64,7 +64,7 @@ void drawShadow(eld::image::ImageData& image) {
 } // namespace
 
 ItemIconRenderer::ItemIconRenderer(const eld::item::ItemLoader& items,
-                                   const eld::model::ModelLoader& models,
+                                   const eld::model::ModelStore& models,
                                    eld::graphics::TextureSystem& textureSystem,
                                    const eld::render::TextureManager& textures)
     : items_(items), models_(models), textureSystem_(textureSystem), textures_(textures) {}
@@ -144,14 +144,13 @@ eld::image::ImageData ItemIconRenderer::renderModel(
         }
     }
 
-    eld::render::ModelManager models;
     eld::render::RenderScene scene;
     scene.camera.viewportWidth = IconSize;
     scene.camera.viewportHeight = IconSize;
     scene.camera.verticalFov = 2.0f * std::atan(IconSize / 1024.0f);
-    scene.objects.push_back({.model = models.create(std::move(model))});
+    scene.objects.push_back({.model = eld::render::Model::create(std::move(model))});
 
-    const auto frame = eld::render::SoftwareRenderer{}.render(scene, models, textures_, {0, 0, 0, 0});
+    const auto frame = eld::render::SoftwareRenderer{}.render(scene, textures_, {0, 0, 0, 0});
     eld::image::ImageData image{IconSize, IconSize, {}};
     image.pixels.reserve(IconSize * IconSize);
     for (std::size_t index = 0; index < IconSize * IconSize; ++index) {

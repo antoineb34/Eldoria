@@ -222,7 +222,6 @@ void MapViewSurface::shutdown() {
 bool MapViewSurface::ensureOpenGLContext(
     int width,
     int height,
-    const eld::render::ModelManager& models,
     const eld::render::TextureManager& textures
 ) {
     if (
@@ -312,7 +311,6 @@ bool MapViewSurface::ensureOpenGLContext(
     try {
         using eld::render::opengl::OpenGLRenderer;
         mapRenderer_ = std::make_unique<OpenGLRenderer>(
-            models,
             textures,
             OpenGLRenderer::Style::UnlitPreview
         );
@@ -401,7 +399,6 @@ bool MapViewSurface::makeMapContextCurrent() {
 bool MapViewSurface::prepare(
     SDL_Renderer* renderer,
     CacheExplorerState& state,
-    const eld::render::ModelManager& models,
     const eld::render::TextureManager& textures
 ) {
     if (!state.activeMap.has_value()) {
@@ -438,7 +435,7 @@ bool MapViewSurface::prepare(
     const CurrentGlContext previous =
         captureCurrentGlContext();
 
-    if (!ensureOpenGLContext(width, height, models, textures)) {
+    if (!ensureOpenGLContext(width, height, textures)) {
         restoreGlContext(previous);
         return false;
     }

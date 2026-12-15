@@ -8,8 +8,8 @@
 #include "PlacedLocation.h"
 
 #include "location/LocationLoader.h"
-#include "model/ModelLoader.h"
-#include "model/ModelSystem.h"
+#include "model/ModelStore.h"
+#include "model/ModelLibrary.h"
 #include "render/scene/RenderScene.h"
 #include "world/Region.h"
 
@@ -49,18 +49,16 @@ public:
         std::size_t scenePlane,
 
         const eld::location::LocationLoader& definitions,
-        eld::model::ModelLoader& models,
-        eld::graphics::ModelSystem& modelSystem,
-        eld::render::OwnedModels& modelsOwner
+        const eld::model::ModelStore& models,
+        eld::graphics::ModelLibrary& modelLibrary
     ) const;
     LocationBuildResult build(
         const eld::world::Region& region,
         std::size_t scenePlane,
 
         const eld::location::LocationLoader& definitions,
-        eld::model::ModelLoader& models,
-        eld::graphics::ModelSystem& modelSystem,
-        eld::render::OwnedModels& modelsOwner
+        const eld::model::ModelStore& models,
+        eld::graphics::ModelLibrary& modelLibrary
     ) const;
 };
 

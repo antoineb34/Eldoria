@@ -14,7 +14,7 @@ add_library(eldoria_graphics STATIC
 
     model/InventoryModel.cpp
     model/ModelBuilder.cpp
-    model/ModelSystem.cpp
+    model/ModelLibrary.cpp
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
 

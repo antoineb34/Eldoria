@@ -3,7 +3,7 @@
 #include "assets/map/MapLoader.h"
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/model/ModelDecoder.h"
-#include "assets/model/ModelLoader.h"
+#include "assets/model/ModelStore.h"
 #include "assets/texture/TextureLoader.h"
 #include "runtime/map/RegionBuilder.h"
 #include "storage/archive/Archive.h"
@@ -102,7 +102,7 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
 }
 
 void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
-    const eld::model::ModelLoader models(cache);
+    const eld::model::ModelStore models(cache);
     const auto& data = models.get(modelId);
     for (const auto& vertex : data.vertices) {
         std::cout << "v," << vertex.x << ',' << vertex.y << ',' << vertex.z << '\n';

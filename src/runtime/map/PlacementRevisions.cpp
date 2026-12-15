@@ -24,7 +24,7 @@
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "cache/Sector.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "texture/TextureLoader.h"
 
 namespace eld::runtime::map {
@@ -334,7 +334,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         throw std::runtime_error("Registration requires a named static shape-10 location with the allocated model");
     }
 
-    const eld::model::ModelLoader models(staged);
+    const eld::model::ModelStore models(staged);
     const auto& model = models.get(modelId);
     const eld::texture::TextureLoader oldTextures(source), textures(staged);
     std::set<std::uint16_t> referenced;

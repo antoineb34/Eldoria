@@ -51,10 +51,10 @@ eld::world::World flatWorld(std::uint16_t underlay = 0)
     return world;
 }
 
-void lookAtNpc(eld::render::RenderScene& scene, const eld::render::ModelManager& models,
+void lookAtNpc(eld::render::RenderScene& scene,
                const eld::render::RenderObject& npc)
 {
-    const auto& bounds = models.get(npc.model).bounds;
+    const auto& bounds = npc.model->bounds;
     REQUIRE(bounds);
     const float middle = (bounds->minimum.y + bounds->maximum.y) * npc.transform.scale.y / 2.0f;
     scene.camera.viewportWidth = 160;
@@ -96,18 +96,16 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     const eld::animation::AnimationLoader animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceLoader sequences(cache, animationFrames);
-    eld::model::ModelLoader meshes(cache);
-    eld::render::ModelManager models;
+    eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelSystem modelSystem(meshes, textureSystem, models);
+    eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
 
     auto world = flatWorld();
     eld::render::RenderScene scene;
-    WorldScene view(floors, locations, meshes, textureSystem, modelSystem, models);
+    WorldScene view(floors, locations, meshes, textureSystem, modelLibrary);
     view.buildLoadedRegions(world, Origin, scene);
     const auto scenerySlots = scene.objects.size();
-    const auto sceneryResources = models.size();
 
     std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false}};
     const auto present = [&](std::span<const NpcSwing> swings = {}) {
@@ -117,9 +115,9 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     REQUIRE(scene.objects.size() == scenerySlots + 1);
     const auto slot = scenerySlots;
     REQUIRE(scene.objects[slot].visible);
-    const auto idle = scene.objects[slot].model;
-    const auto resources = models.size();
-    lookAtNpc(scene, models, scene.objects[slot]);
+    const std::weak_ptr<const eld::render::Model> idle = scene.objects[slot].model;
+    REQUIRE_FALSE(idle.expired());
+    lookAtNpc(scene, scene.objects[slot]);
     const auto firstHit = findNpcPixel(view, scene, 17, 3);
     const auto anchor = view.npcViewportAnchor(scene, 17, 3);
     REQUIRE(anchor);
@@ -133,7 +131,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     SECTION("Foreground geometry blocks the NPC mesh hit")
     {
-        eld::render::ModelResource cover;
+        eld::render::Model cover;
         auto& mesh = cover.meshes.emplace_back();
         mesh.vertices.resize(4);
         mesh.vertices[0].position = {-2.f, -2.f, 0.f};
@@ -141,13 +139,12 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         mesh.vertices[2].position = {+2.f, +2.f, 0.f};
         mesh.vertices[3].position = {-2.f, +2.f, 0.f};
         mesh.indices = {0, 1, 2, 0, 2, 3};
-        eld::render::OwnedModels coverOwner(models);
         scene.objects.push_back({
-            coverOwner.create(std::move(cover)),
+            eld::render::Model::create(std::move(cover)),
             {.position = scene.camera.position + eld::math::Vec3{0.f, 0.f, -2.f}},
         });
         CHECK_FALSE(view.pickTarget(scene, firstHit.x, firstHit.y));
-        scene.objects.back().visible = false;
+        scene.objects.pop_back();
         REQUIRE(view.pickTarget(scene, firstHit.x, firstHit.y));
     }
 
@@ -157,7 +154,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         const std::array swing{NpcSwing{17, 3, 0x100000001ULL}};
         present(swing);
         const auto attackFirst = scene.objects[slot].model;
-        CHECK(attackFirst != idle);
+        CHECK(attackFirst != idle.lock());
 
         eld::render::AnimationPlayer timing;
         timing.setSequence(sequences.resource(GoblinAttack));
@@ -182,8 +179,8 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         present();
         REQUIRE(scene.objects[slot].visible);
         const auto death = scene.objects[slot].model;
-        CHECK(death != idle);
-        lookAtNpc(scene, models, scene.objects[slot]);
+        CHECK(death != idle.lock());
+        lookAtNpc(scene, scene.objects[slot]);
         CHECK(view.npcViewportAnchor(scene, 17, 3));
         for (int y = 48; y <= 72; y += 4) {
             for (int x = 72; x <= 88; x += 4) {
@@ -197,12 +194,13 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         view.presentNpcs({}, {}, npcs, sequences, world, Origin, scene);
         CHECK_FALSE(scene.objects[slot].visible);
         CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
-        CHECK(models.size() == resources);
+        CHECK_FALSE(scene.objects[slot].model);
+        CHECK_FALSE(idle.expired());
         visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false};
         present(swing); // An older generation's event cannot animate a respawn.
         REQUIRE(scene.objects.size() == scenerySlots + 1);
-        CHECK(scene.objects[slot].model == idle);
-        lookAtNpc(scene, models, scene.objects[slot]);
+        CHECK(scene.objects[slot].model == idle.lock());
+        lookAtNpc(scene, scene.objects[slot]);
         findNpcPixel(view, scene, 17, 4);
         CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
         CHECK(view.npcViewportAnchor(scene, 17, 4));
@@ -223,7 +221,8 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     view.clearNpcs(scene);
     CHECK_FALSE(scene.objects[slot].visible);
-    CHECK(models.size() == sceneryResources);
+    CHECK_FALSE(scene.objects[slot].model);
+    CHECK(idle.expired());
 }
 
 TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placements")
@@ -285,21 +284,20 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::animation::AnimationLoader animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceLoader sequences(cache, animationFrames);
-    eld::model::ModelLoader meshes(cache);
-    eld::render::ModelManager models;
+    eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelSystem modelSystem(meshes, textureSystem, models);
-    eld::graphics::WoodcuttingPresentation frames(models);
+    eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
+    eld::graphics::WoodcuttingPresentation frames;
     const auto& fire = locations.data(FireLocation);
     REQUIRE(fire.animationId == FireLocationSequence);
     REQUIRE(fire.models.size() == 1);
     const auto meshId = fire.models.front().id;
-    const auto staticMesh = modelSystem.get(meshId);
+    const auto staticMesh = modelLibrary.get(meshId);
     CHECK_FALSE(frames.prepareModelSequence(FireLocation, 65535, meshes.get(meshId),
-                                            sequences, modelSystem));
+                                            sequences, modelLibrary));
     REQUIRE(frames.prepareModelSequence(FireLocation, FireLocationSequence, meshes.get(meshId),
-                                        sequences, modelSystem));
+                                        sequences, modelLibrary));
     const auto sample = [&](std::uint32_t id, std::uint32_t start, std::uint32_t tick,
                             std::uint32_t withinTick) {
         return frames.sample(eld::graphics::ConfirmedChopPose{
@@ -309,7 +307,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     auto world = flatWorld(1);
     constexpr eld::world::TerrainOrigin RenderOrigin{3202, 3203};
     eld::render::RenderScene scene;
-    WorldScene continuous(floors, locations, meshes, textureSystem, modelSystem, models);
+    WorldScene continuous(floors, locations, meshes, textureSystem, modelLibrary);
     continuous.buildLoadedRegions(world, RenderOrigin, scene);
     const auto slot = scene.objects.size();
     const std::array burning{VisibleFire{50, Home}};
@@ -328,8 +326,8 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const auto first = sample(50, 214, 214, 0);
     const auto later = sample(50, 214, 215, 360);
     REQUIRE(first != later);
-    const auto& firstMeshes = models.get(first).meshes;
-    const auto& laterMeshes = models.get(later).meshes;
+    const auto& firstMeshes = first->meshes;
+    const auto& laterMeshes = later->meshes;
     REQUIRE(firstMeshes.size() == laterMeshes.size());
     bool deformed = false;
     for (std::size_t i = 0; i < firstMeshes.size(); ++i) {
@@ -351,7 +349,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     CHECK(scene.objects[slot].model == later);
 
     eld::render::RenderScene lateScene;
-    WorldScene late(floors, locations, meshes, textureSystem, modelSystem, models);
+    WorldScene late(floors, locations, meshes, textureSystem, modelLibrary);
     late.buildLoadedRegions(world, RenderOrigin, lateScene);
     const auto lateSlot = lateScene.objects.size();
     late.presentFires(burning, FireLocation, world, RenderOrigin, lateScene);
@@ -441,18 +439,17 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::animation::AnimationLoader animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceLoader sequences(cache, animationFrames);
-    eld::model::ModelLoader meshes(cache);
-    eld::render::ModelManager models;
+    eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelSystem modelSystem(meshes, textureSystem, models);
-    eld::graphics::WoodcuttingPresentation frames(models);
+    eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
+    eld::graphics::WoodcuttingPresentation frames;
     const auto body = eld::client::PlayerAppearanceBuilder{}.buildDefaultMale(kits, meshes);
     REQUIRE(body);
     const auto tool = GENERATE(BronzePickaxe, Tinderbox);
     const auto item = static_cast<std::uint16_t>(tool);
     const auto sequence = tool == BronzePickaxe ? BronzeMiningSequence : LightLogSequence;
-    REQUIRE(frames.prepareSequence(item, items.data(item), sequence, *body, meshes, sequences, modelSystem));
+    REQUIRE(frames.prepareSequence(item, items.data(item), sequence, *body, meshes, sequences, modelLibrary));
 
     using namespace eld::protocol;
     GameplayTick tick;
@@ -469,7 +466,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     CHECK(initial->facing == FacingDirection::East);
     eld::render::AnimationPlayer timeline;
     timeline.setSequence(sequences.resource(sequence));
-    CHECK_FALSE(models.get(initial->model).meshes.empty());
+    CHECK_FALSE(initial->model->meshes.empty());
     const auto following = frames.sample(pose, 100, 600, timeline.currentFrameDurationMilliseconds());
     REQUIRE(following);
     CHECK(following->model != initial->model);

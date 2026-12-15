@@ -4,48 +4,40 @@ A scene describes what to draw. A renderer turns it into pixels. The application
 chooses where those pixels go.
 
 ```text
-cache -> assets (decoded data) -> graphics (render resources)
-                                       |
-                                       v
-                             ModelManager / TextureManager
-                                       | borrow by handle
+ModelStore -> ModelData -> ModelBuilder -> ModelLibrary -> shared_ptr<const Model>
+                                                                   |
+                                                                   v
 app camera + objects -> RenderScene -> OpenGLRenderer  -> bound GL framebuffer
                                     -> SoftwareRenderer -> returned CPU framebuffer
-                                                               |
-                                                ElForge uploads and composites
 ```
 
-Source readers and decoders live in `src/assets`. The graphics builders and
-systems translate source IDs and decoded data into models and textures. The
-renderers consume runtime resources and do not read the cache. The software
-rasterizer uses runtime geometry, material and camera types and has no SDL or
-OpenGL calls.
+Asset stores read and decode source formats. Graphics builders translate
+decoded data into render geometry and materials. The renderers consume models
+through scene objects, and the software renderer produces CPU color and depth
+buffers.
 
 ## Ownership and lifetime
 
-- A `RenderScene` owns its camera and object list. Each object contains its
-  transform, visibility and a model handle.
-- `ModelManager` and `TextureManager` own CPU resources. A handle addresses a
-  slot and generation in its issuing manager. Reuse changes the generation.
-  An exhausted slot is retired permanently. The managers validate resource
-  shapes before publishing handles. Strict lookups identify invalid handles
-  by slot and generation.
-- `OwnedModels` retires derived models with their region, animation set or
-  editor preview. Builders retire intermediate variants after copying their
-  geometry into batches. Graphics systems keep shared cache-ID resources for
-  the session. A material borrows a texture handle.
-- Both renderers skip objects whose model handle has expired. A section whose
-  texture handle has expired uses its untextured material. OpenGL frame
-  statistics report stale references encountered during submission.
+- A `RenderScene` owns its camera and object list. Each `RenderObject` shares
+  an immutable `Model` and holds its own transform and visibility.
+- `ModelLibrary` retains one built model per native ID. Its transient build
+  path creates a separate model for each modified or generated input.
+  Scene objects and animation caches retain the models they use. Intermediate
+  variants can expire once their geometry has been copied into a batch.
+- `Model::create` validates mesh indices and material section ranges and
+  calculates local bounds before publishing a shared model.
+- Materials borrow texture handles from `TextureManager`. Both renderers
+  skip a missing model and use the untextured material when a texture handle
+  has expired.
 
 ## OpenGL scenes
 
-`opengl::OpenGLRenderer::render` borrows the scene and uses the model and
-texture managers supplied at construction. Frame options supply the clear
+`opengl::OpenGLRenderer::render` borrows the scene and uses the texture
+manager supplied at construction. Frame options supply the clear
 color and polygon mode. The renderer draws into the current GL framebuffer
 and owns the shader program, uploaded buffers and textures for its original
-context. Each call releases GPU copies of retired handles, even if the
-viewport is empty.
+context. It keeps weak model references in its upload cache. Each call
+releases GPU copies of expired models and textures, even with an empty viewport.
 
 ElClient owns its window, context, HUD and buffer swap. It selects the lit
 world style. ElForge's `MapViewSurface` owns the hidden context, dirty redraw,
@@ -102,7 +94,7 @@ Pixel mipmaps retain nearest magnification and blend between nearest mip
 samples in the distance on opaque nearest-filtered materials. Alpha edges
 and materials with an authored filter keep their existing sampling. The
 renderer generates and owns the extra levels and includes their bytes in
-texture residency. Preset changes reuse the scene, CPU handles and GL uploads.
+texture residency. Preset changes reuse the scene, CPU models and GL uploads.
 
 The preset is an opt-in experiment for visual and performance review.
 It adds a second geometry pass with shadows enabled. It uses a single local
@@ -169,7 +161,7 @@ Its clock selects a frame and has no effect on action duration or rewards.
 
 ## Software scenes
 
-`SoftwareRenderer::render` borrows the scene and managers for the call. It
+`SoftwareRenderer::render` borrows the scene and texture manager for the call. It
 returns a `Framebuffer` by value which owns its RGBA8 color and depth
 buffers. The scene camera supplies the dimensions and the caller supplies
 the clear color. Projection, texture sampling, and triangle rasterization

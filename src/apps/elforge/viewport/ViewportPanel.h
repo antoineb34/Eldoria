@@ -17,11 +17,10 @@ class MidiPlayer;
 }
 
 namespace eld::graphics {
-class ModelSystem;
+class ModelLibrary;
 }
 
 namespace eld::render {
-class ModelManager;
 class TextureManager;
 }
 
@@ -48,14 +47,12 @@ public:
   void prepareViewport(
       SDL_Renderer *renderer,
       CacheExplorerState &state,
-      eld::render::ModelManager &models,
       eld::render::TextureManager &textures);
 
   void renderViewport(
       SDL_Renderer *renderer,
       CacheExplorerState &state,
-      eld::graphics::ModelSystem &modelSystem,
-      eld::render::ModelManager &models,
+      eld::graphics::ModelLibrary &modelLibrary,
       eld::render::TextureManager &textures,
       const eld::interface::WidgetLoader &interfaces,
       eld::sprite::SpriteLoader &interfaceSprites);

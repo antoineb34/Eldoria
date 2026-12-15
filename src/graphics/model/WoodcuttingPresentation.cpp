@@ -13,8 +13,8 @@ namespace eld::graphics {
 bool WoodcuttingPresentation::prepare(
     std::uint32_t itemId, std::uint16_t nativeItem, const eld::model::ModelData& body,
     const eld::animation::presentation::AnimationPresentationCatalog& catalog,
-    const eld::item::ItemLoader& items, const eld::model::ModelLoader& assets,
-    const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+    const eld::item::ItemLoader& items, const eld::model::ModelStore& assets,
+    const eld::sequence::SequenceLoader& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -35,13 +35,13 @@ bool WoodcuttingPresentation::prepare(
     if (binding == profile.bindings.end() || !binding->sequenceId) {
         return false;
     }
-    return prepareSequence(itemId, *item, *binding->sequenceId, body, assets, sequences, modelSystem);
+    return prepareSequence(itemId, *item, *binding->sequenceId, body, assets, sequences, modelLibrary);
 }
 
 bool WoodcuttingPresentation::prepareSequence(
     std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
-    const eld::model::ModelData& body, const eld::model::ModelLoader& assets,
-    const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+    const eld::model::ModelData& body, const eld::model::ModelStore& assets,
+    const eld::sequence::SequenceLoader& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -50,12 +50,12 @@ bool WoodcuttingPresentation::prepareSequence(
         return false;
     }
     const auto appearance = prepareWornMaleModel(body, tool, assets);
-    return appearance && prepareModelSequence(itemId, sequenceId, *appearance, sequences, modelSystem);
+    return appearance && prepareModelSequence(itemId, sequenceId, *appearance, sequences, modelLibrary);
 }
 
 bool WoodcuttingPresentation::prepareModelSequence(
     std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::ModelData& model,
-    const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+    const eld::sequence::SequenceLoader& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(bindingId)) {
         return true;
@@ -65,7 +65,7 @@ bool WoodcuttingPresentation::prepareModelSequence(
         return false;
     }
 
-    Animation animation{eld::render::OwnedModels(models_), {}, 0};
+    Animation animation;
     animation.frames.reserve(sequence->resolvedFrames.size());
     eld::render::AnimationPlayer timeline;
     timeline.setSequence(*sequence);
@@ -74,14 +74,14 @@ bool WoodcuttingPresentation::prepareModelSequence(
     for (const auto& entry : sequence->resolvedFrames) {
         const auto frame = entry.primary.resource();
         const auto animated = animator.apply(model, frame.frame, frame.skeleton);
-        const auto handle = modelSystem.create(animated.mesh, animation.owner);
-        const auto& bounds = models_.get(handle).bounds;
+        const auto renderModel = modelLibrary.create(animated.mesh);
+        const auto& bounds = renderModel->bounds;
         if (!bounds) {
             return false;
         }
         clock += timeline.currentFrameDurationMilliseconds();
         // ElClient's player mesh scale is one tile per 128 native model units.
-        animation.frames.push_back({handle, -bounds->minimum.y / 128.0f, clock});
+        animation.frames.push_back({renderModel, -bounds->minimum.y / 128.0f, clock});
         timeline.stepForward();
     }
 

@@ -349,7 +349,7 @@ namespace eld::graphics::terrain
         }
 
         std::uint32_t materialFor(
-            eld::render::ModelResource &model,
+            eld::render::Model &model,
             const std::optional<
                 eld::render::TextureHandle> &texture,
             eld::render::MaterialSurface surface)
@@ -402,7 +402,7 @@ namespace eld::graphics::terrain
     }
 
     void appendTileGeometry(
-        eld::render::ModelResource &model,
+        eld::render::Model &model,
         eld::render::RenderMesh &mesh,
 
         const eld::world::Terrain &terrain,
@@ -758,7 +758,7 @@ namespace eld::graphics::terrain
 {
 
     void batchSections(
-        const eld::render::ModelResource &model,
+        const eld::render::Model &model,
         eld::render::RenderMesh &mesh)
     {
         struct Batch
@@ -908,7 +908,7 @@ namespace eld::graphics::terrain
 namespace eld::graphics
 {
 
-    eld::render::ModelResource
+    eld::render::Model
     TerrainBuilder::build(
         const eld::world::Terrain &terrain,
         std::size_t scenePlane,
@@ -924,7 +924,7 @@ namespace eld::graphics
                 "TerrainBuilder scene plane is outside terrain");
         }
 
-        eld::render::ModelResource model;
+        eld::render::Model model;
         if (meshSourcePlanes) {
             meshSourcePlanes->clear();
         }

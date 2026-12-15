@@ -16,7 +16,7 @@
 #include "message/MessageLoader.h"
 #include "message_animation/MessageAnimationLoader.h"
 #include "midi/MidiLoader.h"
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 #include "npc/NpcLoader.h"
 #include "parameter/ParameterLoader.h"
 #include "sequence/SequenceLoader.h"
@@ -49,7 +49,7 @@ class AssetManager {
       eld::midi::MidiLoader midi;
       eld::texture::TextureLoader textures;
 
-      eld::model::ModelLoader models;
+      eld::model::ModelStore models;
       eld::npc::NpcLoader npcs;
       eld::parameter::ParameterLoader parameters;
       eld::sequence::SequenceLoader sequences;

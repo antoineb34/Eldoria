@@ -157,12 +157,11 @@ eld::render::Transform classicMapTransform() {
 MapView::MapView(const eld::map::MapLoader &loader,
                  const eld::floor::FloorLoader &floors,
                  const eld::location::LocationLoader &locations,
-                 eld::model::ModelLoader &models,
-                 eld::graphics::ModelSystem &modelSystem,
-                 eld::graphics::TextureSystem &textureSystem,
-                 eld::render::ModelManager &modelManager)
+                 eld::model::ModelStore &models,
+                 eld::graphics::ModelLibrary &modelLibrary,
+                 eld::graphics::TextureSystem &textureSystem)
     : loader_(loader), floors_(floors), locations_(locations), models_(models),
-      modelSystem_(modelSystem), textureSystem_(textureSystem), modelManager_(modelManager) {}
+      modelLibrary_(modelLibrary), textureSystem_(textureSystem) {}
 
 MapViewState MapView::build(std::uint16_t regionId) const {
   using Clock = std::chrono::steady_clock;
@@ -186,7 +185,7 @@ MapViewState MapView::build(std::uint16_t regionId) const {
     throw std::runtime_error("selected map region has no terrain");
   }
 
-  MapViewState viewState(modelManager_);
+  MapViewState viewState{};
   viewState.indexEntry = *indexEntry;
   viewState.centerTerrain = *centerTerrain;
   viewState.centerLocationCount =
@@ -217,14 +216,13 @@ MapViewState MapView::build(std::uint16_t regionId) const {
   const eld::render::map::SceneLocationModelBuildResult locModels =
       locModelBuilder.build(sceneLocs, locations_, models_);
 
-  eld::render::OwnedModels variants(modelManager_);
-  std::vector<eld::render::ModelHandle> variantHandles;
+  std::vector<std::shared_ptr<const eld::render::Model>> variants;
 
-  variantHandles.reserve(locModels.variants.size());
+  variants.reserve(locModels.variants.size());
 
   for (const eld::render::map::SceneLocationModelVariant &variant :
        locModels.variants) {
-    variantHandles.push_back(modelSystem_.create(variant.mesh, variants));
+    variants.push_back(modelLibrary_.create(variant.mesh));
   }
 
   eld::render::map::SceneMapRenderModelBuilder renderModelBuilder;
@@ -241,9 +239,7 @@ MapViewState MapView::build(std::uint16_t regionId) const {
             textureSystem_);
   }
 
-  eld::render::map::SceneLocationRenderBuildResult locRender =
-      renderModelBuilder.buildLocs(
-locModels, variantHandles, modelManager_);
+  auto locRender = renderModelBuilder.buildLocs(locModels, variants);
   variants.clear();
 
   viewState.scene.camera.verticalFov = 0.96f;
@@ -253,19 +249,19 @@ locModels, variantHandles, modelManager_);
   const eld::render::Transform mapTransform = classicMapTransform();
 
   for (std::size_t plane = 0; plane < eld::map::PlaneCount; ++plane) {
-    const eld::render::ModelHandle terrainHandle =
-        viewState.models.create(std::move(terrainBuilds[plane].model));
+    auto terrainModel =
+        eld::render::Model::create(std::move(terrainBuilds[plane].model));
 
-    const eld::render::ModelHandle locHandle =
-        viewState.models.create(std::move(locRender.staticPlaneModels[plane]));
+    auto locModel =
+        eld::render::Model::create(std::move(locRender.staticPlaneModels[plane]));
 
     viewState.terrainObjectIndices[plane] = viewState.scene.objects.size();
 
-    viewState.scene.objects.push_back({terrainHandle, mapTransform, false});
+    viewState.scene.objects.push_back({std::move(terrainModel), mapTransform, false});
 
     viewState.locObjectIndices[plane] = viewState.scene.objects.size();
 
-    viewState.scene.objects.push_back({locHandle, mapTransform, false});
+    viewState.scene.objects.push_back({std::move(locModel), mapTransform, false});
 
     viewState.averagePlaneHeights[plane] =
         averagePlaneHeight(*centerTerrain, plane);
@@ -275,19 +271,19 @@ locModels, variantHandles, modelManager_);
 
   for (eld::render::map::SceneLocationCameraRenderVariant &variant :
        locRender.cameraVariants) {
-    const eld::render::ModelHandle insetHandle =
-        viewState.models.create(std::move(variant.insetModel));
+    auto insetModel =
+        eld::render::Model::create(std::move(variant.insetModel));
 
-    const eld::render::ModelHandle outsetHandle =
-        viewState.models.create(std::move(variant.outsetModel));
+    auto outsetModel =
+        eld::render::Model::create(std::move(variant.outsetModel));
 
     const std::size_t insetObject = viewState.scene.objects.size();
 
-    viewState.scene.objects.push_back({insetHandle, mapTransform, false});
+    viewState.scene.objects.push_back({std::move(insetModel), mapTransform, false});
 
     const std::size_t outsetObject = viewState.scene.objects.size();
 
-    viewState.scene.objects.push_back({outsetHandle, mapTransform, false});
+    viewState.scene.objects.push_back({std::move(outsetModel), mapTransform, false});
 
     viewState.cameraVariants.push_back({variant.scenePlane, variant.rotation,
                                         variant.sceneX, variant.sceneZ,

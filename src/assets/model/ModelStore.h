@@ -11,9 +11,9 @@
 
 namespace eld::model {
 
-class ModelLoader {
+class ModelStore {
 public:
-    explicit ModelLoader(
+    explicit ModelStore(
         const eld::cache::Cache& cache
     );
 

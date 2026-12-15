@@ -68,17 +68,15 @@ void CacheExplorer::showItemInventoryView() {
 
   const ItemView view;
   std::optional<eld::model::ModelData> model =
-      view.build(*state_.activeItem, modelLoader_);
+      view.build(*state_.activeItem, modelStore_);
 
   if (!model.has_value()) {
     return;
   }
 
-  eld::render::OwnedModels replacement(modelManager_);
-  const auto handle = modelSystem_.create(*model, replacement);
+  const auto renderModel = modelLibrary_.create(*model);
   resetAnimationView();
-  previewModels_ = std::move(replacement);
-  state_.activeModelHandle = handle;
+  state_.activeRenderModel = renderModel;
   state_.activeModel = std::move(*model);
   itemViewMode_ = ItemViewMode::Inventory;
 }
@@ -90,17 +88,15 @@ void CacheExplorer::showItemEquippedView(ItemViewGender gender) {
 
   const ItemView view;
   std::optional<eld::model::ModelData> model = view.buildEquipped(
-      *state_.activeItem, gender, identityKitLoader_, modelLoader_);
+      *state_.activeItem, gender, identityKitLoader_, modelStore_);
 
   if (!model.has_value()) {
     return;
   }
 
-  eld::render::OwnedModels replacement(modelManager_);
-  const auto handle = modelSystem_.create(*model, replacement);
+  const auto renderModel = modelLibrary_.create(*model);
   resetAnimationView();
-  previewModels_ = std::move(replacement);
-  state_.activeModelHandle = handle;
+  state_.activeRenderModel = renderModel;
   state_.activeModel = std::move(*model);
 
   animationSource_ = *state_.activeModel;

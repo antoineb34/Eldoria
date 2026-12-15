@@ -45,9 +45,8 @@ void CacheExplorer::resetAnimationView() {
   animationTargetKind_ = AnimationTargetKind::None;
 
   animationSource_.reset();
-  animationHandles_.clear();
-  state_.activeModelHandle.reset();
-  previewModels_.clear();
+  animationModels_.clear();
+  state_.activeRenderModel.reset();
 }
 
 void CacheExplorer::rebuildAnimationPreviewUses() {
@@ -129,7 +128,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   state_.activeItem.reset();
 
   state_.activeModel.reset();
-  state_.activeModelHandle.reset();
+  state_.activeRenderModel.reset();
 
   if (use.source == "NPC") {
     const auto definition = npcLoader_.find(use.sourceId);
@@ -144,7 +143,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const NpcView view;
 
     std::optional<eld::model::ModelData> model =
-        view.build(*definition, modelLoader_);
+        view.build(*definition, modelStore_);
 
     if (!model.has_value()) {
       viewState.previewStatus =
@@ -173,10 +172,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const LocationView view;
 
     std::optional<eld::model::ModelData> model =
-        view.build(*definition, modelLoader_);
+        view.build(*definition, modelStore_);
 
     std::optional<eld::model::ModelData> animationSource =
-        view.buildAnimationSource(*definition, modelLoader_);
+        view.buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -205,10 +204,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const SpotAnimationView view;
 
     std::optional<eld::model::ModelData> model =
-        view.build(*definition, modelLoader_);
+        view.build(*definition, modelStore_);
 
     std::optional<eld::model::ModelData> animationSource =
-        view.buildAnimationSource(*definition, modelLoader_);
+        view.buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -230,8 +229,8 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     return false;
   }
 
-  state_.activeModelHandle =
-      modelSystem_.create(*state_.activeModel, previewModels_);
+  state_.activeRenderModel =
+      modelLibrary_.create(*state_.activeModel);
 
   startAnimationView(use.sequenceId);
 
@@ -307,27 +306,22 @@ void CacheExplorer::rebuildAnimationFrame() {
   const std::pair<std::uint16_t, std::size_t> key{
       sequence->data.id, animationPlayer_.frameIndex()};
 
-  const auto cached = animationHandles_.find(key);
+  const auto cached = animationModels_.find(key);
 
-  if (cached != animationHandles_.end()) {
-    state_.activeModelHandle = cached->second;
+  if (cached != animationModels_.end()) {
+    state_.activeRenderModel = cached->second;
     return;
   }
 
-  const eld::render::ModelHandle handle =
-      modelSystem_.create(displayMesh, previewModels_);
+  const auto renderModel =
+      modelLibrary_.create(displayMesh);
 
-  animationHandles_.emplace(key, handle);
+  animationModels_.emplace(key, renderModel);
 
-  state_.activeModelHandle = handle;
+  state_.activeRenderModel = renderModel;
 }
 
 void CacheExplorer::clearNpcActionView() {
-  for (const auto& effect : npcActionEffects_) {
-    if (effect.modelHandle) {
-      previewModels_.retire(*effect.modelHandle);
-    }
-  }
   npcActionEffects_.clear();
   activeNpcAction_.reset();
   activeItemAction_.reset();
@@ -335,7 +329,7 @@ void CacheExplorer::clearNpcActionView() {
 }
 
 void CacheExplorer::ensureActionGrid() {
-  if (actionGridHandle_.has_value()) {
+  if (actionGridModel_) {
     return;
   }
 
@@ -396,7 +390,7 @@ void CacheExplorer::ensureActionGrid() {
     addStrip(offset, -extent, offset, extent, false, color);
   }
 
-  actionGridHandle_ = modelSystem_.create(grid);
+  actionGridModel_ = modelLibrary_.create(grid);
 }
 
 bool CacheExplorer::placeActionTargetFromViewport(float mouseX, float mouseY) {
@@ -468,7 +462,7 @@ bool CacheExplorer::placeActionTargetFromViewport(float mouseX, float mouseY) {
 }
 
 void CacheExplorer::ensureActionTargetMarker() {
-  if (actionTargetHandle_.has_value()) {
+  if (actionTargetModel_) {
     return;
   }
 
@@ -512,7 +506,7 @@ void CacheExplorer::ensureActionTargetMarker() {
   addFace(1, 4, 3);
   addFace(1, 3, 2);
 
-  actionTargetHandle_ = modelSystem_.create(marker);
+  actionTargetModel_ = modelLibrary_.create(marker);
 }
 
 void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
@@ -538,11 +532,7 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
   const SpotAnimationView view;
   view.prepareAnimatedMesh(effect.definition, displayMesh);
 
-  const auto replacement = modelSystem_.create(displayMesh, previewModels_);
-  if (effect.modelHandle) {
-    previewModels_.retire(*effect.modelHandle);
-  }
-  effect.modelHandle = replacement;
+  effect.model = modelLibrary_.create(displayMesh);
 }
 
 void CacheExplorer::faceNpcTowardActionTarget() {
@@ -583,7 +573,7 @@ void CacheExplorer::appendActionEffects(
     }
 
     std::optional<eld::model::ModelData> source =
-        view.buildAnimationSource(*definition, modelLoader_);
+        view.buildAnimationSource(*definition, modelStore_);
 
     if (!source.has_value()) {
       continue;
@@ -631,9 +621,9 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
   if (state_.activeNpc.has_value() && showActionGrid_) {
     ensureActionGrid();
 
-    if (actionGridHandle_.has_value()) {
+    if (actionGridModel_) {
       state_.presentationObjects.push_back(
-          {*actionGridHandle_, state_.modelTransform});
+          {actionGridModel_, state_.modelTransform});
     }
   }
 
@@ -658,10 +648,7 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
     // binding duration as their lifetime instead of leaving them attached
     // to the NPC forever.
     const auto retireEffect = [&] {
-      if (effect.modelHandle) {
-        previewModels_.retire(*effect.modelHandle);
-        effect.modelHandle.reset();
-      }
+      effect.model.reset();
     };
 
     if (effect.binding.projectile &&
@@ -682,11 +669,11 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
       }
     }
 
-    if (!effect.modelHandle.has_value()) {
+    if (!effect.model) {
       rebuildNpcActionEffect(index);
     }
 
-    if (!effect.modelHandle.has_value()) {
+    if (!effect.model) {
       continue;
     }
 
@@ -827,13 +814,13 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
           modelMatrix.transformPoint({0.0f, actionViewSourceHeight_, 0.0f});
     }
 
-    state_.presentationObjects.push_back({*effect.modelHandle, transform});
+    state_.presentationObjects.push_back({effect.model, transform});
   }
 
   if (showTargetMarker) {
     ensureActionTargetMarker();
 
-    if (actionTargetHandle_.has_value()) {
+    if (actionTargetModel_) {
       eld::render::Transform target = state_.modelTransform;
 
       const eld::math::Mat4 modelMatrix =
@@ -841,7 +828,7 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
 
       target.position = actionTargetWorld_;
 
-      state_.presentationObjects.push_back({*actionTargetHandle_, target});
+      state_.presentationObjects.push_back({actionTargetModel_, target});
     }
   }
 }

@@ -38,7 +38,7 @@ void CacheExplorer::handleSelectionChanged() {
   state_.selectedMapTile.reset();
   state_.selectedMapLocIndex.reset();
   state_.activeModel.reset();
-  state_.activeModelHandle.reset();
+  state_.activeRenderModel.reset();
   state_.activeTexture.reset();
   state_.activeSprite.reset();
   state_.activeImage.reset();
@@ -130,8 +130,8 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       const MapView view(mapLoader_, floorLoader_, locationLoader_,
-                         modelLoader_, modelSystem_,
-                         textureSystem_, modelManager_);
+                         modelStore_, modelLibrary_,
+                         textureSystem_);
 
       state_.activeMap =
           view.build(static_cast<std::uint16_t>(state_.selection.regionId));
@@ -160,19 +160,19 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.fileId);
 
     try {
-      const eld::model::ModelData* model = modelLoader_.find(modelId);
+      const eld::model::ModelData* model = modelStore_.find(modelId);
 
       if (model != nullptr) {
-        const eld::render::ModelHandle handle =
-            modelSystem_.get(modelId);
+        const auto renderModel =
+            modelLibrary_.get(modelId);
 
         state_.activeModel = *model;
 
-        state_.activeModelHandle = handle;
+        state_.activeRenderModel = renderModel;
       }
     } catch (const std::exception &) {
       state_.activeModel.reset();
-      state_.activeModelHandle.reset();
+      state_.activeRenderModel.reset();
     }
 
     break;
@@ -234,20 +234,20 @@ void CacheExplorer::handleSelectionChanged() {
 
         if (definition->type == 6 && definition->modelId.has_value()) {
           try {
-            const eld::model::ModelData* model = modelLoader_.find(*definition->modelId);
+            const eld::model::ModelData* model = modelStore_.find(*definition->modelId);
 
             if (model != nullptr) {
               state_.activeModel = *model;
-              state_.activeModelHandle =
-                  modelSystem_.get(*definition->modelId);
+              state_.activeRenderModel =
+                  modelLibrary_.get(*definition->modelId);
             }
           } catch (const std::exception &) {
             state_.activeModel.reset();
-            state_.activeModelHandle.reset();
+            state_.activeRenderModel.reset();
           }
         }
 
-        if (!state_.activeModelHandle.has_value()) {
+        if (!state_.activeRenderModel) {
           state_.activeImage.reset();
         }
       }
@@ -337,15 +337,15 @@ void CacheExplorer::handleSelectionChanged() {
       const SpotAnimationView view;
 
       std::optional<eld::model::ModelData> model =
-          view.build(*definition, modelLoader_);
+          view.build(*definition, modelStore_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
+        state_.activeRenderModel = modelLibrary_.create(*model);
 
         state_.activeModel = std::move(*model);
 
         std::optional<eld::model::ModelData> animationSource =
-            view.buildAnimationSource(*definition, modelLoader_);
+            view.buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
           animationSource_ = *animationSource;
@@ -410,10 +410,10 @@ void CacheExplorer::handleSelectionChanged() {
       const NpcView view;
 
       std::optional<eld::model::ModelData> model =
-          view.build(*definition, modelLoader_);
+          view.build(*definition, modelStore_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
+        state_.activeRenderModel = modelLibrary_.create(*model);
 
         state_.activeModel = std::move(*model);
 
@@ -449,15 +449,15 @@ void CacheExplorer::handleSelectionChanged() {
       const LocationView view;
 
       std::optional<eld::model::ModelData> model =
-          view.build(*definition, modelLoader_);
+          view.build(*definition, modelStore_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
+        state_.activeRenderModel = modelLibrary_.create(*model);
 
         state_.activeModel = std::move(*model);
 
         std::optional<eld::model::ModelData> animationSource =
-            view.buildAnimationSource(*definition, modelLoader_);
+            view.buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
           animationSource_ = *animationSource;
@@ -487,10 +487,10 @@ void CacheExplorer::handleSelectionChanged() {
       const IdentityKitView view;
 
       std::optional<eld::model::ModelData> model =
-          view.build(*definition, modelLoader_);
+          view.build(*definition, modelStore_);
 
       if (model.has_value()) {
-        state_.activeModelHandle = modelSystem_.create(*model, previewModels_);
+        state_.activeRenderModel = modelLibrary_.create(*model);
 
         state_.activeModel = std::move(*model);
       }

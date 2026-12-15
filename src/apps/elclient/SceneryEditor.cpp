@@ -58,7 +58,7 @@ bool supportsEditorShape(unsigned shape)
 SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
                              eld::runtime::map::PlacementRevisions workspace,
                              const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
-                             eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
+                             eld::world::World& world, WorldScene& worldScene,
                              eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
                              const eld::floor::FloorLoader& floors,
                              std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring)
@@ -66,7 +66,7 @@ SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
       placements_(maps, definitions, workspace_.identities(), workspace_.nextId(),
                   workspace_.groups(), workspace_.nextGroupId(), terrainAuthoring_.get()),
       floors_(floors), definitions_(definitions), world_(world), worldScene_(worldScene), scene_(scene),
-      origin_(origin), overlayModels_(models), revision_(workspace_.revision())
+      origin_(origin), revision_(workspace_.revision())
 {
     for (const auto id : definitions.listIds()) {
         const auto definition = definitions.find(id);
@@ -669,7 +669,7 @@ void SceneryEditor::appendTerrainPreview()
     if (!terrainPreview_) {
         return;
     }
-    eld::render::ModelResource resource;
+    eld::render::Model resource;
     auto& mesh = resource.meshes.emplace_back();
     constexpr Vec4 raise{0.36f, 0.92f, 0.66f, 0.78f};
     constexpr Vec4 lower{0.33f, 0.69f, 1, 0.78f};
@@ -758,7 +758,7 @@ void SceneryEditor::appendTerrainPreview()
     if (!mesh.indices.empty()) {
         resource.materials.push_back({.alphaMode = AlphaMode::Blended, .doubleSided = true, .unlit = true});
         mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
-        overlays_.push_back({.model = overlayModels_.create(std::move(resource)), .transform = {}, .overlay = true});
+        overlays_.push_back({.model = eld::render::Model::create(std::move(resource)), .transform = {}, .overlay = true});
     }
 }
 
@@ -952,7 +952,7 @@ Vec3 SceneryEditor::surfacePoint(int x, int y, int plane, float u, float v) cons
 
 void SceneryEditor::appendFootprint(const eld::world::Location& location, int sourcePlane, const Vec4& color)
 {
-    eld::render::ModelResource resource;
+    eld::render::Model resource;
     auto& mesh = resource.meshes.emplace_back();
     const auto shape = [&](TilePosition tile, float inset, Vec4 shade) {
         quad(mesh, {surfacePoint(tile.x, tile.y, sourcePlane, inset, inset),
@@ -986,7 +986,7 @@ void SceneryEditor::appendFootprint(const eld::world::Location& location, int so
     }
     resource.materials.push_back({.alphaMode = AlphaMode::Blended, .doubleSided = true, .unlit = true});
     mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
-    overlays_.push_back({.model = overlayModels_.create(std::move(resource)), .transform = {}, .overlay = true});
+    overlays_.push_back({.model = eld::render::Model::create(std::move(resource)), .transform = {}, .overlay = true});
 }
 
 void SceneryEditor::appendPivot(LayerPosition pivot)
@@ -995,7 +995,7 @@ void SceneryEditor::appendPivot(LayerPosition pivot)
     if (!region || region->terrain.tile(pivot).scenePlane != worldScene_.plane()) {
         return;
     }
-    eld::render::ModelResource resource;
+    eld::render::Model resource;
     auto& mesh = resource.meshes.emplace_back();
     const auto center = surfacePoint(pivot.x, pivot.y, pivot.sourcePlane, 0.5f, 0.5f)
         + Vec3{0, 0.04f, 0};
@@ -1006,13 +1006,12 @@ void SceneryEditor::appendPivot(LayerPosition pivot)
     }
     resource.materials.push_back({.doubleSided = true, .unlit = true});
     mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
-    overlays_.push_back({.model = overlayModels_.create(std::move(resource)), .transform = {}, .overlay = true});
+    overlays_.push_back({.model = eld::render::Model::create(std::move(resource)), .transform = {}, .overlay = true});
 }
 
 void SceneryEditor::rebuildOverlays()
 {
     overlays_.clear();
-    overlayModels_.clear();
     if (!active_) {
         return;
     }
@@ -1033,7 +1032,7 @@ void SceneryEditor::rebuildOverlays()
         if (location.tile.plane != worldScene_.plane()) {
             return;
         }
-        auto objects = worldScene_.placementOverlay(location, origin_, overlayModels_, highlight, ghost);
+        auto objects = worldScene_.placementOverlay(location, origin_, highlight, ghost);
         if (ghost && objects.empty()) {
             candidateValid_ = false;
             candidateStatus_ = "A shape has no rendered model on its destination layer.";

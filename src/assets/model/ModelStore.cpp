@@ -1,4 +1,4 @@
-#include "model/ModelLoader.h"
+#include "model/ModelStore.h"
 
 #include <exception>
 #include <iomanip>
@@ -8,7 +8,7 @@
 
 namespace eld::model {
 
-ModelLoader::ModelLoader(
+ModelStore::ModelStore(
     const eld::cache::Cache& cache
 )
     : store_(
@@ -17,7 +17,7 @@ ModelLoader::ModelLoader(
 }
 
 
-const ModelData& ModelLoader::get(
+const ModelData& ModelStore::get(
     std::uint16_t id
 ) const {
     const auto existing =
@@ -37,7 +37,7 @@ const ModelData& ModelLoader::get(
 }
 
 
-const ModelData* ModelLoader::find(
+const ModelData* ModelStore::find(
     std::uint16_t id
 ) const {
     if (!contains(id)) {
@@ -49,7 +49,7 @@ const ModelData* ModelLoader::find(
 
 
 std::vector<std::uint16_t>
-ModelLoader::listIds() const {
+ModelStore::listIds() const {
     const std::vector<eld::cache::FileEntry> entries =
         store_.list();
 
@@ -66,19 +66,19 @@ ModelLoader::listIds() const {
 }
 
 
-bool ModelLoader::contains(
+bool ModelStore::contains(
     std::uint16_t id
 ) const {
     return store_.contains(id);
 }
 
 
-std::size_t ModelLoader::count() const {
+std::size_t ModelStore::count() const {
     return store_.count();
 }
 
 
-ModelData ModelLoader::load(
+ModelData ModelStore::load(
     std::uint16_t id
 ) const {
     const eld::cache::File file =

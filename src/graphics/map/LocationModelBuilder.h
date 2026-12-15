@@ -2,13 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
 #include <unordered_map>
 
 #include "location/LocationData.h"
-#include "model/ModelLoader.h"
-#include "model/ModelSystem.h"
-#include "render/model/ModelHandle.h"
+#include "model/ModelStore.h"
+#include "model/ModelLibrary.h"
 #include "world/Location.h"
 
 namespace eld::graphics {
@@ -16,12 +15,11 @@ namespace eld::graphics {
 class LocationModelBuilder {
 public:
     LocationModelBuilder(
-        eld::model::ModelLoader& models,
-        ModelSystem& modelSystem,
-        eld::render::OwnedModels& modelsOwner
+        const eld::model::ModelStore& models,
+        ModelLibrary& modelLibrary
     );
 
-    std::optional<eld::render::ModelHandle> build(
+    std::shared_ptr<const eld::render::Model> build(
         const eld::world::Location& location,
         const eld::location::LocationData& definition,
         std::uint8_t modelType,
@@ -48,13 +46,12 @@ private:
         ) const;
     };
 
-    eld::model::ModelLoader& models_;
-    ModelSystem& modelSystem_;
-    eld::render::OwnedModels& modelsOwner_;
+    const eld::model::ModelStore& models_;
+    ModelLibrary& modelLibrary_;
 
     std::unordered_map<
         VariantKey,
-        eld::render::ModelHandle,
+        std::shared_ptr<const eld::render::Model>,
         VariantKeyHash
     > variants_;
 

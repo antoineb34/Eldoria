@@ -54,10 +54,11 @@ namespace eld::client
                 return nullptr;
             }
 
-            NpcAppearance appearance{eld::render::OwnedModels(modelManager_), {}, definition.clickable, {}, {}, {}, {}};
+            NpcAppearance appearance{.base = {}, .clickable = definition.clickable,
+                                     .idle = {}, .walk = {}, .attack = {}, .death = {}};
             const auto makeFrame = [&](const eld::model::ModelData& mesh, std::uint32_t end) {
-                const auto model = modelSystem_.create(mesh, appearance.models);
-                const auto& bounds = modelManager_.get(model).bounds;
+                const auto model = modelLibrary_.create(mesh);
+                const auto& bounds = model->bounds;
                 return NpcFrame{model, bounds ? -bounds->minimum.y * NpcModelScale : 0.0f, end};
             };
             appearance.base = makeFrame(*body, 0);
@@ -88,9 +89,6 @@ namespace eld::client
                     }
                     std::cerr << "NPC presentation | no frames for sequence " << *id << '\n';
                 } catch (const std::exception& error) {
-                    for (const auto& frame : frames) {
-                        appearance.models.retire(frame.model);
-                    }
                     std::cerr << "NPC presentation | sequence " << *id << " | " << error.what() << '\n';
                 }
                 return {};
@@ -281,7 +279,7 @@ namespace eld::client
             return std::nullopt;
         }
         const auto& object = scene.objects[slot];
-        const auto* model = object.visible && !object.overlay ? modelManager_.find(object.model) : nullptr;
+        const auto* model = object.visible && !object.overlay ? object.model.get() : nullptr;
         if (!model || !model->bounds) {
             return std::nullopt;
         }

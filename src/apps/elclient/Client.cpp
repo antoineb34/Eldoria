@@ -17,7 +17,7 @@
 #include "render/animation/ModelAnimator.h"
 #include "PlayerAppearanceBuilder.h"
 
-#include "model/ModelSystem.h"
+#include "model/ModelLibrary.h"
 #include <array>
 #include <vector>
 #include <iostream>
@@ -39,8 +39,7 @@
 
 #include "host/sdl/SdlOpenGLContext.h"
 
-#include "render/model/ModelManager.h"
-#include "render/model/ModelResource.h"
+#include "render/model/Model.h"
 #include "render/scene/RenderScene.h"
 #include "render/texture/TextureManager.h"
 
@@ -48,10 +47,10 @@ namespace eld::client {
 
 namespace {
 
-eld::render::ModelResource
+eld::render::Model
 buildPlayerMarkerModel()
 {
-    eld::render::ModelResource model;
+    eld::render::Model model;
 
     eld::render::RenderMaterial material;
     material.alphaMode =
@@ -310,23 +309,20 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           ClassicLayout::Height
       ),
       assets_(cache),
-      playerModels_(modelManager_),
       textureSystem_(
           assets_.textures,
           textureManager_
       ),
-      modelSystem_(
+      modelLibrary_(
           assets_.models,
-          textureSystem_,
-          modelManager_
+          textureSystem_
       ),
       worldScene_(
           assets_.floors,
           assets_.locations,
           assets_.models,
           textureSystem_,
-          modelSystem_,
-          modelManager_
+          modelLibrary_
       ),
       worldStreamer_(
           world_,
@@ -345,13 +341,11 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           pathfinder_
       ),
       renderer_(
-          modelManager_,
           textureManager_,
           eld::render::opengl::OpenGLRenderer::Style::LitWorld
       ),
       interface_(assets_, textureSystem_, textureManager_),
       gameplay_(std::move(gameplay)),
-      woodcutting_(modelManager_),
       launchSpawn_(launchSpawn)
 {
     if (online_ && !gameplay_.pickWorldTarget) {
@@ -383,7 +377,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
     if (workspace && !online_ && sdl_.valid()) {
         auto terrain = eld::runtime::map::makeTerrainAuthoring(assets_.maps, assets_.locations);
         editor_ = std::make_unique<SceneryEditor>(sdl_.window(), sdl_.context(), std::move(*workspace),
-            assets_.maps, assets_.locations, world_, worldScene_, modelManager_, scene_, sceneOrigin_,
+            assets_.maps, assets_.locations, world_, worldScene_, scene_, sceneOrigin_,
             assets_.floors, std::move(terrain));
     }
 }
@@ -781,7 +775,7 @@ void Client::processEvents(
                 ) {
                     scene_.objects[*playerObjectIndex_].model =
                         playerAnimationModels_.empty()
-                            ? modelSystem_.create(selectedAppearance, playerModels_)
+                            ? modelLibrary_.create(selectedAppearance)
                             : playerAnimationModels_.front();
 
 
@@ -998,7 +992,6 @@ void Client::buildPlayerIdleAnimation(
 {
     playerAnimation_.clear();
 
-    eld::render::OwnedModels replacement(modelManager_);
     playerAnimationModels_.clear();
     playerAnimationGroundOffsets_.clear();
 
@@ -1021,7 +1014,7 @@ void Client::buildPlayerIdleAnimation(
         [&](
             std::uint16_t sequenceId,
             std::vector<
-                eld::render::ModelHandle
+                std::shared_ptr<const eld::render::Model>
             >& models,
             std::vector<float>& groundOffsets,
             const char* name
@@ -1098,8 +1091,8 @@ void Client::buildPlayerIdleAnimation(
 
 
             models.push_back(
-                modelSystem_.create(
-                    animated.mesh, replacement
+                modelLibrary_.create(
+                    animated.mesh
                 )
             );
         }
@@ -1165,7 +1158,6 @@ void Client::buildPlayerIdleAnimation(
     );
 
 
-    playerModels_ = std::move(replacement);
     playerWalking_ = false;
 
 
@@ -1213,7 +1205,7 @@ void Client::prepareMeleePlayerModels(const eld::model::ModelData& body)
             const auto frame = entry.primary.resource();
             const auto animated = animator.apply(appearance, frame.frame, frame.skeleton);
             clock += timeline.currentFrameDurationMilliseconds();
-            frames.push_back({modelSystem_.create(animated.mesh, playerModels_),
+            frames.push_back({modelLibrary_.create(animated.mesh),
                               playerGroundOffset(animated.mesh), clock});
             timeline.stepForward();
         }
@@ -1516,7 +1508,7 @@ void Client::selectTerrainTile(
         0.08f;
 
 
-    eld::render::ModelResource resource;
+    eld::render::Model resource;
 
 
     eld::render::RenderMaterial material;
@@ -1651,28 +1643,7 @@ void Client::selectTerrainTile(
     );
 
 
-    if (
-        selectedTileModel_.has_value() &&
-        modelManager_.isValid(
-            *selectedTileModel_
-        )
-    ) {
-        modelManager_.destroy(
-            *selectedTileModel_
-        );
-    }
-
-
-    selectedTileModel_ =
-        modelManager_.create(
-            resource
-        );
-
-
-    eld::render::RenderObject object;
-
-    object.model =
-        *selectedTileModel_;
+    eld::render::RenderObject object{.model = eld::render::Model::create(std::move(resource)), .transform = {}};
 
 
     const auto& origin =
@@ -2148,7 +2119,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
         );
 
 
-    eld::render::ModelHandle
+    std::shared_ptr<const eld::render::Model>
         playerModel;
 
 
@@ -2447,7 +2418,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             woodcutting_.clear();
             for (const auto& axe : eld::app::oakwatch::NativeAxes) {
                 if (!woodcutting_.prepare(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
-                                         assets_.models, assets_.sequences, modelSystem_)) {
+                                         assets_.models, assets_.sequences, modelLibrary_)) {
                     throw std::runtime_error("Missing Oakwatch axe presentation for item "
                                              + std::to_string(axe.nativeItem));
                 }
@@ -2470,7 +2441,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
         }
         else {
             playerModel =
-                modelSystem_.create(*appearance, playerModels_);
+                modelLibrary_.create(*appearance);
         }
     } else {
         usingDebugMarker =
@@ -2480,7 +2451,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             0.0f;
 
         playerModel =
-            playerModels_.create(
+            eld::render::Model::create(
                 buildPlayerMarkerModel()
             );
     }
@@ -2801,8 +2772,7 @@ int Client::run(AuthoringStdio* authoring)
                 << stats.textureUploads
                 << " | release M/T "
                 << stats.modelReleases << "/" << stats.textureReleases
-                << " | CPU M/T "
-                << modelManager_.size() << "/" << textureManager_.size()
+                << " | CPU textures " << textureManager_.size()
                 << " | GPU M/T "
                 << stats.residentModels << "/" << stats.residentTextures
                 << " | GPU payload bytes "

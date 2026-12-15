@@ -85,7 +85,7 @@ bool visibleAt(
 }
 
 std::optional<ScenePickHit> ScenePicker::pick(
-    const RenderScene& scene, const ModelManager& models, const TextureManager& textures,
+    const RenderScene& scene, const TextureManager& textures,
     float viewportX, float viewportY
 ) const {
     const auto ray = makeSceneRay(scene.camera, viewportX, viewportY);
@@ -100,7 +100,7 @@ std::optional<ScenePickHit> ScenePicker::pick(
         if (!object.visible || object.overlay) {
             continue;
         }
-        const auto* model = models.find(object.model);
+        const auto& model = object.model;
         if (!model) {
             continue;
         }

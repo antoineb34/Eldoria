@@ -28,14 +28,13 @@
 #include "map/PlacementRevisions.h"
 #include "host/sdl/SdlOpenGLContext.h"
 
-#include "model/ModelSystem.h"
+#include "model/ModelLibrary.h"
 #include "model/WoodcuttingPresentation.h"
 #include "GameplayInterfaceAdapter.h"
 #include "texture/TextureSystem.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/animation/AnimationPlayer.h"
-#include "render/model/ModelManager.h"
 #include "render/scene/RenderScene.h"
 #include "render/texture/TextureManager.h"
 
@@ -151,7 +150,7 @@ private:
     std::optional<eld::protocol::PlayerState> pendingCorrection_;
     std::map<std::uint32_t, RemotePlayer> remotePlayers_;
     std::vector<std::size_t> freeRemoteSlots_;
-    eld::render::ModelHandle remoteFallbackModel_;
+    std::shared_ptr<const eld::render::Model> remoteFallbackModel_;
     float remoteFallbackGroundOffset_ = 0.0f;
     void syncInterfaceSize();
     void invalidateMinimapMap();
@@ -176,16 +175,11 @@ private:
     eld::render::TextureManager
         textureManager_;
 
-    eld::render::ModelManager
-        modelManager_;
-
-    eld::render::OwnedModels playerModels_;
-
     eld::graphics::TextureSystem
         textureSystem_;
 
-    eld::graphics::ModelSystem
-        modelSystem_;
+    eld::graphics::ModelLibrary
+        modelLibrary_;
 
     WorldScene
         worldScene_;
@@ -220,10 +214,10 @@ private:
     eld::render::AnimationPlayer
         playerAnimation_;
 
-    std::vector<eld::render::ModelHandle>
+    std::vector<std::shared_ptr<const eld::render::Model>>
         playerAnimationModels_;
 
-    std::vector<eld::render::ModelHandle> crystalSwordAttackModels_;
+    std::vector<std::shared_ptr<const eld::render::Model>> crystalSwordAttackModels_;
 
     std::vector<float>
         playerAnimationGroundOffsets_;
@@ -231,13 +225,13 @@ private:
     double playerAnimationMillisecondRemainder_ =
         0.0;
 
-    std::vector<eld::render::ModelHandle>
+    std::vector<std::shared_ptr<const eld::render::Model>>
         playerWalkAnimationModels_;
 
     std::vector<float>
         playerWalkAnimationGroundOffsets_;
 
-    std::vector<eld::render::ModelHandle>
+    std::vector<std::shared_ptr<const eld::render::Model>>
         playerRunAnimationModels_;
 
     std::vector<float>
@@ -250,9 +244,6 @@ private:
 
     std::optional<std::size_t>
         selectedTileObjectIndex_;
-
-    std::optional<eld::render::ModelHandle>
-        selectedTileModel_;
 
 
     bool selectedTileInteractable_ =
@@ -306,7 +297,7 @@ private:
         std::chrono::steady_clock::time_point started;
     };
     struct MeleeFrame {
-        eld::render::ModelHandle model;
+        std::shared_ptr<const eld::render::Model> model;
         float groundOffset;
         std::uint64_t endMilliseconds;
     };
