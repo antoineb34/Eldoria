@@ -1,6 +1,6 @@
 # Confirmed combat damage numbers
 
-Hitsplats are part of the Classic canvas in both world presets. Complete combat ticks supply the swing serial, target kind, ID, life generation and applied damage. A positive confirmed hit shows the applied amount. An accurate zero and a miss retain their existing chat semantics without a number. The same serial cannot start a second number. Hitsplats expire after 850 ms.
+Hitsplats are part of the Classic canvas in both world presets. Complete combat ticks supply the swing serial, target kind, ID, life generation and applied damage. A positive confirmed hit draws the red frame from the native `hitmarks.dat` media group with the applied amount in the small white cache face. An accurate zero and a miss retain their existing chat semantics without a number. The same serial cannot start a second number. Hitsplats expire after 850 ms.
 
 The overlay resolves the current animated scene object each frame. NPC lookup matches the confirmed generation, and player lookup uses the current combat roster and scene slot. Invisible or unavailable models have no anchor. The anchor is the current drawable position returned by Graphics’ scene lookup at `1111d56f79b5f6594db9809e91a853203bc90843`. Classic and Enhanced Classic use the same lit-world camera to project it and the same drawable-to-canvas conversion. An older number never moves to a respawned life.
 

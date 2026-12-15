@@ -108,6 +108,16 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
     canvas.draw({x, y, sprite.width, sprite.height}, sprite.texture, region, color);
 }
 
+void NativeCanvasAssets::damageHitmark(CanvasRenderer& canvas, int x, int y, std::string_view amount) {
+    constexpr std::string_view Group = "hitmarks.dat";
+    constexpr std::uint16_t RedFrame = 1;
+    const auto& image = sprites_.data(Group, RedFrame);
+    sprite(canvas, Group, RedFrame, x - image.width / 2, y - image.height / 2);
+
+    constexpr auto Face = NativeFace::Small;
+    text(canvas, Face, x - textWidth(Face, amount) / 2, y + 3 - lineHeight(Face), amount, 0xffffffff, true);
+}
+
 void NativeCanvasAssets::widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y) {
     const auto comma = reference.find(',');
     if (comma == std::string_view::npos) {

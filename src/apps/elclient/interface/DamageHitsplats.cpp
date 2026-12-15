@@ -45,7 +45,7 @@ std::vector<DamageNumber> DamageHitsplats::present(Clock::time_point now, const 
         });
         auto point = transform.drawableToCanvas(*anchor);
         const float age = std::chrono::duration<float>(now - hit->start) / Lifetime;
-        point.y -= 8.0f * age + 14.0f * newer;
+        point.y -= 8.0f * age + 25.0f * newer;
         numbers.push_back({point, hit->hit.appliedDamage});
     }
     return numbers;

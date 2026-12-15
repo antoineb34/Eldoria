@@ -1,12 +1,14 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <glad/gl.h>
 
 #include "WorldScene.h"
 #include "interface/CanvasRenderer.h"
+#include "interface/NativeCanvasAssets.h"
 #include "map/RegionProvider.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/LitWorldCamera.h"
@@ -187,4 +189,49 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
             CHECK(pixel[2] < 35);
         }
     }
+}
+
+TEST_CASE("The native damage hitsplat draws the red cache frame and a white amount") {
+    const auto* cachePath = std::getenv("ELDORIA_GPU_TEST_CACHE");
+    if (!cachePath) {
+        SKIP("Set ELDORIA_GPU_TEST_CACHE and use an isolated software OpenGL context");
+    }
+    constexpr int Width = 765;
+    constexpr int Height = 503;
+    constexpr int X = 260;
+    constexpr int Y = 170;
+    eld::host::SdlOpenGLContext context("Native hitsplat test", Width, Height);
+    REQUIRE(context.valid());
+    REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
+
+    const eld::cache::Cache cache(cachePath);
+    const eld::font::FontLoader fonts(cache);
+    const eld::sprite::SpriteLoader sprites(cache, eld::sprite::SpriteArchive::Media);
+    eld::client::NativeCanvasAssets native(fonts, sprites);
+    eld::client::CanvasRenderer canvas;
+    eld::client::CanvasTransform transform;
+    transform.resize(Width, Height, Width, Height);
+    canvas.beginWorld(Width, Height);
+    canvas.beginFrame(transform);
+    native.damageHitmark(canvas, X, Y, "4");
+    canvas.endFrame();
+
+    const auto& red = sprites.data("hitmarks.dat", 1);
+    std::vector<eld::image::RgbaPixel> pixels(red.pixels.size());
+    glReadPixels(X - red.width / 2, Height - (Y - red.height / 2 + red.height),
+                 red.width, red.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    REQUIRE(glGetError() == GL_NO_ERROR);
+    int nativePixels = 0;
+    int whitePixels = 0;
+    for (int y = 0; y < red.height; ++y) {
+        for (int x = 0; x < red.width; ++x) {
+            const auto source = red.pixels[y * red.width + x];
+            const auto pixel = pixels[(red.height - 1 - y) * red.width + x];
+            nativePixels += source.alpha == 255 && source.red > source.green && source.red > source.blue &&
+                pixel.red == source.red && pixel.green == source.green && pixel.blue == source.blue;
+            whitePixels += pixel.red == 255 && pixel.green == 255 && pixel.blue == 255;
+        }
+    }
+    CHECK(nativePixels > 250);
+    CHECK(whitePixels > 4);
 }

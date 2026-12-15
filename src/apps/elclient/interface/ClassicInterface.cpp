@@ -926,10 +926,8 @@ void ClassicInterface::drawHitsplats(CanvasRenderer& canvas, const CanvasTransfo
     }
     canvas.clip(layout_.world);
     for (const auto& number : numbers) {
-        const auto text = std::to_string(number.damage);
-        const int x = static_cast<int>(number.point.x) - native_.textWidth(NativeFace::Bold, text) / 2;
-        const int y = static_cast<int>(number.point.y) - native_.lineHeight(NativeFace::Bold);
-        native_.text(canvas, NativeFace::Bold, x, y, text, Yellow, true);
+        native_.damageHitmark(canvas, static_cast<int>(number.point.x), static_cast<int>(number.point.y),
+                              std::to_string(number.damage));
     }
     canvas.clearClip();
 }
