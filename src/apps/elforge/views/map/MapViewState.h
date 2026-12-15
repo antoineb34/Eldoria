@@ -3,23 +3,25 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "map/MapIndexData.h"
-#include "map/MapIndexData.h"
 #include "region/RegionData.h"
-#include "render/map/SceneLocationBuilder.h"
 #include "render/scene/RenderScene.h"
+#include "world/region/Region.h"
 
 namespace eld::elforge {
 
+inline constexpr int MapCenterTiles = eld::world::Terrain::Size / 2;
+
 struct MapViewCameraVariant {
-  std::uint8_t scenePlane = 0;
-  std::uint8_t rotation = 0;
-  int sceneX = 0;
-  int sceneZ = 0;
-  std::size_t insetObject = 0;
-  std::size_t outsetObject = 0;
+  std::size_t scenePlane;
+  std::size_t locationOrdinal;
+  eld::world::QuarterTurn rotation;
+  eld::math::Vec3 anchor;
+  std::size_t insetObject;
+  std::size_t outsetObject;
 };
 
 struct MapViewStats {
@@ -38,42 +40,32 @@ struct MapViewStats {
 
 struct MapViewState {
   eld::map::MapIndexEntry indexEntry;
-  eld::region::RegionData centerTerrain;
-  std::size_t centerLocationCount = 0;
+  eld::region::RegionData centerTerrain; // Native inspection and dumps.
+  eld::world::Region region;
 
-  int worldBaseX() const {
-    return static_cast<int>(indexEntry.regionId >> 8) *
-           static_cast<int>(eld::region::RegionData::Size);
-  }
+  int worldBaseX() const { return region.origin().x; }
+  int worldBaseY() const { return region.origin().y; }
 
-  int worldBaseY() const {
-    return static_cast<int>(indexEntry.regionId & 0xFFu) *
-           static_cast<int>(eld::region::RegionData::Size);
-  }
+  eld::math::Vec3 locationPoint(const eld::world::Location &location) const;
+  eld::math::Vec3 tilePoint(std::size_t plane, eld::world::Position position) const;
 
-  std::vector<eld::render::map::SceneLocationPlacement> sceneLocs;
-
-  std::array<float, eld::region::RegionData::LevelCount> averagePlaneHeights{};
-
+  std::array<float, eld::world::Region::PlaneCount> averagePlaneHeights{};
   eld::render::RenderScene scene;
-
-  std::array<std::size_t, eld::region::RegionData::LevelCount> terrainObjectIndices{};
-
-  std::array<std::size_t, eld::region::RegionData::LevelCount> locObjectIndices{};
-
+  std::array<std::size_t, eld::world::Region::PlaneCount> terrainObjectIndices{};
+  std::array<std::vector<std::size_t>, eld::world::Region::PlaneCount> locObjectIndices;
   std::vector<MapViewCameraVariant> cameraVariants;
-
   std::vector<std::uint16_t> missingNeighborRegionIds;
-
   MapViewStats stats;
 };
 
-void resetMapView(std::size_t &plane, float &yaw, float &pitch,
-                  float &distance);
+void resetMapView(std::size_t &plane, float &yaw, float &pitch, float &distance);
 
 void updateMapViewScene(MapViewState &viewState, std::size_t plane,
                         bool showTerrain, bool showLocs, float yaw, float pitch,
                         float distance, std::uint32_t viewportWidth,
                         std::uint32_t viewportHeight);
+
+std::optional<std::size_t> pickMapLocation(const MapViewState &viewState, std::size_t plane,
+                                           float viewportX, float viewportY);
 
 } // namespace eld::elforge

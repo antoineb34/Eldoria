@@ -102,7 +102,7 @@ struct CacheExplorerState {
   bool mapViewportDirty = true;
 
   std::optional<MapTileSelection> selectedMapTile;
-  std::optional<std::size_t> selectedMapLocIndex;
+  std::optional<std::size_t> selectedMapLocationOrdinal;
 
   std::optional<eld::model::ModelData> activeModel;
 

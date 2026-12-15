@@ -5,6 +5,8 @@
 #include "floor/FloorStore.h"
 #include "location/LocationStore.h"
 #include "region/RegionStore.h"
+#include "region/RegionBuilder.h"
+#include "world/region/RegionLoader.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
 #include "texture/TextureSystem.h"
@@ -14,22 +16,19 @@ namespace eld::elforge {
 
 class MapView {
 public:
-  MapView(const eld::region::RegionStore &loader,
+  MapView(const eld::region::RegionStore &regions,
           const eld::floor::FloorStore &floors,
           const eld::location::LocationStore &locations,
-          eld::model::ModelStore &models,
+          const eld::model::ModelStore &models,
           eld::graphics::ModelLibrary &modelLibrary,
           eld::graphics::TextureSystem &textureSystem);
 
   MapViewState build(const eld::map::MapIndexEntry &indexEntry) const;
 
 private:
-  const eld::region::RegionStore &loader_;
-  const eld::floor::FloorStore &floors_;
-  const eld::location::LocationStore &locations_;
-  eld::model::ModelStore &models_;
-  eld::graphics::ModelLibrary &modelLibrary_;
-  eld::graphics::TextureSystem &textureSystem_;
+  const eld::region::RegionStore &regions_;
+  eld::world::RegionLoader regionLoader_;
+  eld::graphics::RegionBuilder regionBuilder_;
 };
 
 } // namespace eld::elforge

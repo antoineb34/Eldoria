@@ -141,25 +141,12 @@ const char *getNodeTypeName(CacheTreeNodeType type) {
   return "Unknown";
 }
 
-const char *mapLocKindName(eld::render::map::SceneLocationKind kind) {
-  switch (kind) {
-  case eld::render::map::SceneLocationKind::Wall:
-    return "Wall";
-
-  case eld::render::map::SceneLocationKind::WallDecoration:
-    return "Wall Decoration";
-
-  case eld::render::map::SceneLocationKind::GroundDecoration:
-    return "Ground Decoration";
-
-  case eld::render::map::SceneLocationKind::Location:
-    return "Location";
-
-  case eld::render::map::SceneLocationKind::Roof:
-    return "Roof";
-  }
-
-  return "Unknown";
+const char *mapLocKindName(std::uint8_t shape) {
+  if (shape <= 3) return "Wall";
+  if (shape <= 8) return "Wall Decoration";
+  if (shape == 22) return "Ground Decoration";
+  if (shape >= 12 && shape <= 21) return "Roof";
+  return "Location";
 }
 
 const char *animationTransformTypeName(eld::animation::TransformType type) {
@@ -411,7 +398,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Preload: %s", map.indexEntry.shouldPreload ? "yes" : "no");
 
     ImGui::Text("Decoded object spawns: %zu",
-                map.centerLocationCount);
+                map.centerTerrain.locations.size());
 
     ImGui::Text("Neighborhood terrain: %zu / 9", map.stats.neighborhoodRegions);
 
@@ -515,66 +502,30 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
       }
     }
 
-    if (state.selectedMapLocIndex.has_value() &&
-        *state.selectedMapLocIndex < map.sceneLocs.size()) {
-      const eld::render::map::SceneLocationPlacement &loc =
-          map.sceneLocs[*state.selectedMapLocIndex];
+    if (state.selectedMapLocationOrdinal &&
+        *state.selectedMapLocationOrdinal < map.region.locations().size()) {
+      const auto &loc = map.region.location(*state.selectedMapLocationOrdinal);
 
       ImGui::Spacing();
       ImGui::Separator();
       ImGui::TextUnformatted("SELECTED MAP OBJECT");
 
       ImGui::Text("Loc ID: %u", static_cast<unsigned int>(loc.id));
-
-      ImGui::Text("Kind: %s", mapLocKindName(loc.kind));
-
-      ImGui::Text("Shape / model type / rotation: %u / %u / %u",
-                  static_cast<unsigned int>(loc.shape),
-                  static_cast<unsigned int>(loc.modelType),
-                  static_cast<unsigned int>(loc.rotation));
-
-      ImGui::Text("Source plane -> scene plane: %u -> %u",
-                  static_cast<unsigned int>(loc.sourcePlane),
-                  static_cast<unsigned int>(loc.scenePlane));
-
-      ImGui::Text("Bridge attachment: %s", loc.bridgeAttachment ? "yes" : "no");
-
-      ImGui::Text("Local tile: %d, %d", loc.tileX, loc.tileZ);
-
-      ImGui::Text("World tile: %d, %d",
-                  map.worldBaseX() + loc.tileX,
-                  map.worldBaseY() + loc.tileZ);
-
-      ImGui::Text("Footprint: %d x %d", loc.footprintWidth,
-                  loc.footprintLength);
-
-      ImGui::Text("Scene XYZ: %d, %d, %d", loc.sceneX, loc.sceneY, loc.sceneZ);
-
-      ImGui::Text("Primary model rotation: %u",
-                  static_cast<unsigned int>(loc.primaryModelRotation));
-
-      if (loc.hasSecondaryModel) {
-        ImGui::Text("Secondary model rotation: %u",
-                    static_cast<unsigned int>(loc.secondaryModelRotation));
-      }
-
-      ImGui::Text("Extra scene yaw: %d", loc.sceneYaw);
-
-      ImGui::Text("Corner heights: %d, %d, %d, %d", loc.cornerHeights[0],
-                  loc.cornerHeights[1], loc.cornerHeights[2],
-                  loc.cornerHeights[3]);
-
-      if (loc.kind == eld::render::map::SceneLocationKind::Wall) {
-        ImGui::Text("Wall types: %d, %d", loc.wallTypeA, loc.wallTypeB);
-      }
-
-      if (loc.kind == eld::render::map::SceneLocationKind::WallDecoration) {
-        ImGui::Text("Decoration type / angle: %d / %d", loc.decorationType,
-                    loc.decorationAngle);
-
-        ImGui::Text("Decoration offset X/Z: %d, %d", loc.decorationOffsetX,
-                    loc.decorationOffsetZ);
-      }
+      ImGui::Text("Placement ordinal: %zu", loc.ordinal);
+      ImGui::Text("Kind: %s", mapLocKindName(loc.shape));
+      ImGui::Text("Shape / rotation: %u / %u", static_cast<unsigned int>(loc.shape),
+                  static_cast<unsigned int>(eld::world::quarterTurns(loc.rotation)));
+      ImGui::Text("Source plane -> scene plane: %u -> %d", static_cast<unsigned int>(loc.sourcePlane), loc.tile.plane);
+      const eld::world::Position local{loc.tile.x - map.worldBaseX(), loc.tile.y - map.worldBaseY()};
+      const bool bridgeAttachment = loc.sourcePlane == 0 && map.region.plane(1).terrain().tile(local).flags.bridge;
+      ImGui::Text("Bridge attachment: %s", bridgeAttachment ? "yes" : "no");
+      ImGui::Text("Local tile: %d, %d", local.x, local.y);
+      ImGui::Text("World tile: %d, %d", loc.tile.x, loc.tile.y);
+      ImGui::Text("Footprint: %d x %d", loc.footprintWidth, loc.footprintLength);
+      const auto point = map.locationPoint(loc);
+      ImGui::Text("Preview XYZ: %.3f, %.3f, %.3f", point.x, point.y, point.z);
+      ImGui::Text("Corner heights: %.3f, %.3f, %.3f, %.3f", loc.groundHeights[0],
+                  loc.groundHeights[1], loc.groundHeights[2], loc.groundHeights[3]);
     }
   }
 

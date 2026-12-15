@@ -1,10 +1,6 @@
 add_library(eldoria_render STATIC
     backend/software/SoftwareRenderer.cpp
     model/Model.cpp
-    map/ClassicTerrainAppearance.cpp
-    map/SceneLocationBuilder.cpp
-    map/SceneLocationModelBuilder.cpp
-    map/SceneTerrainBuilder.cpp
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp
@@ -26,8 +22,6 @@ target_include_directories(eldoria_render PUBLIC
 target_link_libraries(eldoria_render PUBLIC
 
     eldoria_glad
-
-    Eldoria::Assets
 
     Eldoria::Math
 

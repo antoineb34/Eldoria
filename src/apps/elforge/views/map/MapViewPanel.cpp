@@ -91,11 +91,11 @@ void MapViewPanel::render(
     const float planeRowWidth =
         PlaneWidth *
             static_cast<float>(
-                eld::region::RegionData::LevelCount
+                eld::world::Region::PlaneCount
             ) +
         PlaneGap *
             static_cast<float>(
-                eld::region::RegionData::LevelCount -
+                eld::world::Region::PlaneCount -
                 1
             );
 
@@ -113,7 +113,7 @@ void MapViewPanel::render(
 
     for (
         std::size_t plane = 0;
-        plane < eld::region::RegionData::LevelCount;
+        plane < eld::world::Region::PlaneCount;
         ++plane
     ) {
         if (plane != 0) {
@@ -147,7 +147,7 @@ void MapViewPanel::render(
                 plane;
 
             state.selectedMapTile.reset();
-            state.selectedMapLocIndex.reset();
+            state.selectedMapLocationOrdinal.reset();
 
             state.mapViewportDirty =
                 true;
@@ -228,7 +228,7 @@ void MapViewPanel::render(
             !state.mapShowLocs;
 
         if (!state.mapShowLocs) {
-            state.selectedMapLocIndex.reset();
+            state.selectedMapLocationOrdinal.reset();
         }
 
         state.mapViewportDirty =
@@ -259,7 +259,7 @@ void MapViewPanel::render(
         );
 
         state.selectedMapTile.reset();
-        state.selectedMapLocIndex.reset();
+        state.selectedMapLocationOrdinal.reset();
 
         state.mapViewportDirty =
             true;

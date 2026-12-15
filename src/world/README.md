@@ -10,7 +10,8 @@ RegionStore -> RegionData -> RegionLoader -> Region
 `RegionLoader` takes decoded data from Assets. It reads neighboring regions
 through the same Store for seam heights and collision and passes referenced
 definitions to `LocationLoader`. Native cache decoding stays with Assets.
-The existing graphics builders consume the resulting world geometry.
+ElClient and ElForge send the resulting Region through the same graphics
+RegionBuilder. ElForge retains the decoded native values for inspection.
 
 Each Region has four source Planes. Each Plane has a Terrain with 64 × 64
 Tiles and one 65 × 65 Corner grid. Tiles address their shared corners in

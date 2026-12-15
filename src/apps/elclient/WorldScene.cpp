@@ -8,11 +8,9 @@
 
 #include "location/LocationData.h"
 #include "npc/NpcData.h"
-#include "map/LocationBatchBuilder.h"
 #include "map/LocationBuilder.h"
 #include "map/LocationModelBuilder.h"
 #include "map/ScenePicker.h"
-#include "map/TerrainBuilder.h"
 #include "map/TerrainPicker.h"
 #include "model/InventoryModel.h"
 #include "render/scene/RenderObject.h"
@@ -168,9 +166,7 @@ namespace eld::client
         eld::graphics::TextureSystem& textureSystem,
         eld::graphics::ModelLibrary& modelLibrary
     )
-        : floors_(
-              floors
-          ),
+        : regionBuilder_(floors, models, textureSystem, modelLibrary),
           models_(
               models
           ),
@@ -287,61 +283,40 @@ namespace eld::client
         }
 
 
+        const auto managed = managedPlacements(region);
+        auto build = regionBuilder_.build(region, sceneOrigin, {
+            .plane = static_cast<std::size_t>(effectivePlane_), .excludedPlacements = managed,
+        });
         RenderedRegion rendered;
-        const auto origin = region.origin();
-        auto terrain = eld::graphics::TerrainBuilder{}.build(region, effectivePlane_, floors_,
-                                                             textureSystem_, &rendered.terrainLayers);
-        auto scenery = prepareScenery(region, sceneOrigin);
-        eld::render::RenderObject terrainObject{.visible = !terrain.meshes.empty()};
-        if (terrainObject.visible) {
-            terrainObject.model = eld::render::Model::create(std::move(terrain));
-            terrainObject.transform.position = {float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
-        }
+        rendered.terrainLayers = std::move(build.terrain->sourcePlanes);
 
-        const auto objectCount = 1 + scenery.objects.size();
+        const auto objectCount = 1 + build.scenery.objects.size();
         rendered.objectSlots.reserve(objectCount);
         rendered.placements.reserve(objectCount);
         scene.objects.reserve(scene.objects.size() + objectCount);
         freeObjectSlots_.reserve(freeObjectSlots_.size() + 1);
         auto& entry = renderedRegions_.emplace(region.id, std::move(rendered)).first->second;
-        entry.terrainSlot = placeObject(std::move(terrainObject), scene);
+        entry.terrainSlot = placeObject(std::move(build.terrain->object), scene);
         entry.objectSlots.push_back(entry.terrainSlot);
         entry.placements.emplace_back();
-        installScenery(entry, std::move(scenery), scene);
+        installScenery(entry, std::move(build.scenery), scene);
     }
 
-    WorldScene::PreparedScenery WorldScene::prepareScenery(
-        const eld::world::Region& region, const eld::world::TerrainOrigin& sceneOrigin) const
+    std::vector<std::size_t> WorldScene::managedPlacements(const eld::world::Region& region) const
     {
-        PreparedScenery result;
-        const auto origin = region.origin();
-        const eld::math::Vec3 offset{float(origin.x - sceneOrigin.x), 0, float(sceneOrigin.y - origin.y)};
-        auto locations = eld::graphics::LocationBuilder{}.build(region, effectivePlane_,
-                                                               models_, modelLibrary_);
-        std::erase_if(locations.objects, [this, &region](const auto& placed) {
-            return std::ranges::any_of(treeBindings_, [&](const auto& entry) {
-                const auto& binding = entry.second;
-                return binding.placement.regionId == region.id && binding.placement.locationIndex == placed.locationIndex &&
-                    matchesTreePlacement(binding, region.location(placed.locationIndex));
-            });
-        });
-
-        auto batches = eld::graphics::LocationBatchBuilder{}.build(locations.objects);
-        for (auto& batch : batches.batches) {
-            eld::render::RenderObject object{.model = eld::render::Model::create(std::move(batch.model)), .transform = {}};
-            object.transform.position = offset;
-            result.objects.push_back(std::move(object));
-            result.placements.push_back({std::nullopt, std::move(batch.placements)});
+        std::vector<std::size_t> ordinals;
+        for (const auto& [key, binding] : treeBindings_) {
+            const auto& placement = binding.placement;
+            if (placement.regionId == region.id && placement.locationIndex < region.locations().size() &&
+                matchesTreePlacement(binding, region.location(placement.locationIndex))) {
+                ordinals.push_back(placement.locationIndex);
+            }
         }
-        for (auto& placed : batches.passthroughObjects) {
-            placed.object.transform.position = placed.object.transform.position + offset;
-            result.objects.push_back(std::move(placed.object));
-            result.placements.push_back({placed.locationIndex, {}});
-        }
-        return result;
+        return ordinals;
     }
 
-    void WorldScene::installScenery(RenderedRegion& region, PreparedScenery scenery, eld::render::RenderScene& scene)
+    void WorldScene::installScenery(RenderedRegion& region, eld::graphics::RegionSceneryBuild scenery,
+                                    eld::render::RenderScene& scene)
     {
         region.objectSlots.reserve(1 + scenery.objects.size());
         region.placements.reserve(1 + scenery.objects.size());
@@ -367,7 +342,7 @@ namespace eld::client
             std::vector<int> layers;
             eld::render::RenderObject object;
         };
-        std::vector<std::pair<RenderedRegion*, PreparedScenery>> prepared;
+        std::vector<std::pair<RenderedRegion*, eld::graphics::RegionSceneryBuild>> prepared;
         std::vector<PreparedTerrain> ground;
         std::size_t incoming = 0;
         std::size_t outgoing = 0;
@@ -379,25 +354,26 @@ namespace eld::client
             if (current == renderedRegions_.end()) {
                 continue;
             }
-            if (update.terrain.contains(region.id)) {
-                PreparedTerrain terrain{&current->second, {}, {}};
-                auto resource = eld::graphics::TerrainBuilder{}.build(region, effectivePlane_, floors_,
-                                                                     textureSystem_, &terrain.layers);
-                terrain.object.visible = !resource.meshes.empty();
-                if (terrain.object.visible) {
-                    const auto local = region.origin();
-                    terrain.object.model = eld::render::Model::create(std::move(resource));
-                    terrain.object.transform.position = {float(local.x - origin.x), 0, float(origin.y - local.y)};
-                }
-                ground.push_back(std::move(terrain));
+            const bool terrain = update.terrain.contains(region.id);
+            const bool scenery = update.scenery.contains(region.id);
+            if (!terrain && !scenery) {
+                continue;
             }
-            if (update.scenery.contains(region.id)) {
-                auto scenery = prepareScenery(region, origin);
-                current->second.objectSlots.reserve(scenery.objects.size() + 1);
-                current->second.placements.reserve(scenery.objects.size() + 1);
-                incoming += scenery.objects.size();
+            const auto managed = scenery ? managedPlacements(region) : std::vector<std::size_t>{};
+            auto build = regionBuilder_.build(region, origin, {
+                .plane = static_cast<std::size_t>(effectivePlane_), .terrain = terrain, .scenery = scenery,
+                .excludedPlacements = managed,
+            });
+            if (build.terrain) {
+                ground.push_back({&current->second, std::move(build.terrain->sourcePlanes),
+                                  std::move(build.terrain->object)});
+            }
+            if (scenery) {
+                current->second.objectSlots.reserve(build.scenery.objects.size() + 1);
+                current->second.placements.reserve(build.scenery.objects.size() + 1);
+                incoming += build.scenery.objects.size();
                 outgoing += current->second.objectSlots.size();
-                prepared.emplace_back(&current->second, std::move(scenery));
+                prepared.emplace_back(&current->second, std::move(build.scenery));
             }
         }
         scene.objects.reserve(scene.objects.size() + incoming);
