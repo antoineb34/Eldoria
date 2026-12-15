@@ -5,6 +5,15 @@
 
 namespace eld::client
 {
+    std::optional<OnlineMovement::WalkIntent> OnlineMovement::takeReadyWalk(
+        eld::world::TilePosition localTile, bool moving) noexcept
+    {
+        if (pending_ || moving || position_ != localTile) {
+            return std::nullopt;
+        }
+        return std::exchange(queuedWalk_, std::nullopt);
+    }
+
     std::optional<eld::protocol::WalkRequest> OnlineMovement::request(
         std::span<const eld::world::TilePosition> route) const
     {

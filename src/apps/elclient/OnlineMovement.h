@@ -15,6 +15,16 @@ namespace eld::client
     public:
         enum class Correction { None, Rejected, Interrupted, Diverged };
 
+        struct WalkIntent
+        {
+            eld::world::TilePosition destination;
+            bool adjacentOnly = false;
+        };
+
+        void queueWalk(WalkIntent intent) noexcept { queuedWalk_ = intent; }
+        void discardQueuedWalk() noexcept { queuedWalk_.reset(); }
+        std::optional<WalkIntent> takeReadyWalk(eld::world::TilePosition localTile, bool moving) noexcept;
+
         const std::optional<eld::world::TilePosition>& position() const noexcept { return position_; }
         bool awaitingReply() const noexcept { return pending_.has_value(); }
 
@@ -38,6 +48,7 @@ namespace eld::client
         };
 
         std::optional<eld::world::TilePosition> position_;
+        std::optional<WalkIntent> queuedWalk_;
         std::optional<Route> pending_;
         std::optional<Route> active_;
     };

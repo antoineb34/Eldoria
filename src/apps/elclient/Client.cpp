@@ -457,8 +457,8 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
                 skillingRequests_.sent(*sequence, intent);
             }
             if (std::holds_alternative<ChopIntent>(intent) || std::holds_alternative<TakeIntent>(intent) ||
-                std::holds_alternative<AttackIntent>(intent)) {
-                pendingIntent_.reset();
+                std::holds_alternative<AttackIntent>(intent) || isSkillingIntent(intent)) {
+                onlineMovement_.discardQueuedWalk();
             }
             return true;
         };
@@ -634,7 +634,7 @@ void Client::invalidateMinimapMap()
 void Client::onEditorModeChanged()
 {
     pointerClicks_.clear();
-    pendingIntent_.reset();
+    onlineMovement_.discardQueuedWalk();
     interface_.closeMenu();
     clickCrossActive_ = false;
     invalidateMinimapMap();
@@ -1641,6 +1641,10 @@ void Client::updatePlayerMovement(
         << "\n";
 
 
+    if (online_) {
+        dispatchOnlineWalk();
+    }
+
     // Keep the current walk/run animation playing continuously
     // while there are still queued path steps.
     //
@@ -2002,7 +2006,7 @@ void Client::dispatch(InterfaceAction action, InterfacePoint point)
         }
         if (gameplay_.submit && !disconnected_ && gameplay_.submit(*intent)) {
             if (isSkillingIntent(*intent)) {
-                pendingIntent_.reset();
+                onlineMovement_.discardQueuedWalk();
             }
             if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent) ||
                 std::holds_alternative<AttackIntent>(*intent) || mine) {

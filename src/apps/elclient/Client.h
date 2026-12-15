@@ -109,11 +109,6 @@ private:
     void updatePlayerMovement(float dt);
 
 
-    struct WalkIntent {
-        eld::world::TilePosition destination;
-        bool adjacentOnly = false;
-    };
-
     struct RemotePlayer {
         eld::world::TilePosition from;
         eld::world::TilePosition to;
@@ -143,7 +138,8 @@ private:
         const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
     std::optional<eld::graphics::ChopFrame> chopFrame(std::uint32_t playerId) const;
     void correctLocalPlayer();
-    void submitOnlineWalk(WalkIntent intent);
+    void submitOnlineWalk(OnlineMovement::WalkIntent intent);
+    bool dispatchOnlineWalk();
     bool startOnlineStep();
     void updateRemoteRoster(const std::vector<eld::protocol::PlayerState>& players);
     std::uint32_t elapsedGameplayTick() const;
@@ -157,7 +153,6 @@ private:
     bool disconnected_ = false;
     std::optional<eld::protocol::WorldJoined> joined_;
     OnlineMovement onlineMovement_;
-    std::optional<WalkIntent> pendingIntent_;
     std::optional<eld::protocol::PlayerState> pendingCorrection_;
     std::map<std::uint32_t, RemotePlayer> remotePlayers_;
     std::vector<std::size_t> freeRemoteSlots_;

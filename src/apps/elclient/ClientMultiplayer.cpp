@@ -52,9 +52,8 @@ namespace eld::client
             }
         }
 
-        if (pendingIntent_ && !onlineMovement_.awaitingReply() && !pendingCorrection_) {
-            const auto intent = std::exchange(pendingIntent_, std::nullopt);
-            submitOnlineWalk(*intent);
+        if (dispatchOnlineWalk()) {
+            startOnlineStep();
         }
     }
 
@@ -147,7 +146,7 @@ namespace eld::client
         }
         if (resetPrediction) {
             onlineMovement_.clearRoute();
-            pendingIntent_.reset();
+            onlineMovement_.discardQueuedWalk();
             interface_.closeMenu();
         }
 
@@ -490,43 +489,56 @@ namespace eld::client
         syncPlayerRenderObject();
     }
 
-    void Client::submitOnlineWalk(WalkIntent intent)
+    void Client::submitOnlineWalk(OnlineMovement::WalkIntent intent)
     {
         if (disconnected_ || !onlineMovement_.position() || pendingCorrection_ || !canWalkOnline()) {
             return;
         }
-        if (onlineMovement_.awaitingReply()) {
-            pendingIntent_ = intent;
-            return;
+        onlineMovement_.queueWalk(intent);
+        if (dispatchOnlineWalk()) {
+            startOnlineStep();
+        }
+    }
+
+    bool Client::dispatchOnlineWalk()
+    {
+        if (disconnected_ || pendingCorrection_ || !canWalkOnline()) {
+            return false;
+        }
+        const auto intent = onlineMovement_.takeReadyWalk(player_.tile, playerController_.moving());
+        if (!intent) {
+            return false;
         }
 
         const auto source = *onlineMovement_.position();
         std::vector<eld::world::TilePosition> route;
-        if (intent.adjacentOnly) {
-            if (!world_.canMove(source, intent.destination)) {
-                return;
+        if (intent->adjacentOnly) {
+            if (!world_.canMove(source, intent->destination)) {
+                return false;
             }
-            route.push_back(intent.destination);
+            route.push_back(intent->destination);
         } else {
-            auto path = pathfinder_.findPath(world_, source, intent.destination);
+            auto path = pathfinder_.findPath(world_, source, intent->destination);
             if (path.status != eld::world::PathStatus::Success) {
-                return;
+                return false;
             }
             route = std::move(path.tiles);
         }
 
-        if (auto request = onlineMovement_.request(route)) {
-            const auto sequence = server_.sendGameplay(std::move(*request));
-            if (!sequence) {
-                endOnlineSession("could not send movement");
-                return;
-            }
-            if (skillingEnabled()) {
-                skillingRequests_.requests.emplace(*sequence, SkillingRequests::Request{});
-            }
-            onlineMovement_.predict(*sequence, std::move(route));
-            startOnlineStep();
+        auto request = onlineMovement_.request(route);
+        if (!request) {
+            return false;
         }
+        const auto sequence = server_.sendGameplay(std::move(*request));
+        if (!sequence) {
+            endOnlineSession("could not send movement");
+            return false;
+        }
+        if (skillingEnabled()) {
+            skillingRequests_.requests.emplace(*sequence, SkillingRequests::Request{});
+        }
+        onlineMovement_.predict(*sequence, std::move(route));
+        return true;
     }
 
     bool Client::startOnlineStep()
@@ -663,7 +675,7 @@ namespace eld::client
         disconnected_ = true;
         interface_.reset();
         interface_.message(reason);
-        pendingIntent_.reset();
+        onlineMovement_.discardQueuedWalk();
         pendingCorrection_.reset();
         confirmedGameplay_.reset();
         skillingRequests_ = {};
