@@ -226,9 +226,8 @@ def register(args):
         stage = scratch / "cache"
         cache.copy_cache(baseline, stage)
         model_index = stage / "main_file_cache.idx1"
-        with cache.reserve_model_holes(model_index):
-            if int(cache.invoke(args.bridge, "register", stage, model_id, native)) != model_id:
-                raise ValueError("Native model did not receive the planned ID")
+        if int(cache.invoke(args.bridge, "register", stage, model_id, native)) != model_id:
+            raise ValueError("Native model did not receive the planned ID")
         index = (baseline / "main_file_cache.idx1").read_bytes()
         if model_index.read_bytes()[:len(index)] != index:
             raise ValueError("Static registration changed an existing model index entry")

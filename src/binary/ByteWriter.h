@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace eld::binary {
@@ -74,6 +75,11 @@ public:
 
     void writeNullTerminatedString(
         const std::string& value
+    );
+
+    void writeTerminatedString(
+        std::string_view value,
+        std::uint8_t terminator
     );
 
     /*
@@ -167,6 +173,10 @@ public:
     std::vector<std::uint8_t> takeData();
 
 private:
+    bool aliasesData(
+        std::span<const std::uint8_t> bytes
+    ) const;
+
     void requireRange(
         std::size_t offset,
         std::size_t length

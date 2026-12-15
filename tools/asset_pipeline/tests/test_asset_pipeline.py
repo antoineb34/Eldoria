@@ -7,7 +7,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import add_textures, name_hash, pack_spawns, reserve_model_holes
+from classic_cache import add_textures, name_hash, pack_spawns
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -67,16 +67,6 @@ class AssetPipelineTests(unittest.TestCase):
     def test_packs_equal_tile_spawns_without_losing_order(self):
         data = pack_spawns([(3, 0, 1, 2, 10, 0), (3, 0, 1, 2, 10, 3), (4, 0, 0, 0, 22, 1)])
         self.assertEqual(data, bytes((4, 67, 40, 1, 43, 0, 1, 1, 89, 0, 0)))
-
-    def test_reserved_holes_are_restored_even_on_failure(self):
-        path = self.root / "index"
-        previous = b"\0\0\x11\0\0\x01" + bytes(6)
-        path.write_bytes(previous)
-        with self.assertRaises(RuntimeError):
-            with reserve_model_holes(path):
-                self.assertNotEqual(path.read_bytes(), previous)
-                raise RuntimeError("injected failure")
-        self.assertEqual(path.read_bytes(), previous)
 
     def test_stage_publish_discards_a_failed_attempt(self):
         output = self.root / "target"

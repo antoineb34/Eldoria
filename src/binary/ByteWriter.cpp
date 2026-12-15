@@ -1,6 +1,7 @@
 #include "ByteWriter.h"
 
-#include <algorithm>
+#include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <utility>
 
@@ -200,11 +201,7 @@ void ByteWriter::writeUnsignedSmart(
 void ByteWriter::writeBytes(
     std::span<const std::uint8_t> bytes
 ) {
-    data_.insert(
-        data_.end(),
-        bytes.begin(),
-        bytes.end()
-    );
+    insertBytes(data_.size(), bytes);
 }
 
 void ByteWriter::writeBytes(
@@ -221,26 +218,39 @@ void ByteWriter::writeBytes(
 void ByteWriter::writeNullTerminatedString(
     const std::string& value
 ) {
-    const auto terminator =
-        std::find(
-            value.begin(),
-            value.end(),
-            '\0'
-        );
+    writeTerminatedString(value, 0);
+}
 
-    if (terminator != value.end()) {
+void ByteWriter::writeTerminatedString(
+    std::string_view value,
+    std::uint8_t terminator
+) {
+    if (value.find(static_cast<char>(terminator)) != std::string_view::npos) {
         throw std::invalid_argument(
-            "Null-terminated string contains an embedded null character"
+            "Terminated string contains its delimiter"
         );
     }
 
-    data_.insert(
-        data_.end(),
-        value.begin(),
-        value.end()
-    );
+    if (value.size() >= data_.max_size() - data_.size()) {
+        throw std::length_error("Terminated string exceeds the byte buffer size limit");
+    }
 
-    data_.push_back(0);
+    const std::span<const std::uint8_t> bytes(
+        reinterpret_cast<const std::uint8_t*>(value.data()),
+        value.size()
+    );
+    const bool aliases = aliasesData(bytes);
+    const auto sourceOffset = aliases
+        ? static_cast<std::size_t>(bytes.data() - data_.data())
+        : 0;
+    const auto offset = data_.size();
+    data_.resize(offset + value.size() + 1);
+
+    const auto source = aliases
+        ? std::span<const std::uint8_t>(data_).subspan(sourceOffset, value.size())
+        : bytes;
+    setBytes(offset, source);
+    data_.back() = terminator;
 }
 
 void ByteWriter::setU8(
@@ -363,14 +373,9 @@ void ByteWriter::setBytes(
         bytes.size()
     );
 
-    std::copy(
-        bytes.begin(),
-        bytes.end(),
-        data_.begin() +
-            static_cast<std::ptrdiff_t>(
-                offset
-            )
-    );
+    if (!bytes.empty()) {
+        std::memmove(data_.data() + offset, bytes.data(), bytes.size());
+    }
 }
 
 void ByteWriter::insertBytes(
@@ -378,6 +383,16 @@ void ByteWriter::insertBytes(
     std::span<const std::uint8_t> bytes
 ) {
     requireInsertPosition(offset);
+
+    if (bytes.empty()) {
+        return;
+    }
+
+    std::vector<std::uint8_t> snapshot;
+    if (aliasesData(bytes)) {
+        snapshot.assign(bytes.begin(), bytes.end());
+        bytes = snapshot;
+    }
 
     data_.insert(
         data_.begin() +
@@ -399,31 +414,29 @@ void ByteWriter::replaceBytes(
         length
     );
 
-    const auto first =
-        data_.begin() +
-        static_cast<std::ptrdiff_t>(
-            offset
-        );
+    std::vector<std::uint8_t> snapshot;
+    if (bytes.size() != length && aliasesData(bytes)) {
+        snapshot.assign(bytes.begin(), bytes.end());
+        bytes = snapshot;
+    }
 
-    const auto last =
-        first +
-        static_cast<std::ptrdiff_t>(
-            length
-        );
+    if (bytes.size() > length) {
+        insertBytes(offset + length, bytes.subspan(length));
+        bytes = bytes.first(length);
+    } else if (bytes.size() < length) {
+        eraseBytes(offset + bytes.size(), length - bytes.size());
+    }
 
-    data_.erase(
-        first,
-        last
-    );
+    setBytes(offset, bytes);
+}
 
-    data_.insert(
-        data_.begin() +
-            static_cast<std::ptrdiff_t>(
-                offset
-            ),
-        bytes.begin(),
-        bytes.end()
-    );
+bool ByteWriter::aliasesData(
+    std::span<const std::uint8_t> bytes
+) const {
+    const std::less<const std::uint8_t*> before;
+    return !bytes.empty() && !data_.empty() &&
+        !before(bytes.data(), data_.data()) &&
+        before(bytes.data(), data_.data() + data_.size());
 }
 
 void ByteWriter::eraseBytes(

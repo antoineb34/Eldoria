@@ -173,10 +173,9 @@ def stage(args):
         for name, payload in payloads.items():
             (payload_dir / name).write_bytes(payload)
         model_index = staged / cache.CACHE_FILES[2]
-        with cache.reserve_model_holes(model_index):
-            added = int(cache.invoke(args.bridge, "stage", staged, plan["map_id"], payload_dir))
-            if added != plan["model_id"]:
-                raise ValueError("Allocated model ID differs from the dry-run plan")
+        added = int(cache.invoke(args.bridge, "stage", staged, plan["map_id"], payload_dir))
+        if added != plan["model_id"]:
+            raise ValueError("Allocated model ID differs from the dry-run plan")
         original_index = (baseline / cache.CACHE_FILES[2]).read_bytes()
         if model_index.read_bytes()[:len(original_index)] != original_index:
             raise ValueError("Original model index entries changed")

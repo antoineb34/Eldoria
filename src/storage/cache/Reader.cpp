@@ -8,58 +8,28 @@
 #include <utility>
 #include <vector>
 
+#include "IndexReader.h"
 #include "binary/ByteReader.h"
 #include "binary/Compression.h"
 
 namespace eld::cache {
-
-namespace {
-
-bool isEmptyEntry(
-    const IndexEntry& entry
-) {
-    return
-        entry.size == 0 &&
-        entry.firstSector == 0;
-}
-
-bool isValidEntry(
-    const IndexEntry& entry
-) {
-    return
-        entry.size != 0 &&
-        entry.firstSector != 0;
-}
-
-void validateEntry(
-    const IndexEntry& entry
-) {
-    if (
-        !isEmptyEntry(entry) &&
-        !isValidEntry(entry)
-    ) {
-        throw std::runtime_error(
-            "Cache index entry is malformed"
-        );
-    }
-}
-
-}
 
 File Reader::readFile(
     const std::filesystem::path& dataPath,
     const Index& index,
     std::uint16_t fileId
 ) const {
-    const IndexEntry entry =
-        readEntry(
-            index,
-            fileId
-        );
+    IndexReader indexReader(index);
+    const std::optional<IndexEntry> entry =
+        indexReader.find(fileId);
 
-    validateEntry(entry);
+    if (!entry.has_value()) {
+        if (fileId >= indexReader.entryCount()) {
+            throw std::out_of_range(
+                "Cache index entry lies outside the index file"
+            );
+        }
 
-    if (isEmptyEntry(entry)) {
         throw std::runtime_error(
             "Cache file does not exist"
         );
@@ -70,18 +40,18 @@ File Reader::readFile(
             dataPath,
             index,
             fileId,
-            entry
+            *entry
         );
 
     const eld::binary::CompressionType compressionType =
         readCompressionType(
             payload,
-            entry.size
+            entry->size
         );
 
     return File(
         fileId,
-        entry,
+        *entry,
         std::move(payload),
         compressionType
     );
@@ -91,97 +61,7 @@ std::optional<IndexEntry> Reader::findEntry(
     const Index& index,
     std::uint16_t fileId
 ) const {
-    try {
-        const IndexEntry entry =
-            readEntry(
-                index,
-                fileId
-            );
-
-        validateEntry(entry);
-
-        if (isEmptyEntry(entry)) {
-            return std::nullopt;
-        }
-
-        return entry;
-    }
-    catch (const std::out_of_range&) {
-        return std::nullopt;
-    }
-}
-
-IndexEntry Reader::readEntry(
-    const Index& index,
-    std::uint16_t fileId
-) const {
-    std::ifstream indexStream(
-        index.path,
-        std::ios::binary
-    );
-
-    if (!indexStream.is_open()) {
-        throw std::runtime_error(
-            "Failed to open cache index: " +
-            index.path.string()
-        );
-    }
-
-    const std::size_t entryOffset =
-        static_cast<std::size_t>(
-            fileId
-        ) *
-        IndexEntry::TotalSize;
-
-    indexStream.seekg(
-        static_cast<std::streamoff>(
-            entryOffset
-        ),
-        std::ios::beg
-    );
-
-    if (!indexStream) {
-        throw std::out_of_range(
-            "Cache index entry lies outside the index file"
-        );
-    }
-
-    std::array<
-        std::uint8_t,
-        IndexEntry::TotalSize
-    > entryBytes{};
-
-    indexStream.read(
-        reinterpret_cast<char*>(
-            entryBytes.data()
-        ),
-        static_cast<std::streamsize>(
-            entryBytes.size()
-        )
-    );
-
-    if (
-        indexStream.gcount() !=
-        static_cast<std::streamsize>(
-            entryBytes.size()
-        )
-    ) {
-        throw std::out_of_range(
-            "Cache index entry lies outside the index file"
-        );
-    }
-
-    eld::binary::ByteReader reader(
-        std::span<const std::uint8_t>(
-            entryBytes.data(),
-            entryBytes.size()
-        )
-    );
-
-    return IndexEntry{
-        .size = reader.readU24(),
-        .firstSector = reader.readU24()
-    };
+    return IndexReader(index).find(fileId);
 }
 
 Payload Reader::readPayload(
@@ -424,56 +304,14 @@ Reader::readCompressionType(
     const Payload& payload,
     std::uint32_t fileSize
 ) const {
-    std::vector<std::uint8_t> bytes;
-
-    bytes.reserve(
-        fileSize
+    // readPayload has already validated the complete chain and nonempty size.
+    const auto& firstSector = payload.getSectors().front();
+    const auto prefixSize = std::min<std::size_t>(
+        fileSize,
+        eld::binary::CompressionHeaderSize
     );
-
-    for (
-        const Sector& sector :
-        payload.getSectors()
-    ) {
-        const std::size_t remaining =
-            static_cast<std::size_t>(
-                fileSize
-            ) -
-            bytes.size();
-
-        const std::size_t amount =
-            std::min(
-                remaining,
-                sector.data.size()
-            );
-
-        bytes.insert(
-            bytes.end(),
-            sector.data.begin(),
-            sector.data.begin() +
-                static_cast<std::ptrdiff_t>(
-                    amount
-                )
-        );
-
-        if (
-            bytes.size() ==
-            fileSize
-        ) {
-            break;
-        }
-    }
-
-    if (
-        bytes.size() !=
-        fileSize
-    ) {
-        throw std::runtime_error(
-            "Cache payload does not contain the complete file"
-        );
-    }
-
     return eld::binary::getCompressionType(
-        bytes
+        std::span<const std::uint8_t>(firstSector.data).first(prefixSize)
     );
 }
 

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -120,8 +121,8 @@ ArchiveParser::decodePayload(
         HeaderSize
     );
 
-    std::vector<std::uint8_t> payload =
-        reader.readBytes(
+    const auto payload =
+        reader.readSpan(
             header.compressedSize
         );
 
@@ -135,13 +136,14 @@ ArchiveParser::decodePayload(
             );
         }
 
-        return payload;
+        return {payload.begin(), payload.end()};
     }
 
     std::vector<std::uint8_t> decompressed =
         eld::binary::decompress(
             payload,
-            eld::binary::CompressionType::Bzip2
+            eld::binary::CompressionType::Bzip2,
+            header.uncompressedSize
         );
 
     if (
@@ -303,22 +305,7 @@ ArchiveParser::readFilePayload(
     const std::vector<std::uint8_t>& payload,
     const ArchiveFile& file
 ) const {
-    const auto begin =
-        payload.begin() +
-        static_cast<std::ptrdiff_t>(
-            file.data.offset
-        );
-
-    const auto end =
-        payload.begin() +
-        static_cast<std::ptrdiff_t>(
-            file.data.end()
-        );
-
-    std::vector<std::uint8_t> filePayload(
-        begin,
-        end
-    );
+    const auto filePayload = std::span(payload).subspan(file.data.offset, file.data.size);
 
     if (!file.compressed()) {
         if (
@@ -330,13 +317,14 @@ ArchiveParser::readFilePayload(
             );
         }
 
-        return filePayload;
+        return {filePayload.begin(), filePayload.end()};
     }
 
     std::vector<std::uint8_t> decompressed =
         eld::binary::decompress(
             filePayload,
-            eld::binary::CompressionType::Bzip2
+            eld::binary::CompressionType::Bzip2,
+            file.uncompressedSize
         );
 
     if (

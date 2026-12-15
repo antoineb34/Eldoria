@@ -27,11 +27,6 @@ public:
     ) const;
 
 private:
-    IndexEntry readEntry(
-        const Index& index,
-        std::uint16_t fileId
-    ) const;
-
     Payload readPayload(
         const std::filesystem::path& dataPath,
         const Index& index,
