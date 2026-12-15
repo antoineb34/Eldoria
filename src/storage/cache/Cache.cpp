@@ -86,4 +86,8 @@ const std::vector<Index>& Cache::list() const {
     return indexes_;
 }
 
+std::filesystem::path Cache::rootPath() const {
+    return dataPath_.parent_path();
+}
+
 }

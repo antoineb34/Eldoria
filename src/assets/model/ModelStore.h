@@ -20,7 +20,13 @@ public:
     bool contains(ModelId id) const;
     std::size_t count() const;
 
+    ModelId create(const NativeModel& model);
+    void update(ModelId id, const NativeModel& model);
+
 private:
+    ModelId publish(std::optional<ModelId> id, const NativeModel& model);
+
+    eld::cache::Cache cache_;
     eld::cache::Store store_;
 };
 

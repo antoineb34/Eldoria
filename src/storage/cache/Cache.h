@@ -19,6 +19,7 @@ public:
     ) const;
 
     const std::vector<Index>& list() const;
+    std::filesystem::path rootPath() const;
 
 private:
     std::filesystem::path dataPath_;
