@@ -135,9 +135,12 @@ std::optional<InterfacePoint> SceneryEditor::worldPixel(const CanvasTransform& c
     return canvas.viewportPixel(layout.world, canvas.windowToDrawable({x, y}));
 }
 
-void SceneryEditor::toggle()
+void SceneryEditor::setActive(bool active)
 {
-    active_ = !active_;
+    if (active == active_) {
+        return;
+    }
+    active_ = active;
     cancel();
     if (!active_) {
         worldScene_.setPlane(protectedTiles_.front().plane, world_, origin_, scene_);
@@ -321,6 +324,24 @@ void SceneryEditor::publish(eld::runtime::map::PlacementUpdate update)
     worldScene_.publishPlacementUpdate(std::move(update), world_, origin_, scene_);
 }
 
+void SceneryEditor::applyPlacementEdit(PlacementEdit edit)
+{
+    placements_.applyEdit(std::move(edit), world_, protectedTiles_, [this](auto update) {
+        publish(std::move(update));
+    });
+    cancel();
+}
+
+std::string SceneryEditor::applyScenery(PlacementEdit edit)
+{
+    if (!validateCandidate(edit)) {
+        throw std::invalid_argument(candidateStatus_);
+    }
+    auto message = candidateStatus_;
+    applyPlacementEdit(std::move(edit));
+    return message;
+}
+
 void SceneryEditor::transact(PlacementEdit edit)
 {
     try {
@@ -332,9 +353,7 @@ void SceneryEditor::transact(PlacementEdit edit)
             }
         }
         const bool grouped = !edit.groups.empty() || edit.placements.size() > 1;
-        placements_.applyEdit(std::move(edit), world_, protectedTiles_, [this](auto update) {
-            publish(std::move(update));
-        });
+        applyPlacementEdit(std::move(edit));
         if (updatesPlacements && !result.empty()) {
             selection_ = std::move(result);
         }
@@ -342,33 +361,43 @@ void SceneryEditor::transact(PlacementEdit edit)
         if (grouped) {
             std::cout << "scenery editor | " << status_ << '\n';
         }
-        cancel();
     } catch (const std::exception& error) {
         candidateStatus_.clear();
         status_ = error.what();
     }
 }
 
+void SceneryEditor::stepHistory(bool redo)
+{
+    const auto publishUpdate = [this](auto update) { publish(std::move(update)); };
+    if (redo) {
+        placements_.redo(world_, protectedTiles_, publishUpdate);
+    } else {
+        placements_.undo(world_, protectedTiles_, publishUpdate);
+    }
+    cancel();
+}
+
 void SceneryEditor::undo(bool redo)
 {
     try {
-        const auto publishUpdate = [this](auto update) { publish(std::move(update)); };
-        if (redo) {
-            placements_.redo(world_, protectedTiles_, publishUpdate);
-        } else {
-            placements_.undo(world_, protectedTiles_, publishUpdate);
-        }
+        stepHistory(redo);
         status_ = redo ? "Edit redone." : "Edit undone.";
-        cancel();
     } catch (const std::exception& error) {
         status_ = error.what();
     }
 }
 
+std::string SceneryEditor::saveRevision()
+{
+    revision_ = workspace_.save(placements_, world_, protectedTiles_.back());
+    return revision_;
+}
+
 void SceneryEditor::save()
 {
     try {
-        revision_ = workspace_.save(placements_, world_, protectedTiles_.back());
+        saveRevision();
         status_ = "Saved " + revision_ + ". Reopen with --revision " + revision_ + ".";
         std::cout << "scenery editor | " << status_ << '\n';
     } catch (const std::exception& error) {
@@ -564,13 +593,34 @@ void SceneryEditor::moveTerrain(std::optional<InterfacePoint> point)
     terrainPreviewDirty_ = terrainPreviewDirty_ || count != stroke->dabs.size();
 }
 
+eld::runtime::map::TerrainPreview SceneryEditor::previewStroke(const eld::runtime::map::TerrainStroke& stroke) const
+{
+    const auto checkFloor = [this](std::optional<std::uint8_t> id, unsigned limit) {
+        if (id && *id != 0 && (*id > limit || !floors_.contains(*id - 1))) {
+            throw std::invalid_argument("The raw floor ID is outside the editor catalog");
+        }
+    };
+    if (stroke.brush.operation == TerrainBrushOperation::Paint) {
+        checkFloor(stroke.brush.paint.underlay, 174);
+        checkFloor(stroke.brush.paint.overlay, 255);
+    }
+    return placements_.previewTerrain(stroke, world_, protectedTiles_);
+}
+
+void SceneryEditor::applyStroke(eld::runtime::map::TerrainPreview preview)
+{
+    placements_.applyTerrain(std::move(preview), world_, protectedTiles_,
+                             [this](auto regions) { publish(std::move(regions)); });
+    cancel();
+}
+
 void SceneryEditor::previewTerrain()
 {
     if (!terrainGesture_.stroke()) {
         return;
     }
     try {
-        terrainPreview_ = placements_.previewTerrain(*terrainGesture_.stroke(), world_, protectedTiles_);
+        terrainPreview_ = previewStroke(*terrainGesture_.stroke());
         status_ = "Release to apply the stroke.";
         const auto blocker = std::ranges::find_if(terrainPreview_->findings, [](const TerrainFinding& finding) {
             return finding.kind == TerrainFinding::Kind::Error;
@@ -605,8 +655,7 @@ void SceneryEditor::releaseTerrain(std::optional<InterfacePoint> point)
     if (terrainPreview_) {
         try {
             const bool changed = !terrainPreview_->edit.empty();
-            placements_.applyTerrain(std::move(*terrainPreview_), world_, protectedTiles_,
-                                     [this](auto regions) { publish(std::move(regions)); });
+            applyStroke(std::move(*terrainPreview_));
             status_ = changed ? "Terrain stroke applied." : "Stroke made no changes.";
         } catch (const std::exception& error) {
             status_ = error.what();

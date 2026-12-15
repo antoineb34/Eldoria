@@ -43,6 +43,7 @@ namespace eld::client {
 
 class ClientSession;
 class SceneryEditor;
+class AuthoringStdio;
 
 struct GameplayInput {
     std::function<std::optional<WorldTarget>(const WorldScene&, const eld::render::RenderScene&,
@@ -58,11 +59,13 @@ public:
            std::optional<eld::world::TilePosition> launchSpawn = std::nullopt);
     ~Client();
 
-    int run();
+    int run(AuthoringStdio* authoring = nullptr);
     // The session adapter delivers complete server-tick views on the SDL thread.
     void applyGameplayUpdate(const ConfirmedGameplayUpdate& update);
 
 private:
+    friend class AuthoringStdio;
+
     void buildWorld(std::optional<eld::world::TilePosition> spawn = std::nullopt);
 
     const eld::world::Region* regionAt(
@@ -74,6 +77,7 @@ private:
     void movePlayer(int dx, int dy);
 
     void walkPlayerTo(const eld::world::TilePosition& destination);
+    PlayerWalkResult walkOfflineTo(const eld::world::TilePosition& destination);
 
     void syncPlayerRenderObject();
     bool placePlayerObject(const Player& player, float groundOffset, eld::render::RenderObject& object);
@@ -159,7 +163,7 @@ private:
     void onEditorModeChanged();
     void processEvents(bool& running);
     void update(float dt);
-    eld::render::opengl::OpenGLRenderer::FrameStats render();
+    eld::render::opengl::OpenGLRenderer::FrameStats render(AuthoringStdio* authoring = nullptr);
 
     ClientSession&
         server_;

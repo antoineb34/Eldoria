@@ -1,4 +1,5 @@
 #include "Client.h"
+#include "AuthoringStdio.h"
 
 #include "map/RegionProvider.h"
 #include "../OakwatchWoodcutting.h"
@@ -990,11 +991,12 @@ void Client::showGraphicsPreset() const
     std::cout << title << '\n';
 }
 
-eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
+eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* authoring)
 {
     using Renderer = eld::render::opengl::OpenGLRenderer;
     using PolygonMode = Renderer::PolygonMode;
-    const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic
+    const bool capturing = authoring && authoring->capturePending();
+    const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic && !capturing
         ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
     if (!interfaceTransform_.valid() || scene_.camera.viewportWidth == 0 ||
         scene_.camera.viewportHeight == 0) {
@@ -1004,8 +1006,10 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     const auto committedObjectCount = scene_.objects.size();
     if (editor_) {
         editor_->update();
-        const auto& overlays = editor_->overlays();
-        scene_.objects.insert(scene_.objects.end(), overlays.begin(), overlays.end());
+        if (!capturing) {
+            const auto& overlays = editor_->overlays();
+            scene_.objects.insert(scene_.objects.end(), overlays.begin(), overlays.end());
+        }
     }
     const auto stats = renderer_.render(
         scene_,
@@ -1020,6 +1024,9 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     );
 
     scene_.objects.resize(committedObjectCount);
+    if (capturing) {
+        authoring->captureFrame(*this);
+    }
     float mouseX = 0.0f;
     float mouseY = 0.0f;
     SDL_GetMouseState(&mouseX, &mouseY);
@@ -2086,10 +2093,7 @@ void Client::walkPlayerTo(
         return;
     }
 
-    const auto walk =
-        playerController_.walkTo(
-            destination
-        );
+    const auto walk = walkOfflineTo(destination);
 
 
     const auto& source =
@@ -2198,15 +2202,16 @@ void Client::walkPlayerTo(
         << " turns="
         << result.turns
         << "\n";
+}
 
-
-    if (playerController_.moving()) {
-        setPlayerWalking(
-            true
-        );
-
+PlayerWalkResult Client::walkOfflineTo(const eld::world::TilePosition& destination)
+{
+    auto walk = playerController_.walkTo(destination);
+    if (walk.path.status == eld::world::PathStatus::Success && playerController_.moving()) {
+        setPlayerWalking(true);
         syncPlayerRenderObject();
     }
+    return walk;
 }
 
 void Client::movePlayer(
@@ -2703,10 +2708,10 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 }
 
 
-int Client::run()
+int Client::run(AuthoringStdio* authoring)
 {
 
-    if (!sdl_.valid()) {
+    if (!sdl_.valid() || (authoring && (online_ || !editor_))) {
         return 1;
     }
 
@@ -2878,13 +2883,22 @@ int Client::run()
             dt
         );
 
+        if (authoring) {
+            authoring->process(*this, running);
+            if (!running) {
+                break;
+            }
+        }
         syncCameraToPlayer();
+        if (authoring) {
+            authoring->positionCamera(*this);
+        }
 
         if (!editor_ || !editor_->active()) {
             updateMouseSelection();
         }
 
-        const auto stats = render();
+        const auto stats = render(authoring);
 
         ++fpsFrameCount;
 

@@ -16,6 +16,13 @@ namespace eld::client {
 
 class SceneryEditor {
 public:
+    struct CatalogEntry {
+        std::string label;
+        std::string search;
+        std::uint16_t definition;
+        std::uint8_t shape;
+    };
+
     SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::runtime::map::PlacementRevisions workspace,
                   const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
                   eld::world::World& world, WorldScene& worldScene, eld::render::ModelManager& models,
@@ -25,7 +32,16 @@ public:
     ~SceneryEditor();
 
     bool active() const { return active_; }
+    void setActive(bool active);
     bool capturesKeyboard() const;
+    const eld::runtime::map::PlacementEditor& placements() const { return placements_; }
+    const std::vector<CatalogEntry>& catalog() const { return catalog_; }
+    const std::string& revision() const { return revision_; }
+    eld::runtime::map::TerrainPreview previewStroke(const eld::runtime::map::TerrainStroke& stroke) const;
+    void applyStroke(eld::runtime::map::TerrainPreview preview);
+    std::string applyScenery(eld::runtime::map::PlacementEdit edit);
+    void stepHistory(bool redo);
+    std::string saveRevision();
     const eld::map::MapLocationData& spawns(std::uint16_t region) const { return placements_.spawns(region); }
     const eld::map::TerrainData& terrain(std::uint16_t region) const { return placements_.terrain(region); }
     void setPlaytestTiles(eld::world::TilePosition player, eld::world::TilePosition spawn);
@@ -40,13 +56,6 @@ private:
     using PlacementEdit = eld::runtime::map::PlacementEdit;
     using PlacementId = eld::runtime::map::PlacementId;
     using LayerPosition = eld::world::TerrainLayerPosition;
-
-    struct CatalogEntry {
-        std::string label;
-        std::string search;
-        std::uint16_t definition;
-        std::uint8_t shape;
-    };
 
     struct PendingPlacement {
         enum class Action { Transform, Duplicate, Asset, Pivot };
@@ -67,7 +76,7 @@ private:
     void previewTerrain();
     void appendTerrainPreview();
 
-    void toggle();
+    void toggle() { setActive(!active_); }
     void startMove();
     void duplicate();
     void rotate(int direction);
@@ -84,6 +93,7 @@ private:
     bool validateCandidate(const PlacementEdit& edit);
     void appendPivot(LayerPosition pivot);
     void undo(bool redo);
+    void applyPlacementEdit(PlacementEdit edit);
     void publish(eld::runtime::map::PlacementUpdate update);
     void cancel();
     void updateCandidate(std::optional<InterfacePoint> point);

@@ -161,6 +161,20 @@ void CanvasRenderer::beginFrame(const CanvasTransform& transform) {
     glBindBuffer(GL_ARRAY_BUFFER, verticesBuffer_);
 }
 
+std::vector<std::uint8_t> CanvasRenderer::readWorldRgb() const {
+    std::vector<std::uint8_t> pixels(std::size_t(worldWidth_) * worldHeight_ * 3);
+    GLint previousReadFramebuffer = 0;
+    GLint previousPackAlignment = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousReadFramebuffer);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &previousPackAlignment);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, worldFramebuffer_);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, worldWidth_, worldHeight_, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, previousPackAlignment);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previousReadFramebuffer));
+    return pixels;
+}
+
 void CanvasRenderer::drawWorld(InterfaceRect bounds) {
     draw(bounds, worldTexture_, {0.0f, 1.0f, 1.0f, 0.0f});
 }

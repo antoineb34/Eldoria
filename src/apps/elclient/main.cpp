@@ -1,4 +1,5 @@
 #include "Client.h"
+#include "AuthoringStdio.h"
 #include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
 
@@ -21,6 +22,7 @@ int main(int argc, char** argv)
     std::string title = "Eldoria";
     std::filesystem::path cache = "cache";
     std::filesystem::path editorWorkspace;
+    std::filesystem::path authoringCaptures;
     std::string requestedRevision;
     std::filesystem::path staticRegistration;
     std::optional<eld::world::TilePosition> spawn;
@@ -49,6 +51,8 @@ int main(int argc, char** argv)
             cache = argv[++index];
         } else if (arg == "--editor-workspace" && index + 1 < argc) {
             editorWorkspace = argv[++index];
+        } else if (arg == "--authoring-stdio" && index + 1 < argc) {
+            authoringCaptures = argv[++index];
         } else if (arg == "--adopt-static-scenery" && index + 1 < argc) {
             staticRegistration = argv[++index];
         } else if (arg == "--revision" && index + 1 < argc) {
@@ -67,7 +71,7 @@ int main(int argc, char** argv)
             spawn = location;
         } else {
             std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR] [--melee | --skilling-draft | --combined-review]\n"
-                         "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n"
+                         "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME] [--authoring-stdio CAPTURE_DIR]]\n"
                          "  Static registration: --adopt-static-scenery STAGE (offline workspace)\n";
             return 1;
         }
@@ -80,6 +84,10 @@ int main(int argc, char** argv)
     }
     if ((skilling && (offline || melee)) || (combined && (offline || melee || skilling))) {
         std::cerr << "ElClient: Select only one online content profile\n";
+        return 1;
+    }
+    if (!authoringCaptures.empty() && (!offline || editorWorkspace.empty() || !staticRegistration.empty())) {
+        std::cerr << "ElClient: --authoring-stdio requires an offline editor workspace without registration\n";
         return 1;
     }
     eld::client::ClientSession server(combined ? eld::protocol::CombinedReviewContentId :
@@ -99,6 +107,14 @@ int main(int argc, char** argv)
     }
 
     try {
+        // Existing client diagnostics use cout. Reserve the original stream for
+        // the line protocol only in the explicitly requested authoring process.
+        std::ostream authoringOutput(std::cout.rdbuf());
+        std::optional<eld::client::AuthoringStdio> authoring;
+        if (!authoringCaptures.empty()) {
+            authoring.emplace(authoringOutput, editorWorkspace, authoringCaptures);
+            std::cout.rdbuf(std::cerr.rdbuf());
+        }
         std::optional<eld::runtime::map::PlacementRevisions> workspace;
         if (!editorWorkspace.empty()) {
             workspace.emplace(editorWorkspace, cache, requestedRevision);
@@ -117,7 +133,7 @@ int main(int argc, char** argv)
             }
         }
         eld::client::Client client(server, !offline, title, {}, cache, std::move(workspace), spawn);
-        return client.run();
+        return client.run(authoring ? &*authoring : nullptr);
     } catch (const std::exception& error) {
         std::cerr << "ElClient fatal | " << error.what() << '\n';
         return 1;

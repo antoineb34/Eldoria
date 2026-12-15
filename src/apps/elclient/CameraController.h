@@ -51,6 +51,7 @@ namespace eld::client
 
 
         bool locked() const noexcept;
+        void resumeFollow() noexcept { locked_ = true; dragging_ = false; }
 
 
     private:

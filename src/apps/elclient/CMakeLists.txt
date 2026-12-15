@@ -1,5 +1,6 @@
 add_executable(elclient
     main.cpp
+    AuthoringStdio.cpp
     interface/CanvasRenderer.cpp
     interface/ClassicInterface.cpp
     interface/ClassicMinimap.cpp

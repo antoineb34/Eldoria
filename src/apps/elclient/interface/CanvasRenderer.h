@@ -26,6 +26,7 @@ public:
     CanvasRenderer& operator=(const CanvasRenderer&) = delete;
 
     void beginWorld(int width, int height);
+    std::vector<std::uint8_t> readWorldRgb() const;
     void beginFrame(const CanvasTransform& transform);
     void drawWorld(InterfaceRect bounds);
     void fill(InterfaceRect bounds, std::uint32_t rgba);

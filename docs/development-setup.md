@@ -85,3 +85,6 @@ The [acceptance walkthrough](../tools/review/consolidation/README.md#host-walkth
 lists the human checks. The [gameplay toolkit](../tools/review/gameplay/README.md)
 runs the Oakwatch scenarios on a private X11 display and preserves the
 screenshots, complete ticks, and command observations.
+
+For programmatic offline editing through the live F9 backend, see the
+[ElClient authoring protocol and World 005 replay](systems/authoring-stdio.md).
