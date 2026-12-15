@@ -130,7 +130,7 @@ namespace
         out << '}' << std::endl;
     }
 
-    void observe(bool skilling)
+    void observe(bool skilling, bool live)
     {
         PacketDecoder frames;
         GameplayTickDecoder ticks(skilling);
@@ -138,6 +138,7 @@ namespace
         bool greeted = false;
         std::uint32_t owner = 0;
         bool pendingTick = false;
+        bool observedTick = false;
 
         for (;;) {
             const auto count = ::read(STDIN_FILENO, bytes.data(), bytes.size());
@@ -165,13 +166,16 @@ namespace
                         throw std::runtime_error("Completed tick has the wrong recipient");
                     }
                     pendingTick = false;
+                    observedTick = true;
                     writeTick(std::cout, *tick);
                 } else {
                     pendingTick = true;
                 }
             }
         }
-        if (!owner || frames.hasPendingBytes() || pendingTick) {
+        // Closing a live relay can cut off the next tick. Every published tick
+        // is still complete, and offline decoding keeps strict EOF validation.
+        if ((!live || !observedTick) && (!owner || frames.hasPendingBytes() || pendingTick)) {
             throw std::runtime_error("Observed stream ended before admission or inside a gameplay tick");
         }
     }
@@ -179,13 +183,21 @@ namespace
 
 int main(int argc, char** argv)
 {
-    const bool skilling = argc == 2 && std::string_view(argv[1]) == "--skilling";
-    if (argc != 1 && !skilling) {
-        std::cerr << "Usage: eldoria_review_ticks [--skilling] < server.stream\n";
-        return 2;
+    bool skilling = false;
+    bool live = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view option = argv[i];
+        if (option == "--skilling" && !skilling) {
+            skilling = true;
+        } else if (option == "--live" && !live) {
+            live = true;
+        } else {
+            std::cerr << "Usage: eldoria_review_ticks [--skilling] [--live] < server.stream\n";
+            return 2;
+        }
     }
     try {
-        observe(skilling);
+        observe(skilling, live);
     } catch (const std::exception& error) {
         std::cerr << "Tick observer: " << error.what() << '\n';
         return 1;
