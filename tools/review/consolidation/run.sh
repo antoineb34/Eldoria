@@ -44,11 +44,36 @@ fi
 shift 2
 dry=false
 if [[ ${1:-} == --dry-run ]]; then dry=true; shift; fi
+programs="$stock"
+if [[ -n ${ELDORIA_REVIEW_BUILD:-} ]]; then
+    build_dir=$(cd -- "$ELDORIA_REVIEW_BUILD" && pwd -P)
+    programs="$build_dir/bin"
+fi
 if ! "$dry"; then
-    check_stock
+    if [[ "$programs" == "$stock" ]]; then check_stock; fi
     case "$mode" in
         server|client|pair) check_multiplayer ;;
         *) check_alderfall ;;
+    esac
+    case "$mode" in
+        pair) required=(elserver elclient) ;;
+        server) required=(elserver) ;;
+        elforge) required=(elforge) ;;
+        *) required=(elclient) ;;
+    esac
+    for binary in "${required[@]}"; do
+        if [[ ! -x "$programs/$binary" ]]; then
+            printf 'Missing review executable %s\n' "$programs/$binary" >&2
+            exit 1
+        fi
+    done
+    case "$mode" in
+        pair|client)
+            if [[ ! -r "$programs/animation_bindings.csv" ]]; then
+                printf 'Missing animation bindings in %s\n' "$programs" >&2
+                exit 1
+            fi
+            ;;
     esac
 fi
 environment=(env -u MESA_LOADER_DRIVER_OVERRIDE -u LIBGL_ALWAYS_INDIRECT)
@@ -65,7 +90,7 @@ case "$mode" in
         [[ $# == 0 ]] || exit 2
         read -r spawn_x spawn_y spawn_plane < "$workspace/$revision/spawn.txt"
         [[ "$spawn_plane" == 0 ]] || exit 2
-        args=("$stock/elclient" --offline --cache "$workspace/$revision/cache" --spawn "$spawn_x" "$spawn_y")
+        args=("$programs/elclient" --offline --cache "$workspace/$revision/cache" --spawn "$spawn_x" "$spawn_y")
         ;;
     edit|elforge)
         [[ $# == 0 ]] || exit 2
@@ -87,10 +112,10 @@ case "$mode" in
             printf 'Disposable workspace %s\n' "$workspace"
         fi
         if [[ "$mode" == edit ]]; then
-            args=("$stock/elclient" --offline --cache "$workspace/$revision/cache" --editor-workspace "$workspace" --revision "$revision")
+            args=("$programs/elclient" --offline --cache "$workspace/$revision/cache" --editor-workspace "$workspace" --revision "$revision")
         else
             workdir="$workspace/$revision"
-            args=("$stock/elforge")
+            args=("$programs/elforge")
         fi
         ;;
     server|client|pair)
@@ -114,11 +139,11 @@ case "$mode" in
         esac
         workdir="$packet/multiplayer"
         if [[ "$mode" == pair ]]; then
-            args=("$stock/elserver" "${opt[@]}" --port 0)
+            args=("$programs/elserver" "${opt[@]}" --port 0)
         elif [[ "$mode" == server ]]; then
-            args=("$stock/elserver" "${opt[@]}" --port "$port")
+            args=("$programs/elserver" "${opt[@]}" --port "$port")
         else
-            args=("$stock/elclient" "${opt[@]}" --port "$port" --title "${3:-Eldoria Private Review}" --cache "$packet/multiplayer/cache")
+            args=("$programs/elclient" "${opt[@]}" --port "$port" --title "${3:-Eldoria Private Review}" --cache "$packet/multiplayer/cache")
         fi
         ;;
 esac
@@ -128,7 +153,7 @@ if "$dry"; then
     printf '\n'
     if [[ "$mode" == pair ]]; then
         for label in A B; do
-            printf '%q ' "${environment[@]}" "$stock/elclient" "${opt[@]}" --port SERVER_PORT \
+            printf '%q ' "${environment[@]}" "$programs/elclient" "${opt[@]}" --port SERVER_PORT \
                 --cache "$packet/multiplayer/cache" --title "Eldoria Review $label"
             printf '\n'
         done
@@ -143,7 +168,11 @@ fi
 umask 077
 mkdir -p -- "$output"
 session=$(mktemp -d "$output/session.XXXXXX")
-cp -- "$stock/checkpoint.txt" "$session/"
+if [[ "$programs" == "$stock" ]]; then
+    cp -- "$stock/checkpoint.txt" "$session/"
+else
+    sha256sum -- "$programs/elserver" "$programs/elclient" "$programs/animation_bindings.csv" > "$session/build.sha256"
+fi
 printf '%s\n' "$profile" > "$session/profile.txt"
 printf 'Private session logs %s\n' "$session"
 
@@ -180,7 +209,7 @@ if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || (( port < 1 || port > 65535 )); then
 fi
 
 for label in A B; do
-    "${environment[@]}" "$stock/elclient" "${opt[@]}" --port "$port" \
+    "${environment[@]}" "$programs/elclient" "${opt[@]}" --port "$port" \
         --cache "$packet/multiplayer/cache" --title "Eldoria Review $label" \
         > "$session/client-$label.log" 2>&1 &
     children+=("$!")

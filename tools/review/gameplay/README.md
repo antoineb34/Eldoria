@@ -9,9 +9,10 @@ PNGs, and checks what the server confirmed to each player in the same tick.
 Use the CMake setup and private fixture package from the [consolidation
 review](../consolidation/README.md). Enable `BUILD_TESTING` and build
 `eldoria_review_ticks`. The review target links Eldoria's existing protocol
-library. The launcher still runs the packaged client and server. Stage a
-disposable copy of the fixture package and set `ELDORIA_REVIEW_FIXTURES` to its
-parent directory. The launcher checks the executable and cache manifests.
+library. Set `ELDORIA_REVIEW_FIXTURES` to the shared private fixture directory.
+Set `ELDORIA_REVIEW_BUILD` to your CMake build directory to review the local
+executables. With that variable unset, the replays use the manifest-verified
+stock executables. Both selections verify the cache fixtures.
 
 The launcher uses Linux user and network namespaces, `unshare`, `ip`,
 Xvfb, `xauth`, and Python 3.11 or later. The driver uses `xdotool`,
@@ -19,7 +20,8 @@ ImageMagick's `import`, `glxinfo`, and Mesa llvmpipe. From the repository root,
 after setting `ELDORIA_REVIEW_FIXTURES`:
 
 ```bash
-cmake --build build --target eldoria_review_ticks
+tools/dev-heavy.sh build build --target elclient elserver eldoria_review_ticks
+export ELDORIA_REVIEW_BUILD=build
 tools/review/gameplay/run.sh python3 tools/review/gameplay/oakwatch.py \
   woodcutting exports/gameplay-testing/woodcutting
 tools/review/gameplay/run.sh python3 tools/review/gameplay/oakwatch.py \

@@ -1,9 +1,10 @@
 # Private consolidation review
 
-Run from your checkout with `ELDORIA_REVIEW_FIXTURES` set to the absolute path of the private fixture directory. The launcher verifies the packaged executables, animation bindings and native cache for each mode. Use a local X11 display and isolated loopback. The default, melee and skilling selections remain available as controls. Disposable workspaces and recorded sessions go to the checkout's `exports/consolidation-sessions` unless `ELDORIA_REVIEW_OUTPUT` specifies another directory.
+Run from your checkout with `ELDORIA_REVIEW_FIXTURES` set to the absolute path of the private fixture directory. Set `ELDORIA_REVIEW_BUILD` to your CMake build directory for current binaries. Leaving it unset uses the manifest-verified stock binaries. Both selections use the verified cache fixture. Use a local X11 display and isolated loopback. The default, melee and skilling selections remain available as controls. Disposable workspaces and recorded sessions go to the checkout's `exports/consolidation-sessions` unless `ELDORIA_REVIEW_OUTPUT` specifies another directory. See [developer setup](../../../docs/development-setup.md) for dependencies and a clean build.
 
 ```bash
 tools/review/consolidation/run.sh --verify
+export ELDORIA_REVIEW_BUILD=build
 tools/review/consolidation/run.sh software offline
 tools/review/consolidation/run.sh software edit
 tools/review/consolidation/run.sh software pair combined
