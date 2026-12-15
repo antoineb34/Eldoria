@@ -1,0 +1,17 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "model/ModelData.h"
+
+namespace eld::model {
+
+class ModelEncoder {
+public:
+    // Encodes the uncompressed native payload. The cache supplies ModelData::id.
+    // Throws std::invalid_argument when a field cannot be represented.
+    std::vector<std::uint8_t> encode(const ModelData& data) const;
+};
+
+}
