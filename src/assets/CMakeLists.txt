@@ -1,6 +1,7 @@
 add_library(eldoria_assets STATIC
     Assets.cpp
     animation/AnimationDecoder.cpp
+    animation/AnimationEncoder.cpp
     animation/AnimationStore.cpp
     animation/AnimationFrameTable.cpp
     content/animation/AnimationPresentationCatalog.cpp
@@ -40,9 +41,11 @@ add_library(eldoria_assets STATIC
     item/ItemDecoder.cpp
     item/ItemStore.cpp
     sequence/SequenceDecoder.cpp
+    sequence/SequenceEncoder.cpp
     sequence/SequenceAssembler.cpp
     sequence/SequenceStore.cpp
     spot_animation/SpotAnimationDecoder.cpp
+    spot_animation/SpotAnimationEncoder.cpp
     spot_animation/SpotAnimationAssembler.cpp
     spot_animation/SpotAnimationStore.cpp
     varp/VarpDecoder.cpp
@@ -54,6 +57,7 @@ add_library(eldoria_assets STATIC
     message/MessageDecoder.cpp
     message/MessageStore.cpp
     message_animation/MessageAnimationDecoder.cpp
+    message_animation/MessageAnimationEncoder.cpp
     message_animation/MessageAnimationStore.cpp
     texture/TextureStore.cpp
     sprite/SpriteAssembler.cpp

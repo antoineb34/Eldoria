@@ -2,11 +2,8 @@
 
 ## Status
 
-Initial production data-loading implementation.
-
-The binary layout was validated against all 582 files in cache Index 2.
-The probe decoded 16,926 unique frame IDs covering exactly 0 through 16,925
-with no duplicates.
+The native Index 2 layout was validated against all 582 animation bundles
+and 16,926 distinct frame IDs in the review cache.
 
 ## Cache Location
 
@@ -63,6 +60,11 @@ bit 2 = Z encoded
 Values use the RS signed-smart convention.
 
 Missing components default to 128 for scale transforms and 0 otherwise.
+An all-zero flag omits the transform. When a frame contains an explicit
+transform whose three components all equal their defaults, the encoder
+writes its X component so the slot stays present. Omitted slots before the
+last explicit transform receive zero flags. Trailing omitted slots take no
+space in the canonical encoding.
 
 ## Transform Types
 
@@ -77,17 +79,51 @@ Missing components default to 128 for scale transforms and 0 otherwise.
 
 Type 4 remains intentionally uninterpreted.
 
+## Native encoders
+
+Assets expose one encoder per production animation decoder. Each returns
+deterministic, uncompressed bytes. The cache or archive supplies the file or
+record identity. Index 2 frame IDs are stored in the frame header and are
+part of that payload.
+
+- `AnimationEncoder` writes the Index 2 bundle, including ordered frame
+  headers, delays, sparse transform flags and signed-smart X/Y/Z values, and
+  the shared skeleton's types and ordered groups. It checks slot and group
+  counts, duplicate frame IDs, ascending in-range slot references, supported
+  transform types, signed-smart values from −16384 to 16383, and the
+  16-bit stream lengths. A bundle can contain at most 21845 frame headers.
+- `SequenceEncoder` writes one `seq.dat` record with ordered primary and
+  optional secondary frame references, durations, frame step, interleave
+  order, stretch flag, priority, hand item IDs, maximum loops, animation and
+  walking precedence, replay mode, and packed data. The frame and interleave
+  counts fit in one byte. The secondary frame and hand item fields reserve
+  65535 for absence. The required primary frame field and frame step use the
+  full 16-bit range.
+- `SpotAnimationEncoder` writes one `spotanim.dat` record with optional
+  model and sequence IDs, scale, rotation, ambient and contrast, and the
+  ten optional recolour sources and ten optional destinations. The two
+  optional references reserve 65535 for absence.
+- `MessageAnimationEncoder` writes one `mesanim.dat` record. The supported
+  record consists of one zero terminator byte.
+
+Definition records use ascending opcode order and omit absent fields and
+explicit native defaults where doing so preserves the decoded value. The
+encoders preserve reference fields as native numbers. Stores and assemblers
+resolve those references against the cache. Re-encoding decoded output yields
+the same bytes, even when the source used a different equivalent layout.
+
 ## Production Boundary
 
 ```text
-AnimationRepository
-    -> cache Index 2
+AnimationStore
+    -> cache Index 2 file
     -> AnimationDecoder
-    -> Animation (frames + skeleton)
+    -> AnimationData (frames + skeleton)
 ```
 
-Model deformation, playback, interpolation and ElForge animation UI are not
-part of this initial data-loading step.
+The store resolves file identity and exposes decoded data to the animation
+pipeline. The codecs operate on native asset data independently of playback
+and model deformation.
 
 ## Open Questions
 
