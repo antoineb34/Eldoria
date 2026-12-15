@@ -91,7 +91,6 @@ void TriangleRasterizer::drawTriangle(
     const SoftwareProjectedVertex& b,
     const SoftwareProjectedVertex& c,
     const eld::render::RenderMaterial& material,
-    const eld::render::TextureResource* texture,
     float depthBias
 ) const {
     if (!a.valid || !b.valid || !c.valid) {
@@ -310,10 +309,10 @@ void TriangleRasterizer::drawTriangle(
                 255
             };
 
-            if (texture != nullptr) {
+            if (material.texture) {
                 sampled =
                     sampler.sample(
-                        *texture,
+                        *material.texture,
                         uv.x,
                         uv.y,
                         material.sampler

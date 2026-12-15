@@ -252,10 +252,10 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
                     glUniform1i(casterMaskedLocation_, range.maskMaterial.has_value());
                     if (range.maskMaterial) {
                         const auto& material = model->materials[*range.maskMaterial];
-                        const bool hasTexture = material.texture && textures_.isValid(*material.texture);
+                        const bool hasTexture = static_cast<bool>(material.texture);
                         glUniform1i(casterHasTextureLocation_, hasTexture);
                         if (hasTexture) {
-                            glBindTexture(GL_TEXTURE_2D, ensureTexture(*material.texture).id);
+                            glBindTexture(GL_TEXTURE_2D, ensureTexture(material.texture).id);
                             configureTextureSampler(material.sampler, false);
                         }
                     }

@@ -30,8 +30,7 @@ TEST_CASE("Region builder preserves terrain source layers and native picking ord
         SKIP("Set ELDORIA_MINIMAP_TEST_CACHE to the native review cache");
     }
     eld::asset::Assets assets(path);
-    eld::render::TextureManager resources;
-    eld::graphics::TextureSystem textures(assets.textures, resources);
+    eld::graphics::TextureLibrary textures(assets.textures);
     eld::graphics::ModelLibrary library(assets.models, textures);
     const eld::world::RegionLoader loader(assets.regions, assets.locations);
     auto data = assets.regions.read(PreviewRegion);
@@ -74,8 +73,7 @@ TEST_CASE("ElForge map preview keeps plane visibility, decoration switching and 
         SKIP("Set ELDORIA_MINIMAP_TEST_CACHE to the native review cache");
     }
     eld::asset::Assets assets(path);
-    eld::render::TextureManager resources;
-    eld::graphics::TextureSystem textures(assets.textures, resources);
+    eld::graphics::TextureLibrary textures(assets.textures);
     eld::graphics::ModelLibrary library(assets.models, textures);
     const eld::elforge::MapView preview(assets.regions, assets.floors, assets.locations, assets.models, library, textures);
     const auto index = eld::map::readMapIndex(eld::cache::Cache(path));

@@ -20,10 +20,6 @@ namespace eld::graphics {
 class ModelLibrary;
 }
 
-namespace eld::render {
-class TextureManager;
-}
-
 namespace eld::interface {
 class WidgetStore;
 }
@@ -46,14 +42,12 @@ public:
 
   void prepareViewport(
       SDL_Renderer *renderer,
-      CacheExplorerState &state,
-      eld::render::TextureManager &textures);
+      CacheExplorerState &state);
 
   void renderViewport(
       SDL_Renderer *renderer,
       CacheExplorerState &state,
       eld::graphics::ModelLibrary &modelLibrary,
-      eld::render::TextureManager &textures,
       const eld::interface::WidgetStore &interfaces,
       eld::sprite::SpriteStore &interfaceSprites);
 

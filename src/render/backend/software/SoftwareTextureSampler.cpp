@@ -10,7 +10,7 @@ namespace eld::render {
 namespace {
 
 ColorPixel readPixel(
-    const TextureResource& texture,
+    const Texture& texture,
     std::size_t x,
     std::size_t y
 ) {
@@ -81,24 +81,11 @@ float SoftwareTextureSampler::address(
 }
 
 ColorPixel SoftwareTextureSampler::sample(
-    const TextureResource& texture,
+    const Texture& texture,
     float u,
     float v,
     const TextureSampler& state
 ) const {
-    const std::size_t expected =
-        static_cast<std::size_t>(texture.width) *
-        static_cast<std::size_t>(texture.height) *
-        4u;
-
-    if (
-        texture.width == 0 ||
-        texture.height == 0 ||
-        texture.rgba.size() < expected
-    ) {
-        return {};
-    }
-
     u = address(u, state.addressU);
     v = address(v, state.addressV);
 
@@ -110,7 +97,7 @@ ColorPixel SoftwareTextureSampler::sample(
 }
 
 ColorPixel SoftwareTextureSampler::sampleNearest(
-    const TextureResource& texture,
+    const Texture& texture,
     float u,
     float v
 ) const {
@@ -137,7 +124,7 @@ ColorPixel SoftwareTextureSampler::sampleNearest(
 }
 
 ColorPixel SoftwareTextureSampler::sampleLinear(
-    const TextureResource& texture,
+    const Texture& texture,
     float u,
     float v
 ) const {

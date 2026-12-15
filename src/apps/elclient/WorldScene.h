@@ -24,7 +24,7 @@
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
 #include "render/scene/RenderScene.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 #include "world/region/Region.h"
 #include "world/World.h"
 
@@ -125,7 +125,7 @@ namespace eld::client
         WorldScene(
             const eld::floor::FloorStore& floors,
             const eld::model::ModelStore& models,
-            eld::graphics::TextureSystem& textureSystem,
+            eld::graphics::TextureLibrary& textureLibrary,
             eld::graphics::ModelLibrary& modelLibrary
         );
 
@@ -333,9 +333,6 @@ namespace eld::client
 
         const eld::model::ModelStore&
             models_;
-
-        eld::graphics::TextureSystem&
-            textureSystem_;
 
         eld::graphics::ModelLibrary&
             modelLibrary_;

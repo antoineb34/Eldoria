@@ -54,9 +54,8 @@
 #include "varp/VarpStore.h"
 
 #include "model/ModelLibrary.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 
-#include "render/texture/TextureManager.h"
 
 namespace eld::elforge {
 
@@ -225,8 +224,7 @@ private:
   eld::message_animation::MessageAnimationStore messageAnimationStore_;
   eld::interface::WidgetStore widgetStore_;
 
-  eld::render::TextureManager textureManager_;
-  eld::graphics::TextureSystem textureSystem_;
+  eld::graphics::TextureLibrary textureLibrary_;
 
   eld::graphics::ModelLibrary modelLibrary_;
 

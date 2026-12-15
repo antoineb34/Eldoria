@@ -19,7 +19,7 @@ using eld::render::RenderMesh;
 using eld::render::RenderMeshSection;
 using eld::render::TextureAddressMode;
 using eld::render::TextureFilter;
-using eld::render::TextureHandle;
+using eld::render::Texture;
 
 namespace {
 
@@ -255,7 +255,7 @@ std::array<eld::math::Vec2, 3> calculateFaceUvs(
 
 std::uint32_t findOrCreateMaterial(
     Model& model,
-    const std::optional<TextureHandle>& texture,
+    const std::shared_ptr<const Texture>& texture,
     AlphaMode alphaMode
 ) {
     for (
@@ -336,7 +336,7 @@ void appendSection(
 }
 
 ModelBuilder::ModelBuilder(
-    TextureSystem& textures
+    TextureLibrary& textures
 )
     : textures_(textures) {
 }
@@ -400,7 +400,7 @@ Model ModelBuilder::build(
         const eld::model::Face& face =
             source.faces.at(faceIndex);
 
-        std::optional<TextureHandle> texture;
+        std::shared_ptr<const Texture> texture;
 
         if (face.textureId.has_value()) {
             texture =
@@ -414,7 +414,7 @@ Model ModelBuilder::build(
         if (face.alpha != 0) {
             alphaMode = AlphaMode::Blended;
         }
-        else if (texture.has_value()) {
+        else if (texture) {
             alphaMode = AlphaMode::Masked;
         }
 
@@ -434,7 +434,7 @@ Model ModelBuilder::build(
                 255.0f
         };
 
-        if (!texture.has_value()) {
+        if (!texture) {
             color =
                 convertColor(
                     face.color,

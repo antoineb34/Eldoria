@@ -33,13 +33,12 @@
 
 #include "assets/Assets.h"
 
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "render/model/Model.h"
 #include "render/scene/RenderScene.h"
-#include "render/texture/TextureManager.h"
 
 namespace eld::client {
 
@@ -276,18 +275,17 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           ClassicLayout::Height
       ),
       assets_(cache),
-      textureSystem_(
-          assets_.textures,
-          textureManager_
+      textureLibrary_(
+          assets_.textures
       ),
       modelLibrary_(
           assets_.models,
-          textureSystem_
+          textureLibrary_
       ),
       worldScene_(
           assets_.floors,
           assets_.models,
-          textureSystem_,
+          textureLibrary_,
           modelLibrary_
       ),
       worldStreamer_(
@@ -307,10 +305,9 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           pathfinder_
       ),
       renderer_(
-          textureManager_,
           eld::render::opengl::OpenGLRenderer::Style::LitWorld
       ),
-      interface_(assets_, textureSystem_, textureManager_),
+      interface_(assets_, textureLibrary_),
       gameplay_(std::move(gameplay)),
       launchSpawn_(launchSpawn)
 {
@@ -2279,15 +2276,13 @@ int Client::run(AuthoringStdio* authoring)
                 << stats.textureUploads
                 << " | release M/T "
                 << stats.modelReleases << "/" << stats.textureReleases
-                << " | CPU textures " << textureManager_.size()
                 << " | GPU M/T "
                 << stats.residentModels << "/" << stats.residentTextures
                 << " | GPU payload bytes "
                 << stats.residentMeshBytes + stats.residentTextureBytes
                 << " | shadow draws/tris " << stats.shadowDrawCalls << "/" << stats.shadowTriangles
                 << " | shadow map bytes " << stats.shadowMapBytes
-                << " | stale M/T "
-                << stats.staleModels << "/" << stats.staleTextures;
+                << " | stale models " << stats.staleModels;
 
             const std::string title =
                 titleStream.str();

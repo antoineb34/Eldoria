@@ -15,7 +15,7 @@ namespace eld::world { class Region; }
 namespace eld::graphics {
 
 class ModelLibrary;
-class TextureSystem;
+class TextureLibrary;
 
 struct RegionBuildOptions {
     std::size_t plane = 0;
@@ -71,7 +71,7 @@ struct RegionBuildResult {
 class RegionBuilder {
 public:
     RegionBuilder(const eld::floor::FloorStore& floors, const eld::model::ModelStore& models,
-                  TextureSystem& textures, ModelLibrary& modelLibrary);
+                  TextureLibrary& textures, ModelLibrary& modelLibrary);
 
     RegionBuildResult build(const eld::world::Region& region, eld::world::TerrainOrigin sceneOrigin,
                             const RegionBuildOptions& options = {}) const;
@@ -79,7 +79,7 @@ public:
 private:
     const eld::floor::FloorStore& floors_;
     const eld::model::ModelStore& models_;
-    TextureSystem& textures_;
+    TextureLibrary& textures_;
     ModelLibrary& modelLibrary_;
 };
 

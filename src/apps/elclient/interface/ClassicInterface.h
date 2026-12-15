@@ -26,8 +26,7 @@ class ClassicInterface {
 public:
     using SelectWorld = std::function<WorldSelection(InterfacePoint)>;
 
-    ClassicInterface(const eld::asset::Assets& assets, eld::graphics::TextureSystem& textures,
-                     const eld::render::TextureManager& textureManager);
+    ClassicInterface(const eld::asset::Assets& assets, eld::graphics::TextureLibrary& textures);
 
     InterfaceAction click(const CanvasTransform& transform, InterfacePoint point, bool primary,
                           const SelectWorld& selectWorld);

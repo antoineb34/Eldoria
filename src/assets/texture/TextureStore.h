@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <unordered_map>
 #include <string>
 #include <string_view>
@@ -55,6 +56,7 @@ namespace eld::texture
 
         eld::archive::Archive archive_;
         eld::image::ImageDecoder decoder_;
+        mutable std::mutex textureCacheMutex_;
 
         mutable std::unordered_map<
             std::uint16_t,

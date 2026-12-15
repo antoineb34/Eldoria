@@ -2,6 +2,7 @@ add_executable(eldoria_render_resource_tests RenderResourceTests.cpp)
 target_link_libraries(eldoria_render_resource_tests PRIVATE
     Eldoria::Graphics
     Catch2::Catch2WithMain
+    Threads::Threads
 )
 
 include(Catch)
@@ -60,3 +61,16 @@ target_link_libraries(eldoria_map_view_tests PRIVATE
     Catch2::Catch2WithMain
 )
 catch_discover_tests(eldoria_map_view_tests)
+
+add_executable(eldoria_texture_upload_tests TextureUploadTests.cpp)
+target_link_libraries(eldoria_texture_upload_tests PRIVATE
+    Eldoria::Render
+    Eldoria::Host
+    Catch2::Catch2WithMain
+)
+add_test(NAME "OpenGL reuses a shared texture and releases it after its last owner"
+    COMMAND eldoria_texture_upload_tests
+)
+set_tests_properties("OpenGL reuses a shared texture and releases it after its last owner" PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2"
+)

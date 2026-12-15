@@ -47,29 +47,28 @@ eld::math::Vec2 project(const Camera& cam, Vec3 point) {
 }
 
 TEST_CASE("Scene picking ignores an opaque overlay") {
-    TextureManager textures;
     const ScenePicker picker;
     const auto opaque = Model::create(panel());
 
     RenderScene scene{camera(), {{opaque, {{0, -2, -8}}}}};
     const auto pixel = project(scene.camera, {0.2f, 0, -8});
-    const auto baseline = picker.pick(scene, textures, pixel.x, pixel.y);
+    const auto baseline = picker.pick(scene, pixel.x, pixel.y);
     REQUIRE(baseline);
     CHECK(baseline->objectIndex == 0);
     CHECK(baseline->depth == Catch::Approx(8.0f));
 
     scene.objects.push_back({opaque, {{0, -2, -2}}});
-    const auto nearer = picker.pick(scene, textures, pixel.x, pixel.y);
+    const auto nearer = picker.pick(scene, pixel.x, pixel.y);
     REQUIRE(nearer);
     CHECK(nearer->objectIndex == 1);
     CHECK(nearer->depth == Catch::Approx(2.0f));
 
     scene.objects.back().overlay = true;
-    const auto underOverlay = picker.pick(scene, textures, pixel.x, pixel.y);
+    const auto underOverlay = picker.pick(scene, pixel.x, pixel.y);
     REQUIRE(underOverlay);
     CHECK(underOverlay->objectIndex == baseline->objectIndex);
     CHECK(underOverlay->depth == Catch::Approx(baseline->depth));
 
     const RenderScene overlayOnly{scene.camera, {scene.objects.back()}};
-    CHECK_FALSE(picker.pick(overlayOnly, textures, pixel.x, pixel.y));
+    CHECK_FALSE(picker.pick(overlayOnly, pixel.x, pixel.y));
 }

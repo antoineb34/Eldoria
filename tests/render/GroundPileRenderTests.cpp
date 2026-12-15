@@ -13,6 +13,7 @@
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/LitWorldCamera.h"
 #include "sdl/SdlOpenGLContext.h"
+#include "texture/TextureStore.h"
 
 namespace {
 
@@ -85,11 +86,10 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     const eld::texture::TextureStore textureAssets(cache);
     const eld::region::RegionStore maps(cache);
     eld::model::ModelStore models(cache);
-    eld::render::TextureManager renderTextures;
-    eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);
-    eld::graphics::ModelLibrary modelLibrary(models, textureSystem);
-    OpenGLRenderer renderer(renderTextures, OpenGLRenderer::Style::LitWorld);
-    eld::client::WorldScene view(floors, models, textureSystem, modelLibrary);
+    eld::graphics::TextureLibrary textureLibrary(textureAssets);
+    eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
+    OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
+    eld::client::WorldScene view(floors, models, textureLibrary, modelLibrary);
 
     eld::world::World world;
     world.insertRegion(eld::world::RegionLoader(maps, locations).load(maps.read(12850)));
@@ -129,10 +129,9 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     const eld::location::LocationStore locations(cache);
     const eld::texture::TextureStore textureAssets(cache);
     eld::model::ModelStore models(cache);
-    eld::render::TextureManager renderTextures;
-    eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);
-    eld::graphics::ModelLibrary modelLibrary(models, textureSystem);
-    eld::client::WorldScene view(floors, models, textureSystem, modelLibrary);
+    eld::graphics::TextureLibrary textureLibrary(textureAssets);
+    eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
+    eld::client::WorldScene view(floors, models, textureLibrary, modelLibrary);
     eld::client::CanvasRenderer canvas;
 
     eld::render::Model marker;
@@ -170,7 +169,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
         for (const auto preset : {OpenGLRenderer::WorldPreset::Classic,
                                   OpenGLRenderer::WorldPreset::EnhancedClassic}) {
             CAPTURE(static_cast<int>(preset));
-            OpenGLRenderer renderer(renderTextures, OpenGLRenderer::Style::LitWorld);
+            OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
             canvas.beginWorld(viewport.width, viewport.height);
             const auto frame = renderer.render(scene, {.worldPreset = preset});
             REQUIRE(frame.triangles == 2);

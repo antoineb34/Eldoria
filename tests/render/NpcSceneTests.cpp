@@ -22,6 +22,7 @@
 #include "world/region/RegionLoader.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "sequence/SequenceStore.h"
+#include "texture/TextureStore.h"
 
 namespace {
 
@@ -92,13 +93,12 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
     const eld::model::ModelStore models(cache);
-    eld::render::TextureManager renderTextures;
-    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelLibrary modelLibrary(models, textureSystem);
+    eld::graphics::TextureLibrary textureLibrary(textures);
+    eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
 
     const auto world = flatWorld();
     eld::render::RenderScene scene;
-    WorldScene view(floors, models, textureSystem, modelLibrary);
+    WorldScene view(floors, models, textureLibrary, modelLibrary);
     view.buildLoadedRegions(world, Origin, scene);
     const auto firstSlot = scene.objects.size();
 
@@ -154,13 +154,12 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
     eld::model::ModelStore meshes(cache);
-    eld::render::TextureManager renderTextures;
-    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
+    eld::graphics::TextureLibrary textureLibrary(textures);
+    eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
 
     auto world = flatWorld();
     eld::render::RenderScene scene;
-    WorldScene view(floors, meshes, textureSystem, modelLibrary);
+    WorldScene view(floors, meshes, textureLibrary, modelLibrary);
     view.buildLoadedRegions(world, Origin, scene);
     const auto scenerySlots = scene.objects.size();
 
@@ -342,9 +341,8 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
     eld::model::ModelStore meshes(cache);
-    eld::render::TextureManager renderTextures;
-    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
+    eld::graphics::TextureLibrary textureLibrary(textures);
+    eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
     eld::graphics::WoodcuttingPresentation frames;
     const auto fireDefinition = locations.data(FireLocation);
     const auto& fire = *fireDefinition;
@@ -365,7 +363,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     auto world = flatWorld(1);
     constexpr eld::world::TerrainOrigin RenderOrigin{3202, 3203};
     eld::render::RenderScene scene;
-    WorldScene continuous(floors, meshes, textureSystem, modelLibrary);
+    WorldScene continuous(floors, meshes, textureLibrary, modelLibrary);
     continuous.buildLoadedRegions(world, RenderOrigin, scene);
     const auto slot = scene.objects.size();
     const std::array burning{VisibleFire{50, Home}};
@@ -407,7 +405,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     CHECK(scene.objects[slot].model == later);
 
     eld::render::RenderScene lateScene;
-    WorldScene late(floors, meshes, textureSystem, modelLibrary);
+    WorldScene late(floors, meshes, textureLibrary, modelLibrary);
     late.buildLoadedRegions(world, RenderOrigin, lateScene);
     const auto lateSlot = lateScene.objects.size();
     late.presentFires(burning, fireDefinition, world, RenderOrigin, lateScene);
@@ -498,9 +496,8 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
     eld::model::ModelStore meshes(cache);
-    eld::render::TextureManager renderTextures;
-    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
-    eld::graphics::ModelLibrary modelLibrary(meshes, textureSystem);
+    eld::graphics::TextureLibrary textureLibrary(textures);
+    eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
     eld::graphics::WoodcuttingPresentation frames;
     const auto body = eld::client::PlayerAppearanceBuilder{}.buildDefaultMale(kits, meshes);
     REQUIRE(body);

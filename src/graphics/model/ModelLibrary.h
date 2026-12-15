@@ -12,7 +12,7 @@ namespace eld::graphics {
 
 class ModelLibrary {
 public:
-    ModelLibrary(const eld::model::ModelStore& store, TextureSystem& textures);
+    ModelLibrary(const eld::model::ModelStore& store, TextureLibrary& textures);
 
     // Share a native model by ID while an external owner keeps it alive.
     std::shared_ptr<const eld::render::Model> get(std::uint16_t id);

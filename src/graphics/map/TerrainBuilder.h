@@ -5,7 +5,7 @@
 
 #include "floor/FloorStore.h"
 #include "render/model/Model.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 #include "world/region/Region.h"
 
 namespace eld::graphics {
@@ -20,7 +20,7 @@ public:
         const eld::world::Region& terrain,
         std::size_t scenePlane,
         const eld::floor::FloorStore& floors,
-        TextureSystem& textures,
+        TextureLibrary& textures,
         std::vector<int>* meshSourcePlanes = nullptr
     ) const;
 };

@@ -33,7 +33,7 @@ float address(float coordinate, TextureAddressMode mode) {
         : coordinate - std::floor(coordinate);
 }
 
-float textureAlpha(const TextureResource& texture, const TextureSampler& sampler, float u, float v) {
+float textureAlpha(const Texture& texture, const TextureSampler& sampler, float u, float v) {
     const auto alphaAt = [&texture, &sampler](int x, int y) {
         const auto texel = [](int index, int size, TextureAddressMode mode) {
             if (mode == TextureAddressMode::Clamp) {
@@ -62,7 +62,7 @@ float textureAlpha(const TextureResource& texture, const TextureSampler& sampler
 }
 
 bool visibleAt(
-    const RenderMaterial* material, const TextureResource* texture,
+    const RenderMaterial* material,
     const RenderVertex& a, const RenderVertex& b, const RenderVertex& c, const TriangleIntersection& hit
 ) {
     if (!material || material->alphaMode == AlphaMode::Opaque) {
@@ -71,13 +71,13 @@ bool visibleAt(
 
     const float weightA = 1.0f - hit.u - hit.v;
     float alpha = weightA * a.color.w + hit.u * b.color.w + hit.v * c.color.w;
-    if (texture) {
+    if (material->texture) {
         const float s = weightA * a.uv.x + hit.u * b.uv.x + hit.v * c.uv.x;
         const float t = weightA * a.uv.y + hit.u * b.uv.y + hit.v * c.uv.y;
         if (!std::isfinite(s) || !std::isfinite(t)) {
             return false;
         }
-        alpha *= textureAlpha(*texture, material->sampler, s, t);
+        alpha *= textureAlpha(*material->texture, material->sampler, s, t);
     }
     return material->alphaMode == AlphaMode::Masked ? alpha >= 0.5f : alpha > 0.0f;
 }
@@ -85,7 +85,7 @@ bool visibleAt(
 }
 
 std::optional<ScenePickHit> ScenePicker::pick(
-    const RenderScene& scene, const TextureManager& textures,
+    const RenderScene& scene,
     float viewportX, float viewportY
 ) const {
     const auto ray = makeSceneRay(scene.camera, viewportX, viewportY);
@@ -119,8 +119,6 @@ std::optional<ScenePickHit> ScenePicker::pick(
         for (std::size_t meshIndex = 0; meshIndex < model->meshes.size(); ++meshIndex) {
             const auto& mesh = model->meshes[meshIndex];
             const auto pickIndices = [&](std::size_t first, std::size_t count, const RenderMaterial* material) {
-                const auto* texture = material && material->alphaMode != AlphaMode::Opaque && material->texture
-                    ? textures.find(*material->texture) : nullptr;
                 for (std::size_t i = first; i < first + count; i += 3) {
                     const auto& a = mesh.vertices[mesh.indices[i]];
                     const auto& b = mesh.vertices[mesh.indices[i + 1]];
@@ -128,7 +126,7 @@ std::optional<ScenePickHit> ScenePicker::pick(
                     const auto hit = intersectTriangle(localRay, position(a), position(b), position(c));
                     // LitWorld uses GL_LESS and writes depth for all visible fragments.
                     if (hit && hit->depth >= scene.camera.nearPlane && hit->depth < nearest &&
-                        visibleAt(material, texture, a, b, c, *hit)) {
+                        visibleAt(material, a, b, c, *hit)) {
                         picked = ScenePickHit{objectIndex, meshIndex, i, hit->depth};
                         nearest = hit->depth;
                     }

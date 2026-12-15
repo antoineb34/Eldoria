@@ -131,7 +131,7 @@ void CacheExplorer::handleSelectionChanged() {
     try {
       const MapView view(regions_, floorStore_, locationStore_,
                          modelStore_, modelLibrary_,
-                         textureSystem_);
+                         textureLibrary_);
 
       const auto id = static_cast<std::uint16_t>(state_.selection.regionId);
       const auto* entry = mapIndex_.find(id);

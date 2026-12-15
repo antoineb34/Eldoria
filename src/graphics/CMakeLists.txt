@@ -23,7 +23,7 @@ add_library(eldoria_graphics STATIC
     model/WoodcuttingPresentation.cpp
 
     texture/TextureBuilder.cpp
-    texture/TextureSystem.cpp
+    texture/TextureLibrary.cpp
 )
 
 add_library(

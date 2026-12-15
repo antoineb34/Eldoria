@@ -2,7 +2,6 @@
 
 #include "Framebuffer.h"
 #include "SoftwareMeshProjector.h"
-#include "render/texture/TextureResource.h"
 #include "render/model/Model.h"
 
 namespace eld::render {
@@ -15,7 +14,6 @@ public:
         const SoftwareProjectedVertex& b,
         const SoftwareProjectedVertex& c,
         const eld::render::RenderMaterial& material,
-        const eld::render::TextureResource* texture,
         float depthBias = 0.0f
     ) const;
 };

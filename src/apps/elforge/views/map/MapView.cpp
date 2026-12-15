@@ -35,9 +35,9 @@ MapView::MapView(const eld::region::RegionStore &regions,
                  const eld::location::LocationStore &locations,
                  const eld::model::ModelStore &models,
                  eld::graphics::ModelLibrary &modelLibrary,
-                 eld::graphics::TextureSystem &textureSystem)
+                 eld::graphics::TextureLibrary &textureLibrary)
     : regions_(regions), regionLoader_(regions, locations),
-      regionBuilder_(floors, models, textureSystem, modelLibrary) {}
+      regionBuilder_(floors, models, textureLibrary, modelLibrary) {}
 
 MapViewState MapView::build(const eld::map::MapIndexEntry &indexEntry) const {
   using Clock = std::chrono::steady_clock;

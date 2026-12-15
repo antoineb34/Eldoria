@@ -68,7 +68,6 @@ render::Model quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 colour, b
 
 // Camera, receiver and off-camera wall from the retained VisualFixtures.cpp shadowFixture.
 void shadowAndOverlayFixture() {
-    render::TextureManager textures;
     render::RenderScene scene;
     scene.camera.viewportWidth = Width;
     scene.camera.viewportHeight = Height;
@@ -89,7 +88,7 @@ void shadowAndOverlayFixture() {
     scene.objects = {{receiver, {}}, {caster, {}}};
 
     {
-        OpenGLRenderer lit(textures, OpenGLRenderer::Style::LitWorld);
+        OpenGLRenderer lit(OpenGLRenderer::Style::LitWorld);
         const auto castClassic = draw(lit, scene, Preset::Classic, GL_LESS);
         const auto castEnhanced = draw(lit, scene, Preset::EnhancedClassic, GL_LESS);
         scene.objects.back().visible = false;
@@ -127,7 +126,7 @@ void shadowAndOverlayFixture() {
         checkLitOverlay(Preset::EnhancedClassic, castEnhanced);
     }
 
-    OpenGLRenderer preview(textures, OpenGLRenderer::Style::UnlitPreview);
+    OpenGLRenderer preview(OpenGLRenderer::Style::UnlitPreview);
     auto previewCamera = scene.camera;
     // Preview projects along positive view Z, so flip the top-down pitch.
     previewCamera.rotation.x = std::numbers::pi_v<float> / 2.0f;

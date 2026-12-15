@@ -24,7 +24,7 @@ void accumulate(const eld::render::Model& model, std::size_t& triangles, std::si
 }
 
 RegionBuilder::RegionBuilder(const eld::floor::FloorStore& floors, const eld::model::ModelStore& models,
-                             TextureSystem& textures, ModelLibrary& modelLibrary)
+                             TextureLibrary& textures, ModelLibrary& modelLibrary)
     : floors_(floors), models_(models), textures_(textures), modelLibrary_(modelLibrary) {}
 
 RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::world::TerrainOrigin sceneOrigin,

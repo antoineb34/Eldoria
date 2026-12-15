@@ -27,18 +27,18 @@ buffers.
   expire once their geometry has been copied into a batch.
 - `Model::create` validates mesh indices and material section ranges and
   calculates local bounds before publishing a shared model.
-- Materials borrow texture handles from `TextureManager`. Both renderers
-  skip a missing model and use the untextured material when a texture handle
-  has expired.
+- Materials own shared immutable `Texture`s with validated dimensions and
+  RGBA8 pixels. Each material supplies its own sampler. A null texture
+  selects untextured rendering.
 
 ## OpenGL scenes
 
-`opengl::OpenGLRenderer::render` borrows the scene and uses the texture
-manager supplied at construction. Frame options supply the clear
-color and polygon mode. The renderer draws into the current GL framebuffer
-and owns the shader program, uploaded buffers and textures for its original
-context. It keeps weak model references in its upload cache. Each call
-releases GPU copies of expired models and textures, even with an empty viewport.
+`opengl::OpenGLRenderer::render` borrows the scene and uses the textures
+retained by its materials. Frame options supply the clear color and polygon
+mode. The renderer draws into the current GL framebuffer and owns the
+shader program, uploaded buffers and textures for its original context.
+It keys uploads by weak shared ownership and releases GPU copies of expired
+models and textures, even with an empty viewport.
 
 ElClient owns its window, context, HUD and buffer swap. It selects the lit
 world style. ElForge's `MapViewSurface` owns the hidden context, dirty redraw,
@@ -166,11 +166,11 @@ Its clock selects a frame and has no effect on action duration or rewards.
 
 ## Software scenes
 
-`SoftwareRenderer::render` borrows the scene and texture manager for the call. It
-returns a `Framebuffer` by value which owns its RGBA8 color and depth
-buffers. The scene camera supplies the dimensions and the caller supplies
-the clear color. Projection, texture sampling, and triangle rasterization
-are CPU operations.
+`SoftwareRenderer::render` borrows the scene for the call and samples
+textures from its materials. It returns a `Framebuffer` by value with its
+RGBA8 color and depth buffers. The scene camera supplies the dimensions and
+the caller supplies the clear color. Projection, texture sampling, and
+triangle rasterization are CPU operations.
 
 ElForge uses this path for both model and interface previews. The viewport
 uploads the returned color pixels to an SDL texture and controls the

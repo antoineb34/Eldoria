@@ -195,11 +195,8 @@ void main() {
     const eld::math::Vec3 OpenGLRenderer::SunDirection =
         eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized();
 
-    OpenGLRenderer::OpenGLRenderer(
-        const TextureManager &textures,
-        Style style)
-        : textures_(textures),
-          style_(style),
+    OpenGLRenderer::OpenGLRenderer(Style style)
+        : style_(style),
           context_(SDL_GL_GetCurrentContext())
     {
         if (context_ == nullptr)
@@ -589,7 +586,7 @@ void main() {
 
         for (auto it = textureCache_.begin(); it != textureCache_.end();)
         {
-            if (textures_.isValid(it->second.handle))
+            if (!it->first.expired())
             {
                 stats_.residentTextureBytes += it->second.bytes;
                 ++it;
@@ -604,18 +601,6 @@ void main() {
 
         stats_.residentModels = modelCache_.size();
         stats_.residentTextures = textureCache_.size();
-    }
-
-    std::uint64_t
-    OpenGLRenderer::textureKey(
-        TextureHandle handle)
-    {
-        return (
-                   static_cast<std::uint64_t>(
-                       handle.generation)
-                   << 32u) |
-               static_cast<std::uint64_t>(
-                   handle.index);
     }
 
     void OpenGLRenderer::destroyGpuModel(
@@ -748,26 +733,24 @@ void main() {
         return gpuModel;
     }
 
-    OpenGLRenderer::GpuTexture& OpenGLRenderer::ensureTexture(TextureHandle handle)
+    OpenGLRenderer::GpuTexture& OpenGLRenderer::ensureTexture(const std::shared_ptr<const Texture>& resource)
     {
-        const auto key = textureKey(handle);
-        if (const auto existing = textureCache_.find(key); existing != textureCache_.end())
+        if (const auto existing = textureCache_.find(resource); existing != textureCache_.end())
         {
             return existing->second;
         }
 
-        const auto &resource = textures_.get(handle);
-        if (resource.width > std::numeric_limits<GLsizei>::max() ||
-            resource.height > std::numeric_limits<GLsizei>::max())
+        if (resource->width > std::numeric_limits<GLsizei>::max() ||
+            resource->height > std::numeric_limits<GLsizei>::max())
         {
             throw std::overflow_error("Texture dimensions are too large for OpenGL");
         }
 
         const auto entry =
             textureCache_.try_emplace(
-                key, GpuTexture{handle, 0, resource.rgba.size(),
-                                static_cast<GLsizei>(resource.width),
-                                static_cast<GLsizei>(resource.height)}).first;
+                resource, GpuTexture{0, resource->rgba.size(),
+                                     static_cast<GLsizei>(resource->width),
+                                     static_cast<GLsizei>(resource->height)}).first;
         auto &texture = entry->second;
 
         glGenTextures(1, &texture.id);
@@ -778,9 +761,8 @@ void main() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8,
-                     static_cast<GLsizei>(resource.width),
-                     static_cast<GLsizei>(resource.height),
-                     0, GL_RGBA, GL_UNSIGNED_BYTE, resource.rgba.data());
+                     texture.width, texture.height,
+                     0, GL_RGBA, GL_UNSIGNED_BYTE, resource->rgba.data());
 
         if (const auto error = glGetError(); error != GL_NO_ERROR)
         {
@@ -788,8 +770,8 @@ void main() {
             textureCache_.erase(entry);
             throw std::runtime_error(
                 "OpenGL error " + std::to_string(error) +
-                " uploading texture handle " + std::to_string(handle.index) +
-                " generation " + std::to_string(handle.generation));
+                " uploading " + std::to_string(resource->width) + "x" +
+                std::to_string(resource->height) + " texture");
         }
 
         ++stats_.textureUploads;
@@ -820,7 +802,7 @@ void main() {
         if (const GLenum error = glGetError(); error != GL_NO_ERROR)
         {
             throw std::runtime_error("OpenGL error " + std::to_string(error) +
-                " generating mipmaps for texture handle " + std::to_string(texture.handle.index));
+                " generating mipmaps for texture " + std::to_string(texture.id));
         }
 
         auto width = texture.width;
@@ -1171,16 +1153,9 @@ void main() {
 
                 if (material.texture)
                 {
-                    if (textures_.isValid(*material.texture))
-                    {
-                        gpuTexture = &ensureTexture(*material.texture);
-                        frameTextures_.insert(textureKey(*material.texture));
-                        stats_.uniqueTextures = frameTextures_.size();
-                    }
-                    else
-                    {
-                        ++stats_.staleTextures;
-                    }
+                    gpuTexture = &ensureTexture(material.texture);
+                    frameTextures_.insert(material.texture.get());
+                    stats_.uniqueTextures = frameTextures_.size();
                 }
 
                 if (preview)

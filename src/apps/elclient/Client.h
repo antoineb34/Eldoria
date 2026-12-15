@@ -31,12 +31,11 @@
 #include "model/ModelLibrary.h"
 #include "model/WoodcuttingPresentation.h"
 #include "GameplayInterfaceAdapter.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "render/scene/RenderScene.h"
-#include "render/texture/TextureManager.h"
 
 namespace eld::client {
 
@@ -172,11 +171,8 @@ private:
     eld::asset::Assets
         assets_;
 
-    eld::render::TextureManager
-        textureManager_;
-
-    eld::graphics::TextureSystem
-        textureSystem_;
+    eld::graphics::TextureLibrary
+        textureLibrary_;
 
     eld::graphics::ModelLibrary
         modelLibrary_;

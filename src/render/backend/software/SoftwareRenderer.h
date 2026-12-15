@@ -4,7 +4,6 @@
 #include "SoftwareMeshProjector.h"
 #include "TriangleRasterizer.h"
 #include "render/scene/RenderScene.h"
-#include "render/texture/TextureManager.h"
 
 namespace eld::render {
 
@@ -12,7 +11,6 @@ class SoftwareRenderer {
 public:
     [[nodiscard]] Framebuffer render(
         const RenderScene& scene,
-        const TextureManager& textures,
         ColorPixel clearColor = {}
     ) const;
 
@@ -21,8 +19,7 @@ private:
         Framebuffer& framebuffer,
         const Model& model,
         const Transform& transform,
-        const Camera& camera,
-        const TextureManager& textures
+        const Camera& camera
     ) const;
 
     SoftwareMeshProjector projector_;

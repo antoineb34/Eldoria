@@ -109,7 +109,7 @@ namespace eld::client
         const eld::render::RenderScene& scene, float viewportX, float viewportY
     ) const {
         const auto hit = eld::graphics::ScenePicker{}.pick(
-            scene, textureSystem_.resources(), viewportX, viewportY);
+            scene, viewportX, viewportY);
         if (!hit) {
             return std::nullopt;
         }
@@ -163,15 +163,12 @@ namespace eld::client
     WorldScene::WorldScene(
         const eld::floor::FloorStore& floors,
         const eld::model::ModelStore& models,
-        eld::graphics::TextureSystem& textureSystem,
+        eld::graphics::TextureLibrary& textureLibrary,
         eld::graphics::ModelLibrary& modelLibrary
     )
-        : regionBuilder_(floors, models, textureSystem, modelLibrary),
+        : regionBuilder_(floors, models, textureLibrary, modelLibrary),
           models_(
               models
-          ),
-          textureSystem_(
-              textureSystem
           ),
           modelLibrary_(
               modelLibrary

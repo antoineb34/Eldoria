@@ -4,7 +4,6 @@
 #include <optional>
 
 #include "render/scene/RenderScene.h"
-#include "render/texture/TextureManager.h"
 
 namespace eld::graphics {
 
@@ -21,7 +20,6 @@ class ScenePicker {
 public:
     std::optional<ScenePickHit> pick(
         const eld::render::RenderScene& scene,
-        const eld::render::TextureManager& textures,
         float viewportX,
         float viewportY
     ) const;

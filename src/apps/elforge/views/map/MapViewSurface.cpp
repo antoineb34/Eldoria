@@ -161,8 +161,7 @@ void MapViewSurface::shutdown() {
 
 bool MapViewSurface::ensureOpenGLContext(
     int width,
-    int height,
-    const eld::render::TextureManager& textures
+    int height
 ) {
     if (
         gpuWindow_ != nullptr &&
@@ -251,7 +250,6 @@ bool MapViewSurface::ensureOpenGLContext(
     try {
         using eld::render::opengl::OpenGLRenderer;
         mapRenderer_ = std::make_unique<OpenGLRenderer>(
-            textures,
             OpenGLRenderer::Style::UnlitPreview
         );
     }
@@ -338,8 +336,7 @@ bool MapViewSurface::makeMapContextCurrent() {
 
 bool MapViewSurface::prepare(
     SDL_Renderer* renderer,
-    CacheExplorerState& state,
-    const eld::render::TextureManager& textures
+    CacheExplorerState& state
 ) {
     if (!state.activeMap.has_value()) {
         return false;
@@ -375,7 +372,7 @@ bool MapViewSurface::prepare(
     const CurrentGlContext previous =
         captureCurrentGlContext();
 
-    if (!ensureOpenGLContext(width, height, textures)) {
+    if (!ensureOpenGLContext(width, height)) {
         restoreGlContext(previous);
         return false;
     }
@@ -417,11 +414,10 @@ bool MapViewSurface::prepare(
             viewState.scene,
             {.clearColor = {0.055f, 0.063f, 0.071f, 1.0f}}
         );
-        if (stats.staleModels != 0 || stats.staleTextures != 0) {
+        if (stats.staleModels != 0) {
             SDL_LogWarn(SDL_LOG_CATEGORY_RENDER,
-                "Map preview skipped %llu stale models and drew %llu sections with stale textures",
-                static_cast<unsigned long long>(stats.staleModels),
-                static_cast<unsigned long long>(stats.staleTextures));
+                "Map preview skipped %llu stale models",
+                static_cast<unsigned long long>(stats.staleModels));
         }
 
         pixels_.resize(static_cast<std::size_t>(width) * height * 4u);

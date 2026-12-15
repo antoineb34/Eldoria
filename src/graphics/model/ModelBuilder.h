@@ -2,20 +2,20 @@
 
 #include "model/ModelData.h"
 #include "render/model/Model.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 
 namespace eld::graphics {
 
 class ModelBuilder {
 public:
     explicit ModelBuilder(
-        TextureSystem& textures);
+        TextureLibrary& textures);
 
     eld::render::Model build(
         const eld::model::ModelData& source);
 
 private:
-    TextureSystem& textures_;
+    TextureLibrary& textures_;
 };
 
 }
