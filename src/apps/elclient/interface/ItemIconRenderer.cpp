@@ -63,7 +63,7 @@ void drawShadow(eld::image::ImageData& image) {
 
 } // namespace
 
-ItemIconRenderer::ItemIconRenderer(const eld::item::ItemLoader& items,
+ItemIconRenderer::ItemIconRenderer(const eld::item::ItemStore& items,
                                    const eld::model::ModelStore& models,
                                    eld::graphics::TextureSystem& textureSystem,
                                    const eld::render::TextureManager& textures)

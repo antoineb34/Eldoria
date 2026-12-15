@@ -8,11 +8,11 @@
 
 namespace eld::interface {
 
-class WidgetLoader;
+class WidgetStore;
 
 class WidgetAssembler {
 public:
-  explicit WidgetAssembler(const WidgetLoader &widgets);
+  explicit WidgetAssembler(const WidgetStore &widgets);
 
   WidgetResource assemble(std::uint16_t rootId) const;
 
@@ -21,7 +21,7 @@ private:
                           std::int16_t y,
                           std::unordered_set<std::uint16_t> &stack) const;
 
-  const WidgetLoader &widgets_;
+  const WidgetStore &widgets_;
 };
 
 } // namespace eld::interface

@@ -134,7 +134,7 @@ struct Session {
     CacheFixture fixture;
     eld::cache::Cache cache{fixture.directory / "base"};
     eld::region::RegionStore maps{cache};
-    eld::location::LocationLoader locations{cache};
+    eld::location::LocationStore locations{cache};
     std::unique_ptr<TerrainAuthoring> authoring = makeTerrainAuthoring(maps, locations, cache);
     World world;
 
@@ -468,7 +468,7 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
                                      session.fixture.directory / "base", saved);
     const eld::cache::Cache cache(reopened.cache());
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader definitions(cache);
+    const eld::location::LocationStore definitions(cache);
     const RegionProvider provider(maps, definitions);
     const auto wetSide = provider.load(NE);
     const auto westSide = provider.load(SW);
@@ -531,7 +531,7 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
 
     const eld::cache::Cache originalCache(publisher.cache());
     const eld::region::RegionStore maps(originalCache);
-    const eld::location::LocationLoader definitions(originalCache);
+    const eld::location::LocationStore definitions(originalCache);
     const RegionProvider provider(maps, definitions);
     World world;
     for (const auto id : Regions) world.insertRegion(provider.load(id));
@@ -639,7 +639,7 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     REQUIRE(reopened.revision() == "revision-000002");
     const eld::cache::Cache coldCache(reopened.cache());
     const eld::region::RegionStore coldMaps(coldCache);
-    const eld::location::LocationLoader coldDefinitions(coldCache);
+    const eld::location::LocationStore coldDefinitions(coldCache);
     PlacementEditor recovered(coldMaps, coldDefinitions, reopened.identities(), reopened.nextId(),
                               reopened.groups(), reopened.nextGroupId());
     CHECK(recovered.find(rock.id) == rock);

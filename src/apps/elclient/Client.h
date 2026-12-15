@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "assets/AssetManager.h"
+#include "assets/Assets.h"
 #include "interface/ClassicInterface.h"
 #include "CameraController.h"
 #include "Player.h"
@@ -169,7 +169,7 @@ private:
     eld::host::SdlOpenGLContext
         sdl_;
 
-    eld::asset::AssetManager
+    eld::asset::Assets
         assets_;
 
     eld::render::TextureManager

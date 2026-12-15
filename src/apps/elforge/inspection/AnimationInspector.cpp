@@ -136,7 +136,7 @@ void addNpcCacheUse(std::vector<AnimationUse> &uses,
 void addPresentationBindingUses(
     std::vector<AnimationUse> &uses,
     const std::unordered_set<std::uint16_t> &sequenceIds,
-    const eld::spot_animation::SpotAnimationLoader &spots,
+    const eld::spot_animation::SpotAnimationStore &spots,
     const std::string &source, std::uint16_t sourceId,
     const std::string &sourceName, const AnimationBinding &binding,
     const std::optional<std::uint16_t> &cacheSequence) {
@@ -178,13 +178,13 @@ void addPresentationBindingUses(
 } // namespace
 
 AnimationInspector::AnimationInspector(
-    const eld::animation::AnimationLoader &animations,
-    const eld::sequence::SequenceLoader &sequences,
-    const eld::npc::NpcLoader &npcs,
-    const eld::location::LocationLoader &locations,
-    const eld::spot_animation::SpotAnimationLoader &spotAnimations,
-    const eld::item::ItemLoader &items,
-    const eld::interface::WidgetLoader &interfaces,
+    const eld::animation::AnimationStore &animations,
+    const eld::sequence::SequenceStore &sequences,
+    const eld::npc::NpcStore &npcs,
+    const eld::location::LocationStore &locations,
+    const eld::spot_animation::SpotAnimationStore &spotAnimations,
+    const eld::item::ItemStore &items,
+    const eld::interface::WidgetStore &interfaces,
     const eld::animation::presentation::AnimationPresentationCatalog
         &presentation)
     : animations_(&animations), sequences_(&sequences), npcs_(&npcs),

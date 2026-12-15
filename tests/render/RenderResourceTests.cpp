@@ -65,9 +65,9 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     // An 18-byte zero footer is a valid native model with empty geometry.
     const auto id = nativeModels.create({std::vector<std::uint8_t>(18), CompressionType::None});
     const eld::model::ModelStore store(cache);
-    const eld::texture::TextureLoader textureLoader(cache);
+    const eld::texture::TextureStore textureStore(cache);
     TextureManager textures;
-    eld::graphics::TextureSystem textureSystem(textureLoader, textures);
+    eld::graphics::TextureSystem textureSystem(textureStore, textures);
     eld::graphics::ModelLibrary library(store, textureSystem);
 
     auto native = library.get(id);

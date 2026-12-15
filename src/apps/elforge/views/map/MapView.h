@@ -2,8 +2,8 @@
 
 #include <cstdint>
 
-#include "floor/FloorLoader.h"
-#include "location/LocationLoader.h"
+#include "floor/FloorStore.h"
+#include "location/LocationStore.h"
 #include "region/RegionStore.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
@@ -15,8 +15,8 @@ namespace eld::elforge {
 class MapView {
 public:
   MapView(const eld::region::RegionStore &loader,
-          const eld::floor::FloorLoader &floors,
-          const eld::location::LocationLoader &locations,
+          const eld::floor::FloorStore &floors,
+          const eld::location::LocationStore &locations,
           eld::model::ModelStore &models,
           eld::graphics::ModelLibrary &modelLibrary,
           eld::graphics::TextureSystem &textureSystem);
@@ -25,8 +25,8 @@ public:
 
 private:
   const eld::region::RegionStore &loader_;
-  const eld::floor::FloorLoader &floors_;
-  const eld::location::LocationLoader &locations_;
+  const eld::floor::FloorStore &floors_;
+  const eld::location::LocationStore &locations_;
   eld::model::ModelStore &models_;
   eld::graphics::ModelLibrary &modelLibrary_;
   eld::graphics::TextureSystem &textureSystem_;

@@ -8,7 +8,7 @@
 
 #include "render/map/ClassicTerrainAppearance.h"
 #include "render/map/SceneLocationModelBuilder.h"
-#include "floor/FloorLoader.h"
+#include "floor/FloorStore.h"
 #include "model/Model.h"
 
 namespace eld::graphics {
@@ -62,7 +62,7 @@ public:
   buildTerrainPlane(
       std::size_t scenePlane,
       const TerrainTileSampler &sample,
-      const eld::floor::FloorLoader &floors,
+      const eld::floor::FloorStore &floors,
       eld::graphics::TextureSystem &textures) const;
 
   SceneLocationRenderBuildResult

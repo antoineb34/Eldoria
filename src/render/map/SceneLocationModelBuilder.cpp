@@ -203,7 +203,7 @@ eld::model::ModelData SceneLocationModelBuilder::transformModel(
 
 SceneLocationModelBuildResult SceneLocationModelBuilder::build(
     const std::vector<SceneLocationPlacement> &placements,
-    const eld::location::LocationLoader &locations,
+    const eld::location::LocationStore &locations,
     const eld::model::ModelStore &models) const {
   SceneLocationModelBuildResult result;
   result.instances.reserve(placements.size());

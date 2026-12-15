@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "identity_kit/IdentityKitLoader.h"
+#include "identity_kit/IdentityKitStore.h"
 #include "model/ModelData.h"
 #include "model/ModelStore.h"
 
@@ -12,7 +12,7 @@ class PlayerAppearanceBuilder {
 public:
     std::optional<eld::model::ModelData>
     buildDefaultMale(
-        const eld::identity_kit::IdentityKitLoader& identityKits,
+        const eld::identity_kit::IdentityKitStore& identityKits,
         const eld::model::ModelStore& models
     ) const;
 
@@ -20,7 +20,7 @@ private:
     const eld::identity_kit::IdentityKitData*
     defaultKit(
         std::uint8_t bodyPartId,
-        const eld::identity_kit::IdentityKitLoader& identityKits
+        const eld::identity_kit::IdentityKitStore& identityKits
     ) const;
 
     void applyRecolors(

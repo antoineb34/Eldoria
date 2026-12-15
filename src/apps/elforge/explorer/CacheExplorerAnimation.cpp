@@ -109,7 +109,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   // every frame.
   viewState.activePreviewUseIndex = previewIndex;
 
-  const auto sequence = sequenceLoader_.find(use.sequenceId);
+  const auto sequence = sequenceStore_.find(use.sequenceId);
 
   if (!sequence || sequence->data.frames.empty()) {
     viewState.previewStatus = "Sequence " + std::to_string(use.sequenceId) +
@@ -131,7 +131,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   state_.activeRenderModel.reset();
 
   if (use.source == "NPC") {
-    const auto definition = npcLoader_.find(use.sourceId);
+    const auto definition = npcStore_.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -160,7 +160,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     animationTargetKind_ = AnimationTargetKind::Npc;
   } else if (use.source == "Location") {
-    const auto definition = locationLoader_.find(use.sourceId);
+    const auto definition = locationStore_.find(use.sourceId);
 
     if (!definition.has_value()) {
       viewState.previewStatus =
@@ -192,7 +192,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     animationTargetKind_ = AnimationTargetKind::Location;
   } else if (use.source == "SpotAnim") {
-    const auto definition = spotAnimationLoader_.find(use.sourceId);
+    const auto definition = spotAnimationStore_.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -254,7 +254,7 @@ void CacheExplorer::startAnimationView(
     return;
   }
 
-  const auto sequence = sequenceLoader_.find(*sequenceId);
+  const auto sequence = sequenceStore_.find(*sequenceId);
 
   if (!sequence || sequence->data.frames.empty()) {
     return;
@@ -566,7 +566,7 @@ void CacheExplorer::appendActionEffects(
   for (const eld::animation::presentation::AnimationEffectBinding
            &effectBinding : binding.effects) {
     const auto definition =
-        spotAnimationLoader_.find(effectBinding.spotAnimationId);
+        spotAnimationStore_.find(effectBinding.spotAnimationId);
 
     if (!definition) {
       continue;
@@ -585,7 +585,7 @@ void CacheExplorer::appendActionEffects(
     effect.sourceMesh = std::move(*source);
 
     if (definition->sequenceId.has_value()) {
-      const auto sequence = sequenceLoader_.find(*definition->sequenceId);
+      const auto sequence = sequenceStore_.find(*definition->sequenceId);
 
       if (sequence && !sequence->data.frames.empty()) {
         effect.player = std::make_unique<eld::render::AnimationPlayer>();
@@ -1504,7 +1504,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
               [this](const eld::animation::presentation::AnimationEffectBinding
                          &effect) {
                 return effect.projectile &&
-                       spotAnimationLoader_.contains(effect.spotAnimationId);
+                       spotAnimationStore_.contains(effect.spotAnimationId);
               });
         });
   };
@@ -1538,10 +1538,10 @@ void CacheExplorer::selectNextNpcWithProjectile() {
     }
   };
 
-  const auto npcIds = npcLoader_.listIds();
+  const auto npcIds = npcStore_.listIds();
 
   for (const auto id : npcIds) {
-    const eld::npc::NpcData npc = npcLoader_.data(id);
+    const eld::npc::NpcData npc = npcStore_.data(id);
     if (npc.id > currentId && hasProjectile(npc)) {
       selectNpc(npc);
       return;
@@ -1550,7 +1550,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
 
   // Wrap so the button can be hammered continuously while reviewing NPCs.
   for (const auto id : npcIds) {
-    const eld::npc::NpcData npc = npcLoader_.data(id);
+    const eld::npc::NpcData npc = npcStore_.data(id);
     if (npc.id <= currentId && hasProjectile(npc)) {
       selectNpc(npc);
       return;

@@ -11,7 +11,7 @@
 #include <filesystem>
 #include <fstream>
 
-#include "AssetManager.h"
+#include "Assets.h"
 
 struct ModelReference {
     std::string kind;
@@ -73,7 +73,7 @@ static void addReference(
 }
 
 static ReferenceIndex buildReferenceIndex(
-    eld::asset::AssetManager& assets
+    eld::asset::Assets& assets
 ) {
     ReferenceIndex index;
 
@@ -332,7 +332,7 @@ static ReferenceIndex buildReferenceIndex(
 
 
 static WorldIndex buildWorldIndex(
-    eld::asset::AssetManager& assets
+    eld::asset::Assets& assets
 ) {
     WorldIndex world;
 
@@ -405,7 +405,7 @@ static std::size_t countWorldSpawns(
 }
 
 static void inspectModel(
-    eld::asset::AssetManager& assets,
+    eld::asset::Assets& assets,
     const ReferenceIndex& references,
     const WorldIndex& world,
     std::uint16_t modelId
@@ -512,7 +512,7 @@ static std::string csvEscape(
 }
 
 static void exportDataset(
-    eld::asset::AssetManager& assets,
+    eld::asset::Assets& assets,
     const ReferenceIndex& references,
     const WorldIndex& world,
     const std::filesystem::path& outputDirectory
@@ -893,7 +893,7 @@ static void exportDataset(
 int main(int argc, char** argv)
 {
     try {
-        eld::asset::AssetManager assets;
+        eld::asset::Assets assets;
 
         std::cout
             << "Building semantic reference index...\n";

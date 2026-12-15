@@ -52,7 +52,7 @@ std::uint32_t fallbackFloorRgb(
 
 std::uint32_t floorRgb(
     eld::world::FloorId id,
-    const eld::floor::FloorLoader& floors
+    const eld::floor::FloorStore& floors
 )
 {
     const auto floor =
@@ -699,7 +699,7 @@ eld::math::Vec4 rgbToVec4(
 ClassicTileLighting buildClassicTerrainLighting(
     const eld::world::Terrain& terrain,
     const eld::world::TerrainLayerPosition& position,
-    const eld::floor::FloorLoader& floors
+    const eld::floor::FloorStore& floors
 )
 {
     ClassicTileLighting result;

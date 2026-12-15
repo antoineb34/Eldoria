@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "image/ImageData.h"
-#include "item/ItemLoader.h"
+#include "item/ItemStore.h"
 #include "model/ModelStore.h"
 #include "render/texture/TextureManager.h"
 #include "texture/TextureSystem.h"
@@ -12,7 +12,7 @@ namespace eld::client {
 
 class ItemIconRenderer {
 public:
-    ItemIconRenderer(const eld::item::ItemLoader& items, const eld::model::ModelStore& models,
+    ItemIconRenderer(const eld::item::ItemStore& items, const eld::model::ModelStore& models,
                      eld::graphics::TextureSystem& textureSystem,
                      const eld::render::TextureManager& textures);
 
@@ -22,7 +22,7 @@ public:
 private:
     eld::image::ImageData renderModel(const eld::item::ItemData& item, float zoomScale) const;
 
-    const eld::item::ItemLoader& items_;
+    const eld::item::ItemStore& items_;
     const eld::model::ModelStore& models_;
     eld::graphics::TextureSystem& textureSystem_;
     const eld::render::TextureManager& textures_;

@@ -13,7 +13,7 @@
 #include "DamageHitsplats.h"
 #include "ItemIconRenderer.h"
 #include "NativeCanvasAssets.h"
-#include "assets/AssetManager.h"
+#include "assets/Assets.h"
 
 namespace eld::client {
 
@@ -26,7 +26,7 @@ class ClassicInterface {
 public:
     using SelectWorld = std::function<WorldSelection(InterfacePoint)>;
 
-    ClassicInterface(const eld::asset::AssetManager& assets, eld::graphics::TextureSystem& textures,
+    ClassicInterface(const eld::asset::Assets& assets, eld::graphics::TextureSystem& textures,
                      const eld::render::TextureManager& textureManager);
 
     InterfaceAction click(const CanvasTransform& transform, InterfacePoint point, bool primary,
@@ -80,7 +80,7 @@ private:
     void drawMessages(CanvasRenderer& canvas);
     void drawChrome(CanvasRenderer& canvas);
 
-    const eld::asset::AssetManager& assets_;
+    const eld::asset::Assets& assets_;
     const ClassicLayout layout_;
     NativeCanvasAssets native_;
     ClassicMinimap minimap_;

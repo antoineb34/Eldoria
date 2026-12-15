@@ -1,14 +1,14 @@
 // Read-only stock asset checks for the woodcutting milestone handoff.
 #include "animation/AnimationFrameTable.h"
-#include "animation/AnimationLoader.h"
+#include "animation/AnimationStore.h"
 #include "cache/Cache.h"
-#include "identity_kit/IdentityKitLoader.h"
-#include "item/ItemLoader.h"
-#include "location/LocationLoader.h"
+#include "identity_kit/IdentityKitStore.h"
+#include "item/ItemStore.h"
+#include "location/LocationStore.h"
 #include "model/ModelStore.h"
 #include "region/RegionStore.h"
 #include "render/animation/ModelAnimator.h"
-#include "sequence/SequenceLoader.h"
+#include "sequence/SequenceStore.h"
 #include "views/item/ItemAnimationPresets.h"
 #include "views/item/ItemView.h"
 
@@ -45,7 +45,7 @@ bool hasChopAction(const eld::location::LocationData& definition) {
 
 void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& models, std::uint16_t region) {
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader locations(cache);
+    const eld::location::LocationStore locations(cache);
     std::set<std::uint16_t> presented;
     for (const auto& spawn : maps.read(region).locations) {
         const auto& definition = locations.data(spawn.definitionId);
@@ -76,11 +76,11 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& m
 
 void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& models,
               std::uint16_t itemId) {
-    const eld::item::ItemLoader items(cache);
-    const eld::identity_kit::IdentityKitLoader kits(cache);
-    const eld::animation::AnimationLoader animations(cache);
+    const eld::item::ItemStore items(cache);
+    const eld::identity_kit::IdentityKitStore kits(cache);
+    const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable table(animations);
-    const eld::sequence::SequenceLoader sequences(cache, table);
+    const eld::sequence::SequenceStore sequences(cache, table);
     const auto& item = items.data(itemId);
     if (!item.inventoryModelId || models.get(*item.inventoryModelId).faces.empty()) {
         throw std::runtime_error("Missing native inventory model for " + item.name);

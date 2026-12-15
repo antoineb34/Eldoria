@@ -9,7 +9,7 @@
 #include "cache/Cache.h"
 #include "interface/ClassicMinimap.h"
 #include "render/camera/Camera.h"
-#include "sprite/SpriteLoader.h"
+#include "sprite/SpriteStore.h"
 
 using namespace eld::client;
 using eld::world::TilePosition;
@@ -79,7 +79,7 @@ TEST_CASE("Classic minimap hit tests the last presented cache aperture at drawab
         SKIP("Set ELDORIA_MINIMAP_TEST_CACHE to the native review cache");
     }
     const eld::cache::Cache cache(path);
-    const eld::sprite::SpriteLoader sprites(cache, eld::sprite::SpriteArchive::Media);
+    const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 128;
     eld::graphics::ClassicMinimapMap map{{3216, 3216}, {AtlasSize, AtlasSize,
@@ -125,7 +125,7 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
         SKIP("Set ELDORIA_MINIMAP_TEST_CACHE to the native review cache");
     }
     const eld::cache::Cache cache(path);
-    const eld::sprite::SpriteLoader sprites(cache, eld::sprite::SpriteArchive::Media);
+    const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
     const auto& flag = sprites.data("mapmarker.dat", 0);
     const auto red = std::ranges::find_if(flag.pixels, [](const auto& pixel) {
         return pixel.alpha && pixel.red > 100 && pixel.red > pixel.green * 2 && pixel.red > pixel.blue * 2;

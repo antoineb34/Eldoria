@@ -8,7 +8,7 @@ namespace eld::spot_animation {
 
 SpotAnimationAssembler::SpotAnimationAssembler(
     const eld::model::ModelStore& models,
-    const eld::sequence::SequenceLoader& sequences
+    const eld::sequence::SequenceStore& sequences
 )
     : models_(&models),
       sequences_(&sequences) {

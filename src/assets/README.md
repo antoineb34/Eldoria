@@ -1,5 +1,15 @@
 # Assets
 
+`eld::asset::Assets` connects native cache access to the asset Stores used by
+applications. Stores look up native assets, call their format Decoders, and
+cache decoded Data where needed. The animation frame table connects the
+animation and sequence Stores, and the spot animation Store resolves models
+and sequences through their respective Stores.
+
+`ModelStore` provides `ModelData` and `RegionStore` provides `RegionData`.
+World Loaders and graphics Builders consume asset data at their own
+boundaries. Graphics owns `ModelLibrary` and its shared render models.
+
 Assets are split by semantic role.
 
 ## resources/
@@ -40,12 +50,13 @@ infrastructure. Individual game domains do not live under a generic
 
 ## Indexed definition tables
 
-The location, item, and NPC loaders own their archive payloads and each builds
+`Assets` loads configuration archive 2 once for `LocationStore`, `ItemStore`,
+and `NpcStore`. Each Store shares ownership of the immutable archive and builds
 a `DefinitionIndex` on first access to its table. A native data/index pair starts
 each file with the same big-endian 16-bit record count. The index then stores a
 16-bit length for each record in order. The data file holds those records end to
 end. `DefinitionIndex` validates the table and retains the record offsets. The
-loaders pass views of individual records to their domain decoders and cache
+Stores pass views of individual records to their domain decoders and cache
 the decoded results by ID.
 
 `DefinitionWriter` accepts a data/index pair and an encoded record. It returns

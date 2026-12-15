@@ -17,11 +17,11 @@
 #include "../../src/apps/OakwatchMelee.h"
 #include "../../src/apps/OakwatchWoodcutting.h"
 #include "animation/AnimationFrameTable.h"
-#include "animation/AnimationLoader.h"
-#include "npc/NpcLoader.h"
+#include "animation/AnimationStore.h"
+#include "npc/NpcStore.h"
 #include "map/RegionProvider.h"
 #include "render/animation/AnimationPlayer.h"
-#include "sequence/SequenceLoader.h"
+#include "sequence/SequenceStore.h"
 
 namespace {
 
@@ -89,13 +89,13 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     }
 
     const eld::cache::Cache cache(cachePath);
-    const eld::floor::FloorLoader floors(cache);
-    const eld::location::LocationLoader locations(cache);
-    const eld::texture::TextureLoader textures(cache);
-    const eld::npc::NpcLoader npcs(cache);
-    const eld::animation::AnimationLoader animations(cache);
+    const eld::floor::FloorStore floors(cache);
+    const eld::location::LocationStore locations(cache);
+    const eld::texture::TextureStore textures(cache);
+    const eld::npc::NpcStore npcs(cache);
+    const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceLoader sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore sequences(cache, animationFrames);
     eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
@@ -234,7 +234,7 @@ TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placement
     }
     const eld::cache::Cache cache(cachePath);
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader locations(cache);
+    const eld::location::LocationStore locations(cache);
     const auto region = eld::runtime::map::RegionProvider(maps, locations).load(13108);
     const auto nativeCopper = [](const auto& location) {
         return (location.id == 2090 || location.id == 2091) && location.tile.plane == 0 &&
@@ -278,12 +278,12 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     }
 
     const eld::cache::Cache cache(cachePath);
-    const eld::floor::FloorLoader floors(cache);
-    const eld::location::LocationLoader locations(cache);
-    const eld::texture::TextureLoader textures(cache);
-    const eld::animation::AnimationLoader animations(cache);
+    const eld::floor::FloorStore floors(cache);
+    const eld::location::LocationStore locations(cache);
+    const eld::texture::TextureStore textures(cache);
+    const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceLoader sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore sequences(cache, animationFrames);
     eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);
@@ -433,12 +433,12 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     }
 
     const eld::cache::Cache cache(cachePath);
-    const eld::identity_kit::IdentityKitLoader kits(cache);
-    const eld::item::ItemLoader items(cache);
-    const eld::texture::TextureLoader textures(cache);
-    const eld::animation::AnimationLoader animations(cache);
+    const eld::identity_kit::IdentityKitStore kits(cache);
+    const eld::item::ItemStore items(cache);
+    const eld::texture::TextureStore textures(cache);
+    const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceLoader sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore sequences(cache, animationFrames);
     eld::model::ModelStore meshes(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textures, renderTextures);

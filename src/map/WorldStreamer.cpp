@@ -10,7 +10,7 @@ namespace eld::runtime::map
     WorldStreamer::WorldStreamer(
         eld::world::World& world,
         const eld::region::RegionStore& maps,
-        const eld::location::LocationLoader& locations,
+        const eld::location::LocationStore& locations,
             SpawnSource source, TerrainSource terrainSource
     )
         : world_(

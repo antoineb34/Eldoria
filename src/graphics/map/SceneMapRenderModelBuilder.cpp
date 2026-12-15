@@ -279,7 +279,7 @@ appendLocPart(std::vector<RenderBucket> &buckets,
 SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
     std::size_t scenePlane,
     const TerrainTileSampler &sample,
-    const eld::floor::FloorLoader &floors,
+    const eld::floor::FloorStore &floors,
     eld::graphics::TextureSystem &textures) const {
   if (scenePlane >= eld::region::RegionData::LevelCount) {
     throw std::out_of_range("scene terrain plane is outside 0..3");

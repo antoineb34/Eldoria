@@ -14,25 +14,25 @@
 namespace eld::elforge {
 
 CacheExplorer::CacheExplorer()
-    : cache_("cache"), regions_(cache_), mapIndex_(eld::map::readMapIndex(cache_)), midiLoader_(cache_),
-      animationLoader_(cache_), animationFrameTable_(animationLoader_),
+    : cache_("cache"), regions_(cache_), mapIndex_(eld::map::readMapIndex(cache_)), midiStore_(cache_),
+      animationStore_(cache_), animationFrameTable_(animationStore_),
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),
-      textureLoader_(cache_), modelStore_(cache_),
-      titleSpriteLoader_(cache_, eld::sprite::SpriteArchive::Title),
-      mediaSpriteLoader_(cache_, eld::sprite::SpriteArchive::Media),
+      textureStore_(cache_), modelStore_(cache_),
+      titleSpriteStore_(cache_, eld::sprite::SpriteArchive::Title),
+      mediaSpriteStore_(cache_, eld::sprite::SpriteArchive::Media),
 
-      titleLoader_(cache_), titleFontLoader_(cache_),
-      definitionArchive_(
-          eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2)),
-      floorLoader_(cache_), identityKitLoader_(cache_), locationLoader_(cache_),
-      npcLoader_(cache_), itemLoader_(cache_),
-      sequenceLoader_(cache_, animationFrameTable_),
-      spotAnimationLoader_(cache_), varpLoader_(cache_), varbitLoader_(cache_),
-      parameterLoader_(cache_), messageLoader_(cache_),
-      messageAnimationLoader_(cache_), widgetLoader_(cache_),
+      titleStore_(cache_), titleFontStore_(cache_),
+      definitionArchive_(std::make_shared<const eld::archive::Archive>(
+          eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2))),
+      floorStore_(cache_), identityKitStore_(cache_), locationStore_(definitionArchive_),
+      npcStore_(definitionArchive_), itemStore_(definitionArchive_),
+      sequenceStore_(cache_, animationFrameTable_),
+      spotAnimationStore_(cache_), varpStore_(cache_), varbitStore_(cache_),
+      parameterStore_(cache_), messageStore_(cache_),
+      messageAnimationStore_(cache_), widgetStore_(cache_),
       textureManager_(),
-      textureSystem_(textureLoader_, textureManager_),
+      textureSystem_(textureStore_, textureManager_),
       modelLibrary_(modelStore_, textureSystem_) {}
 
 void CacheExplorer::shutdown() {
@@ -66,7 +66,7 @@ bool CacheExplorer::initialize() {
   state_.camera.viewportWidth = 1;
   state_.camera.viewportHeight = 1;
 
-  state_.rootNode = treeBuilder_.build(cache_, textureLoader_.listIds());
+  state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
 
   lastAnimationUpdateMs_ = SDL_GetTicks();
 
@@ -130,8 +130,8 @@ void CacheExplorer::update() {
 
     try {
       const AnimationInspector relations(
-          animationLoader_, sequenceLoader_, npcLoader_, locationLoader_,
-          spotAnimationLoader_, itemLoader_, widgetLoader_,
+          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
       const std::filesystem::path path = defaultAnimationRelationsExportPath();
@@ -184,8 +184,8 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
       state_,
       modelLibrary_,
       textureManager_,
-      widgetLoader_,
-      mediaSpriteLoader_);
+      widgetStore_,
+      mediaSpriteStore_);
 }
 
 void CacheExplorer::renderUi() {

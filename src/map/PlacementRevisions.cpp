@@ -26,7 +26,7 @@
 #include "cache/Cache.h"
 #include "cache/Sector.h"
 #include "model/ModelStore.h"
-#include "texture/TextureLoader.h"
+#include "texture/TextureStore.h"
 
 namespace eld::runtime::map {
 namespace {
@@ -320,7 +320,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         throw std::runtime_error("Registration model version or CRC differs from its native payload");
     }
 
-    const eld::location::LocationLoader oldLocations(source), locations(staged);
+    const eld::location::LocationStore oldLocations(source), locations(staged);
     if (oldLocations.contains(locationId) || locations.listIds().size() != oldLocations.listIds().size() + 1) {
         throw std::runtime_error("Registration did not append a unique location");
     }
@@ -332,7 +332,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
 
     const eld::model::ModelStore models(staged);
     const auto& model = models.get(modelId);
-    const eld::texture::TextureLoader oldTextures(source), textures(staged);
+    const eld::texture::TextureStore oldTextures(source), textures(staged);
     std::set<std::uint16_t> referenced;
     for (const auto& face : model.faces) {
         if (face.textureId) {
@@ -478,7 +478,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         }
 
         const eld::region::RegionStore reopened(cache);
-        const eld::location::LocationLoader definitions(cache);
+        const eld::location::LocationStore definitions(cache);
         const auto readbackArchive = eld::archive::load(config, 5);
         if (readbackArchive.get("map_version").payload != versions.data() ||
             readbackArchive.get("map_crc").payload != checksums.data()) {
@@ -582,7 +582,7 @@ std::string PlacementRevisions::adoptRegistration(const fs::path& registration,
         }
         const eld::cache::Cache staged(destination);
         const eld::region::RegionStore maps(staged);
-        const eld::location::LocationLoader locations(staged);
+        const eld::location::LocationStore locations(staged);
         const auto region = eld::world::World::regionId(eld::world::World::regionCoordAt(*baseSpawn));
         if (!region || !maps.contains(*region) ||
             RegionBuilder{}.build(*region, maps, locations).collision.blocked(*baseSpawn)) {

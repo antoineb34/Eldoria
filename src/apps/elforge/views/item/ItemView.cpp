@@ -198,7 +198,7 @@ HiddenBobParts hiddenBodyParts(const eld::item::ItemData &definition) {
 
 const eld::identity_kit::IdentityKitData *
 defaultIdentityKit(std::uint8_t bodyPartId,
-                   const eld::identity_kit::IdentityKitLoader &repository) {
+                   const eld::identity_kit::IdentityKitStore &repository) {
   for (std::uint16_t id : repository.listIds()) {
     const eld::identity_kit::IdentityKitData &kit = repository.data(id);
     if (kit.selectable && kit.bodyPartId.has_value() &&
@@ -230,7 +230,7 @@ bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
 
 std::optional<eld::model::ModelData> ItemView::buildEquipped(
     const eld::item::ItemData &definition, ItemViewGender gender,
-    const eld::identity_kit::IdentityKitLoader &identityKits,
+    const eld::identity_kit::IdentityKitStore &identityKits,
     const eld::model::ModelStore &repository) const {
   if (!hasEquippedModel(definition, gender)) {
     return std::nullopt;

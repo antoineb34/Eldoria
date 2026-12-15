@@ -7,14 +7,14 @@
 #include <vector>
 
 #include "animation/AnimationData.h"
-#include "animation/AnimationLoader.h"
+#include "animation/AnimationStore.h"
 #include "animation/AnimationPresentationCatalog.h"
-#include "interface/WidgetLoader.h"
-#include "item/ItemLoader.h"
-#include "location/LocationLoader.h"
-#include "npc/NpcLoader.h"
-#include "sequence/SequenceLoader.h"
-#include "spot_animation/SpotAnimationLoader.h"
+#include "interface/WidgetStore.h"
+#include "item/ItemStore.h"
+#include "location/LocationStore.h"
+#include "npc/NpcStore.h"
+#include "sequence/SequenceStore.h"
+#include "spot_animation/SpotAnimationStore.h"
 
 namespace eld::elforge {
 
@@ -45,13 +45,13 @@ struct AnimationInspection {
 class AnimationInspector {
 public:
   AnimationInspector(
-      const eld::animation::AnimationLoader &animations,
-      const eld::sequence::SequenceLoader &sequences,
-      const eld::npc::NpcLoader &npcs,
-      const eld::location::LocationLoader &locations,
-      const eld::spot_animation::SpotAnimationLoader &spotAnimations,
-      const eld::item::ItemLoader &items,
-      const eld::interface::WidgetLoader &interfaces,
+      const eld::animation::AnimationStore &animations,
+      const eld::sequence::SequenceStore &sequences,
+      const eld::npc::NpcStore &npcs,
+      const eld::location::LocationStore &locations,
+      const eld::spot_animation::SpotAnimationStore &spotAnimations,
+      const eld::item::ItemStore &items,
+      const eld::interface::WidgetStore &interfaces,
       const eld::animation::presentation::AnimationPresentationCatalog
           &presentation);
 
@@ -60,13 +60,13 @@ public:
   std::vector<std::uint16_t> listIds() const;
 
 private:
-  const eld::animation::AnimationLoader *animations_ = nullptr;
-  const eld::sequence::SequenceLoader *sequences_ = nullptr;
-  const eld::npc::NpcLoader *npcs_ = nullptr;
-  const eld::location::LocationLoader *locations_ = nullptr;
-  const eld::spot_animation::SpotAnimationLoader *spotAnimations_ = nullptr;
-  const eld::item::ItemLoader *items_ = nullptr;
-  const eld::interface::WidgetLoader *interfaces_ = nullptr;
+  const eld::animation::AnimationStore *animations_ = nullptr;
+  const eld::sequence::SequenceStore *sequences_ = nullptr;
+  const eld::npc::NpcStore *npcs_ = nullptr;
+  const eld::location::LocationStore *locations_ = nullptr;
+  const eld::spot_animation::SpotAnimationStore *spotAnimations_ = nullptr;
+  const eld::item::ItemStore *items_ = nullptr;
+  const eld::interface::WidgetStore *interfaces_ = nullptr;
   const eld::animation::presentation::AnimationPresentationCatalog
       *presentation_ = nullptr;
 };

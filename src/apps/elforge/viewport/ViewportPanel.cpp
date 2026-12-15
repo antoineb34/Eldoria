@@ -31,10 +31,10 @@
 #include "explorer/CacheExplorerState.h"
 #include "views/interface/InterfaceView.h"
 
-#include "interface/WidgetLoader.h"
+#include "interface/WidgetStore.h"
 #include "model/ModelLibrary.h"
 #include "render/texture/TextureManager.h"
-#include "sprite/SpriteLoader.h"
+#include "sprite/SpriteStore.h"
 
 #include "render/backend/software/SoftwareRenderer.h"
 
@@ -237,7 +237,7 @@ std::string spriteKey(const SpriteRef &ref) {
 class InterfaceSpriteCache {
 public:
   InterfaceSpriteCache(SDL_Renderer *renderer,
-                       eld::sprite::SpriteLoader &repository)
+                       eld::sprite::SpriteStore &repository)
       : renderer_(renderer), repository_(repository) {}
 
   ~InterfaceSpriteCache() {
@@ -317,7 +317,7 @@ private:
 
   SDL_Renderer *renderer_ = nullptr;
 
-  eld::sprite::SpriteLoader &repository_;
+  eld::sprite::SpriteStore &repository_;
 
   std::unordered_map<std::string, SpriteTexture> textures_;
 };
@@ -2179,7 +2179,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 void renderInterfaceView(SDL_Renderer *renderer,
                          const CacheExplorerState &state,
                          const InterfaceViewState &viewState,
-                         eld::sprite::SpriteLoader &spriteLoader,
+                         eld::sprite::SpriteStore &spriteStore,
                          eld::graphics::ModelLibrary &modelLibrary,
                           eld::render::TextureManager &textures,
                          const InterfaceViewOptions &options) {
@@ -2227,7 +2227,7 @@ void renderInterfaceView(SDL_Renderer *renderer,
     SDL_RenderRect(renderer, &canvas);
   }
 
-  InterfaceSpriteCache spriteCache(renderer, spriteLoader);
+  InterfaceSpriteCache spriteCache(renderer, spriteStore);
 
   renderInterfaceNode(renderer, viewState, viewState.root, originX, originY,
                       viewportClip, spriteCache, modelLibrary, textures, options);
@@ -3096,8 +3096,8 @@ void ViewportPanel::renderViewport(
     CacheExplorerState &state,
     eld::graphics::ModelLibrary &modelLibrary,
     eld::render::TextureManager &textures,
-    const eld::interface::WidgetLoader &interfaces,
-    eld::sprite::SpriteLoader &interfaceSprites) {
+    const eld::interface::WidgetStore &interfaces,
+    eld::sprite::SpriteStore &interfaceSprites) {
   viewportRenderer_ = renderer;
 
   if (!viewportSurface_.ensure(renderer, state.viewportWidth,

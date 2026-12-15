@@ -2,11 +2,11 @@
 
 #include <stdexcept>
 
-#include "interface/WidgetLoader.h"
+#include "interface/WidgetStore.h"
 
 namespace eld::interface {
 
-WidgetAssembler::WidgetAssembler(const WidgetLoader &widgets)
+WidgetAssembler::WidgetAssembler(const WidgetStore &widgets)
     : widgets_(widgets) {}
 
 WidgetResource WidgetAssembler::assemble(std::uint16_t rootId) const {

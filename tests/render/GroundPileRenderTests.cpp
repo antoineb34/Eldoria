@@ -18,7 +18,7 @@ namespace {
 
 using eld::render::opengl::OpenGLRenderer;
 
-void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemLoader& items,
+void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemStore& items,
                     const eld::world::World& world, eld::render::RenderScene& scene,
                     OpenGLRenderer& renderer,
                     OpenGLRenderer::WorldPreset preset) {
@@ -79,10 +79,10 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
 
     const eld::cache::Cache cache(cachePath);
-    const eld::floor::FloorLoader floors(cache);
-    const eld::location::LocationLoader locations(cache);
-    const eld::item::ItemLoader items(cache);
-    const eld::texture::TextureLoader textureAssets(cache);
+    const eld::floor::FloorStore floors(cache);
+    const eld::location::LocationStore locations(cache);
+    const eld::item::ItemStore items(cache);
+    const eld::texture::TextureStore textureAssets(cache);
     const eld::region::RegionStore maps(cache);
     eld::model::ModelStore models(cache);
     eld::render::TextureManager renderTextures;
@@ -125,9 +125,9 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
 
     const eld::cache::Cache cache(cachePath);
-    const eld::floor::FloorLoader floors(cache);
-    const eld::location::LocationLoader locations(cache);
-    const eld::texture::TextureLoader textureAssets(cache);
+    const eld::floor::FloorStore floors(cache);
+    const eld::location::LocationStore locations(cache);
+    const eld::texture::TextureStore textureAssets(cache);
     eld::model::ModelStore models(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);
@@ -201,8 +201,8 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
 
     const eld::cache::Cache cache(cachePath);
-    const eld::font::FontLoader fonts(cache);
-    const eld::sprite::SpriteLoader sprites(cache, eld::sprite::SpriteArchive::Media);
+    const eld::font::FontStore fonts(cache);
+    const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
     eld::client::NativeCanvasAssets native(fonts, sprites);
     eld::client::CanvasRenderer canvas;
     eld::client::CanvasTransform transform;

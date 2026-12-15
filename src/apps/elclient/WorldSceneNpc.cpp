@@ -10,11 +10,11 @@
 
 #include "../OakwatchMelee.h"
 #include "model/NpcModel.h"
-#include "npc/NpcLoader.h"
+#include "npc/NpcStore.h"
 #include "render/animation/AnimationPlayer.h"
 #include "render/animation/ModelAnimator.h"
 #include "render/camera/LitWorldCamera.h"
-#include "sequence/SequenceLoader.h"
+#include "sequence/SequenceStore.h"
 
 namespace eld::client
 {
@@ -34,8 +34,8 @@ namespace eld::client
     }
 
     const WorldScene::NpcAppearance* WorldScene::prepareNpcAppearance(
-        std::uint16_t cacheDefinition, const eld::npc::NpcLoader& definitions,
-        const eld::sequence::SequenceLoader& sequences
+        std::uint16_t cacheDefinition, const eld::npc::NpcStore& definitions,
+        const eld::sequence::SequenceStore& sequences
     ) {
         const auto [entry, inserted] = npcAppearances_.try_emplace(cacheDefinition);
         if (!inserted) {
@@ -114,7 +114,7 @@ namespace eld::client
 
     void WorldScene::presentNpcs(
         std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-        const eld::npc::NpcLoader& definitions, const eld::sequence::SequenceLoader& sequences,
+        const eld::npc::NpcStore& definitions, const eld::sequence::SequenceStore& sequences,
         const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
         eld::render::RenderScene& scene, std::uint16_t tickMilliseconds
     ) {

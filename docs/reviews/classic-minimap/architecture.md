@@ -22,7 +22,7 @@ viewport click. The approved 765×503 Eldoria frame supplies the map opening at
   rectangular click test. Eldoria should accept clicks through the same
   aperture it draws, so clicking stone or the compass cannot start movement.
   [317 click handler](https://github.com/Jameskmonger/317refactor/blob/master/src/com/jagex/runescape/Client.java#L7839-L7859)
-- A read-only `SpriteLoader` probe of Eldoria's supplied media archive found
+- A read-only `SpriteStore` probe of Eldoria's supplied media archive found
   `mapback.dat` at 172×156, `compass.dat` at 51×51, 56 `mapscene` frames, and
   63 `mapfunction` frames. Alpha-zero pixels form two disjoint connected
   components. From panel-local seeds `(98,79)` and `(16,16)` the probe found
@@ -30,7 +30,7 @@ viewport click. The approved 765×503 Eldoria frame supplies the map opening at
   both raster clipping and hit testing. The current compositor already uses
   the native ring and compass.
   [Classic frame](../../../src/apps/elclient/interface/ClassicInterface.cpp) ·
-  [Cache sprite loader](../../../src/assets/sprite/SpriteLoader.h)
+  [Cache sprite store](../../../src/assets/sprite/SpriteStore.h)
 - `WorldStreamer` loads live `World::Region` data. Its existing 3×3 window
   covers the roughly 20-tile minimap radius even at a loaded region seam.
   `TileSurface` carries floor IDs, shape and turn. `Tile::scenePlane` carries

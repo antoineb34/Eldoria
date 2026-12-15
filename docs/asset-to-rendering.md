@@ -43,31 +43,13 @@ render ------/
 The normal asset pipeline is:
 
 ```text
-Cache
-  |
-  v
-Decoder
-  |
-  v
-Data
-  |
-  v
-Loader
+Cache -> Store -> Decoder -> Data
 ```
 
 Example:
 
 ```text
-Cache
-  |
-  v
-ImageDecoder
-  |
-  v
-ImageData
-  |
-  v
-TextureLoader
+Cache -> TextureStore -> ImageDecoder -> ImageData
 ```
 
 ### Data
@@ -83,20 +65,11 @@ FloorData
 RegionData
 ```
 
-### Loader
+### Store
 
-A Loader:
-
-- retrieves source data
-- decodes it when required
-- caches decoded Data
-- returns source-specific Data
-
-A Loader does not create rendering resources.
-
-A Loader does not return render handles.
-
-A Loader does not know about OpenGL.
+A Store looks up native assets, calls their Decoder, and provides decoded
+Data. Stores can cache Data by source ID. World Loaders consume Data to
+construct world objects.
 
 ---
 
@@ -199,7 +172,7 @@ TextureManager
 TextureResource
 ```
 
-Other systems should not store raw pointers into asset Loader caches.
+Other systems should not store raw pointers into asset Store caches.
 
 Instead they use Handles.
 
@@ -321,7 +294,7 @@ graphics::TextureSystem
 It connects:
 
 ```text
-TextureLoader
+TextureStore
 TextureBuilder
 TextureManager
 ```
@@ -344,7 +317,7 @@ TextureSystem::get(17)
         +-- no
              |
              v
-       TextureLoader.get(17)
+       TextureStore.get(17)
              |
              v
           ImageData
@@ -372,7 +345,7 @@ Ownership:
 
 ```text
 TextureSystem
-|-- references TextureLoader
+|-- references TextureStore
 |-- references TextureManager
 |-- owns TextureBuilder
 `-- owns source-ID -> TextureHandle mapping
@@ -391,7 +364,7 @@ SOURCE
 RuneScape texture ID
         |
         v
-TextureLoader
+TextureStore
         |
         v
 ImageData
@@ -457,7 +430,7 @@ OpenGL texture
 
 The renderer never needs `ImageData`.
 
-The material never points into `TextureLoader` storage.
+The material never points into `TextureStore` storage.
 
 The terrain builder never owns texture pixels.
 
@@ -519,7 +492,7 @@ It should not contain:
 ImageData
 RuneScape texture IDs
 Cache references
-TextureLoader references
+TextureStore references
 OpenGL GLuint objects
 ```
 
@@ -554,17 +527,16 @@ with weak references and releases them after the last CPU owner goes away.
 
 ## 16. Client / Application Boundary
 
-The client is the composition root.
-
-It creates long-lived Managers, Systems, Loaders, renderers, etc. and connects
-their dependencies.
+The client composes the application. It uses `Assets` to connect native
+cache access, shared archives, and Stores, then connects those Stores to
+world and graphics consumers.
 
 The client should not manually execute every stage of a resource pipeline.
 
 For example, the client may wire textures like this:
 
 ```cpp
-eld::asset::AssetManager assets;
+eld::asset::Assets assets;
 
 eld::render::TextureManager textureManager;
 
@@ -590,7 +562,7 @@ The TerrainBuilder internally asks TextureSystem for textures.
 The client should NOT manually do this for each texture:
 
 ```text
-TextureLoader
+TextureStore
     |
     v
 TextureBuilder
@@ -619,7 +591,7 @@ The renderer resolves TextureHandles through TextureManager.
 ## 17. Ownership Summary
 
 ```text
-Asset Loader
+Asset Store
     owns/caches source Data
 
 Builder
@@ -659,7 +631,7 @@ Assets must not depend on rendering.
 Bad:
 
 ```text
-TextureLoader -> TextureHandle
+TextureStore -> TextureHandle
 ```
 
 ### Rule 2
@@ -726,8 +698,11 @@ Use these meanings consistently:
 Data
     decoded/source-specific representation
 
+Store
+    looks up and caches decoded native Data
+
 Loader
-    retrieves and caches source Data
+    constructs world objects from Data
 
 Builder
     converts representations
@@ -786,7 +761,7 @@ source ID
     |
     v
 SYSTEM
- |-- Loader
+ |-- Store
  |-- Builder
  `-- Manager
     |

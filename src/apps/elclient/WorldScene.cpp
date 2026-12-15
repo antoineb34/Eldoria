@@ -27,7 +27,7 @@ namespace eld::client
         }
 
         const eld::item::ItemData* pileDefinition(
-            const eld::item::ItemLoader& items, std::uint16_t nativeItem, std::uint32_t quantity
+            const eld::item::ItemStore& items, std::uint16_t nativeItem, std::uint32_t quantity
         ) {
             if (!items.contains(nativeItem)) {
                 return nullptr;
@@ -162,8 +162,8 @@ namespace eld::client
 
 
     WorldScene::WorldScene(
-        const eld::floor::FloorLoader& floors,
-        const eld::location::LocationLoader& locations,
+        const eld::floor::FloorStore& floors,
+        const eld::location::LocationStore& locations,
         const eld::model::ModelStore& models,
         eld::graphics::TextureSystem& textureSystem,
         eld::graphics::ModelLibrary& modelLibrary
@@ -717,7 +717,7 @@ namespace eld::client
 
     void WorldScene::presentConfirmed(
         std::span<const ConfirmedTree> trees, std::span<const VisibleGroundPile> piles,
-        const eld::item::ItemLoader& items, const eld::world::World& world,
+        const eld::item::ItemStore& items, const eld::world::World& world,
         const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
     ) {
         scene.objects.reserve(scene.objects.size() + trees.size() + piles.size());

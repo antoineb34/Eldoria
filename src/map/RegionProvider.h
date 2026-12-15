@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "location/LocationLoader.h"
+#include "location/LocationStore.h"
 #include "region/RegionStore.h"
 #include "RegionBuilder.h"
 #include "world/Region.h"
@@ -16,7 +16,7 @@ namespace eld::runtime::map
     public:
         RegionProvider(
             const eld::region::RegionStore& maps,
-            const eld::location::LocationLoader& locations,
+            const eld::location::LocationStore& locations,
             SpawnSource source = {},
             TerrainSource terrainSource = {}
         );
@@ -33,7 +33,7 @@ namespace eld::runtime::map
         const eld::region::RegionStore&
             maps_;
 
-        const eld::location::LocationLoader&
+        const eld::location::LocationStore&
             locations_;
 
         SpawnSource source_;

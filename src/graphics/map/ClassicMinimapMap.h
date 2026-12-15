@@ -9,10 +9,10 @@
 #include "image/ImageData.h"
 #include "world/Position.h"
 
-namespace eld::floor { class FloorLoader; }
-namespace eld::location { class LocationLoader; }
-namespace eld::sprite { class SpriteLoader; }
-namespace eld::texture { class TextureLoader; }
+namespace eld::floor { class FloorStore; }
+namespace eld::location { class LocationStore; }
+namespace eld::sprite { class SpriteStore; }
+namespace eld::texture { class TextureStore; }
 namespace eld::world { class World; }
 
 namespace eld::graphics {
@@ -43,8 +43,8 @@ struct ClassicMinimapMap {
 
 ClassicMinimapMap buildClassicMinimapMap(
     const eld::world::World& world, int effectivePlane,
-    const eld::floor::FloorLoader& floors, const eld::texture::TextureLoader& textures,
-    const eld::location::LocationLoader& locations, const eld::sprite::SpriteLoader& sprites,
+    const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures,
+    const eld::location::LocationStore& locations, const eld::sprite::SpriteStore& sprites,
     std::span<const ClassicMinimapSceneryOverride> overrides = {});
 
 }

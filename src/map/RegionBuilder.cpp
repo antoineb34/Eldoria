@@ -421,7 +421,7 @@ std::pair<int, int> locationFootprint(const eld::region::RegionData::Location& s
 
 eld::world::Location RegionBuilder::preview(
     std::uint16_t regionId, const eld::region::RegionData::Location& spawn, const std::vector<eld::region::RegionData::Location>& otherSpawns,
-    const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
+    const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
     const eld::world::Terrain& terrain
 ) const {
     int displacement = 16;
@@ -445,7 +445,7 @@ eld::world::Location RegionBuilder::preview(
 
 eld::world::Region RegionBuilder::build(
     std::uint16_t regionId, const eld::region::RegionStore& maps,
-    const eld::location::LocationLoader& definitions, const SpawnSource& source,
+    const eld::location::LocationStore& definitions, const SpawnSource& source,
     const eld::world::Terrain* existingTerrain, const TerrainSource& terrainSource
 ) const {
     const auto spawnsAt = [&](std::uint16_t id) -> const std::vector<eld::region::RegionData::Location>& {

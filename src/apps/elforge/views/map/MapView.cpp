@@ -154,8 +154,8 @@ eld::render::Transform classicMapTransform() {
 } // namespace
 
 MapView::MapView(const eld::region::RegionStore &loader,
-                 const eld::floor::FloorLoader &floors,
-                 const eld::location::LocationLoader &locations,
+                 const eld::floor::FloorStore &floors,
+                 const eld::location::LocationStore &locations,
                  eld::model::ModelStore &models,
                  eld::graphics::ModelLibrary &modelLibrary,
                  eld::graphics::TextureSystem &textureSystem)

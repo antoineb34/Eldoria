@@ -11,7 +11,7 @@
 #include "world/Position.h"
 
 namespace eld::render { struct Camera; }
-namespace eld::sprite { class SpriteLoader; }
+namespace eld::sprite { class SpriteStore; }
 
 namespace eld::client {
 
@@ -41,7 +41,7 @@ public:
     using Mask = std::array<Aperture, Width * Height>;
     static Mask maskFromFrame(const eld::image::ImageData& frame);
 
-    explicit ClassicMinimap(const eld::sprite::SpriteLoader& sprites);
+    explicit ClassicMinimap(const eld::sprite::SpriteStore& sprites);
 
     // Returns true when the logical image changed and needs uploading.
     bool prepare(const eld::graphics::ClassicMinimapMap* map,
@@ -56,7 +56,7 @@ private:
     void drawIcons(const eld::graphics::ClassicMinimapMap& map, const ClassicMinimapProjection& projection);
     void drawMapSprite(const eld::image::ImageData& sprite, int centerX, int centerY);
 
-    const eld::sprite::SpriteLoader& sprites_;
+    const eld::sprite::SpriteStore& sprites_;
     Mask mask_{};
     const eld::image::ImageData* compass_ = nullptr;
     const eld::image::ImageData* flag_ = nullptr;

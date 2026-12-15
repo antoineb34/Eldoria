@@ -12,9 +12,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "floor/FloorLoader.h"
-#include "item/ItemLoader.h"
-#include "location/LocationLoader.h"
+#include "floor/FloorStore.h"
+#include "item/ItemStore.h"
+#include "location/LocationStore.h"
 #include "map/ClassicMinimapMap.h"
 #include "map/LocationBatchBuilder.h"
 #include "map/TerrainPicker.h"
@@ -29,8 +29,8 @@
 #include "world/World.h"
 
 
-namespace eld::npc { class NpcLoader; }
-namespace eld::sequence { class SequenceLoader; }
+namespace eld::npc { class NpcStore; }
+namespace eld::sequence { class SequenceStore; }
 
 namespace eld::client
 {
@@ -120,8 +120,8 @@ namespace eld::client
     {
     public:
         WorldScene(
-            const eld::floor::FloorLoader& floors,
-            const eld::location::LocationLoader& locations,
+            const eld::floor::FloorStore& floors,
+            const eld::location::LocationStore& locations,
             const eld::model::ModelStore& models,
             eld::graphics::TextureSystem& textureSystem,
             eld::graphics::ModelLibrary& modelLibrary
@@ -167,14 +167,14 @@ namespace eld::client
                           eld::render::RenderScene& scene);
         void presentConfirmed(
             std::span<const ConfirmedTree> trees, std::span<const VisibleGroundPile> piles,
-            const eld::item::ItemLoader& items, const eld::world::World& world,
+            const eld::item::ItemStore& items, const eld::world::World& world,
             const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
         );
 
         // Apply a complete, recipient-visible list of living and dying NPCs.
         void presentNpcs(
             std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-            const eld::npc::NpcLoader& definitions, const eld::sequence::SequenceLoader& sequences,
+            const eld::npc::NpcStore& definitions, const eld::sequence::SequenceStore& sequences,
             const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
             eld::render::RenderScene& scene, std::uint16_t tickMilliseconds = 600
         );
@@ -314,8 +314,8 @@ namespace eld::client
         void releaseObject(std::size_t slot, eld::render::RenderScene& scene);
         void retirePileModels();
         const NpcAppearance* prepareNpcAppearance(
-            std::uint16_t cacheDefinition, const eld::npc::NpcLoader& definitions,
-            const eld::sequence::SequenceLoader& sequences
+            std::uint16_t cacheDefinition, const eld::npc::NpcStore& definitions,
+            const eld::sequence::SequenceStore& sequences
         );
         void updateNpcObject(
             const LiveNpc& npc, const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
@@ -335,10 +335,10 @@ namespace eld::client
         );
 
 
-        const eld::floor::FloorLoader&
+        const eld::floor::FloorStore&
             floors_;
 
-        const eld::location::LocationLoader&
+        const eld::location::LocationStore&
             locations_;
 
         const eld::model::ModelStore&

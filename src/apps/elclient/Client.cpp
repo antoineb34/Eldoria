@@ -33,7 +33,7 @@
 #include <string>
 #include <utility>
 
-#include "assets/AssetManager.h"
+#include "assets/Assets.h"
 
 #include "texture/TextureSystem.h"
 

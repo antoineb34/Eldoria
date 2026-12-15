@@ -88,7 +88,7 @@ void CacheExplorer::showItemEquippedView(ItemViewGender gender) {
 
   const ItemView view;
   std::optional<eld::model::ModelData> model = view.buildEquipped(
-      *state_.activeItem, gender, identityKitLoader_, modelStore_);
+      *state_.activeItem, gender, identityKitStore_, modelStore_);
 
   if (!model.has_value()) {
     return;
@@ -186,10 +186,10 @@ void CacheExplorer::selectNextWearableItem() {
     }
   };
 
-  const auto ids = itemLoader_.listIds();
+  const auto ids = itemStore_.listIds();
 
   for (const auto id : ids) {
-    const eld::item::ItemData item = itemLoader_.data(id);
+    const eld::item::ItemData item = itemStore_.data(id);
     if (item.id > currentId && isWearable(item)) {
       selectItem(item);
       return;
@@ -198,7 +198,7 @@ void CacheExplorer::selectNextWearableItem() {
 
   // Wrap so the button can be used continuously while reviewing equipment.
   for (const auto id : ids) {
-    const eld::item::ItemData item = itemLoader_.data(id);
+    const eld::item::ItemData item = itemStore_.data(id);
     if (item.id <= currentId && isWearable(item)) {
       selectItem(item);
       return;
@@ -269,7 +269,7 @@ void CacheExplorer::renderItemAnimationControls() {
   using Action = eld::animation::presentation::AnimationAction;
 
   const auto sequenceAvailable = [this](std::uint16_t id) {
-    const auto sequence = sequenceLoader_.find(id);
+    const auto sequence = sequenceStore_.find(id);
 
     return sequence && !sequence->data.frames.empty();
   };

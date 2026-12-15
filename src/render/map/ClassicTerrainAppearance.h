@@ -6,7 +6,7 @@
 #include <optional>
 
 #include "SceneTerrainBuilder.h"
-#include "floor/FloorLoader.h"
+#include "floor/FloorStore.h"
 #include "region/RegionData.h"
 
 namespace eld::render::map {
@@ -27,7 +27,7 @@ class ClassicTerrainAppearanceBuilder {
 public:
   SceneTileAppearance build(std::size_t plane, int tileX, int tileY,
                             const TerrainTileSampler &sample,
-                            const eld::floor::FloorLoader &floors) const;
+                            const eld::floor::FloorStore &floors) const;
 
   static std::uint32_t paletteRgb(int paletteIndex);
 

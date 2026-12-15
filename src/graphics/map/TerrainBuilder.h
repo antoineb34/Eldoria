@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "floor/FloorLoader.h"
+#include "floor/FloorStore.h"
 #include "render/model/Model.h"
 #include "texture/TextureSystem.h"
 #include "world/Terrain.h"
@@ -19,7 +19,7 @@ public:
     eld::render::Model build(
         const eld::world::Terrain& terrain,
         std::size_t scenePlane,
-        const eld::floor::FloorLoader& floors,
+        const eld::floor::FloorStore& floors,
         TextureSystem& textures,
         std::vector<int>* meshSourcePlanes = nullptr
     ) const;

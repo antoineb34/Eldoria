@@ -4,7 +4,7 @@
 #include <optional>
 #include <unordered_map>
 
-#include "texture/TextureLoader.h"
+#include "texture/TextureStore.h"
 
 #include "render/texture/TextureHandle.h"
 #include "render/texture/TextureManager.h"
@@ -18,7 +18,7 @@ class TextureSystem
 {
 public:
     TextureSystem(
-        const eld::texture::TextureLoader& loader,
+        const eld::texture::TextureStore& loader,
         eld::render::TextureManager& manager);
 
     eld::render::TextureHandle get(
@@ -30,7 +30,7 @@ public:
     const eld::render::TextureManager& resources() const noexcept { return manager_; }
 
 private:
-    const eld::texture::TextureLoader& loader_;
+    const eld::texture::TextureStore& loader_;
     eld::render::TextureManager& manager_;
 
     TextureBuilder builder_;
