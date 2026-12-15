@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -25,6 +26,9 @@
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "map/LocationSpawnEncoder.h"
+#include "map/MapIndexDecoder.h"
+#include "map/MapIndexEncoder.h"
+#include "map/TerrainEncoder.h"
 #include "model/ModelLoader.h"
 #include "texture/TextureLoader.h"
 
@@ -131,31 +135,169 @@ void copyCache(const fs::path& from, const fs::path& to)
     }
 }
 
+struct VersionedMapPayload {
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t checksum;
+};
+
+VersionedMapPayload versionMapPayload(std::span<const std::uint8_t> bytes, std::uint16_t version)
+{
+    auto compressed = eld::binary::compress(bytes, CompressionType::Gzip);
+    const auto checksum = static_cast<std::uint32_t>(crc32_z(0, compressed.data(), compressed.size()));
+    compressed.push_back(static_cast<std::uint8_t>(version >> 8));
+    compressed.push_back(static_cast<std::uint8_t>(version));
+    return {std::move(compressed), checksum};
+}
+
+void writeMapMetadata(ByteWriter& versions, ByteWriter& checksums, std::uint16_t file,
+                      std::uint16_t version, std::uint32_t checksum)
+{
+    const auto versionOffset = std::size_t{file} * 2;
+    const auto crcOffset = std::size_t{file} * 4;
+    versions.resize(std::max(versions.size(), versionOffset + 2));
+    checksums.resize(std::max(checksums.size(), crcOffset + 4));
+    versions.setU16(versionOffset, version);
+    checksums.setU32(crcOffset, checksum);
+}
+
 void updateMetadata(eld::cache::Store& maps, const eld::archive::Archive& archive,
                     ByteWriter& versions, ByteWriter& checksums, std::uint16_t file,
                     const std::vector<std::uint8_t>& bytes)
 {
     const auto versionOffset = std::size_t{file} * 2;
-    const auto crcOffset = std::size_t{file} * 4;
     const auto& oldVersions = archive.get("map_version").payload;
-    unsigned version = 0;
+    unsigned previousVersion = 0;
     if (versionOffset + 2 <= oldVersions.size()) {
-        version = (unsigned{oldVersions[versionOffset]} << 8) | oldVersions[versionOffset + 1];
+        previousVersion = (unsigned{oldVersions[versionOffset]} << 8) | oldVersions[versionOffset + 1];
     }
-    version = version % 65535 + 1;
-    auto compressed = eld::binary::compress(bytes, CompressionType::Gzip);
-    const auto crc = crc32_z(0, compressed.data(), compressed.size());
-    compressed.push_back(static_cast<std::uint8_t>(version >> 8));
-    compressed.push_back(static_cast<std::uint8_t>(version));
-    maps.update(file, {std::move(compressed), CompressionType::None});
-    if (versions.size() < versionOffset + 2) {
-        versions.resize(versionOffset + 2);
+    const auto version = static_cast<std::uint16_t>(previousVersion % 65535 + 1);
+    auto payload = versionMapPayload(bytes, version);
+    maps.update(file, {std::move(payload.bytes), CompressionType::None});
+    writeMapMetadata(versions, checksums, file, version, payload.checksum);
+}
+
+bool hasMapMetadata(std::span<const std::uint8_t> table, std::uint16_t file, std::size_t width)
+{
+    const auto offset = std::size_t{file} * width;
+    return offset + width <= table.size() &&
+           std::ranges::any_of(table.subspan(offset, width), [](auto byte) { return byte != 0; });
+}
+
+constexpr std::uint16_t InitialMapVersion = 1;
+
+std::uint16_t appendMapFile(eld::cache::Store& maps, std::span<const std::uint8_t> bytes,
+                            const std::set<std::uint16_t>& indexedFiles,
+                            ByteWriter& versions, ByteWriter& checksums)
+{
+    auto payload = versionMapPayload(bytes, InitialMapVersion);
+    const auto file = maps.create({std::move(payload.bytes), CompressionType::None},
+                                  eld::cache::FileIdAllocationPolicy::Append);
+    if (indexedFiles.contains(file) || hasMapMetadata(versions.data(), file, 2) ||
+        hasMapMetadata(checksums.data(), file, 4)) {
+        throw std::runtime_error("New map file ID is already reserved: " + std::to_string(file));
     }
-    if (checksums.size() < crcOffset + 4) {
-        checksums.resize(crcOffset + 4);
+    writeMapMetadata(versions, checksums, file, InitialMapVersion, payload.checksum);
+    return file;
+}
+
+void verifyNewMapFile(const eld::cache::Store& maps, std::uint16_t file,
+                      std::span<const std::uint8_t> versions, std::span<const std::uint8_t> checksums)
+{
+    using eld::binary::ByteReader;
+    const auto stored = maps.get(file);
+    const auto bytes = stored.getBytes(eld::cache::CompressionState::Compressed);
+    const auto versionOffset = std::size_t{file} * 2;
+    const auto crcOffset = std::size_t{file} * 4;
+    if (stored.getCompressionType() != CompressionType::Gzip || bytes.size() < 2 ||
+        versionOffset + 2 > versions.size() || crcOffset + 4 > checksums.size() ||
+        ByteReader(versions.subspan(versionOffset, 2)).readU16() != InitialMapVersion ||
+        ByteReader(std::span(bytes).last(2)).readU16() != InitialMapVersion ||
+        ByteReader(checksums.subspan(crcOffset, 4)).readU32() != crc32_z(0, bytes.data(), bytes.size() - 2)) {
+        throw std::runtime_error("New map file version or CRC differs after readback: " + std::to_string(file));
     }
-    versions.setU16(versionOffset, version);
-    checksums.setU32(crcOffset, static_cast<std::uint32_t>(crc));
+}
+
+void registerNativeRegions(const fs::path& destination, std::span<const RegionRegistration> regions,
+                           const eld::world::TilePosition& spawn)
+{
+    using namespace eld::map;
+    using eld::cache::IndexId;
+    const eld::cache::Cache cache(destination);
+    auto maps = cache.open(IndexId::Maps);
+    auto config = cache.open(IndexId::Config);
+    const auto archive = eld::archive::load(config, 5);
+    const auto& sourceIndex = archive.get("map_index");
+    const auto& sourceVersions = archive.get("map_version");
+    const auto& sourceChecksums = archive.get("map_crc");
+    constexpr std::size_t FileIdCount = std::size_t{std::numeric_limits<std::uint16_t>::max()} + 1;
+    if (sourceVersions.payload.size() % 2 || sourceVersions.payload.size() > FileIdCount * 2 ||
+        sourceChecksums.payload.size() % 4 || sourceChecksums.payload.size() > FileIdCount * 4) {
+        throw std::runtime_error("Native map version or CRC table has an invalid size");
+    }
+
+    const auto original = sourceIndex.payload.empty() ? MapIndexData{} : MapIndexDecoder{}.decode(sourceIndex.payload);
+    std::set<std::uint16_t> regionIds;
+    std::set<std::uint16_t> indexedFiles;
+    for (const auto& entry : original.entries) {
+        regionIds.insert(entry.regionId);
+        indexedFiles.insert(entry.terrainFileId);
+        indexedFiles.insert(entry.locationFileId);
+    }
+    MapIndexData added;
+    added.entries.reserve(regions.size());
+    for (const auto& region : regions) {
+        const auto entry = MapIndexEntry::fromCoordinates(region.regionX, region.regionY, 0, 0, region.shouldPreload);
+        if (!regionIds.insert(entry.regionId).second) {
+            throw std::invalid_argument("Map region is already indexed: " + std::to_string(entry.regionId));
+        }
+        added.entries.push_back(entry);
+    }
+    if (spawn.x < 0 || spawn.y < 0 || spawn.plane < 0 ||
+        static_cast<std::size_t>(spawn.plane) >= PlaneCount) {
+        throw std::invalid_argument("Playtest spawn is outside native map coordinates");
+    }
+    const auto spawnRegion = eld::world::World::regionId(eld::world::World::regionCoordAt(spawn));
+    if (!spawnRegion || !regionIds.contains(*spawnRegion)) {
+        throw std::invalid_argument("Playtest spawn must be in an indexed region");
+    }
+
+    ByteWriter versions(sourceVersions.payload);
+    ByteWriter checksums(sourceChecksums.payload);
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+        auto& entry = added.entries[i];
+        const auto terrain = TerrainEncoder{}.encode(regions[i].terrain, entry.regionId);
+        const auto locations = LocationSpawnEncoder{}.encode(regions[i].locations);
+        entry.terrainFileId = appendMapFile(maps, terrain, indexedFiles, versions, checksums);
+        entry.locationFileId = appendMapFile(maps, locations, indexedFiles, versions, checksums);
+    }
+    ByteWriter index(sourceIndex.payload);
+    index.writeBytes(MapIndexEncoder{}.encode(added));
+    eld::archive::ArchiveWriter writer(archive);
+    writer.replace(sourceIndex.id, index.data());
+    writer.replace(sourceVersions.id, versions.data());
+    writer.replace(sourceChecksums.id, checksums.data());
+    config.update(5, {writer.serialize(), CompressionType::None});
+
+    const eld::cache::Cache coldCache(destination);
+    const MapLoader reopened(coldCache);
+    const auto coldMaps = coldCache.open(IndexId::Maps);
+    const auto readback = eld::archive::load(coldCache.open(IndexId::Config), 5);
+    const auto& readVersions = readback.get("map_version").payload;
+    const auto& readChecksums = readback.get("map_crc").payload;
+    if (readback.get("map_index").payload != index.data() || readVersions != versions.data() ||
+        readChecksums != checksums.data()) {
+        throw std::runtime_error("Native map tables differ after region registration");
+    }
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+        const auto& entry = added.entries[i];
+        const auto* coldEntry = reopened.findEntry(entry.regionId);
+        if (!coldEntry || *coldEntry != entry || reopened.terrain(entry.regionId).tiles != regions[i].terrain.tiles ||
+            reopened.locations(entry.regionId) != regions[i].locations) {
+            throw std::runtime_error("New native map region differs after readback: " + std::to_string(entry.regionId));
+        }
+        verifyNewMapFile(coldMaps, entry.terrainFileId, readVersions, readChecksums);
+        verifyNewMapFile(coldMaps, entry.locationFileId, readVersions, readChecksums);
+    }
 }
 
 void write(const fs::path& path, const auto& emit)
@@ -239,6 +381,17 @@ std::optional<std::string> verifyBindingSidecar(const fs::path& revision)
         throw std::runtime_error("Static scenery binding sidecar fingerprint differs");
     }
     return expected;
+}
+
+void copyBindingSidecar(const fs::path& from, const fs::path& stage, const std::string& seal)
+{
+    for (const auto* file : {BindingsFile, BindingsDigestFile}) {
+        fs::copy_file(from / file, stage / file);
+        sync(stage / file);
+    }
+    if (verifyBindingSidecar(stage) != seal) {
+        throw std::runtime_error("Staged static scenery binding sidecar differs");
+    }
 }
 
 void writeBindingSidecar(const fs::path& source, const fs::path& stage)
@@ -504,13 +657,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
 
         writeState(stage, editor.identities(), editor.nextId(), editor.groups(), editor.nextGroupId(), spawn);
         if (bindingSeal_) {
-            for (const auto* file : {BindingsFile, BindingsDigestFile}) {
-                fs::copy_file(root_ / revision_ / file, stage / file);
-                sync(stage / file);
-            }
-            if (verifyBindingSidecar(stage) != bindingSeal_) {
-                throw std::runtime_error("Staged static scenery binding sidecar differs");
-            }
+            copyBindingSidecar(root_ / revision_, stage, *bindingSeal_);
         }
     });
 }
@@ -568,6 +715,36 @@ std::string PlacementRevisions::adoptRegistration(const fs::path& registration,
         const PlacementEditor validated(maps, locations, identities_, nextId_, groups_, nextGroupId_);
         writeState(stage, validated.identities(), validated.nextId(), validated.groups(), validated.nextGroupId(), *baseSpawn);
         writeBindingSidecar(registration / BindingsFile, stage);
+    });
+}
+
+std::string PlacementRevisions::registerRegions(std::span<const RegionRegistration> regions,
+                                                std::optional<eld::world::TilePosition> baseSpawn)
+{
+    if (regions.empty()) {
+        throw std::invalid_argument("Region registration requires at least one new region");
+    }
+    if (revision_ != expectedLatest_) {
+        throw std::runtime_error("Region registration requires the current workspace head");
+    }
+    if (revision_.empty() && !baseSpawn) {
+        throw std::invalid_argument("First region registration requires a playtest spawn");
+    }
+    return publish([&](const fs::path& stage) {
+        auto spawn = baseSpawn.value_or(eld::world::TilePosition{});
+        if (!revision_.empty()) {
+            std::ifstream spawnFile(root_ / revision_ / "spawn.txt");
+            if (!(spawnFile >> spawn.x >> spawn.y >> spawn.plane)) {
+                throw std::runtime_error("Could not preserve the playtest spawn");
+            }
+        }
+        const auto destination = stage / "cache";
+        copyCache(cache_, destination);
+        registerNativeRegions(destination, regions, spawn);
+        writeState(stage, identities_, nextId_, groups_, nextGroupId_, spawn);
+        if (bindingSeal_) {
+            copyBindingSidecar(root_ / revision_, stage, *bindingSeal_);
+        }
     });
 }
 

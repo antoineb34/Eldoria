@@ -3,11 +3,20 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "PlacementEditor.h"
 
 namespace eld::runtime::map {
+
+struct RegionRegistration {
+    int regionX = 0;
+    int regionY = 0;
+    eld::map::TerrainData terrain;
+    eld::map::MapLocationData locations;
+    bool shouldPreload = false;
+};
 
 class PlacementRevisions {
 public:
@@ -28,6 +37,11 @@ public:
     // Adopts a validated static registration against the current workspace head.
     std::string adoptRegistration(const std::filesystem::path& registration,
                                   std::optional<eld::world::TilePosition> baseSpawn);
+
+    // Publishes new native regions together. A workspace's first revision takes
+    // a playtest spawn. Reopen the workspace to register against the new head.
+    std::string registerRegions(std::span<const RegionRegistration> regions,
+                                std::optional<eld::world::TilePosition> baseSpawn = std::nullopt);
 
 private:
     std::string publish(const std::function<void(const std::filesystem::path&)>& prepare);

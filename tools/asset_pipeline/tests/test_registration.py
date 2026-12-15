@@ -95,6 +95,31 @@ class RegistrationIntegrationTests(unittest.TestCase):
             return head, self.initial_fingerprints
         return head, cache.fingerprints(self.workspace / head / "cache")
 
+    def test_headless_registration_publishes_adjacent_regions_and_rejects_bad_payloads(self):
+        terrain = self.root / "terrain.bin"
+        locations = self.root / "locations.bin"
+        terrain.write_bytes(b"\x01\x00" * (4 * 64 * 64))
+        locations.write_bytes(bytes((1, 1, 40, 1, 40, 0, 0)))
+        command = [self.bridge, "register-regions", self.baseline, self.workspace]
+        result = subprocess.run([*command, "--spawn", "16256", "16320", "0",
+                                 "254", "255", terrain, locations, "255", "255", terrain, locations],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        revision = result.stdout.strip()
+        self.assertEqual(registration.workspace_head(self.workspace), revision)
+        child = self.workspace / revision / "cache"
+        for region_id in (65279, 65535):
+            _, placements = cache.read_region(self.bridge, child, region_id)
+            self.assertEqual(placements, [(0, 0, 0, 0, 10, 0)] * 2)
+
+        before = self.snapshot()
+        locations.write_bytes(b"\x80")
+        rejected = subprocess.run([*command, "253", "255", terrain, locations],
+                                  capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("unsigned smart delta", rejected.stderr)
+        self.assertEqual(self.snapshot(), before)
+
     def test_production_staging_preserves_archive_tables_and_definition_records(self):
         path = self.make_asset("stage", "alderfall.scenery.cliff", "preview", "Fixture stage")
         manifest = json.loads(path.read_text())

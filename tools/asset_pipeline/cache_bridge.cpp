@@ -5,9 +5,11 @@
 #include "assets/map/MapLoader.h"
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/map/LocationSpawnEncoder.h"
+#include "assets/map/TerrainDecoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelLoader.h"
 #include "assets/texture/TextureLoader.h"
+#include "runtime/map/PlacementRevisions.h"
 #include "runtime/map/RegionBuilder.h"
 #include "storage/archive/Archive.h"
 #include "storage/archive/ArchiveParser.h"
@@ -29,6 +31,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 #include <zlib.h>
 
 #include "binary/ByteWriter.h"
@@ -159,6 +162,36 @@ void encodeSpawns(const fs::path& input, const fs::path& output) {
     };
     std::ranges::stable_sort(spawns, {}, nativeOrder);
     writeBytes(output, eld::map::LocationSpawnEncoder{}.encode(spawns));
+}
+
+void registerRegions(const fs::path& cache, const fs::path& workspace, std::span<char* const> args) {
+    std::optional<eld::world::TilePosition> spawn;
+    if (args.size() >= 4 && std::string_view(args.front()) == "--spawn") {
+        spawn = eld::world::TilePosition{number<int>(args[1], "spawn X"),
+                                        number<int>(args[2], "spawn Y"),
+                                        number<int>(args[3], "spawn plane")};
+        args = args.subspan(4);
+    }
+    if (args.empty() || args.size() % 4) {
+        throw std::invalid_argument(
+            "Expected register-regions CACHE WORKSPACE [--spawn X Y PLANE] (REGION_X REGION_Y TERRAIN LOCATIONS)...");
+    }
+
+    std::vector<eld::runtime::map::RegionRegistration> regions;
+    regions.reserve(args.size() / 4);
+    for (std::size_t i = 0; i < args.size(); i += 4) {
+        const int x = number<int>(args[i], "region X");
+        const int y = number<int>(args[i + 1], "region Y");
+        const auto region = eld::map::MapIndexEntry::fromCoordinates(x, y, 0, 0).regionId;
+        regions.push_back({
+            .regionX = x,
+            .regionY = y,
+            .terrain = eld::map::TerrainDecoder{}.decode(readBytes(args[i + 2]), region),
+            .locations = eld::map::LocationSpawnDecoder{}.decode(readBytes(args[i + 3]))
+        });
+    }
+    eld::runtime::map::PlacementRevisions revisions(workspace, cache);
+    std::cout << revisions.registerRegions(regions, spawn) << '\n';
 }
 
 void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
@@ -333,6 +366,10 @@ int main(int argc, char** argv) {
         }
         if (command == "encode-spawns" && argc == 4) {
             encodeSpawns(argv[2], argv[3]);
+            return 0;
+        }
+        if (command == "register-regions") {
+            registerRegions(argv[2], argv[3], {argv + 4, static_cast<std::size_t>(argc - 4)});
             return 0;
         }
         const fs::path cachePath = argv[2];
