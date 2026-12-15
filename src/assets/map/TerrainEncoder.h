@@ -15,6 +15,9 @@ public:
     // is measured relative to the native height of the layer below.
     static std::optional<std::uint8_t> explicitStep(int height, int lowerHeight);
 
+    // Build a native stream from the tiles of a new region.
+    std::vector<std::uint8_t> encode(const TerrainData& terrain, std::uint16_t regionId) const;
+
     // Rewrite changed fields in a native stream. Retain untouched tags,
     // including procedural height terminators and redundant tags.
     std::vector<std::uint8_t> encode(

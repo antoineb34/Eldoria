@@ -27,3 +27,27 @@ delta adds one so that zero can terminate the group. A final zero
 terminates the stream. ID deltas greater than 32767 are unrepresentable
 by the encoder. The attribute byte contains a six-bit shape and a
 two-bit rotation.
+
+## Terrain
+
+`TerrainData::tile` checks the source plane and both local coordinates.
+The backing array and the native stream use plane, X, Y order.
+
+`TerrainEncoder::encode(terrain, regionId)` creates a payload from
+decoded-form tiles. It uses the implicit height tag when the requested
+height matches the procedural ground height at that region and tile, or
+the height of the layer below minus 240 on upper planes. Explicit heights
+store a nonnegative step in units of eight, measured from zero on the
+ground and from the height immediately below on upper planes. The value
+1 aliases zero, so only steps of 0 and 2 through 255 are representable.
+
+Underlay IDs can reach 174, overlay IDs can reach 255, and settings can
+reach 32. Overlay shape and rotation range from 0 through 11 and 0
+through 3 respectively. An overlay tag can carry shape or rotation even
+with a zero floor ID. The encoder rejects tile fields and heights that
+the decoder could not reproduce exactly.
+
+The overload taking an original payload retains unchanged tags, including
+redundant fields and height terminators. An upper tile's height tag is
+retained when its offset from the lower layer is unchanged. Both overloads
+return uncompressed terrain bytes.

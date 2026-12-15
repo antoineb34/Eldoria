@@ -61,7 +61,7 @@ version-list metadata, cold reopen, and atomic publication.
 
 [Runtime backend](../../src/runtime/map/TerrainAuthoring.cpp)
 · [Region building](../../src/runtime/map/RegionBuilder.cpp)
-· [Native terrain encoding](../../src/assets/map/TerrainEncoder.cpp)
+· [Native map codecs](native-map-codecs.md#terrain)
 
 ## Verification
 

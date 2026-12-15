@@ -11,6 +11,7 @@ add_library(eldoria_assets STATIC
     map/MapIndexEncoder.cpp
     map/TerrainDecoder.cpp
     map/TerrainEncoder.cpp
+    map/TerrainHeight.cpp
     map/LocationSpawnDecoder.cpp
     map/LocationSpawnEncoder.cpp
     map/MapLoader.cpp
