@@ -79,7 +79,7 @@ public:
     std::size_t count() const;
 
 private:
-    friend class ArchiveParser;
+    friend class ArchiveReader;
 
     void releaseDuplicatedPayload();
 

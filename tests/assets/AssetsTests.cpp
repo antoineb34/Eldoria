@@ -10,7 +10,7 @@
 
 #include "Assets.h"
 #include "archive/ArchiveHashes.h"
-#include "archive/ArchiveParser.h"
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 
 namespace eld::asset {
@@ -79,7 +79,7 @@ TEST_CASE("Definition Stores preserve native values, ID order and lookup errors"
     });
 
     auto archive = std::make_shared<const eld::archive::Archive>(
-        eld::archive::ArchiveParser{}.parseOrThrow(writer.serialize()));
+        eld::archive::ArchiveReader{}.parseOrThrow(writer.serialize()));
     const eld::location::LocationStore locations(archive);
     const eld::item::ItemStore items(archive);
     const eld::npc::NpcStore npcs(archive);

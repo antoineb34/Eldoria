@@ -1,4 +1,4 @@
-#include "ArchiveParser.h"
+#include "ArchiveReader.h"
 
 #include <cstddef>
 #include <stdexcept>
@@ -101,7 +101,7 @@ ArchiveParseErrorKind ArchiveParseError::kind() const noexcept {
     return kind_;
 }
 
-std::optional<Archive> ArchiveParser::parse(
+std::optional<Archive> ArchiveReader::parse(
     const std::vector<std::uint8_t>& cacheFilePayload
 ) const {
     try {
@@ -112,7 +112,7 @@ std::optional<Archive> ArchiveParser::parse(
     }
 }
 
-Archive ArchiveParser::parseOrThrow(
+Archive ArchiveReader::parseOrThrow(
     std::span<const std::uint8_t> cacheFilePayload
 ) const {
     ByteReader input(cacheFilePayload);

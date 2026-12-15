@@ -28,7 +28,7 @@ private:
     ArchiveParseErrorKind kind_;
 };
 
-class ArchiveParser {
+class ArchiveReader {
 public:
     std::optional<Archive> parse(
         const std::vector<std::uint8_t>& cacheFilePayload

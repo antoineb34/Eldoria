@@ -9,7 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "archive/ArchiveHashes.h"
-#include "archive/ArchiveParser.h"
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "binary/Compression.h"
 #include "cache/Store.h"
@@ -21,7 +21,7 @@ namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
 using eld::archive::ArchiveCompression;
 using eld::archive::ArchiveMember;
-using eld::archive::ArchiveParser;
+using eld::archive::ArchiveReader;
 using eld::archive::ArchiveWriter;
 using eld::archive::hashName;
 using eld::binary::CompressionType;
@@ -66,7 +66,7 @@ TEST_CASE("Archive writer matches the native raw format", "[archive]") {
     const ArchiveWriter empty;
     REQUIRE(empty.serialize() == Bytes{0, 0, 2, 0, 0, 2, 0, 0});
     for (const auto mode : Modes) {
-        CHECK(ArchiveParser{}.parseOrThrow(empty.serialize(mode)).count() == 0);
+        CHECK(ArchiveReader{}.parseOrThrow(empty.serialize(mode)).count() == 0);
     }
 }
 
@@ -74,14 +74,14 @@ TEST_CASE("Archive writer edits table positions without losing duplicate hashes"
     constexpr auto DuplicateHash = hashName("member");
     constexpr std::uint32_t UnknownHash = 0xffffffff;
     const ArchiveWriter base({{DuplicateHash, {1}}, {UnknownHash, {2}}, {DuplicateHash, {3}}});
-    ArchiveWriter writer(ArchiveParser{}.parseOrThrow(base.serialize()));
+    ArchiveWriter writer(ArchiveReader{}.parseOrThrow(base.serialize()));
     REQUIRE(writer.add({0, {4}}) == 3);
     writer.replace(2, {5, 6});
     writer.remove(0);
     REQUIRE_THROWS_AS(writer.replace(3, {}), std::out_of_range);
     REQUIRE_THROWS_AS(writer.remove(65536), std::out_of_range);
 
-    const auto result = ArchiveParser{}.parseOrThrow(writer.serialize());
+    const auto result = ArchiveReader{}.parseOrThrow(writer.serialize());
     REQUIRE(result.count() == 3);
     CHECK(result.get(0).nameHash == UnknownHash);
     CHECK(result.get(0).payload == Bytes{2});
@@ -90,7 +90,7 @@ TEST_CASE("Archive writer edits table positions without losing duplicate hashes"
     CHECK(result.get(2).nameHash == 0);
     CHECK(result.get(2).payload == Bytes{4});
 
-    const auto original = ArchiveParser{}.parseOrThrow(base.serialize());
+    const auto original = ArchiveReader{}.parseOrThrow(base.serialize());
     CHECK(original.get("member").id == 0);
     CHECK(original.get(2).nameHash == DuplicateHash);
     CHECK(original.get(2).payload == Bytes{3});
@@ -102,7 +102,7 @@ TEST_CASE("Archive writer emits native Bzip2 streams", "[archive]") {
     for (const auto mode : Modes) {
         CAPTURE(static_cast<int>(mode));
         const auto bytes = writer.serialize(mode);
-        const auto archive = ArchiveParser{}.parseOrThrow(bytes);
+        const auto archive = ArchiveReader{}.parseOrThrow(bytes);
         REQUIRE(archive.count() == 3);
         CHECK(archive.get(0).payload == first);
         CHECK(archive.get(1).payload.empty());
@@ -137,7 +137,7 @@ TEST_CASE("Archive writer validates native counts and sizes before narrowing", "
     SECTION("16-bit count and implicit IDs") {
         ArchiveWriter writer(std::vector<ArchiveMember>(MaxCount, {1, {}}));
         REQUIRE_THROWS_AS(writer.add({1, {}}), std::length_error);
-        const auto archive = ArchiveParser{}.parseOrThrow(writer.serialize());
+        const auto archive = ArchiveReader{}.parseOrThrow(writer.serialize());
         REQUIRE(archive.count() == MaxCount);
         CHECK(archive.get(MaxCount - 1).id == MaxCount - 1);
         REQUIRE_THROWS_AS(
@@ -147,7 +147,7 @@ TEST_CASE("Archive writer validates native counts and sizes before narrowing", "
 
     SECTION("24-bit member and decoded body sizes") {
         ArchiveWriter writer({{1, Bytes(MaxSize - 12)}});
-        const auto outer = ArchiveParser{}.parseOrThrow(writer.serialize(ArchiveCompression::WholeBzip2));
+        const auto outer = ArchiveReader{}.parseOrThrow(writer.serialize(ArchiveCompression::WholeBzip2));
         CHECK(outer.getHeader().uncompressedSize == MaxSize);
         REQUIRE_THROWS_AS(writer.serialize(), std::length_error);
         REQUIRE_THROWS_AS(writer.add({2, Bytes(MaxSize + 1)}), std::length_error);
@@ -155,7 +155,7 @@ TEST_CASE("Archive writer validates native counts and sizes before narrowing", "
 
         writer.replace(0, Bytes(MaxSize));
         REQUIRE_THROWS_AS(writer.serialize(ArchiveCompression::WholeBzip2), std::length_error);
-        const auto members = ArchiveParser{}.parseOrThrow(writer.serialize(ArchiveCompression::MemberBzip2));
+        const auto members = ArchiveReader{}.parseOrThrow(writer.serialize(ArchiveCompression::MemberBzip2));
         CHECK(members.get(0).payload.size() == MaxSize);
     }
 
