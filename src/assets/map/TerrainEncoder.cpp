@@ -10,13 +10,15 @@
 
 namespace eld::map {
 
+using eld::region::RegionData;
+
 namespace {
 
-constexpr auto PlaneArea = RegionSize * RegionSize;
+constexpr auto PlaneArea = RegionData::Size * RegionData::Size;
 
-int lowerHeight(const TerrainData& terrain, std::size_t index)
+int lowerHeight(const RegionData& terrain, std::size_t index)
 {
-    return index < PlaneArea ? 0 : terrain[index - PlaneArea].height;
+    return index < PlaneArea ? 0 : terrain.tiles[index - PlaneArea].height;
 }
 
 std::invalid_argument invalidField(const char* field, std::uint16_t regionId, std::size_t index)
@@ -25,31 +27,31 @@ std::invalid_argument invalidField(const char* field, std::uint16_t regionId, st
                                  std::to_string(regionId) + " at tile ordinal " + std::to_string(index));
 }
 
-void validateFields(const MapTile& tile, std::uint16_t regionId, std::size_t index)
+void validateFields(const RegionData::Tile& tile, std::uint16_t regionId, std::size_t index)
 {
-    if (tile.underlayId > 174) throw invalidField("underlay", regionId, index);
-    if (tile.settings > 32) throw invalidField("settings", regionId, index);
-    if (tile.overlayShape >= 12 || tile.overlayRotation >= 4) {
+    if (tile.underlay > 174) throw invalidField("underlay", regionId, index);
+    if (tile.flags > 32) throw invalidField("flags", regionId, index);
+    if (tile.shape >= 12 || tile.rotation >= 4) {
         throw invalidField("overlay", regionId, index);
     }
 }
 
-void writeUnderlay(eld::binary::ByteWriter& writer, const MapTile& tile)
+void writeUnderlay(eld::binary::ByteWriter& writer, const RegionData::Tile& tile)
 {
-    if (tile.underlayId) writer.writeU8(81 + tile.underlayId);
+    if (tile.underlay) writer.writeU8(81 + tile.underlay);
 }
 
-void writeOverlay(eld::binary::ByteWriter& writer, const MapTile& tile)
+void writeOverlay(eld::binary::ByteWriter& writer, const RegionData::Tile& tile)
 {
-    if (tile.overlayId || tile.overlayShape || tile.overlayRotation) {
-        writer.writeU8(2 + 4 * tile.overlayShape + tile.overlayRotation);
-        writer.writeU8(tile.overlayId);
+    if (tile.overlay || tile.shape || tile.rotation) {
+        writer.writeU8(2 + 4 * tile.shape + tile.rotation);
+        writer.writeU8(tile.overlay);
     }
 }
 
-void writeSettings(eld::binary::ByteWriter& writer, const MapTile& tile)
+void writeFlags(eld::binary::ByteWriter& writer, const RegionData::Tile& tile)
 {
-    if (tile.settings) writer.writeU8(49 + tile.settings);
+    if (tile.flags) writer.writeU8(49 + tile.flags);
 }
 
 void writeExplicitHeight(eld::binary::ByteWriter& writer, int height, int lower,
@@ -73,57 +75,58 @@ std::optional<std::uint8_t> TerrainEncoder::explicitStep(int height, int lowerHe
     return static_cast<std::uint8_t>(delta / detail::HeightScale);
 }
 
-std::vector<std::uint8_t> TerrainEncoder::encode(const TerrainData& terrain, std::uint16_t regionId) const
+std::vector<std::uint8_t> TerrainEncoder::encode(const RegionData& terrain) const
 {
     eld::binary::ByteWriter writer;
-    for (std::size_t index = 0; index < RegionTileCount; ++index) {
-        const auto& tile = terrain[index];
-        validateFields(tile, regionId, index);
+    for (std::size_t index = 0; index < RegionData::TileCount; ++index) {
+        const auto& tile = terrain.tiles[index];
+        validateFields(tile, terrain.id, index);
         writeUnderlay(writer, tile);
         writeOverlay(writer, tile);
-        writeSettings(writer, tile);
+        writeFlags(writer, tile);
 
         const int lower = lowerHeight(terrain, index);
         const int implicit = index < PlaneArea
-            ? detail::generatedTerrainHeight(regionId, index / RegionSize, index % RegionSize)
+            ? detail::generatedTerrainHeight(terrain.id, index / RegionData::Size,
+                                             index % RegionData::Size)
             : lower - detail::DefaultPlaneStep;
         if (tile.height == implicit) {
             writer.writeU8(0);
         } else {
-            writeExplicitHeight(writer, tile.height, lower, regionId, index);
+            writeExplicitHeight(writer, tile.height, lower, terrain.id, index);
         }
     }
     return writer.takeData();
 }
 
 std::vector<std::uint8_t> TerrainEncoder::encode(
-    std::span<const std::uint8_t> original, const TerrainData& edited, std::uint16_t regionId) const
+    std::span<const std::uint8_t> original, const RegionData& edited) const
 {
-    const auto baseline = TerrainDecoder{}.decode(original, regionId);
+    const auto baseline = TerrainDecoder{}.decode(original, edited.id);
     eld::binary::ByteReader reader(original);
     eld::binary::ByteWriter writer;
-    for (std::size_t index = 0; index < RegionTileCount; ++index) {
-        const auto& before = baseline[index];
-        const auto& after = edited[index];
+    for (std::size_t index = 0; index < RegionData::TileCount; ++index) {
+        const auto& before = baseline.tiles[index];
+        const auto& after = edited.tiles[index];
         const int lowerBefore = lowerHeight(baseline, index);
         const int lowerAfter = lowerHeight(edited, index);
         const bool heightChanged = std::int64_t{lowerBefore} - before.height !=
                                    std::int64_t{lowerAfter} - after.height;
-        const bool overlayChanged = before.overlayId != after.overlayId ||
-                                    before.overlayShape != after.overlayShape ||
-                                    before.overlayRotation != after.overlayRotation;
-        const bool underlayChanged = before.underlayId != after.underlayId;
-        const bool flagsChanged = before.settings != after.settings;
-        validateFields(after, regionId, index);
+        const bool overlayChanged = before.overlay != after.overlay ||
+                                    before.shape != after.shape ||
+                                    before.rotation != after.rotation;
+        const bool underlayChanged = before.underlay != after.underlay;
+        const bool flagsChanged = before.flags != after.flags;
+        validateFields(after, edited.id, index);
         for (;;) {
             const auto opcode = reader.readU8();
             if (opcode < 2) {
                 const auto oldStep = opcode == 1 ? reader.readU8() : 0;
                 if (underlayChanged) writeUnderlay(writer, after);
                 if (overlayChanged) writeOverlay(writer, after);
-                if (flagsChanged) writeSettings(writer, after);
+                if (flagsChanged) writeFlags(writer, after);
                 if (heightChanged) {
-                    writeExplicitHeight(writer, after.height, lowerAfter, regionId, index);
+                    writeExplicitHeight(writer, after.height, lowerAfter, edited.id, index);
                 } else {
                     writer.writeU8(opcode);
                     if (opcode == 1) writer.writeU8(oldStep);

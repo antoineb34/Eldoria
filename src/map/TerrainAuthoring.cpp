@@ -11,19 +11,18 @@
 namespace eld::runtime::map {
 namespace {
 
-using eld::map::MapTile;
-using eld::map::TerrainData;
-using eld::map::TileFlag;
+using eld::region::RegionData;
+using eld::region::TileFlag;
 using eld::world::TerrainLayerPosition;
 using eld::world::TilePosition;
 using eld::world::World;
 
 constexpr int RegionSize = World::RegionSize;
 constexpr int MapSize = RegionSize * 256;
-constexpr int PlaneCount = eld::map::PlaneCount;
+constexpr int PlaneCount = eld::region::RegionData::LevelCount;
 constexpr int TicksPerTile = 16;
 constexpr int NativeUnitsPerTick = 8;
-constexpr auto Solid = eld::map::tileFlagMask(TileFlag::Solid);
+constexpr auto Solid = eld::region::tileFlagMask(TileFlag::Solid);
 constexpr std::array<std::pair<int, int>, 8> Adjacent{{
     {-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}
 }};
@@ -45,16 +44,16 @@ std::optional<RegionId> owner(int x, int y)
 
 std::size_t nativeIndex(TerrainLayerPosition p)
 {
-    return eld::map::tileIndex(p.sourcePlane, p.x % RegionSize, p.y % RegionSize);
+    return RegionData::tileIndex(p.sourcePlane, {p.x % RegionSize, p.y % RegionSize});
 }
 
-TerrainCellFields fields(const MapTile& tile)
+TerrainCellFields fields(const RegionData::Tile& tile)
 {
-    return {tile.underlayId, tile.overlayId, tile.overlayShape,
-            static_cast<eld::world::QuarterTurn>(tile.overlayRotation), tile.settings};
+    return {tile.underlay, tile.overlay, tile.shape,
+            static_cast<eld::world::QuarterTurn>(tile.rotation), tile.flags};
 }
 
-int ticks(const MapTile& tile)
+int ticks(const RegionData::Tile& tile)
 {
     return -tile.height / NativeUnitsPerTick;
 }
@@ -72,12 +71,12 @@ struct Affected {
 };
 
 struct Draft {
-    std::map<RegionId, TerrainData> data;
+    std::map<RegionId, RegionData> data;
     Affected affected;
 };
 
 struct CommittedRegion {
-    TerrainData data;
+    RegionData data;
     std::vector<std::uint8_t> bytes;
 };
 
@@ -97,7 +96,7 @@ double weightAt(TerrainFalloff falloff, double distance, double radius)
     throw std::invalid_argument("Unknown terrain falloff");
 }
 
-std::map<Sample, double> brushSamples(const TerrainStroke& stroke, const eld::map::MapLoader& maps)
+std::map<Sample, double> brushSamples(const TerrainStroke& stroke, const eld::region::RegionStore& maps)
 {
     const auto& brush = stroke.brush;
     if (stroke.sourcePlane < 0 || stroke.sourcePlane >= PlaneCount ||
@@ -177,13 +176,15 @@ std::optional<int> supportLayer(const eld::world::Terrain& terrain, TilePosition
 
 class NativeTerrainAuthoring final : public TerrainAuthoring {
 public:
-    NativeTerrainAuthoring(const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions)
-        : maps_(maps), definitions_(definitions) {}
+    NativeTerrainAuthoring(const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
+                           const eld::cache::Cache& cache)
+        : maps_(maps), definitions_(definitions), nativeMaps_(cache.open(eld::cache::IndexId::Maps)),
+          nativeIndex_(eld::map::readMapIndex(cache)) {}
 
-    const TerrainData& terrain(RegionId region) const override
+    const RegionData& terrain(RegionId region) const override
     {
         if (const auto it = edited_.find(region); it != edited_.end()) return it->second->data;
-        return maps_.terrain(region);
+        return maps_.read(region);
     }
 
     TerrainPreview preview(const TerrainStroke& stroke, const World& world, const SpawnSource& spawns,
@@ -214,10 +215,15 @@ public:
         auto update = buildUpdate(draft, world, spawns, protectedTiles);
         auto next = edited_;
         for (auto& [region, data] : draft.data) {
-            if (data.tiles == maps_.terrain(region).tiles) {
+            if (data.tiles == maps_.read(region).tiles) {
                 next.erase(region);
             } else {
-                auto bytes = eld::map::TerrainEncoder{}.encode(maps_.terrainPayload(region), data, region);
+                const auto* entry = nativeIndex_.find(region);
+                if (!entry) {
+                    throw std::runtime_error("Unknown native map region " + std::to_string(region));
+                }
+                const auto original = nativeMaps_.get(entry->terrainFileId).getBytes();
+                auto bytes = eld::map::TerrainEncoder{}.encode(original, data);
                 next[region] = std::make_shared<CommittedRegion>(CommittedRegion{std::move(data), std::move(bytes)});
             }
         }
@@ -233,13 +239,13 @@ public:
     }
 
 private:
-    const MapTile& tile(TerrainLayerPosition position) const
+    const RegionData::Tile& tile(TerrainLayerPosition position) const
     {
         const auto region = owner(position.x, position.y);
         if (!region || !maps_.contains(*region) || position.sourcePlane < 0 || position.sourcePlane >= PlaneCount) {
             throw InvalidEdit(position, "Native terrain sample is unavailable");
         }
-        return terrain(*region)[nativeIndex(position)];
+        return terrain(*region).tiles[nativeIndex(position)];
     }
 
     TerrainEdit evaluate(const TerrainStroke& stroke, const SpawnSource& spawns) const
@@ -256,12 +262,12 @@ private:
                     const auto id = owner(cell.x, cell.y);
                     if (!id || !maps_.contains(*id)) continue;
                     const auto& ground = tile(cell);
-                    if (ground.underlayId || ground.overlayId || ground.settings) return true;
+                    if (ground.underlay || ground.overlay || ground.flags) return true;
                     auto [anchors, inserted] = upperAnchors.try_emplace(*id);
                     if (inserted) {
-                        const auto& records = spawns ? spawns(*id) : maps_.locations(*id);
+                        const auto& records = spawns ? spawns(*id) : maps_.read(*id).locations;
                         for (const auto& spawn : records) {
-                            if (spawn.plane > 0) anchors->second.insert(eld::map::tileIndex(spawn.plane, spawn.x, spawn.y));
+                            if (spawn.level > 0) anchors->second.insert(RegionData::tileIndex(spawn.level, spawn.position));
                         }
                     }
                     if (anchors->second.contains(nativeIndex(cell))) return true;
@@ -334,12 +340,12 @@ private:
         std::set<PositionKey> affectedHeights;
         std::set<PositionKey> cellChanges;
         auto& affected = draft.affected;
-        const auto mutableTile = [&](TerrainLayerPosition p) -> MapTile& {
+        const auto mutableTile = [&](TerrainLayerPosition p) -> RegionData::Tile& {
             const auto id = *owner(p.x, p.y);
             auto found = draft.data.find(id);
             if (found == draft.data.end()) found = draft.data.emplace(id, terrain(id)).first;
             affected.dependencies.nativeRegions.insert(id);
-            return found->second[nativeIndex(p)];
+            return found->second.tiles[nativeIndex(p)];
         };
         const auto markCell = [&](int x, int y, int plane) {
             if (const auto id = owner(x, y); id && maps_.contains(*id)) {
@@ -389,20 +395,20 @@ private:
                 throw InvalidEdit(p, "Terrain fields exceed native ranges or change protected settings");
             }
             auto& dest = mutableTile(p);
-            dest.underlayId = f.underlay;
-            dest.overlayId = f.overlay;
-            dest.overlayShape = f.shape;
-            dest.overlayRotation = eld::world::quarterTurns(f.turn);
-            dest.settings = f.settings;
+            dest.underlay = f.underlay;
+            dest.overlay = f.overlay;
+            dest.shape = f.shape;
+            dest.rotation = eld::world::quarterTurns(f.turn);
+            dest.flags = f.settings;
             markCell(p.x, p.y, p.sourcePlane);
             if (f.underlay != change.before.underlay) markRender(p.x - 5, p.y - 5, p.x + 4, p.y + 4);
         }
         for (const auto [x, y, plane] : affectedHeights) {
             const TerrainLayerPosition p{x, y, plane};
             const auto& data = draft.data.at(*owner(x, y));
-            const auto next = data[nativeIndex(p)].height;
+            const auto next = data.tiles[nativeIndex(p)].height;
             const auto old = tile(p).height;
-            const int lowerNext = plane ? data[nativeIndex({x, y, plane - 1})].height : 0;
+            const int lowerNext = plane ? data.tiles[nativeIndex({x, y, plane - 1})].height : 0;
             const int lowerOld = plane ? tile({x, y, plane - 1}).height : 0;
             if (lowerNext - next != lowerOld - old && !eld::map::TerrainEncoder::explicitStep(next, lowerNext)) {
                 throw InvalidEdit(p, "Native height offset is unrepresentable on this layer");
@@ -415,7 +421,7 @@ private:
     AuthoringRegionUpdate buildUpdate(const Draft& draft, const World& world, const SpawnSource& spawns,
                                       std::span<const TilePosition> protectedTiles, TerrainPreview* preview = nullptr) const
     {
-        const TerrainSource source = [&](RegionId id) -> const TerrainData& {
+        const TerrainSource source = [&](RegionId id) -> const RegionData& {
             const auto found = draft.data.find(id);
             return found == draft.data.end() ? terrain(id) : found->second;
         };
@@ -442,13 +448,13 @@ private:
             rebuilt.emplace(id, &after);
             const auto* before = world.region(id);
             if (!before || !draft.affected.meshes.contains(id)) continue;
-            const auto& records = spawns ? spawns(id) : maps_.locations(id);
+            const auto& records = spawns ? spawns(id) : maps_.read(id).locations;
             for (std::size_t i = 0; i < after.locations.size(); ++i) {
                 const auto& location = after.locations[i];
                 if (i >= before->locations.size() || before->locations[i].groundHeights != location.groundHeights) {
                     update.scenery.insert(id);
                     if (preview && i < before->locations.size()) {
-                        preview->support.push_back({{location.tile.x, location.tile.y, records[i].plane}, location.tile,
+                        preview->support.push_back({{location.tile.x, location.tile.y, records[i].level}, location.tile,
                                                     before->locations[i].position.y, location.position.y});
                     }
                 }
@@ -522,18 +528,21 @@ private:
         }
     }
 
-    const eld::map::MapLoader& maps_;
+    const eld::region::RegionStore& maps_;
     const eld::location::LocationLoader& definitions_;
+    eld::cache::Store nativeMaps_;
+    eld::map::MapIndexData nativeIndex_;
     RegionBuilder builder_;
     std::map<RegionId, std::shared_ptr<const CommittedRegion>> edited_;
 };
 
 } // namespace
 
-std::unique_ptr<TerrainAuthoring> makeTerrainAuthoring(const eld::map::MapLoader& maps,
-                                                       const eld::location::LocationLoader& definitions)
+std::unique_ptr<TerrainAuthoring> makeTerrainAuthoring(const eld::region::RegionStore& maps,
+                                                       const eld::location::LocationLoader& definitions,
+                                                       const eld::cache::Cache& cache)
 {
-    return std::make_unique<NativeTerrainAuthoring>(maps, definitions);
+    return std::make_unique<NativeTerrainAuthoring>(maps, definitions, cache);
 }
 
 } // namespace eld::runtime::map

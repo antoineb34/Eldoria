@@ -233,7 +233,7 @@ TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placement
         SKIP("Set ELDORIA_NPC_TEST_CACHE to the native cache");
     }
     const eld::cache::Cache cache(cachePath);
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader locations(cache);
     const auto region = eld::runtime::map::RegionProvider(maps, locations).load(13108);
     const auto nativeCopper = [](const auto& location) {

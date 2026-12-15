@@ -7,9 +7,12 @@
 #include "archive/ArchiveHashes.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
+#include "map/LocationSpawnDecoder.h"
+#include "map/LocationSpawnEncoder.h"
 #include "map/PlacementRevisions.h"
 #include "map/RegionProvider.h"
 #include "map/TerrainStrokeGesture.h"
+#include "map/TerrainDecoder.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -50,13 +53,13 @@ public:
         }
         const std::vector<std::uint8_t> terrain(4 * 64 * 64, 0);
         ByteWriter index;
-        const auto makeRegion = [&](std::uint16_t region, const eld::map::MapLocationData& records) {
+        const auto makeRegion = [&](std::uint16_t region, const std::vector<eld::region::RegionData::Location>& records) {
             index.writeU16(region);
             index.writeU16(maps.create({terrain, CompressionType::Gzip}));
-            index.writeU16(maps.create({encodeLocationSpawns(records), CompressionType::Gzip}));
+            index.writeU16(maps.create({eld::map::LocationSpawnEncoder{}.encode(records), CompressionType::Gzip}));
             index.writeU8(0);
         };
-        const eld::map::MapLocationSpawn spawn{0, 0, 63, 20, 10, 0};
+        const eld::region::RegionData::Location spawn{0, 0, {63, 20}, 10, 0};
         makeRegion(West, {spawn, spawn});
         makeRegion(East, {});
         config.create({archive({{"map_index", index.data()}, {"map_version", std::vector<std::uint8_t>(8)},
@@ -97,20 +100,20 @@ private:
 
 TEST_CASE("Native scenery encoding retains duplicate spawns and rejects unrepresentable records")
 {
-    const eld::map::MapLocationData spawns{{4, 1, 63, 0, 2, 3}, {4, 1, 63, 0, 2, 3},
-                                         {130, 3, 63, 63, 22, 2}};
+    const std::vector<eld::region::RegionData::Location> spawns{{4, 1, {63, 0}, 2, 3}, {4, 1, {63, 0}, 2, 3},
+                                         {130, 3, {63, 63}, 22, 2}};
     const eld::map::LocationSpawnDecoder decoder;
-    CHECK(decoder.decode(encodeLocationSpawns(spawns)) == spawns);
-    CHECK(encodeLocationSpawns({}) == std::vector<std::uint8_t>{0});
-    CHECK_THROWS(encodeLocationSpawns({spawns.back(), spawns.front()}));
-    CHECK_THROWS(encodeLocationSpawns({{40000, 0, 0, 0, 10, 0}}));
+    CHECK(decoder.decode(eld::map::LocationSpawnEncoder{}.encode(spawns)) == spawns);
+    CHECK(eld::map::LocationSpawnEncoder{}.encode({}) == std::vector<std::uint8_t>{0});
+    CHECK_THROWS(eld::map::LocationSpawnEncoder{}.encode({spawns.back(), spawns.front()}));
+    CHECK_THROWS(eld::map::LocationSpawnEncoder{}.encode({{40000, 0, {0, 0}, 10, 0}}));
 }
 
 TEST_CASE("Editor seam collision matches cold loads and undo preserves overlapping blockers and identities")
 {
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     REQUIRE(definitions.data(1).width == 3);
     REQUIRE(definitions.data(1).length == 4);
@@ -160,7 +163,7 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     CHECK(PlacementRevisions(fixture.root / "workspace", fixture.root / "base").revision() == revision);
     const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
     const eld::cache::Cache saved(reopened.cache());
-    const eld::map::MapLoader savedMaps(saved);
+    const eld::region::RegionStore savedMaps(saved);
     const eld::location::LocationLoader savedDefinitions(saved);
     const PlacementEditor recovered(savedMaps, savedDefinitions, reopened.identities(), reopened.nextId());
     CHECK(recovered.find(second.id) == moved);
@@ -176,7 +179,7 @@ TEST_CASE("A building selection can move in one command and roll back as a unit"
 {
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     const RegionProvider provider(maps, definitions);
     World world;
@@ -215,7 +218,7 @@ TEST_CASE("Named placement groups rotate rectangular footprints across seams and
 {
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     const RegionProvider provider(maps, definitions);
     World world;
@@ -280,7 +283,7 @@ TEST_CASE("Named placement groups rotate rectangular footprints across seams and
     const auto revision = workspace.save(editor, world, {Seam + 1, Y + 1, 0});
     const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
     const eld::cache::Cache saved(reopened.cache());
-    const eld::map::MapLoader savedMaps(saved);
+    const eld::region::RegionStore savedMaps(saved);
     const eld::location::LocationLoader savedDefinitions(saved);
     const PlacementEditor recovered(savedMaps, savedDefinitions, reopened.identities(), reopened.nextId(),
                                     reopened.groups(), reopened.nextGroupId());
@@ -294,7 +297,7 @@ TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted
 {
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     World world;
     world.insertRegion(RegionProvider(maps, definitions).load(West));
@@ -317,8 +320,8 @@ TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted
     const auto revision = workspace.save(editor, world, {Seam - 2, Y, 0});
     const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
     const eld::cache::Cache saved(reopened.cache());
-    const eld::map::MapLoader savedMaps(saved);
-    CHECK(savedMaps.locations(West) == maps.locations(West));
+    const eld::region::RegionStore savedMaps(saved);
+    CHECK(savedMaps.read(West).locations == maps.read(West).locations);
     CHECK(reopened.groups().at(group.id) == group);
 }
 
@@ -354,11 +357,11 @@ namespace {
 // and native publication without duplicating World's production brush or codec.
 class MillbankFixtureBackend final : public TerrainAuthoring {
 public:
-    explicit MillbankFixtureBackend(const eld::map::MapLoader& maps) : maps_(maps) {}
+    explicit MillbankFixtureBackend(const eld::region::RegionStore& maps) : maps_(maps) {}
 
-    const eld::map::TerrainData& terrain(std::uint16_t region) const override
+    const eld::region::RegionData& terrain(std::uint16_t region) const override
     {
-        return region == East && height_ != 68 ? candidateTerrain_ : maps_.terrain(region);
+        return region == East && height_ != 68 ? candidateTerrain_ : maps_.read(region);
     }
 
     TerrainPreview preview(const TerrainStroke& stroke, const World&, const SpawnSource&,
@@ -399,15 +402,15 @@ public:
 private:
     static std::vector<std::uint8_t> payload(int height)
     {
-        std::vector<std::uint8_t> native(eld::map::RegionTileCount, 0);
+        std::vector<std::uint8_t> native(eld::region::RegionData::TileCount, 0);
         const auto corner = native.begin() + 48; // East region, plane 0, local (0,48).
         *corner = 1;
         native.insert(corner + 1, static_cast<std::uint8_t>(height));
         return native;
     }
 
-    const eld::map::MapLoader& maps_;
-    eld::map::TerrainData candidateTerrain_;
+    const eld::region::RegionStore& maps_;
+    eld::region::RegionData candidateTerrain_;
     int height_ = 68;
 };
 
@@ -417,7 +420,7 @@ TEST_CASE("Terrain and scenery share one generation, undo order, and native cach
 {
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     const RegionProvider provider(maps, definitions);
     World world;
@@ -459,7 +462,7 @@ TEST_CASE("Terrain and scenery share one generation, undo order, and native cach
     editor.undo(world, {}, publish);
     CHECK(editor.terrainPayloads().empty());
     editor.redo(world, {}, publish);
-    CHECK(editor.terrain(East).tile(0, 0, 48).height == -69 * 8);
+    CHECK(editor.terrain(East).tile(0, {0, 48}).height == -69 * 8);
     CHECK_FALSE(editor.find(added.id));
     editor.redo(world, {}, publish);
     REQUIRE(editor.find(added.id) == added);
@@ -468,12 +471,12 @@ TEST_CASE("Terrain and scenery share one generation, undo order, and native cach
     const auto revision = workspace.save(editor, world, {Seam + 2, Y - 1, 0});
     const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
     const eld::cache::Cache saved(reopened.cache());
-    const eld::map::MapLoader savedMaps(saved);
-    CHECK(savedMaps.terrain(East).tile(0, 0, 48).height == -69 * 8);
-    CHECK(savedMaps.locations(East) == editor.spawns(East));
-    CHECK(savedMaps.locations(West) == maps.locations(West));
-    CHECK(savedMaps.terrain(West).tile(0, 63, 48).height == maps.terrain(West).tile(0, 63, 48).height);
-    CHECK(savedMaps.terrain(East).tile(0, 0, 48).height != maps.terrain(East).tile(0, 0, 48).height);
+    const eld::region::RegionStore savedMaps(saved);
+    CHECK(savedMaps.read(East).tile(0, {0, 48}).height == -69 * 8);
+    CHECK(savedMaps.read(East).locations == editor.spawns(East));
+    CHECK(savedMaps.read(West).locations == maps.read(West).locations);
+    CHECK(savedMaps.read(West).tile(0, {63, 48}).height == maps.read(West).tile(0, {63, 48}).height);
+    CHECK(savedMaps.read(East).tile(0, {0, 48}).height != maps.read(East).tile(0, {0, 48}).height);
 
     editor.undo(world, {}, publish);
     REQUIRE(editor.canRedo());
@@ -485,7 +488,7 @@ TEST_CASE("Terrain and scenery share one generation, undo order, and native cach
     CHECK(PlacementRevisions(fixture.root / "workspace", fixture.root / "base").revision() == secondRevision);
     const eld::cache::Cache previous(PlacementRevisions(fixture.root / "workspace", fixture.root / "base", revision)
                                          .cache());
-    const eld::map::MapLoader previousMaps(previous);
-    CHECK(previousMaps.terrain(East).tile(0, 0, 48).height == -69 * 8);
-    CHECK(previousMaps.locations(East) == savedMaps.locations(East));
+    const eld::region::RegionStore previousMaps(previous);
+    CHECK(previousMaps.read(East).tile(0, {0, 48}).height == -69 * 8);
+    CHECK(previousMaps.read(East).locations == savedMaps.read(East).locations);
 }

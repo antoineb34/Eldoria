@@ -43,6 +43,5 @@ private:
     std::uint64_t nextId_ = PlacementEditor::FirstNewId;
 };
 
-std::vector<std::uint8_t> encodeLocationSpawns(const eld::map::MapLocationData& spawns);
 
 } // namespace eld::runtime::map

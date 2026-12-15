@@ -14,7 +14,7 @@
 namespace eld::elforge {
 
 CacheExplorer::CacheExplorer()
-    : cache_("cache"), mapLoader_(cache_), midiLoader_(cache_),
+    : cache_("cache"), regions_(cache_), mapIndex_(eld::map::readMapIndex(cache_)), midiLoader_(cache_),
       animationLoader_(cache_), animationFrameTable_(animationLoader_),
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),

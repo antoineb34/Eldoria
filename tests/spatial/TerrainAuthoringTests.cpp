@@ -15,6 +15,8 @@
 #include "map/PlacementEditor.h"
 #include "map/PlacementRevisions.h"
 #include "map/TerrainAuthoring.h"
+#include "map/LocationSpawnEncoder.h"
+#include "map/TerrainDecoder.h"
 #include "map/WorldStreamer.h"
 #include "world/Pathfinder.h"
 
@@ -25,7 +27,7 @@ using eld::binary::CompressionType;
 using eld::world::TerrainLayerPosition;
 using eld::world::TilePosition;
 using eld::world::World;
-using eld::map::TerrainData;
+using eld::region::RegionData;
 using namespace eld::runtime::map;
 
 constexpr int Seam = 5184;
@@ -106,12 +108,12 @@ public:
 
         ByteWriter index;
         for (const auto region : Regions) {
-            eld::map::MapLocationData locations;
-            if (region == SW) locations.push_back({0, 0, 63, 63, 10, 0});
-            if (region == NE) locations.push_back({1, 0, 0, 1, 0, 0});
+            std::vector<eld::region::RegionData::Location> locations;
+            if (region == SW) locations.push_back({0, 0, {63, 63}, 10, 0});
+            if (region == NE) locations.push_back({1, 0, {0, 1}, 0, 0});
             index.writeU16(region);
             index.writeU16(maps.create({nativeTerrain(region), CompressionType::Gzip}));
-            index.writeU16(maps.create({encodeLocationSpawns(locations), CompressionType::Gzip}));
+            index.writeU16(maps.create({eld::map::LocationSpawnEncoder{}.encode(locations), CompressionType::Gzip}));
             index.writeU8(0);
         }
         config.create({archive({{"map_index", index.data()},
@@ -131,9 +133,9 @@ public:
 struct Session {
     CacheFixture fixture;
     eld::cache::Cache cache{fixture.directory / "base"};
-    eld::map::MapLoader maps{cache};
+    eld::region::RegionStore maps{cache};
     eld::location::LocationLoader locations{cache};
-    std::unique_ptr<TerrainAuthoring> authoring = makeTerrainAuthoring(maps, locations);
+    std::unique_ptr<TerrainAuthoring> authoring = makeTerrainAuthoring(maps, locations, cache);
     World world;
 
     Session()
@@ -155,8 +157,11 @@ struct Session {
         fs::copy(fixture.directory / "base", output, fs::copy_options::recursive);
         const eld::cache::Cache clone(output);
         auto store = clone.open(eld::cache::IndexId::Maps);
+        const auto index = eld::map::readMapIndex(cache);
         for (auto& [region, bytes] : authoring->nativePayloads()) {
-            store.update(maps.findEntry(region)->terrainFileId, {std::move(bytes), CompressionType::Gzip});
+            const auto* entry = index.find(region);
+            REQUIRE(entry);
+            store.update(entry->terrainFileId, {std::move(bytes), CompressionType::Gzip});
         }
         return output;
     }
@@ -187,9 +192,17 @@ bool error(const TerrainPreview& preview)
     });
 }
 
-int height(const TerrainData& terrain, int x, int y, int sourcePlane = 0)
+std::vector<std::uint8_t> readTerrainPayload(const eld::cache::Cache& cache, std::uint16_t id)
 {
-    return -terrain.tile(sourcePlane, x % 64, y % 64).height / 8;
+    const auto index = eld::map::readMapIndex(cache);
+    const auto* entry = index.find(id);
+    REQUIRE(entry);
+    return cache.open(eld::cache::IndexId::Maps).get(entry->terrainFileId).getBytes();
+}
+
+int height(const RegionData& terrain, int x, int y, int sourcePlane = 0)
+{
+    return -terrain.tile(sourcePlane, {x % 64, y % 64}).height / 8;
 }
 } // namespace
 
@@ -230,18 +243,18 @@ TEST_CASE("An authored corner joins four native regions and reopens at the same 
 
     const auto encoded = session.authoring->nativePayloads();
     REQUIRE(encoded.size() == 1);
-    CHECK(session.maps.terrainPayload(NE) == nativeTerrain(NE));
+    CHECK(readTerrainPayload(session.cache, NE) == nativeTerrain(NE));
     const eld::cache::Cache output(session.stagePayloads());
-    const eld::map::MapLoader savedMaps(output);
-    CHECK(savedMaps.terrainPayload(NE) == encoded.at(NE));
-    CHECK(savedMaps.terrainPayload(SW) == session.maps.terrainPayload(SW));
+    const eld::region::RegionStore savedMaps(output);
+    CHECK(readTerrainPayload(output, NE) == encoded.at(NE));
+    CHECK(readTerrainPayload(output, SW) == readTerrainPayload(session.cache, SW));
 
     World cold;
     const RegionProvider reopened(savedMaps, session.locations);
     for (const auto region : Regions) cold.insertRegion(reopened.load(region));
     joined(cold);
 
-    const TerrainSource committed = [&](std::uint16_t region) -> const TerrainData& {
+    const TerrainSource committed = [&](std::uint16_t region) -> const RegionData& {
         return session.authoring->terrain(region);
     };
     World streamed;
@@ -330,13 +343,13 @@ TEST_CASE("Native terrain paint and explicit clipping reopen and preserve wall e
     CHECK_FALSE(session.world.canMove(source, target));
 
     const eld::cache::Cache output(session.stagePayloads());
-    const eld::map::MapLoader savedMaps(output);
-    const auto& saved = savedMaps.terrain(NE).tile(0, 0, 2);
-    CHECK(saved.underlayId == 49);
-    CHECK(saved.overlayId == 77);
-    CHECK(saved.overlayShape == 7);
-    CHECK(saved.overlayRotation == 2);
-    CHECK(saved.hasFlag(eld::map::TileFlag::Solid));
+    const eld::region::RegionStore savedMaps(output);
+    const auto& saved = savedMaps.read(NE).tile(0, {0, 2});
+    CHECK(saved.underlay == 49);
+    CHECK(saved.overlay == 77);
+    CHECK(saved.shape == 7);
+    CHECK(saved.rotation == 2);
+    CHECK(saved.hasFlag(eld::region::TileFlag::Solid));
     CHECK(RegionProvider(savedMaps, session.locations).load(NE).collision == session.world.region(NE)->collision);
 
     session.apply(reversed(clipped.edit));
@@ -347,7 +360,7 @@ TEST_CASE("Native terrain paint and explicit clipping reopen and preserve wall e
     REQUIRE_FALSE(error(cleared));
     CHECK(cleared.edit.cells.front().after == TerrainCellFields{49, 0, 0, eld::world::QuarterTurn::Zero, 0});
     session.apply(cleared.edit);
-    CHECK(session.authoring->terrain(NE).tile(0, 0, 2).overlayId == 0);
+    CHECK(session.authoring->terrain(NE).tile(0, {0, 2}).overlay == 0);
 }
 
 TEST_CASE("Ground edits preserve an occupied bridge layer and can reject an unrepresentable fixed deck offset")
@@ -454,7 +467,7 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     const PlacementRevisions reopened(session.fixture.directory / "workspace",
                                      session.fixture.directory / "base", saved);
     const eld::cache::Cache cache(reopened.cache());
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     const RegionProvider provider(maps, definitions);
     const auto wetSide = provider.load(NE);
@@ -463,8 +476,8 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     CHECK(westSide.terrain.cornerHeights({Seam - 1, Seam - 1, 0}).northeast == 2.125f);
     CHECK(wetSide.collision == session.world.region(NE)->collision);
     CHECK(wetSide.collision.blocked({Seam, Seam + 2, 0}));
-    CHECK(maps.terrainPayload(NW) == session.maps.terrainPayload(NW));
-    CHECK(session.maps.terrainPayload(NE) == nativeTerrain(NE));
+    CHECK(readTerrainPayload(cache, NW) == readTerrainPayload(session.cache, NW));
+    CHECK(readTerrainPayload(session.cache, NE) == nativeTerrain(NE));
     PlacementEditor recovered(maps, definitions, reopened.identities(), reopened.nextId());
     CHECK(recovered.find(placement->id) == moved);
 }
@@ -517,12 +530,12 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     REQUIRE(publisher.groups().empty());
 
     const eld::cache::Cache originalCache(publisher.cache());
-    const eld::map::MapLoader maps(originalCache);
+    const eld::region::RegionStore maps(originalCache);
     const eld::location::LocationLoader definitions(originalCache);
     const RegionProvider provider(maps, definitions);
     World world;
     for (const auto id : Regions) world.insertRegion(provider.load(id));
-    auto authoring = makeTerrainAuthoring(maps, definitions);
+    auto authoring = makeTerrainAuthoring(maps, definitions, originalCache);
     PlacementEditor editor(maps, definitions, publisher.identities(), publisher.nextId(),
                            publisher.groups(), publisher.nextGroupId(), authoring.get());
     const auto publishLive = [&](AuthoringRegionUpdate update) {
@@ -532,8 +545,11 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     const std::array protectedTiles{spawn};
     const auto parentCollision = world.region(SE)->collision;
     REQUIRE_FALSE(parentCollision.blocked(spawn));
-    REQUIRE(maps.findEntry(SE)->terrainFileId == 32);
-    REQUIRE(maps.findEntry(SE)->locationFileId == 33);
+    const auto mapIndex = eld::map::readMapIndex(originalCache);
+    const auto* entry = mapIndex.find(SE);
+    REQUIRE(entry);
+    REQUIRE(entry->terrainFileId == 32);
+    REQUIRE(entry->locationFileId == 33);
 
     auto solid = stroke(TerrainBrushOperation::SetSolid, spawn.x + .5, spawn.y + .5);
     const auto openingGeneration = editor.generation();
@@ -560,14 +576,14 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     REQUIRE(preview.edit.cells.front().after.underlay == 49);
     editor.applyTerrain(std::move(preview), world, protectedTiles, publishLive);
     REQUIRE(editor.terrainPayloads().size() == 1);
-    REQUIRE(editor.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    REQUIRE(editor.terrain(SE).tile(0, {0, 48}).underlay == 49);
     REQUIRE(world.region(SE)->collision == parentCollision);
 
     const auto tree = editor.placementAt(SE, 0);
     REQUIRE(tree);
     const TerrainLayerPosition existingAnchor{5210, 5163, 0};
     REQUIRE(PlacementEditor::anchor(*tree) == existingAnchor);
-    REQUIRE(tree->spawn.id == 1276);
+    REQUIRE(tree->spawn.definitionId == 1276);
     const TerrainLayerPosition rockAnchor{5215, 5177, 0};
     const auto rock = editor.create(7253, 10, rockAnchor);
     REQUIRE(static_cast<std::uint64_t>(rock.id) == PlacementEditor::FirstNewId);
@@ -584,14 +600,14 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     editor.undo(world, protectedTiles, publishLive);
     CHECK_FALSE(editor.find(rock.id));
     CHECK(editor.groups().empty());
-    CHECK(editor.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    CHECK(editor.terrain(SE).tile(0, {0, 48}).underlay == 49);
     editor.undo(world, protectedTiles, publishLive);
     CHECK_FALSE(editor.canUndo());
     CHECK(editor.terrainPayloads().empty());
-    CHECK(editor.terrain(SE).tile(0, 0, 48).underlayId == 29);
+    CHECK(editor.terrain(SE).tile(0, {0, 48}).underlay == 29);
     editor.redo(world, protectedTiles, publishLive);
     CHECK_FALSE(editor.find(rock.id));
-    CHECK(editor.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    CHECK(editor.terrain(SE).tile(0, {0, 48}).underlay == 49);
     editor.redo(world, protectedTiles, publishLive);
     CHECK_FALSE(editor.canRedo());
     checkGroup();
@@ -622,7 +638,7 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     const PlacementRevisions reopened(workspace, parent / "cache");
     REQUIRE(reopened.revision() == "revision-000002");
     const eld::cache::Cache coldCache(reopened.cache());
-    const eld::map::MapLoader coldMaps(coldCache);
+    const eld::region::RegionStore coldMaps(coldCache);
     const eld::location::LocationLoader coldDefinitions(coldCache);
     PlacementEditor recovered(coldMaps, coldDefinitions, reopened.identities(), reopened.nextId(),
                               reopened.groups(), reopened.nextGroupId());
@@ -630,11 +646,11 @@ TEST_CASE("World 005 publishes paint and a registered scenery group through one 
     CHECK(recovered.find(tree->id) == tree);
     REQUIRE(recovered.groupFor(rock.id));
     CHECK(*recovered.groupFor(rock.id) == group);
-    CHECK(coldMaps.terrain(SE).tile(0, 0, 48).underlayId == 49);
-    CHECK(coldMaps.terrain(SE).tile(0, 0, 48).height == -68 * 8);
-    CHECK(coldMaps.terrain(SE).tile(0, 0, 48).overlayId == maps.terrain(SE).tile(0, 0, 48).overlayId);
+    CHECK(coldMaps.read(SE).tile(0, {0, 48}).underlay == 49);
+    CHECK(coldMaps.read(SE).tile(0, {0, 48}).height == -68 * 8);
+    CHECK(coldMaps.read(SE).tile(0, {0, 48}).overlay == maps.read(SE).tile(0, {0, 48}).overlay);
     CHECK(RegionProvider(coldMaps, coldDefinitions).load(SE).collision == collision);
-    CHECK(maps.terrain(SE).tile(0, 0, 48).underlayId == 29);
+    CHECK(maps.read(SE).tile(0, {0, 48}).underlay == 29);
     CHECK(contents(child / "spawn.txt") == contents(parent / "spawn.txt"));
     for (const auto* name : {"scenery-bindings.json", "scenery-bindings.sha256"}) {
         CHECK(fs::is_regular_file(child / name));

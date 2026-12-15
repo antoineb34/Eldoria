@@ -1,9 +1,25 @@
 # Native map codecs
 
-The map codecs in `src/assets/map` convert uncompressed 317 map payloads
-to and from source data. Region X and Y are unsigned bytes. Local tile X
-and Y range from 0 to 63 across four source planes. See the
+The asset region pipeline in `src/assets/region` reads and writes
+uncompressed 317 payloads through the native codecs in `src/assets/map`.
+A `RegionData` holds the 16-bit region ID, four levels of 64 × 64 source
+tiles, and the ordered native placement vector. Region X and Y are unsigned
+bytes. Local X and Y range from 0 to 63. See the
 [coordinate system guide](coordinate-system.md) for world conversions.
+
+## Region assets
+
+`RegionDecoder::decode(id, terrain, locations)` validates both streams and
+returns one `RegionData`. `RegionEncoder::encode(region)` returns the two
+uncompressed payloads. For data representable by the native codecs, decoding
+those payloads with the same region ID reproduces all tile and placement values.
+
+`RegionStore::read(id)` looks up both file IDs in the map index, reads their
+payloads, and caches the decoded region. A returned reference stays valid
+across later reads and lasts until the store is destroyed. The store retains
+its cache handles. Keep the underlying revision available and unchanged, and
+serialize access to the lazy cache. `contains`, `listIds`, and `count` query
+the index without decoding payloads.
 
 ## Map index
 
@@ -30,19 +46,18 @@ two-bit rotation.
 
 ## Terrain
 
-`TerrainData::tile` checks the source plane and both local coordinates.
+`RegionData::tile(level, position)` checks the source level and both local coordinates.
 The backing array and the native stream use plane, X, Y order.
 
-`TerrainEncoder::encode(terrain, regionId)` creates a payload from
-decoded-form tiles. It uses the implicit height tag when the requested
+`TerrainEncoder` encodes native tiles using the region ID in `RegionData`. It uses the implicit height tag when the requested
 height matches the procedural ground height at that region and tile, or
 the height of the layer below minus 240 on upper planes. Explicit heights
 store a nonnegative step in units of eight, measured from zero on the
 ground and from the height immediately below on upper planes. The value
 1 aliases zero, so only steps of 0 and 2 through 255 are representable.
 
-Underlay IDs can reach 174, overlay IDs can reach 255, and settings can
-reach 32. Overlay shape and rotation range from 0 through 11 and 0
+Underlay IDs can reach 174 and overlay IDs can reach 255. The flags field
+retains the raw native value, including the unknown bit at value 32. Overlay shape and rotation range from 0 through 11 and 0
 through 3 respectively. An overlay tag can carry shape or rotation even
 with a zero floor ID. The encoder rejects tile fields and heights that
 the decoder could not reproduce exactly.
@@ -52,17 +67,11 @@ redundant fields and height terminators. An upper tile's height tag is
 retained when its offset from the lower layer is unchanged. Both overloads
 return uncompressed terrain bytes.
 
-## Map loading and cache revisions
+## Editor revisions
 
-`MapLoader` owns a maps `Store` by value and reads the region index during
-construction. The `Cache` passed to its constructor can go out of scope.
-The caller owns the cache revision on disk and must keep its files
-available and unchanged while the loader uses them. Create a loader for
-each opened revision.
-
-On first access, the loader reads and decodes a region's terrain or
-placements into its own region caches. References to decoded regions and
-references or pointers into the region index stay valid across later
-loads and are tied to the loader's lifetime. `terrainPayload` reads
-uncompressed bytes from the store on each call and returns an owned copy.
-Callers must serialize concurrent access to a loader's lazy caches.
+The placement editor reads the map index separately for native file IDs and
+publishes encoded payloads through the existing cache revision writer.
+Terrain authoring reads the original uncompressed terrain payload directly
+so the terrain rewrite can preserve existing tag order and bytes.
+`RegionStore` is read-only. The world and render consumers still perform their
+existing conversions from these native fields.

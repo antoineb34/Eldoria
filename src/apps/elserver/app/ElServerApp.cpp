@@ -54,7 +54,7 @@ namespace eld::elserver
             constexpr std::size_t MilestonePlayerLimit = 8;
             const auto center = skilling ? app::starter::CopperApproach : world::TilePosition{3232, 3232, 0};
             eld::asset::AssetManager assets;
-            const eld::runtime::map::RegionProvider provider(assets.maps, assets.locations);
+            const eld::runtime::map::RegionProvider provider(assets.regions, assets.locations);
             eld::world::World regions;
             auto regionIds = eld::world::World::desiredRegionIds(
                 eld::world::World::regionCoordAt(center));

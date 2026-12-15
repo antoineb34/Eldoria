@@ -2,14 +2,15 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
-#include "map/MapLocationData.h"
+#include "region/RegionData.h"
 
 namespace eld::map {
 
 class LocationSpawnDecoder {
 public:
-  MapLocationData decode(std::span<const std::uint8_t> payload) const;
+  std::vector<eld::region::RegionData::Location> decode(std::span<const std::uint8_t> payload) const;
 };
 
 } // namespace eld::map

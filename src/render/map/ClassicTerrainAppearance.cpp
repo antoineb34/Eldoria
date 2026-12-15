@@ -228,10 +228,10 @@ TerrainCornerShades makeCornerShades(int southwest, int southeast,
 
 int ClassicTerrainAppearanceBuilder::vertexLight(
     std::size_t plane, int x, int y, const TerrainTileSampler &sample) {
-  const eld::map::MapTile *west = sample(plane, x - 1, y);
-  const eld::map::MapTile *east = sample(plane, x + 1, y);
-  const eld::map::MapTile *south = sample(plane, x, y - 1);
-  const eld::map::MapTile *north = sample(plane, x, y + 1);
+  const eld::region::RegionData::Tile *west = sample(plane, x - 1, y);
+  const eld::region::RegionData::Tile *east = sample(plane, x + 1, y);
+  const eld::region::RegionData::Tile *south = sample(plane, x, y - 1);
+  const eld::region::RegionData::Tile *north = sample(plane, x, y + 1);
 
   if (west == nullptr || east == nullptr || south == nullptr ||
       north == nullptr) {
@@ -274,7 +274,7 @@ SceneTileAppearance ClassicTerrainAppearanceBuilder::build(
     const eld::floor::FloorLoader &floors) const {
   SceneTileAppearance result;
 
-  const eld::map::MapTile *tile = sample(plane, tileX, tileY);
+  const eld::region::RegionData::Tile *tile = sample(plane, tileX, tileY);
   if (tile == nullptr) {
     return result;
   }
@@ -295,12 +295,12 @@ SceneTileAppearance ClassicTerrainAppearanceBuilder::build(
   // is therefore [-4, +5] on each axis (10 x 10 samples).
   for (int dx = -4; dx <= 5; ++dx) {
     for (int dy = -4; dy <= 5; ++dy) {
-      const eld::map::MapTile *neighbor = sample(plane, tileX + dx, tileY + dy);
-      if (neighbor == nullptr || neighbor->underlayId == 0) {
+      const eld::region::RegionData::Tile *neighbor = sample(plane, tileX + dx, tileY + dy);
+      if (neighbor == nullptr || neighbor->underlay == 0) {
         continue;
       }
 
-      const std::uint32_t rgb = floorRgb(neighbor->underlayId, floors);
+      const std::uint32_t rgb = floorRgb(neighbor->underlay, floors);
       const FloorHsl hsl = rgbToClassicHsl(rgb);
 
       chromaSum += hsl.chroma;
@@ -312,7 +312,7 @@ SceneTileAppearance ClassicTerrainAppearanceBuilder::build(
   }
 
   int underlayBase = -1;
-  if (tile->underlayId != 0 && count > 0 && luminanceSum > 0) {
+  if (tile->underlay != 0 && count > 0 && luminanceSum > 0) {
     const int hue = chromaSum * 256 / luminanceSum;
     const int saturation = saturationSum / count;
     const int lightness = lightnessSum / count;
@@ -324,12 +324,12 @@ SceneTileAppearance ClassicTerrainAppearanceBuilder::build(
       mulHsl(underlayBase, lightSW), mulHsl(underlayBase, lightSE),
       mulHsl(underlayBase, lightNE), mulHsl(underlayBase, lightNW));
 
-  if (tile->overlayId == 0) {
+  if (tile->overlay == 0) {
     return result;
   }
 
   const auto overlay =
-      floors.find(static_cast<std::uint16_t>(tile->overlayId - 1u));
+      floors.find(static_cast<std::uint16_t>(tile->overlay - 1u));
 
   if (overlay.has_value() && overlay->rgb.has_value() &&
       *overlay->rgb == 0xFF00FFu) {
@@ -348,7 +348,7 @@ SceneTileAppearance ClassicTerrainAppearanceBuilder::build(
     return result;
   }
 
-  const std::uint32_t overlayRgb = floorRgb(tile->overlayId, floors);
+  const std::uint32_t overlayRgb = floorRgb(tile->overlay, floors);
   const FloorHsl overlayHsl = rgbToClassicHsl(overlayRgb);
   const int packedOverlay =
       hsl24to16(overlayHsl.hue, overlayHsl.saturation, overlayHsl.lightness);

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "map/MapTile.h"
+#include "region/RegionData.h"
 
 namespace eld::render::map {
 
@@ -13,9 +13,9 @@ public:
     static constexpr bool isBridge(
         std::uint8_t levelOneSettings
     ) {
-        return eld::map::hasTileFlag(
+        return eld::region::hasTileFlag(
             levelOneSettings,
-            eld::map::TileFlag::Bridge
+            eld::region::TileFlag::Bridge
         );
     }
 
@@ -27,9 +27,9 @@ public:
         std::uint8_t levelOneSettings
     ) {
         if (
-            eld::map::hasTileFlag(
+            eld::region::hasTileFlag(
                 decodedSettings,
-                eld::map::TileFlag::ForceLevelZero
+                eld::region::TileFlag::ForceLevelZero
             )
         ) {
             return 0;
@@ -53,7 +53,7 @@ public:
         std::size_t sourcePlane,
         std::uint8_t levelOneSettings
     ) {
-        if (sourcePlane >= eld::map::PlaneCount) {
+        if (sourcePlane >= eld::region::RegionData::LevelCount) {
             return std::nullopt;
         }
 
@@ -75,13 +75,13 @@ public:
         std::uint8_t levelOneSettings
     ) {
         if (!isBridge(levelOneSettings)) {
-            if (scenePlane >= eld::map::PlaneCount) {
+            if (scenePlane >= eld::region::RegionData::LevelCount) {
                 return std::nullopt;
             }
             return scenePlane;
         }
 
-        if (scenePlane >= eld::map::PlaneCount - 1) {
+        if (scenePlane >= eld::region::RegionData::LevelCount - 1) {
             return std::nullopt;
         }
 

@@ -18,12 +18,12 @@ namespace {
 
 constexpr float MapTileUnits = 128.0f;
 constexpr float MapCenterTiles =
-    static_cast<float>(eld::map::RegionSize) * 0.5f;
+    static_cast<float>(eld::region::RegionData::Size) * 0.5f;
 
 struct NeighborhoodRegion {
   int offsetX = 0;
   int offsetY = 0;
-  eld::map::TerrainData region;
+  const eld::region::RegionData *region;
 };
 
 struct TerrainNeighborhood {
@@ -32,7 +32,7 @@ struct TerrainNeighborhood {
 };
 
 TerrainNeighborhood
-loadTerrainNeighborhood(const eld::map::MapLoader &loader,
+loadTerrainNeighborhood(const eld::region::RegionStore &loader,
                         const eld::map::MapIndexEntry &center) {
   TerrainNeighborhood result;
   result.regions.reserve(9);
@@ -49,24 +49,24 @@ loadTerrainNeighborhood(const eld::map::MapLoader &loader,
       const std::uint16_t candidateId =
           static_cast<std::uint16_t>((regionX << 8) | regionY);
 
-      if (loader.findEntry(candidateId) == nullptr) {
+      if (!loader.contains(candidateId)) {
         result.missingRegionIds.push_back(candidateId);
         continue;
       }
 
-      result.regions.push_back({offsetX, offsetY, loader.terrain(candidateId)});
+      result.regions.push_back({offsetX, offsetY, &loader.read(candidateId)});
     }
   }
 
   return result;
 }
 
-const eld::map::TerrainData *
+const eld::region::RegionData *
 neighborhoodTerrain(const TerrainNeighborhood &neighborhood, int offsetX,
                     int offsetY) {
   for (const NeighborhoodRegion &region : neighborhood.regions) {
     if (region.offsetX == offsetX && region.offsetY == offsetY) {
-      return &region.region;
+      return region.region;
     }
   }
 
@@ -75,17 +75,17 @@ neighborhoodTerrain(const TerrainNeighborhood &neighborhood, int offsetX,
 
 int regionOffsetForLocalCoordinate(int coordinate) {
   if (coordinate >= 0) {
-    return coordinate / static_cast<int>(eld::map::RegionSize);
+    return coordinate / static_cast<int>(eld::region::RegionData::Size);
   }
 
-  return -((-coordinate + static_cast<int>(eld::map::RegionSize) - 1) /
-           static_cast<int>(eld::map::RegionSize));
+  return -((-coordinate + static_cast<int>(eld::region::RegionData::Size) - 1) /
+           static_cast<int>(eld::region::RegionData::Size));
 }
 
-const eld::map::MapTile *
+const eld::region::RegionData::Tile *
 sampleTerrainNeighborhood(const TerrainNeighborhood &neighborhood,
                           std::size_t plane, int x, int y) {
-  if (plane >= eld::map::PlaneCount) {
+  if (plane >= eld::region::RegionData::LevelCount) {
     return nullptr;
   }
 
@@ -97,38 +97,37 @@ sampleTerrainNeighborhood(const TerrainNeighborhood &neighborhood,
     return nullptr;
   }
 
-  const eld::map::TerrainData *terrain =
+  const eld::region::RegionData *terrain =
       neighborhoodTerrain(neighborhood, offsetX, offsetY);
 
   if (terrain == nullptr) {
     return nullptr;
   }
 
-  const int localX = x - offsetX * static_cast<int>(eld::map::RegionSize);
+  const int localX = x - offsetX * static_cast<int>(eld::region::RegionData::Size);
 
-  const int localY = y - offsetY * static_cast<int>(eld::map::RegionSize);
+  const int localY = y - offsetY * static_cast<int>(eld::region::RegionData::Size);
 
-  if (localX < 0 || localX >= static_cast<int>(eld::map::RegionSize) ||
-      localY < 0 || localY >= static_cast<int>(eld::map::RegionSize)) {
+  if (localX < 0 || localX >= static_cast<int>(eld::region::RegionData::Size) ||
+      localY < 0 || localY >= static_cast<int>(eld::region::RegionData::Size)) {
     return nullptr;
   }
 
-  return &terrain->tile(plane, static_cast<std::size_t>(localX),
-                        static_cast<std::size_t>(localY));
+  return &terrain->tile(plane, {localX, localY});
 }
 
 float terrainWorldHeight(int classicHeight) {
   return -static_cast<float>(classicHeight) / MapTileUnits;
 }
 
-float averagePlaneHeight(const eld::map::TerrainData &region,
+float averagePlaneHeight(const eld::region::RegionData &region,
                          std::size_t plane) {
   std::int64_t sum = 0;
   std::size_t count = 0;
 
-  for (std::size_t x = 0; x < eld::map::RegionSize; ++x) {
-    for (std::size_t y = 0; y < eld::map::RegionSize; ++y) {
-      sum += region.tile(plane, x, y).height;
+  for (int x = 0; x < eld::region::RegionData::Size; ++x) {
+    for (int y = 0; y < eld::region::RegionData::Size; ++y) {
+      sum += region.tile(plane, {x, y}).height;
       ++count;
     }
   }
@@ -154,7 +153,7 @@ eld::render::Transform classicMapTransform() {
 
 } // namespace
 
-MapView::MapView(const eld::map::MapLoader &loader,
+MapView::MapView(const eld::region::RegionStore &loader,
                  const eld::floor::FloorLoader &floors,
                  const eld::location::LocationLoader &locations,
                  eld::model::ModelStore &models,
@@ -163,22 +162,15 @@ MapView::MapView(const eld::map::MapLoader &loader,
     : loader_(loader), floors_(floors), locations_(locations), models_(models),
       modelLibrary_(modelLibrary), textureSystem_(textureSystem) {}
 
-MapViewState MapView::build(std::uint16_t regionId) const {
+MapViewState MapView::build(const eld::map::MapIndexEntry &indexEntry) const {
   using Clock = std::chrono::steady_clock;
-
-  const eld::map::MapIndexEntry *indexEntry = loader_.findEntry(regionId);
-
-  if (indexEntry == nullptr) {
-    throw std::out_of_range("map_index has no region " +
-                            std::to_string(regionId));
-  }
 
   const auto started = Clock::now();
 
   const TerrainNeighborhood neighborhood =
-      loadTerrainNeighborhood(loader_, *indexEntry);
+      loadTerrainNeighborhood(loader_, indexEntry);
 
-  const eld::map::TerrainData *centerTerrain =
+  const eld::region::RegionData *centerTerrain =
       neighborhoodTerrain(neighborhood, 0, 0);
 
   if (centerTerrain == nullptr) {
@@ -186,10 +178,10 @@ MapViewState MapView::build(std::uint16_t regionId) const {
   }
 
   MapViewState viewState{};
-  viewState.indexEntry = *indexEntry;
+  viewState.indexEntry = indexEntry;
   viewState.centerTerrain = *centerTerrain;
   viewState.centerLocationCount =
-      loader_.locations(regionId).size();
+      centerTerrain->locations.size();
 
   viewState.missingNeighborRegionIds = neighborhood.missingRegionIds;
 
@@ -206,7 +198,7 @@ MapViewState MapView::build(std::uint16_t regionId) const {
   eld::render::map::SceneLocationBuilder locBuilder;
 
   const std::vector<eld::render::map::SceneLocationPlacement> sceneLocs =
-      locBuilder.build(loader_.locations(regionId), locations_,
+      locBuilder.build(centerTerrain->locations, locations_,
                        locSampler);
 
   viewState.sceneLocs = sceneLocs;
@@ -228,10 +220,10 @@ MapViewState MapView::build(std::uint16_t regionId) const {
   eld::render::map::SceneMapRenderModelBuilder renderModelBuilder;
 
   std::array<eld::render::map::SceneTerrainRenderBuildResult,
-             eld::map::PlaneCount>
+             eld::region::RegionData::LevelCount>
       terrainBuilds;
 
-  for (std::size_t plane = 0; plane < eld::map::PlaneCount; ++plane) {
+  for (std::size_t plane = 0; plane < eld::region::RegionData::LevelCount; ++plane) {
     terrainBuilds[plane] = renderModelBuilder.buildTerrainPlane(
             plane,
             terrainSampler,
@@ -248,7 +240,7 @@ MapViewState MapView::build(std::uint16_t regionId) const {
 
   const eld::render::Transform mapTransform = classicMapTransform();
 
-  for (std::size_t plane = 0; plane < eld::map::PlaneCount; ++plane) {
+  for (std::size_t plane = 0; plane < eld::region::RegionData::LevelCount; ++plane) {
     auto terrainModel =
         eld::render::Model::create(std::move(terrainBuilds[plane].model));
 

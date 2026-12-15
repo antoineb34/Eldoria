@@ -10,7 +10,7 @@ namespace {
 constexpr float Pi = 3.14159265358979323846f;
 constexpr float MapTileUnits = 128.0f;
 constexpr float MapCenterTiles =
-    static_cast<float>(eld::map::RegionSize) * 0.5f;
+    static_cast<float>(eld::region::RegionData::Size) * 0.5f;
 
 bool diagonalDecorationUsesInset(
     int rotation,
@@ -72,7 +72,7 @@ void updateMapViewScene(
 ) {
     plane = std::min<std::size_t>(
         plane,
-        eld::map::PlaneCount - 1
+        eld::region::RegionData::LevelCount - 1
     );
 
     viewState.scene.camera.viewportWidth =
@@ -104,7 +104,7 @@ void updateMapViewScene(
 
     for (
         std::size_t currentPlane = 0;
-        currentPlane < eld::map::PlaneCount;
+        currentPlane < eld::region::RegionData::LevelCount;
         ++currentPlane
     ) {
         viewState.scene.objects[

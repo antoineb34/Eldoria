@@ -80,7 +80,7 @@ Examples:
 ImageData
 ModelData
 FloorData
-TerrainData
+RegionData
 ```
 
 ### Loader

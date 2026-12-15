@@ -10,7 +10,7 @@ void TerrainStrokeGesture::begin(EditGeneration generation, int sourcePlane,
                                  const TerrainBrush& brush, TerrainDab start)
 {
     if (!std::isfinite(brush.radius) || brush.radius <= 0 || !std::isfinite(start.x) ||
-        !std::isfinite(start.y) || sourcePlane < 0 || sourcePlane >= static_cast<int>(eld::map::PlaneCount)) {
+        !std::isfinite(start.y) || sourcePlane < 0 || sourcePlane >= static_cast<int>(eld::region::RegionData::LevelCount)) {
         throw std::invalid_argument("Invalid terrain stroke origin or radius");
     }
     stroke_ = TerrainStroke{generation, sourcePlane, brush, {start}};

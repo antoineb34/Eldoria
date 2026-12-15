@@ -5,8 +5,8 @@
 #include "identity_kit/IdentityKitLoader.h"
 #include "item/ItemLoader.h"
 #include "location/LocationLoader.h"
-#include "map/MapLoader.h"
 #include "model/ModelStore.h"
+#include "region/RegionStore.h"
 #include "render/animation/ModelAnimator.h"
 #include "sequence/SequenceLoader.h"
 #include "views/item/ItemAnimationPresets.h"
@@ -44,17 +44,18 @@ bool hasChopAction(const eld::location::LocationData& definition) {
 }
 
 void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& models, std::uint16_t region) {
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader locations(cache);
     std::set<std::uint16_t> presented;
-    for (const auto& spawn : maps.locations(region)) {
-        const auto& definition = locations.data(spawn.id);
+    for (const auto& spawn : maps.read(region).locations) {
+        const auto& definition = locations.data(spawn.definitionId);
         if (!hasChopAction(definition) && lowercase(definition.name).find("stump") == std::string::npos) {
             continue;
         }
-        presented.insert(spawn.id);
-        std::cout << "spawn\t" << spawn.id << '\t' << definition.name << '\t' << +spawn.plane << '\t'
-                  << +spawn.x << '\t' << +spawn.y << '\t' << +spawn.type << '\t' << +spawn.rotation << '\n';
+        presented.insert(spawn.definitionId);
+        std::cout << "spawn\t" << spawn.definitionId << '\t' << definition.name << '\t' << +spawn.level << '\t'
+                  << spawn.position.x << '\t' << spawn.position.y << '\t' << +spawn.shape << '\t' << +spawn.rotation
+                  << '\n';
     }
     for (const auto locId : locations.listIds()) {
         const auto& definition = locations.data(locId);

@@ -24,7 +24,7 @@ public:
     };
 
     SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::runtime::map::PlacementRevisions workspace,
-                  const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
+                  const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
                   eld::world::World& world, WorldScene& worldScene,
                   eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
                   const eld::floor::FloorLoader& floors,
@@ -42,8 +42,8 @@ public:
     std::string applyScenery(eld::runtime::map::PlacementEdit edit);
     void stepHistory(bool redo);
     std::string saveRevision();
-    const eld::map::MapLocationData& spawns(std::uint16_t region) const { return placements_.spawns(region); }
-    const eld::map::TerrainData& terrain(std::uint16_t region) const { return placements_.terrain(region); }
+    const std::vector<eld::region::RegionData::Location>& spawns(std::uint16_t region) const { return placements_.spawns(region); }
+    const eld::region::RegionData& terrain(std::uint16_t region) const { return placements_.terrain(region); }
     void setPlaytestTiles(eld::world::TilePosition player, eld::world::TilePosition spawn);
     bool input(const SDL_Event& event, const CanvasTransform& canvas, const ClassicLayout& layout);
     void update();

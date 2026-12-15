@@ -130,8 +130,8 @@ void writeTile(std::ostream& out, TilePosition position)
 
 void writePlacement(std::ostream& out, const Placement& placement, const PlacementEditor& editor)
 {
-    out << " placement=" << static_cast<std::uint64_t>(placement.id) << ',' << placement.spawn.id
-        << ',' << unsigned(placement.spawn.type) << ',' << unsigned(placement.spawn.rotation) << ',';
+    out << " placement=" << static_cast<std::uint64_t>(placement.id) << ',' << placement.spawn.definitionId
+        << ',' << unsigned(placement.spawn.shape) << ',' << unsigned(placement.spawn.rotation) << ',';
     writeLayer(out, PlacementEditor::anchor(placement));
     const auto* group = editor.groupFor(placement.id);
     out << ',' << (group ? static_cast<std::uint64_t>(group->id) : 0);
@@ -157,15 +157,15 @@ void inspectTiles(Arguments& args, std::ostream& out, const World& world, const 
             }
             owners.insert(region->id);
             const auto& origin = region->terrain.origin();
-            const auto& raw = editor.terrain(region->id).tile(plane, east - origin.x, north - origin.y);
+            const auto& raw = editor.terrain(region->id).tile(plane, {east - origin.x, north - origin.y});
             const auto& tile = region->terrain.tile(layer);
             const auto [sw, se, ne, nw] = region->terrain.cornerHeights(layer);
             const TilePosition effective{east, north, tile.scenePlane};
             out << " tile=";
             writeLayer(out, layer);
-            out << ',' << unsigned(tile.scenePlane) << ',' << unsigned(raw.underlayId) << ','
-                << unsigned(raw.overlayId) << ',' << unsigned(raw.overlayShape) << ','
-                << unsigned(raw.overlayRotation) << ',' << unsigned(raw.settings) << ','
+            out << ',' << unsigned(tile.scenePlane) << ',' << unsigned(raw.underlay) << ','
+                << unsigned(raw.overlay) << ',' << unsigned(raw.shape) << ','
+                << unsigned(raw.rotation) << ',' << unsigned(raw.flags) << ','
                 << region->collision.blocked(effective) << ',' << sw << ',' << se << ',' << ne << ',' << nw;
             for (const auto& [dx, dy] : {std::pair{0, 1}, std::pair{1, 0}, std::pair{0, -1}, std::pair{-1, 0}}) {
                 out << ',' << world.canMove(effective, {east + dx, north + dy, tile.scenePlane});

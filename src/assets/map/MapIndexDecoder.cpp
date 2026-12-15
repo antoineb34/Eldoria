@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
+#include <string>
 
+#include "archive/Archive.h"
 #include "binary/ByteReader.h"
+#include "cache/Cache.h"
 
 namespace eld::map {
 
@@ -60,6 +63,24 @@ MapIndexData MapIndexDecoder::decode(
     }
 
     return index;
+}
+
+const MapIndexEntry* MapIndexData::find(std::uint16_t id) const {
+    const auto entry = std::lower_bound(entries.begin(), entries.end(), id,
+        [](const MapIndexEntry& candidate, std::uint16_t regionId) {
+            return candidate.regionId < regionId;
+        });
+    return entry != entries.end() && entry->regionId == id ? &*entry : nullptr;
+}
+
+MapIndexData readMapIndex(const eld::cache::Cache& cache) {
+    const auto archive = eld::archive::load(cache.open(eld::cache::IndexId::Config), 5);
+    const auto& file = archive.get("map_index");
+    try {
+        return MapIndexDecoder{}.decode(file.payload);
+    } catch (const std::exception& error) {
+        throw std::runtime_error("Failed to decode map index: " + std::string(error.what()));
+    }
 }
 
 }

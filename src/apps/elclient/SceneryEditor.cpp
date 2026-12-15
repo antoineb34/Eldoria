@@ -57,7 +57,7 @@ bool supportsEditorShape(unsigned shape)
 
 SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
                              eld::runtime::map::PlacementRevisions workspace,
-                             const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
+                             const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
                              eld::world::World& world, WorldScene& worldScene,
                              eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
                              const eld::floor::FloorLoader& floors,
@@ -242,7 +242,7 @@ void SceneryEditor::makeGroup()
         return;
     }
     const auto initial = *selected();
-    const auto definition = definitions_.find(initial.spawn.id);
+    const auto definition = definitions_.find(initial.spawn.definitionId);
     auto name = definition && definition->name != "null" ? definition->name : std::string{"Scenery"};
     name = name.substr(0, 48) + " group";
     auto group = placements_.makeGroup(std::move(name), PlacementEditor::anchor(initial), ids);
@@ -470,8 +470,8 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
         const auto hit = worldScene_.pickScenery(scene_, pointer_->x, pointer_->y);
         const auto picked = hit ? placements_.placementAt(hit->regionId, hit->locationIndex) : std::nullopt;
         if (picked) {
-            std::cout << "scenery editor | selected " << picked->spawn.id << " | region " << picked->region
-                      << " | tile " << int{picked->spawn.x} << ',' << int{picked->spawn.y} << '\n';
+            std::cout << "scenery editor | selected " << picked->spawn.definitionId << " | region " << picked->region
+                      << " | tile " << int{picked->spawn.position.x} << ',' << int{picked->spawn.position.y} << '\n';
         }
         const auto modifiers = SDL_GetModState();
         const bool additive = modifiers & SDL_KMOD_SHIFT;
@@ -1037,7 +1037,7 @@ void SceneryEditor::rebuildOverlays()
             candidateValid_ = false;
             candidateStatus_ = "A shape has no rendered model on its destination layer.";
         }
-        appendFootprint(location, placement.spawn.plane, {highlight.x, highlight.y, highlight.z, 0.42f});
+        appendFootprint(location, placement.spawn.level, {highlight.x, highlight.y, highlight.z, 0.42f});
         overlays_.insert(overlays_.end(), objects.begin(), objects.end());
     };
     if (ghost) {
@@ -1130,7 +1130,7 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
             }
             if (const auto placement = selected()) {
                 const auto anchor = PlacementEditor::anchor(*placement);
-                const auto definition = definitions_.find(placement->spawn.id);
+                const auto definition = definitions_.find(placement->spawn.definitionId);
                 if (const auto* group = selectedGroup()) {
                     ImGui::Text("%zu members", group->members.size());
                     ImGui::Text("Pivot %d, %d  L%d", group->pivot.x, group->pivot.y, group->pivot.sourcePlane);
@@ -1141,9 +1141,9 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
                     ImGui::Text("%zu placements", selectedIds().size());
                     if (ImGui::Button("Group selected")) { makeGroup(); }
                 } else {
-                    ImGui::TextWrapped("%s #%u", definition ? definition->name.c_str() : "Scenery", placement->spawn.id);
+                    ImGui::TextWrapped("%s #%u", definition ? definition->name.c_str() : "Scenery", placement->spawn.definitionId);
                     ImGui::Text("Tile %d, %d   Layer %d", anchor.x, anchor.y, anchor.sourcePlane);
-                    ImGui::Text("Shape %u   Turn %u", placement->spawn.type, placement->spawn.rotation);
+                    ImGui::Text("Shape %u   Turn %u", placement->spawn.shape, placement->spawn.rotation);
                 }
                 if (ImGui::Button("Move")) { startMove(); }
                 ImGui::SameLine();

@@ -17,7 +17,7 @@ enum class PlacementId : std::uint64_t {};
 struct Placement {
     PlacementId id;
     std::uint16_t region;
-    eld::map::MapLocationSpawn spawn;
+    eld::region::RegionData::Location spawn;
     bool operator==(const Placement&) const = default;
 };
 
@@ -56,12 +56,12 @@ class PlacementEditor {
 public:
     using Publish = std::function<void(PlacementUpdate)>;
 
-    PlacementEditor(const eld::map::MapLoader& maps, const eld::location::LocationLoader& definitions,
+    PlacementEditor(const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
                     PlacementIdentities identities = {}, std::uint64_t nextId = FirstNewId,
                     PlacementGroups groups = {}, std::uint64_t nextGroupId = 1,
                     TerrainAuthoring* terrainAuthoring = nullptr);
 
-    const eld::map::MapLocationData& spawns(std::uint16_t region) const;
+    const std::vector<eld::region::RegionData::Location>& spawns(std::uint16_t region) const;
     std::optional<Placement> placementAt(std::uint16_t region, std::size_t index) const;
     std::optional<Placement> find(PlacementId id) const;
     Placement create(std::uint16_t definition, std::uint8_t shape, eld::world::TerrainLayerPosition anchor) const;
@@ -93,7 +93,7 @@ public:
                                   std::span<const eld::world::TilePosition> protectedTiles) const;
     void applyTerrain(TerrainPreview candidate, const eld::world::World& world,
                       std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
-    const eld::map::TerrainData& terrain(std::uint16_t region) const;
+    const eld::region::RegionData& terrain(std::uint16_t region) const;
     NativeTerrainPayloads terrainPayloads() const;
 
     bool canUndo() const { return cursor_ > 0; }
@@ -116,10 +116,10 @@ private:
     void replay(const std::variant<PlacementEdit, TerrainEdit>& entry, bool reverse,
                 const eld::world::World& world, std::span<const eld::world::TilePosition> protectedTiles,
                 const Publish& publish);
-    const eld::map::MapLoader& maps_;
+    const eld::region::RegionStore& maps_;
     const eld::location::LocationLoader& definitions_;
     PlacementIdentities identities_;
-    std::map<std::uint16_t, eld::map::MapLocationData> editedSpawns_;
+    std::map<std::uint16_t, std::vector<eld::region::RegionData::Location>> editedSpawns_;
     std::set<std::uint16_t> changed_;
     PlacementGroups groups_;
     std::uint64_t nextGroupId_;

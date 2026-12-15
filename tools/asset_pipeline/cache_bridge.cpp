@@ -1,6 +1,7 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
 #include "assets/location/LocationLoader.h"
-#include "assets/map/MapLoader.h"
+#include "map/MapIndexData.h"
+#include "region/RegionStore.h"
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelStore.h"
@@ -56,23 +57,24 @@ void extract(const eld::cache::Cache& cache, std::uint16_t archiveId, const fs::
 }
 
 void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
-    const eld::map::MapLoader maps(cache);
-    const auto* entry = maps.findEntry(regionId);
+    const eld::region::RegionStore maps(cache);
+    const auto index = eld::map::readMapIndex(cache);
+    const auto* entry = index.find(regionId);
     if (!entry) {
         throw std::invalid_argument("Region is absent from the native map index");
     }
-    const auto& entries = maps.entries();
+    const auto& entries = index.entries;
     const auto uses = std::ranges::count(entries, entry->locationFileId, &eld::map::MapIndexEntry::locationFileId)
                     + std::ranges::count(entries, entry->locationFileId, &eld::map::MapIndexEntry::terrainFileId);
     std::cout << "region," << entry->terrainFileId << ',' << entry->locationFileId << ',' << uses << '\n';
-    for (const auto& spawn : maps.locations(regionId)) {
-        std::cout << "spawn," << spawn.id << ',' << +spawn.plane << ',' << +spawn.x << ','
-                  << +spawn.y << ',' << +spawn.type << ',' << +spawn.rotation << '\n';
+    for (const auto& spawn : maps.read(regionId).locations) {
+        std::cout << "spawn," << spawn.definitionId << ',' << +spawn.level << ',' << spawn.position.x << ','
+                  << spawn.position.y << ',' << +spawn.shape << ',' << +spawn.rotation << '\n';
     }
 }
 
 void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint16_t locationId) {
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader locations(cache);
     const auto loaded = eld::runtime::map::RegionBuilder{}.build(regionId, maps, locations);
     const auto& origin = loaded.terrain.origin();

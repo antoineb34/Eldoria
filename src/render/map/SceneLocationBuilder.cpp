@@ -18,12 +18,12 @@ constexpr std::array<int, 4> WallDecorationForwardX{1, 0, -1, 0};
 constexpr std::array<int, 4> WallDecorationForwardZ{0, -1, 0, 1};
 
 constexpr std::size_t WallOffsetPlaneStride =
-    eld::map::RegionSize * eld::map::RegionSize;
+    eld::region::RegionData::Size * eld::region::RegionData::Size;
 constexpr std::size_t WallOffsetCount =
-    eld::map::PlaneCount * WallOffsetPlaneStride;
+    eld::region::RegionData::LevelCount * WallOffsetPlaneStride;
 
 std::size_t wallOffsetIndex(std::size_t plane, std::size_t x, std::size_t z) {
-  return plane * WallOffsetPlaneStride + x * eld::map::RegionSize + z;
+  return plane * WallOffsetPlaneStride + x * eld::region::RegionData::Size + z;
 }
 
 SceneLocationKind kindForShape(std::uint8_t shape) {
@@ -49,7 +49,7 @@ SceneLocationKind kindForShape(std::uint8_t shape) {
 } // namespace
 
 std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
-    const std::vector<eld::map::MapLocationSpawn> &spawns,
+    const std::vector<eld::region::RegionData::Location> &spawns,
     const eld::location::LocationLoader &locations,
     const SceneLocationTileSampler &sampleTile) const {
   std::vector<SceneLocationPlacement> result;
@@ -60,55 +60,56 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
   std::array<std::uint8_t, WallOffsetCount> wallOffsets{};
   wallOffsets.fill(16);
 
-  for (const eld::map::MapLocationSpawn &spawn : spawns) {
-    if (spawn.plane >= eld::map::PlaneCount ||
-        spawn.x >= eld::map::RegionSize || spawn.y >= eld::map::RegionSize ||
-        spawn.type > 22 || spawn.rotation > 3) {
+  for (const eld::region::RegionData::Location &spawn : spawns) {
+    if (spawn.level >= eld::region::RegionData::LevelCount ||
+        spawn.position.x < 0 || spawn.position.x >= eld::region::RegionData::Size ||
+        spawn.position.y < 0 || spawn.position.y >= eld::region::RegionData::Size ||
+        spawn.shape > 22 || spawn.rotation > 3) {
       continue;
     }
 
-    const auto definition = locations.find(spawn.id);
+    const auto definition = locations.find(spawn.definitionId);
     if (!definition.has_value()) {
       continue;
     }
 
-    const int x = static_cast<int>(spawn.x);
-    const int z = static_cast<int>(spawn.y);
-    const std::size_t plane = spawn.plane;
+    const int x = spawn.position.x;
+    const int z = spawn.position.y;
+    const std::size_t plane = spawn.level;
 
-    const eld::map::MapTile *southwest = sampleTile(plane, x, z);
-    const eld::map::MapTile *southeast = sampleTile(plane, x + 1, z);
-    const eld::map::MapTile *northeast = sampleTile(plane, x + 1, z + 1);
-    const eld::map::MapTile *northwest = sampleTile(plane, x, z + 1);
+    const eld::region::RegionData::Tile *southwest = sampleTile(plane, x, z);
+    const eld::region::RegionData::Tile *southeast = sampleTile(plane, x + 1, z);
+    const eld::region::RegionData::Tile *northeast = sampleTile(plane, x + 1, z + 1);
+    const eld::region::RegionData::Tile *northwest = sampleTile(plane, x, z + 1);
 
     if (southwest == nullptr || southeast == nullptr || northeast == nullptr ||
         northwest == nullptr) {
       continue;
     }
 
-    const eld::map::MapTile *levelOne = sampleTile(1, x, z);
+    const eld::region::RegionData::Tile *levelOne = sampleTile(1, x, z);
     const std::uint8_t levelOneSettings =
-        levelOne == nullptr ? 0 : levelOne->settings;
+        levelOne == nullptr ? 0 : levelOne->flags;
 
     const std::optional<std::size_t> scenePlane =
-        ClassicTileRules::scenePlaneForSourcePlane(spawn.plane,
+        ClassicTileRules::scenePlaneForSourcePlane(spawn.level,
                                                    levelOneSettings);
     if (!scenePlane.has_value()) {
       continue;
     }
 
     SceneLocationPlacement placement;
-    placement.id = spawn.id;
-    placement.shape = spawn.type;
+    placement.id = spawn.definitionId;
+    placement.shape = spawn.shape;
     placement.rotation = spawn.rotation;
-    placement.modelType = normalizedModelType(spawn.type);
-    placement.sourcePlane = spawn.plane;
+    placement.modelType = normalizedModelType(spawn.shape);
+    placement.sourcePlane = spawn.level;
     placement.scenePlane = static_cast<std::uint8_t>(*scenePlane);
     placement.bridgeAttachment =
-        spawn.plane == 0 && ClassicTileRules::isBridge(levelOneSettings);
+        spawn.level == 0 && ClassicTileRules::isBridge(levelOneSettings);
     placement.tileX = x;
     placement.tileZ = z;
-    placement.kind = kindForShape(spawn.type);
+    placement.kind = kindForShape(spawn.shape);
     placement.cornerHeights = {southwest->height, southeast->height,
                                northeast->height, northwest->height};
     placement.sceneY = (southwest->height + southeast->height +
@@ -119,7 +120,7 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
     placement.primaryModelRotation = spawn.rotation;
     placement.sceneYaw = 0;
 
-    if (spawn.type == 10 || spawn.type == 11) {
+    if (spawn.shape == 10 || spawn.shape == 11) {
       int width = definition->width;
       int length = definition->length;
 
@@ -134,7 +135,7 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
       placement.sceneX = x * TileSize + width * (TileSize / 2);
       placement.sceneZ = z * TileSize + length * (TileSize / 2);
 
-      if (spawn.type == 11) {
+      if (spawn.shape == 11) {
         placement.sceneYaw = EighthTurn;
       }
     } else {
@@ -146,10 +147,10 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
       placement.sceneZ = z * TileSize + TileSize / 2;
     }
 
-    if (spawn.type <= 3) {
-      if (spawn.type == 0) {
+    if (spawn.shape <= 3) {
+      if (spawn.shape == 0) {
         placement.wallTypeA = RotationWallType[spawn.rotation];
-      } else if (spawn.type == 1 || spawn.type == 3) {
+      } else if (spawn.shape == 1 || spawn.shape == 3) {
         placement.wallTypeA = RotationWallCornerType[spawn.rotation];
       } else {
         const std::uint8_t nextRotation =
@@ -161,16 +162,16 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
         placement.secondaryModelRotation = nextRotation;
         placement.hasSecondaryModel = true;
       }
-    } else if (spawn.type >= 4 && spawn.type <= 8) {
+    } else if (spawn.shape >= 4 && spawn.shape <= 8) {
       placement.primaryModelRotation = 0;
 
-      if (spawn.type == 4 || spawn.type == 5) {
+      if (spawn.shape == 4 || spawn.shape == 5) {
         placement.decorationType = RotationWallType[spawn.rotation];
         placement.decorationAngle = rotation * QuarterTurn;
-      } else if (spawn.type == 6) {
+      } else if (spawn.shape == 6) {
         placement.decorationType = 256;
         placement.decorationAngle = rotation;
-      } else if (spawn.type == 7) {
+      } else if (spawn.shape == 7) {
         placement.decorationType = 512;
         placement.decorationAngle = rotation;
       } else {
@@ -178,9 +179,9 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
         placement.decorationAngle = rotation;
       }
 
-      if (spawn.type == 5) {
+      if (spawn.shape == 5) {
         const std::uint8_t offset =
-            wallOffsets[wallOffsetIndex(plane, spawn.x, spawn.y)];
+            wallOffsets[wallOffsetIndex(plane, spawn.position.x, spawn.position.y)];
 
         placement.decorationOffsetX =
             WallDecorationForwardX[spawn.rotation] * static_cast<int>(offset);
@@ -196,9 +197,9 @@ std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
     // World::addLoc calls setWallDecorationOffset after straight and L
     // walls. Preserve object-stream order so a type-5 decoration sees the
     // same wall displacement the classic client would have seen.
-    if ((spawn.type == 0 || spawn.type == 2) &&
+    if ((spawn.shape == 0 || spawn.shape == 2) &&
         definition->decorDisplacement != 16) {
-      wallOffsets[wallOffsetIndex(plane, spawn.x, spawn.y)] =
+      wallOffsets[wallOffsetIndex(plane, spawn.position.x, spawn.position.y)] =
           definition->decorDisplacement;
     }
   }

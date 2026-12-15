@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+namespace eld::cache { class Cache; }
+
 namespace eld::map {
 
 struct MapIndexEntry {
@@ -40,6 +42,11 @@ struct MapIndexEntry {
 
 struct MapIndexData {
   std::vector<MapIndexEntry> entries;
+
+  // Decoded entries are sorted by region ID.
+  const MapIndexEntry* find(std::uint16_t id) const;
 };
+
+MapIndexData readMapIndex(const eld::cache::Cache& cache);
 
 } // namespace eld::map

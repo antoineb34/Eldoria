@@ -7,8 +7,7 @@
 #include <vector>
 
 #include "location/LocationLoader.h"
-#include "map/MapLocationData.h"
-#include "map/MapTile.h"
+#include "region/RegionData.h"
 
 namespace eld::render::map {
 
@@ -64,7 +63,7 @@ struct SceneLocationPlacement {
 };
 
 using SceneLocationTileSampler =
-    std::function<const eld::map::MapTile *(std::size_t, int, int)>;
+    std::function<const eld::region::RegionData::Tile *(std::size_t, int, int)>;
 
 class SceneLocationBuilder {
 public:
@@ -86,7 +85,7 @@ public:
   }
 
   std::vector<SceneLocationPlacement>
-  build(const std::vector<eld::map::MapLocationSpawn> &spawns,
+  build(const std::vector<eld::region::RegionData::Location> &spawns,
         const eld::location::LocationLoader &locations,
         const SceneLocationTileSampler &sampleTile) const;
 };

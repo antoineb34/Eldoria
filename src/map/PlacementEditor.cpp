@@ -15,9 +15,9 @@ PlacementId importedId(std::uint16_t region, std::size_t index)
     return PlacementId{(static_cast<std::uint64_t>(region) << 32) + index + 1};
 }
 
-auto spawnKey(const eld::map::MapLocationSpawn& spawn)
+auto spawnKey(const eld::region::RegionData::Location& spawn)
 {
-    return std::tuple{spawn.id, spawn.plane, spawn.x, spawn.y};
+    return std::tuple{spawn.definitionId, spawn.level, spawn.position.x, spawn.position.y};
 }
 
 std::uint16_t owningRegion(TilePosition tile)
@@ -45,7 +45,7 @@ std::pair<int, int> rotateOffset(int east, int north, int turns)
 void validatePivot(LayerPosition pivot)
 {
     if (!World::regionId(World::regionCoordAt({pivot.x, pivot.y, 0})) ||
-        pivot.sourcePlane < 0 || pivot.sourcePlane >= static_cast<int>(eld::map::PlaneCount)) {
+        pivot.sourcePlane < 0 || pivot.sourcePlane >= static_cast<int>(eld::region::RegionData::LevelCount)) {
         throw std::invalid_argument("The group pivot is outside the native map");
     }
 }
@@ -70,7 +70,7 @@ void validateGroups(const PlacementGroups& groups, ContainsPlacement contains)
 
 } // namespace
 
-PlacementEditor::PlacementEditor(const eld::map::MapLoader& maps,
+PlacementEditor::PlacementEditor(const eld::region::RegionStore& maps,
                                  const eld::location::LocationLoader& definitions,
                                  PlacementIdentities identities, std::uint64_t nextId,
                                  PlacementGroups groups, std::uint64_t nextGroupId,
@@ -84,7 +84,7 @@ PlacementEditor::PlacementEditor(const eld::map::MapLoader& maps,
     }
     std::set<PlacementId> used;
     for (const auto& [region, ids] : identities_) {
-        if (maps_.locations(region).size() != ids.size()) {
+        if (maps_.read(region).locations.size() != ids.size()) {
             throw std::runtime_error("Placement identity count differs from native region " + std::to_string(region));
         }
         for (const auto id : ids) {
@@ -102,10 +102,10 @@ PlacementEditor::PlacementEditor(const eld::map::MapLoader& maps,
     validateGroups(groups_, [&](PlacementId id) { return find(id).has_value(); });
 }
 
-const eld::map::MapLocationData& PlacementEditor::spawns(std::uint16_t region) const
+const std::vector<eld::region::RegionData::Location>& PlacementEditor::spawns(std::uint16_t region) const
 {
     const auto edited = editedSpawns_.find(region);
-    return edited == editedSpawns_.end() ? maps_.locations(region) : edited->second;
+    return edited == editedSpawns_.end() ? maps_.read(region).locations : edited->second;
 }
 
 std::optional<Placement> PlacementEditor::placementAt(std::uint16_t region, std::size_t index) const
@@ -139,26 +139,25 @@ std::optional<Placement> PlacementEditor::find(PlacementId id) const
 Placement PlacementEditor::create(std::uint16_t definition, std::uint8_t shape,
                                   eld::world::TerrainLayerPosition anchor) const
 {
-    return at({PlacementId{nextId_}, 0, {.id = definition, .type = shape}}, anchor);
+    return at({PlacementId{nextId_}, 0, {.definitionId = definition, .shape = shape}}, anchor);
 }
 
 Placement PlacementEditor::at(Placement placement, eld::world::TerrainLayerPosition anchor)
 {
-    if (anchor.sourcePlane < 0 || anchor.sourcePlane >= static_cast<int>(eld::map::PlaneCount)) {
+    if (anchor.sourcePlane < 0 || anchor.sourcePlane >= static_cast<int>(eld::region::RegionData::LevelCount)) {
         throw std::invalid_argument("Invalid source plane");
     }
     placement.region = owningRegion({anchor.x, anchor.y, 0});
-    placement.spawn.x = static_cast<std::uint8_t>(anchor.x % World::RegionSize);
-    placement.spawn.y = static_cast<std::uint8_t>(anchor.y % World::RegionSize);
-    placement.spawn.plane = static_cast<std::uint8_t>(anchor.sourcePlane);
+    placement.spawn.position = {anchor.x % World::RegionSize, anchor.y % World::RegionSize};
+    placement.spawn.level = static_cast<std::uint8_t>(anchor.sourcePlane);
     return placement;
 }
 
 eld::world::TerrainLayerPosition PlacementEditor::anchor(const Placement& placement)
 {
     const auto coord = World::regionCoordFromId(placement.region);
-    return {World::RegionSize * coord.x + placement.spawn.x,
-            World::RegionSize * coord.y + placement.spawn.y, placement.spawn.plane};
+    return {World::RegionSize * coord.x + placement.spawn.position.x,
+            World::RegionSize * coord.y + placement.spawn.position.y, placement.spawn.level};
 }
 
 eld::world::Location PlacementEditor::preview(const Placement& placement,
@@ -197,7 +196,7 @@ PlacementEdit PlacementEditor::transform(std::span<const PlacementId> selection,
         }
         auto after = *before;
         const auto at = anchor(*before);
-        const auto definition = definitions_.find(before->spawn.id);
+        const auto definition = definitions_.find(before->spawn.definitionId);
         const auto [oldWidth, oldLength] = locationFootprint(before->spawn, definition);
         after.spawn.rotation = static_cast<std::uint8_t>((after.spawn.rotation + turns) % 4);
         const auto [width, length] = locationFootprint(after.spawn, definition);
@@ -299,9 +298,10 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
     PlacementUpdate update;
     std::set<std::uint16_t> collision;
     const auto affect = [&](const Placement& placement) {
-        if (!maps_.contains(placement.region) || placement.spawn.plane >= eld::map::PlaneCount ||
-            placement.spawn.x >= World::RegionSize || placement.spawn.y >= World::RegionSize ||
-            placement.spawn.rotation > 3 || placement.spawn.type > 63) {
+        if (!maps_.contains(placement.region) || placement.spawn.level >= eld::region::RegionData::LevelCount ||
+            placement.spawn.position.x < 0 || placement.spawn.position.x >= World::RegionSize ||
+            placement.spawn.position.y < 0 || placement.spawn.position.y >= World::RegionSize ||
+            placement.spawn.rotation > 3 || placement.spawn.shape > 63) {
             throw std::invalid_argument("Placement is outside the native map");
         }
         update.scenery.insert(placement.region);
@@ -365,7 +365,7 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
 
     const SpawnSource source = [&](std::uint16_t region) -> const auto& {
         const auto edited = nextSpawns.find(region);
-        return edited == nextSpawns.end() ? maps_.locations(region) : edited->second;
+        return edited == nextSpawns.end() ? maps_.read(region).locations : edited->second;
     };
     for (const auto region : collision) {
         const auto* loaded = world.region(region);
@@ -474,9 +474,9 @@ eld::world::Region PlacementEditor::buildRegion(std::uint16_t region, const Spaw
                           [this](std::uint16_t id) -> const auto& { return terrain(id); });
 }
 
-const eld::map::TerrainData& PlacementEditor::terrain(std::uint16_t region) const
+const eld::region::RegionData& PlacementEditor::terrain(std::uint16_t region) const
 {
-    return terrainAuthoring_ ? terrainAuthoring_->terrain(region) : maps_.terrain(region);
+    return terrainAuthoring_ ? terrainAuthoring_->terrain(region) : maps_.read(region);
 }
 
 NativeTerrainPayloads PlacementEditor::terrainPayloads() const

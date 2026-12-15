@@ -6,7 +6,8 @@
 #include <vector>
 
 #include "map/MapIndexData.h"
-#include "map/TerrainData.h"
+#include "map/MapIndexData.h"
+#include "region/RegionData.h"
 #include "render/map/SceneLocationBuilder.h"
 #include "render/scene/RenderScene.h"
 
@@ -37,28 +38,28 @@ struct MapViewStats {
 
 struct MapViewState {
   eld::map::MapIndexEntry indexEntry;
-  eld::map::TerrainData centerTerrain;
+  eld::region::RegionData centerTerrain;
   std::size_t centerLocationCount = 0;
 
   int worldBaseX() const {
     return static_cast<int>(indexEntry.regionId >> 8) *
-           static_cast<int>(eld::map::RegionSize);
+           static_cast<int>(eld::region::RegionData::Size);
   }
 
   int worldBaseY() const {
     return static_cast<int>(indexEntry.regionId & 0xFFu) *
-           static_cast<int>(eld::map::RegionSize);
+           static_cast<int>(eld::region::RegionData::Size);
   }
 
   std::vector<eld::render::map::SceneLocationPlacement> sceneLocs;
 
-  std::array<float, eld::map::PlaneCount> averagePlaneHeights{};
+  std::array<float, eld::region::RegionData::LevelCount> averagePlaneHeights{};
 
   eld::render::RenderScene scene;
 
-  std::array<std::size_t, eld::map::PlaneCount> terrainObjectIndices{};
+  std::array<std::size_t, eld::region::RegionData::LevelCount> terrainObjectIndices{};
 
-  std::array<std::size_t, eld::map::PlaneCount> locObjectIndices{};
+  std::array<std::size_t, eld::region::RegionData::LevelCount> locObjectIndices{};
 
   std::vector<MapViewCameraVariant> cameraVariants;
 

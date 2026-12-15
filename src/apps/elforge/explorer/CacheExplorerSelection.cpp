@@ -129,12 +129,16 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     try {
-      const MapView view(mapLoader_, floorLoader_, locationLoader_,
+      const MapView view(regions_, floorLoader_, locationLoader_,
                          modelStore_, modelLibrary_,
                          textureSystem_);
 
-      state_.activeMap =
-          view.build(static_cast<std::uint16_t>(state_.selection.regionId));
+      const auto id = static_cast<std::uint16_t>(state_.selection.regionId);
+      const auto* entry = mapIndex_.find(id);
+      if (!entry) {
+        throw std::out_of_range("map_index has no region " + std::to_string(id));
+      }
+      state_.activeMap = view.build(*entry);
 
       resetMapView(state_.mapPlane, state_.mapYaw, state_.mapPitch,
                    state_.mapDistance);

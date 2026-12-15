@@ -21,6 +21,7 @@
 #include "archive/Archive.h"
 #include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
+#include "map/LocationSpawnEncoder.h"
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "cache/Sector.h"
@@ -119,11 +120,6 @@ std::string readLatest(const fs::path& root)
         throw std::runtime_error("Invalid editor LATEST pointer");
     }
     return revision;
-}
-
-auto packed(const eld::map::MapLocationSpawn& spawn)
-{
-    return (int{spawn.plane} << 12) | (int{spawn.x} << 6) | spawn.y;
 }
 
 void copyCache(const fs::path& from, const fs::path& to)
@@ -355,42 +351,6 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
 
 } // namespace
 
-std::vector<std::uint8_t> encodeLocationSpawns(const eld::map::MapLocationData& spawns)
-{
-    ByteWriter out;
-    int object = -1;
-    int position = 0;
-    for (const auto& spawn : spawns) {
-        if (spawn.plane > 3 || spawn.x > 63 || spawn.y > 63 || spawn.type > 63 || spawn.rotation > 3) {
-            throw std::invalid_argument("Location placement is outside the native field range");
-        }
-        if (spawn.id != object) {
-            if (object >= 0) {
-                out.writeU8(0);
-            }
-            const int delta = spawn.id - object;
-            if (delta < 1 || delta > 32767) {
-                throw std::invalid_argument("Location definition delta cannot be encoded");
-            }
-            out.writeUnsignedSmart(delta);
-            object = spawn.id;
-            position = 0;
-        }
-        const auto next = packed(spawn);
-        if (next < position) {
-            throw std::invalid_argument("Location positions must be in native order");
-        }
-        out.writeUnsignedSmart(next - position + 1);
-        position = next;
-        out.writeU8(static_cast<std::uint8_t>(spawn.type * 4 + spawn.rotation));
-    }
-    if (object >= 0) {
-        out.writeU8(0);
-    }
-    out.writeU8(0);
-    return out.takeData();
-}
-
 PlacementRevisions::PlacementRevisions(fs::path workspace, fs::path baseCache, const std::string& requestedRevision)
     : root_(fs::weakly_canonical(workspace)), cache_(fs::weakly_canonical(baseCache))
 {
@@ -481,12 +441,12 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         const auto terrainPayloads = editor.terrainPayloads();
         std::map<std::uint16_t, std::vector<std::uint8_t>> locationPayloads;
         for (const auto region : editor.changedRegions()) {
-            locationPayloads.emplace(region, encodeLocationSpawns(editor.spawns(region)));
+            locationPayloads.emplace(region, eld::map::LocationSpawnEncoder{}.encode(editor.spawns(region)));
         }
         const auto destination = stage / "cache";
         copyCache(cache_, destination);
         const eld::cache::Cache cache(destination);
-        eld::map::MapLoader base(cache);
+        const auto index = eld::map::readMapIndex(cache);
         const auto sourceStore = eld::cache::Cache(cache_).open(eld::cache::IndexId::Maps);
         auto maps = cache.open(eld::cache::IndexId::Maps);
         auto config = cache.open(eld::cache::IndexId::Config);
@@ -496,12 +456,12 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         std::set<std::uint16_t> changedFiles;
         const auto applyPayloads = [&](const auto& payloads, bool terrain) {
             for (const auto& [region, bytes] : payloads) {
-                const auto* owner = base.findEntry(region);
+                const auto* owner = index.find(region);
                 if (!owner) {
                     throw std::runtime_error("Unknown native map region " + std::to_string(region));
                 }
                 const auto file = terrain ? owner->terrainFileId : owner->locationFileId;
-                for (const auto& entry : base.entries()) {
+                for (const auto& entry : index.entries) {
                     if ((entry.terrainFileId == file && (!terrain || entry.regionId != region)) ||
                         (entry.locationFileId == file && (terrain || entry.regionId != region))) {
                         throw std::runtime_error("Region " + std::to_string(region) + " shares its native map file");
@@ -517,7 +477,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
             writeArchive(config, archive, versions, checksums);
         }
 
-        const eld::map::MapLoader reopened(cache);
+        const eld::region::RegionStore reopened(cache);
         const eld::location::LocationLoader definitions(cache);
         const auto readbackArchive = eld::archive::load(config, 5);
         if (readbackArchive.get("map_version").payload != versions.data() ||
@@ -525,17 +485,17 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
             throw std::runtime_error("Native map metadata differs after readback");
         }
         for (const auto& [region, bytes] : locationPayloads) {
-            if (reopened.locations(region) != editor.spawns(region)) {
+            if (reopened.read(region).locations != editor.spawns(region)) {
                 throw std::runtime_error("Native placement readback differs in region " + std::to_string(region));
             }
         }
         for (const auto& [region, bytes] : terrainPayloads) {
-            const auto file = reopened.findEntry(region)->terrainFileId;
+            const auto file = index.find(region)->terrainFileId;
             if (maps.get(file).getBytes(eld::cache::CompressionState::Decompressed) != bytes) {
                 throw std::runtime_error("Native terrain readback differs in region " + std::to_string(region));
             }
             // Decode even if this edited region is outside the loaded world window.
-            reopened.terrain(region);
+            reopened.read(region);
         }
         for (const auto file : changedFiles) {
             const auto compressed = maps.get(file).getBytes(eld::cache::CompressionState::Compressed);
@@ -621,7 +581,7 @@ std::string PlacementRevisions::adoptRegistration(const fs::path& registration,
             throw std::runtime_error("First static registration requires a playtest spawn");
         }
         const eld::cache::Cache staged(destination);
-        const eld::map::MapLoader maps(staged);
+        const eld::region::RegionStore maps(staged);
         const eld::location::LocationLoader locations(staged);
         const auto region = eld::world::World::regionId(eld::world::World::regionCoordAt(*baseSpawn));
         if (!region || !maps.contains(*region) ||

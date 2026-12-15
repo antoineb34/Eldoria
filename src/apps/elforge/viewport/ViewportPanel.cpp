@@ -2241,7 +2241,7 @@ void renderMapToolbar(CacheExplorerState &state) {
   ImGui::TextUnformatted("PLANE");
   ImGui::SameLine();
 
-  for (std::size_t plane = 0; plane < eld::map::PlaneCount; ++plane) {
+  for (std::size_t plane = 0; plane < eld::region::RegionData::LevelCount; ++plane) {
     if (plane != 0) {
       ImGui::SameLine();
     }
@@ -2424,11 +2424,9 @@ void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
   std::optional<MapTileSelection> bestTile;
   float bestTileDistance = TileRadius * TileRadius;
 
-  for (int x = 0; x < static_cast<int>(eld::map::RegionSize); ++x) {
-    for (int y = 0; y < static_cast<int>(eld::map::RegionSize); ++y) {
-      const eld::map::MapTile &tile = viewState.centerTerrain.tile(
-          state.mapPlane, static_cast<std::size_t>(x),
-          static_cast<std::size_t>(y));
+  for (int x = 0; x < static_cast<int>(eld::region::RegionData::Size); ++x) {
+    for (int y = 0; y < static_cast<int>(eld::region::RegionData::Size); ++y) {
+      const eld::region::RegionData::Tile &tile = viewState.centerTerrain.tile(state.mapPlane, {x, y});
 
       const MapProjectedPoint projected =
           projectMapLocalPoint(projection, {static_cast<float>(x * 128 + 64),

@@ -337,26 +337,26 @@ static WorldIndex buildWorldIndex(
     WorldIndex world;
 
     const auto regionIds =
-        assets.maps.listIds();
+        assets.regions.listIds();
 
     world.regions = regionIds.size();
 
     for (const std::uint16_t regionId : regionIds) {
         try {
             const auto& spawns =
-                assets.maps.locations(regionId);
+                assets.regions.read(regionId).locations;
 
             ++world.decodedRegions;
             world.totalSpawns += spawns.size();
 
             for (const auto& spawn : spawns) {
-                world.byLocationId[spawn.id].push_back(
+                world.byLocationId[spawn.definitionId].push_back(
                     WorldSpawn {
                         .regionId = regionId,
-                        .plane = spawn.plane,
-                        .x = spawn.x,
-                        .y = spawn.y,
-                        .type = spawn.type,
+                        .plane = spawn.level,
+                        .x = static_cast<std::uint8_t>(spawn.position.x),
+                        .y = static_cast<std::uint8_t>(spawn.position.y),
+                        .type = spawn.shape,
                         .rotation = spawn.rotation
                     }
                 );

@@ -13,7 +13,8 @@
 #include <SDL3/SDL.h>
 
 #include "cache/Cache.h"
-#include "map/MapLoader.h"
+#include "map/MapIndexData.h"
+#include "region/RegionStore.h"
 #include "midi/MidiLoader.h"
 #include "midi/MidiPlayer.h"
 
@@ -126,7 +127,8 @@ private:
   void renderManualNpcActionComposer();
 
   eld::cache::Cache cache_;
-  eld::map::MapLoader mapLoader_;
+  eld::region::RegionStore regions_;
+  eld::map::MapIndexData mapIndex_;
   eld::midi::MidiLoader midiLoader_;
   bool explorerPanelOpen_ = true;
 

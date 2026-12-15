@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "map/MapTile.h"
+#include "region/RegionData.h"
 
 namespace eld::map::detail {
 
@@ -105,8 +105,8 @@ int generatedHeight(int worldX, int worldY) {
 } // namespace
 
 int generatedTerrainHeight(std::uint16_t regionId, std::size_t x, std::size_t y) {
-    const int worldX = static_cast<int>((regionId >> 8) * RegionSize + x);
-    const int worldY = static_cast<int>((regionId & 0xffu) * RegionSize + y);
+    const int worldX = static_cast<int>((regionId >> 8) * eld::region::RegionData::Size + x);
+    const int worldY = static_cast<int>((regionId & 0xffu) * eld::region::RegionData::Size + y);
     return -generatedHeight(worldX, worldY) * HeightScale;
 }
 

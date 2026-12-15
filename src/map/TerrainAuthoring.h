@@ -136,7 +136,7 @@ public:
     virtual ~TerrainAuthoring() = default;
 
     // Committed terrain for normal streaming and scenery-region construction.
-    virtual const eld::map::TerrainData& terrain(std::uint16_t region) const = 0;
+    virtual const eld::region::RegionData& terrain(std::uint16_t region) const = 0;
 
     // Evaluates on the captured generation without modifying the workspace.
     virtual TerrainPreview preview(const TerrainStroke& stroke, const eld::world::World& world,
@@ -153,7 +153,8 @@ public:
     virtual NativeTerrainPayloads nativePayloads() const = 0;
 };
 
-std::unique_ptr<TerrainAuthoring> makeTerrainAuthoring(const eld::map::MapLoader& maps,
-                                                       const eld::location::LocationLoader& definitions);
+std::unique_ptr<TerrainAuthoring> makeTerrainAuthoring(const eld::region::RegionStore& maps,
+                                                       const eld::location::LocationLoader& definitions,
+                                                       const eld::cache::Cache& cache);
 
 } // namespace eld::runtime::map

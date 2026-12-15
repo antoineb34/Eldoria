@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 #include "binary/ByteReader.h"
-#include "map/MapTile.h"
+#include "region/RegionData.h"
 
 namespace eld::map {
 
@@ -20,10 +20,10 @@ int readDelta(eld::binary::ByteReader& reader) {
 
 } // namespace
 
-MapLocationData
+std::vector<eld::region::RegionData::Location>
 LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
   eld::binary::ByteReader reader(payload);
-  MapLocationData objects;
+  std::vector<eld::region::RegionData::Location> objects;
 
   int objectId = -1;
 
@@ -57,7 +57,7 @@ LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
       }
 
       packedLocation += locationDelta - 1;
-      if (packedLocation >= static_cast<int>(RegionTileCount)) {
+      if (packedLocation >= static_cast<int>(eld::region::RegionData::TileCount)) {
         throw std::runtime_error("Packed object position is outside the classic map range");
       }
 
@@ -73,10 +73,9 @@ LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
       const int type = attributes >> 2;
       const int rotation = attributes & 3;
 
-      objects.push_back(MapLocationSpawn{
+      objects.push_back(eld::region::RegionData::Location{
           static_cast<std::uint16_t>(objectId),
-          static_cast<std::uint8_t>(plane), static_cast<std::uint8_t>(x),
-          static_cast<std::uint8_t>(y), static_cast<std::uint8_t>(type),
+          static_cast<std::uint8_t>(plane), {x, y}, static_cast<std::uint8_t>(type),
           static_cast<std::uint8_t>(rotation)});
     }
   }

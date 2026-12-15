@@ -263,7 +263,7 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
     CHECK(terrain.layerPosition(0, 7, 13) == absolute);
     CHECK(terrain.contains(absolute));
 
-    std::vector<std::uint8_t> terrainBytes(eld::map::RegionTileCount * 2);
+    std::vector<std::uint8_t> terrainBytes(eld::region::RegionData::TileCount * 2);
     for (std::size_t byte = 0; byte < terrainBytes.size(); byte += 2) {
         terrainBytes[byte] = 1;
     }
@@ -272,9 +272,9 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
     terrainBytes[first + 1] = 3;
     terrainBytes[upper + 1] = 4;
     const auto decoded = eld::map::TerrainDecoder{}.decode(terrainBytes, *id);
-    CHECK(decoded.tile(0, 7, 13).height == -24);
-    CHECK(decoded.tile(1, 7, 13).height == -56);
-    CHECK(decoded.tile(0, 13, 7).height == 0);
+    CHECK(decoded.tile(0, {7, 13}).height == -24);
+    CHECK(decoded.tile(1, {7, 13}).height == -56);
+    CHECK(decoded.tile(0, {13, 7}).height == 0);
 
     // ID delta 2 yields object 1. A two-byte smart stores placement + 1.
     constexpr unsigned placementSmart = 32768 + (2 << 12) + (7 << 6) + 13 + 1;
@@ -284,9 +284,9 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
     };
     const auto objects = eld::map::LocationSpawnDecoder{}.decode(locations);
     REQUIRE(objects.size() == 1);
-    CHECK(objects.front().x == 7);
-    CHECK(objects.front().y == 13);
-    CHECK(objects.front().plane == 2);
+    CHECK(objects.front().position.x == 7);
+    CHECK(objects.front().position.y == 13);
+    CHECK(objects.front().level == 2);
     CHECK(objects.front().rotation == 3);
 }
 

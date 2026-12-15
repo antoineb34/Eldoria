@@ -12,7 +12,7 @@ AssetManager::AssetManager(const std::filesystem::path& cachePath)
       identityKits(cache_),
       items(cache_),
       locations(cache_),
-      maps(cache_),
+      regions(cache_),
       messageAnimations(cache_),
       messages(cache_),
       midi(cache_),

@@ -12,14 +12,14 @@ namespace {
 
 void decodeTile(
     eld::binary::ByteReader& reader,
-    TerrainData& terrain,
+    eld::region::RegionData& terrain,
     std::size_t plane,
-    std::size_t x,
-    std::size_t y,
+    int x,
+    int y,
     std::uint16_t regionId
 ) {
-    MapTile& tile = terrain[tileIndex(plane, x, y)];
-    const int lowerHeight = plane == 0 ? 0 : terrain[tileIndex(plane - 1, x, y)].height;
+    eld::region::RegionData::Tile& tile = terrain.tile(plane, {x, y});
+    const int lowerHeight = plane == 0 ? 0 : terrain.tile(plane - 1, {x, y}).height;
 
     while (true) {
         if (reader.atEnd()) {
@@ -56,33 +56,33 @@ void decodeTile(
                 );
             }
 
-            tile.overlayId = reader.readU8();
-            tile.overlayShape =
+            tile.overlay = reader.readU8();
+            tile.shape =
                 static_cast<std::uint8_t>((opcode - 2u) / 4u);
-            tile.overlayRotation =
+            tile.rotation =
                 static_cast<std::uint8_t>((opcode - 2u) & 3u);
 
         } else if (opcode <= 81) {
-            tile.settings = static_cast<std::uint8_t>(opcode - 49u);
+            tile.flags = static_cast<std::uint8_t>(opcode - 49u);
 
         } else {
-            tile.underlayId = static_cast<std::uint8_t>(opcode - 81u);
+            tile.underlay = static_cast<std::uint8_t>(opcode - 81u);
         }
     }
 }
 
 } // namespace
 
-TerrainData TerrainDecoder::decode(
+eld::region::RegionData TerrainDecoder::decode(
     std::span<const std::uint8_t> payload,
     std::uint16_t regionId
 ) const {
     eld::binary::ByteReader reader(payload);
-    TerrainData terrain{};
+    eld::region::RegionData terrain{.id = regionId};
 
-    for (std::size_t plane = 0; plane < PlaneCount; ++plane) {
-        for (std::size_t x = 0; x < RegionSize; ++x) {
-            for (std::size_t y = 0; y < RegionSize; ++y) {
+    for (std::size_t plane = 0; plane < eld::region::RegionData::LevelCount; ++plane) {
+        for (int x = 0; x < eld::region::RegionData::Size; ++x) {
+            for (int y = 0; y < eld::region::RegionData::Size; ++y) {
                 decodeTile(
                     reader,
                     terrain,

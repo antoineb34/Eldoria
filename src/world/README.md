@@ -14,7 +14,7 @@ It answers:
 It does not know:
 
 - cache/archive encoding
-- TerrainData or MapLocationData
+- RegionData
 - textures
 - models
 - render vertices

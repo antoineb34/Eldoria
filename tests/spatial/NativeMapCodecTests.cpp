@@ -14,10 +14,13 @@
 #include "map/LocationSpawnEncoder.h"
 #include "map/MapIndexDecoder.h"
 #include "map/MapIndexEncoder.h"
-#include "map/MapLoader.h"
-#include "map/TerrainEncoder.h"
+#include "region/RegionDecoder.h"
+#include "region/RegionEncoder.h"
+#include "region/RegionStore.h"
 
 using namespace eld::map;
+using eld::region::RegionData;
+using eld::region::RegionStore;
 
 TEST_CASE("Native map index records round trip at field boundaries")
 {
@@ -72,15 +75,15 @@ TEST_CASE("Native map index rejects invalid coordinates, IDs and records")
 
 TEST_CASE("Native location encoding preserves placement order and duplicates")
 {
-    const MapLocationData spawns{
-        {0, 0, 0, 0, 10, 0},
-        {0, 0, 0, 0, 10, 0},
-        {0, 0, 0, 0, 2, 3},
-        {0, 0, 1, 62, 0, 1},
-        {0, 0, 3, 61, 1, 2},
-        {32767, 3, 63, 63, 63, 3},
-        {65534, 1, 0, 0, 10, 0},
-        {65535, 0, 0, 0, 4, 0}
+    const std::vector<RegionData::Location> spawns{
+        {0, 0, {0, 0}, 10, 0},
+        {0, 0, {0, 0}, 10, 0},
+        {0, 0, {0, 0}, 2, 3},
+        {0, 0, {1, 62}, 0, 1},
+        {0, 0, {3, 61}, 1, 2},
+        {32767, 3, {63, 63}, 63, 3},
+        {65534, 1, {0, 0}, 10, 0},
+        {65535, 0, {0, 0}, 4, 0}
     };
     const std::vector<std::uint8_t> expected{
         1, 1, 40, 1, 40, 1, 11, 127, 1, 0x80, 0x80, 6, 0,
@@ -99,16 +102,18 @@ TEST_CASE("Native location encoding preserves placement order and duplicates")
 TEST_CASE("Native location encoding rejects invalid fields and deltas")
 {
     const LocationSpawnEncoder encoder;
-    const MapLocationSpawn origin{0, 0, 0, 0, 0, 0};
-    CHECK_THROWS_AS(encoder.encode({{0, 4, 0, 0, 0, 0}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{0, 0, 64, 0, 0, 0}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{0, 0, 0, 64, 0, 0}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{0, 0, 0, 0, 64, 0}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{0, 0, 0, 0, 0, 4}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{32767, 0, 0, 0, 0, 0}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({origin, {32768, 0, 0, 0, 0, 0}}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{1, 0, 0, 0, 0, 0}, origin}), std::invalid_argument);
-    CHECK_THROWS_AS(encoder.encode({{0, 0, 1, 0, 0, 0}, origin}), std::invalid_argument);
+    const RegionData::Location origin{0, 0, {0, 0}, 0, 0};
+    CHECK_THROWS_AS(encoder.encode({{0, 4, {0, 0}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {64, 0}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {-1, 0}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {0, -1}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {0, 64}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {0, 0}, 64, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {0, 0}, 0, 4}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{32767, 0, {0, 0}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({origin, {32768, 0, {0, 0}, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{1, 0, {0, 0}, 0, 0}, origin}), std::invalid_argument);
+    CHECK_THROWS_AS(encoder.encode({{0, 0, {1, 0}, 0, 0}, origin}), std::invalid_argument);
 }
 
 TEST_CASE("Native location decoding rejects out-of-range packed positions and malformed streams")
@@ -177,39 +182,64 @@ void writeMapIndex(eld::cache::Store config, const MapIndexData& index)
 
 } // namespace
 
-TEST_CASE("MapLoader owns decoded data for newly encoded native cache regions")
+TEST_CASE("Region encoding round trips all native tile fields and ordered placements")
+{
+    const std::vector<std::uint8_t> implicit(RegionData::TileCount, 0);
+    const std::array<std::uint8_t, 1> emptyLocations{0};
+    constexpr std::uint16_t Region = 0xfe01;
+    const eld::region::RegionDecoder decoder;
+    auto data = decoder.decode(Region, implicit, emptyLocations);
+    REQUIRE(data.id == Region);
+    REQUIRE(data.locations.empty());
+
+    data.tile(0, {9, 3}) = {-2040, 174, 255, 11, 3, 0x20};
+    data.tile(1, {9, 3}) = {-2280, 1, 0, 2, 1, 0x1f};
+    data.tile(2, {9, 3}) = {-2280, 0, 4, 0, 2, 0x08};
+    data.tile(3, {9, 3}) = {-4320, 7, 13, 5, 0, 0};
+    data.tile(3, {63, 63}).shape = 7;
+    data.locations = {
+        {1, 0, {3, 63}, 11, 3},
+        {1, 0, {3, 63}, 11, 3},
+        {1, 0, {3, 63}, 2, 0},
+        {1, 2, {1, 9}, 6, 2},
+        {130, 3, {63, 63}, 63, 1},
+    };
+
+    const auto payloads = eld::region::RegionEncoder{}.encode(data);
+    CHECK(decoder.decode(data.id, payloads.terrain, payloads.locations) == data);
+    CHECK_THROWS_AS(decoder.decode(data.id, payloads.terrain, {}), std::runtime_error);
+    CHECK_THROWS_AS(decoder.decode(data.id, {}, payloads.locations), std::runtime_error);
+}
+
+TEST_CASE("RegionStore owns decoded data for newly encoded native cache regions")
 {
     using eld::binary::CompressionType;
     const MapCacheFixture fixture;
     const eld::cache::Cache cache(fixture.root);
     auto store = cache.open(eld::cache::IndexId::Maps);
     constexpr std::uint16_t Region = 0xfe01;
-    TerrainData terrain;
-    terrain.tile(0, 0, 0) = {.height = -16, .underlayId = 23};
-    terrain.tile(1, 0, 0).height = -256;
-    terrain.tile(2, 0, 0).height = -496;
-    terrain.tile(3, 0, 0).height = -496;
-    const auto terrainPayload = TerrainEncoder{}.encode(terrain, Region);
-    const MapLocationData placements{{1, 3, 63, 63, 10, 3}, {1, 3, 63, 63, 10, 3}};
-    const auto terrainId = store.create({terrainPayload, CompressionType::Gzip});
-    const auto locationId = store.create({LocationSpawnEncoder{}.encode(placements), CompressionType::Gzip});
+    RegionData data{.id = Region};
+    data.tile(0, {0, 0}) = {.height = -16, .underlay = 23};
+    data.tile(1, {0, 0}).height = -256;
+    data.tile(2, {0, 0}).height = -496;
+    data.tile(3, {0, 0}).height = -496;
+    data.locations = {{1, 3, {63, 63}, 10, 3}, {1, 3, {63, 63}, 10, 3}};
+    auto payloads = eld::region::RegionEncoder{}.encode(data);
+    const auto terrainId = store.create({std::move(payloads.terrain), CompressionType::Gzip});
+    const auto locationId = store.create({std::move(payloads.locations), CompressionType::Gzip});
     const auto entry = MapIndexEntry::fromCoordinates(254, 1, terrainId, locationId, true);
     const auto adjacent = MapIndexEntry::fromCoordinates(255, 1, terrainId, locationId);
     writeMapIndex(cache.open(eld::cache::IndexId::Config), {{adjacent, entry}});
 
-    const MapLoader maps{eld::cache::Cache(fixture.root)};
-    CHECK(maps.listIds() == std::vector<std::uint16_t>{Region, adjacent.regionId});
-    const auto* indexed = maps.findEntry(Region);
-    REQUIRE(indexed);
-    CHECK(*indexed == entry);
-    const auto& loadedTerrain = maps.terrain(Region);
-    const auto& loadedSpawns = maps.locations(Region);
-    CHECK(loadedTerrain.tiles == terrain.tiles);
-    CHECK(loadedSpawns == placements);
-    CHECK(maps.terrainPayload(Region) == terrainPayload);
-    CHECK(maps.terrain(adjacent.regionId).tile(0, 0, 0) == terrain.tile(0, 0, 0));
-    CHECK(maps.locations(adjacent.regionId) == placements);
-    CHECK(&maps.terrain(Region) == &loadedTerrain);
-    CHECK(&maps.locations(Region) == &loadedSpawns);
-    CHECK(maps.findEntry(Region) == indexed);
+    const RegionStore regions{eld::cache::Cache(fixture.root)};
+    CHECK(regions.listIds() == std::vector<std::uint16_t>{Region, adjacent.regionId});
+    CHECK(regions.count() == 2);
+    CHECK(regions.contains(Region));
+    CHECK_FALSE(regions.contains(0));
+    CHECK_THROWS_AS(regions.read(0), std::out_of_range);
+    const auto& loaded = regions.read(Region);
+    CHECK(loaded == data);
+    data.id = adjacent.regionId;
+    CHECK(regions.read(adjacent.regionId) == data);
+    CHECK(&regions.read(Region) == &loaded);
 }

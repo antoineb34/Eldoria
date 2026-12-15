@@ -91,11 +91,11 @@ void MapViewPanel::render(
     const float planeRowWidth =
         PlaneWidth *
             static_cast<float>(
-                eld::map::PlaneCount
+                eld::region::RegionData::LevelCount
             ) +
         PlaneGap *
             static_cast<float>(
-                eld::map::PlaneCount -
+                eld::region::RegionData::LevelCount -
                 1
             );
 
@@ -113,7 +113,7 @@ void MapViewPanel::render(
 
     for (
         std::size_t plane = 0;
-        plane < eld::map::PlaneCount;
+        plane < eld::region::RegionData::LevelCount;
         ++plane
     ) {
         if (plane != 0) {

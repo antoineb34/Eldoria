@@ -281,7 +281,7 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
     const TerrainTileSampler &sample,
     const eld::floor::FloorLoader &floors,
     eld::graphics::TextureSystem &textures) const {
-  if (scenePlane >= eld::map::PlaneCount) {
+  if (scenePlane >= eld::region::RegionData::LevelCount) {
     throw std::out_of_range("scene terrain plane is outside 0..3");
   }
 
@@ -292,10 +292,10 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
 
   const auto appendSourceTile = [&](std::size_t sourcePlane, int tileX,
                                     int tileY) {
-    const eld::map::MapTile *sw = sample(sourcePlane, tileX, tileY);
-    const eld::map::MapTile *se = sample(sourcePlane, tileX + 1, tileY);
-    const eld::map::MapTile *ne = sample(sourcePlane, tileX + 1, tileY + 1);
-    const eld::map::MapTile *nw = sample(sourcePlane, tileX, tileY + 1);
+    const eld::region::RegionData::Tile *sw = sample(sourcePlane, tileX, tileY);
+    const eld::region::RegionData::Tile *se = sample(sourcePlane, tileX + 1, tileY);
+    const eld::region::RegionData::Tile *ne = sample(sourcePlane, tileX + 1, tileY + 1);
+    const eld::region::RegionData::Tile *nw = sample(sourcePlane, tileX, tileY + 1);
 
     if (sw == nullptr || se == nullptr || ne == nullptr || nw == nullptr) {
       return;
@@ -311,13 +311,13 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
     std::uint8_t sceneShape = 0;
     std::uint8_t rotation = 0;
 
-    if (sw->overlayId != 0) {
-      if (sw->overlayShape >= 12) {
+    if (sw->overlay != 0) {
+      if (sw->shape >= 12) {
         return;
       }
 
-      sceneShape = static_cast<std::uint8_t>(sw->overlayShape + 1u);
-      rotation = static_cast<std::uint8_t>(sw->overlayRotation & 3u);
+      sceneShape = static_cast<std::uint8_t>(sw->shape + 1u);
+      rotation = static_cast<std::uint8_t>(sw->rotation & 3u);
     }
 
     const SceneTileMesh tile = terrainBuilder.buildTile(
@@ -392,11 +392,11 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
     }
   };
 
-  for (int x = 0; x < static_cast<int>(eld::map::RegionSize); ++x) {
-    for (int y = 0; y < static_cast<int>(eld::map::RegionSize); ++y) {
-      const eld::map::MapTile *levelOne = sample(1, x, y);
+  for (int x = 0; x < static_cast<int>(eld::region::RegionData::Size); ++x) {
+    for (int y = 0; y < static_cast<int>(eld::region::RegionData::Size); ++y) {
+      const eld::region::RegionData::Tile *levelOne = sample(1, x, y);
       const std::uint8_t levelOneSettings =
-          levelOne == nullptr ? 0 : levelOne->settings;
+          levelOne == nullptr ? 0 : levelOne->flags;
 
       if (ClassicTileRules::hasBridgeGround(scenePlane, levelOneSettings)) {
         appendSourceTile(0, x, y);
@@ -421,12 +421,12 @@ SceneLocationRenderBuildResult SceneMapRenderModelBuilder::buildLocs(
     const SceneLocationModelBuildResult &locModels,
     const std::vector<std::shared_ptr<const eld::render::Model>> &variants) const {
   SceneLocationRenderBuildResult result;
-  std::array<std::vector<RenderBucket>, eld::map::PlaneCount> planeBuckets;
+  std::array<std::vector<RenderBucket>, eld::region::RegionData::LevelCount> planeBuckets;
 
   result.cameraVariants.reserve(32);
 
   for (const SceneLocationModelInstance &instance : locModels.instances) {
-    if (instance.scenePlane >= eld::map::PlaneCount) {
+    if (instance.scenePlane >= eld::region::RegionData::LevelCount) {
       continue;
     }
 
@@ -465,7 +465,7 @@ SceneLocationRenderBuildResult SceneMapRenderModelBuilder::buildLocs(
     }
   }
 
-  for (std::size_t plane = 0; plane < eld::map::PlaneCount; ++plane) {
+  for (std::size_t plane = 0; plane < eld::region::RegionData::LevelCount; ++plane) {
     result.stats.staticDrawBuckets += planeBuckets[plane].size();
     result.staticPlaneModels[plane] =
         finishBuckets(std::move(planeBuckets[plane]));

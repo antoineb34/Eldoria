@@ -7,12 +7,12 @@
 
 #include "SceneTerrainBuilder.h"
 #include "floor/FloorLoader.h"
-#include "map/MapTile.h"
+#include "region/RegionData.h"
 
 namespace eld::render::map {
 
 using TerrainTileSampler =
-    std::function<const eld::map::MapTile *(std::size_t plane, int x, int y)>;
+    std::function<const eld::region::RegionData::Tile *(std::size_t plane, int x, int y)>;
 
 struct SceneTileAppearance {
   TerrainTileShades shades{};

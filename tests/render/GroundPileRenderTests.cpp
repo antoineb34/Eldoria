@@ -83,7 +83,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     const eld::location::LocationLoader locations(cache);
     const eld::item::ItemLoader items(cache);
     const eld::texture::TextureLoader textureAssets(cache);
-    const eld::map::MapLoader maps(cache);
+    const eld::region::RegionStore maps(cache);
     eld::model::ModelStore models(cache);
     eld::render::TextureManager renderTextures;
     eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);

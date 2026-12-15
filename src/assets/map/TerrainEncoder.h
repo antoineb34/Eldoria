@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "map/TerrainData.h"
+#include "region/RegionData.h"
 
 namespace eld::map {
 
@@ -16,13 +16,12 @@ public:
     static std::optional<std::uint8_t> explicitStep(int height, int lowerHeight);
 
     // Build a native stream from the tiles of a new region.
-    std::vector<std::uint8_t> encode(const TerrainData& terrain, std::uint16_t regionId) const;
+    std::vector<std::uint8_t> encode(const eld::region::RegionData& terrain) const;
 
     // Rewrite changed fields in a native stream. Retain untouched tags,
     // including procedural height terminators and redundant tags.
     std::vector<std::uint8_t> encode(
-        std::span<const std::uint8_t> original, const TerrainData& edited,
-        std::uint16_t regionId) const;
+        std::span<const std::uint8_t> original, const eld::region::RegionData& edited) const;
 };
 
 } // namespace eld::map

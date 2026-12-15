@@ -492,25 +492,21 @@ bool dumpActiveAsset(
             out << "Tiles\n";
             for (
                 std::size_t plane = 0;
-                plane < eld::map::PlaneCount;
+                plane < eld::region::RegionData::LevelCount;
                 ++plane
             ) {
                 for (
-                    std::size_t x = 0;
-                    x < eld::map::RegionSize;
+                    int x = 0;
+                    x < eld::region::RegionData::Size;
                     ++x
                 ) {
                     for (
-                        std::size_t y = 0;
-                        y < eld::map::RegionSize;
+                        int y = 0;
+                        y < eld::region::RegionData::Size;
                         ++y
                     ) {
                         const auto& tile =
-                            map.centerTerrain.tile(
-                                plane,
-                                x,
-                                y
-                            );
+                            map.centerTerrain.tile(plane, {x, y});
 
                         out << plane << ','
                             << x << ','
@@ -519,24 +515,24 @@ bool dumpActiveAsset(
                             << tile.height
                             << " underlay="
                             << static_cast<unsigned int>(
-                                tile.underlayId
+                                tile.underlay
                             )
                             << " overlay="
                             << static_cast<unsigned int>(
-                                tile.overlayId
+                                tile.overlay
                             )
                             << " shape="
                             << static_cast<unsigned int>(
-                                tile.overlayShape
+                                tile.shape
                             )
                             << " rotation="
                             << static_cast<unsigned int>(
-                                tile.overlayRotation
+                                tile.rotation
                             )
                             << " settings=0x"
                             << std::hex
                             << static_cast<unsigned int>(
-                                tile.settings
+                                tile.flags
                             )
                             << std::dec
                             << '\n';

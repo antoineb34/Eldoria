@@ -174,21 +174,17 @@ void drawMapSelectionOverlay(
         *state.selectedMapTile;
 
     if (
-        selection.plane >= eld::map::PlaneCount ||
+        selection.plane >= eld::region::RegionData::LevelCount ||
         selection.x < 0 ||
-        selection.x >= static_cast<int>(eld::map::RegionSize) ||
+        selection.x >= static_cast<int>(eld::region::RegionData::Size) ||
         selection.y < 0 ||
-        selection.y >= static_cast<int>(eld::map::RegionSize)
+        selection.y >= static_cast<int>(eld::region::RegionData::Size)
     ) {
         return;
     }
 
-    const eld::map::MapTile& tile =
-        viewState.centerTerrain.tile(
-            selection.plane,
-            static_cast<std::size_t>(selection.x),
-            static_cast<std::size_t>(selection.y)
-        );
+    const eld::region::RegionData::Tile& tile =
+        viewState.centerTerrain.tile(selection.plane, {selection.x, selection.y});
 
     drawMapSelectionCross(
         renderer,

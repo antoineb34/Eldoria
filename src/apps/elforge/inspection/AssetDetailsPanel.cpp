@@ -440,13 +440,11 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     if (state.selectedMapTile.has_value()) {
       const MapTileSelection &selection = *state.selectedMapTile;
 
-      if (selection.plane < eld::map::PlaneCount && selection.x >= 0 &&
-          selection.x < static_cast<int>(eld::map::RegionSize) &&
+      if (selection.plane < eld::region::RegionData::LevelCount && selection.x >= 0 &&
+          selection.x < static_cast<int>(eld::region::RegionData::Size) &&
           selection.y >= 0 &&
-          selection.y < static_cast<int>(eld::map::RegionSize)) {
-        const eld::map::MapTile &tile = map.centerTerrain.tile(
-            selection.plane, static_cast<std::size_t>(selection.x),
-            static_cast<std::size_t>(selection.y));
+          selection.y < static_cast<int>(eld::region::RegionData::Size)) {
+        const eld::region::RegionData::Tile &tile = map.centerTerrain.tile(selection.plane, {selection.x, selection.y});
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -462,55 +460,55 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
 
         ImGui::Text("Height: %d", tile.height);
 
-        if (tile.underlayId == 0) {
+        if (tile.underlay == 0) {
           ImGui::TextUnformatted("Underlay raw ID: 0");
         } else {
           ImGui::Text("Underlay raw ID: %u (floor definition %d)",
-                      static_cast<unsigned int>(tile.underlayId),
-                      static_cast<int>(tile.underlayId) - 1);
+                      static_cast<unsigned int>(tile.underlay),
+                      static_cast<int>(tile.underlay) - 1);
         }
 
-        if (tile.overlayId == 0) {
+        if (tile.overlay == 0) {
           ImGui::TextUnformatted("Overlay raw ID: 0");
         } else {
           ImGui::Text("Overlay raw ID: %u (floor definition %d)",
-                      static_cast<unsigned int>(tile.overlayId),
-                      static_cast<int>(tile.overlayId) - 1);
+                      static_cast<unsigned int>(tile.overlay),
+                      static_cast<int>(tile.overlay) - 1);
         }
 
         ImGui::Text("Overlay shape / rotation: %u / %u",
-                    static_cast<unsigned int>(tile.overlayShape),
-                    static_cast<unsigned int>(tile.overlayRotation));
+                    static_cast<unsigned int>(tile.shape),
+                    static_cast<unsigned int>(tile.rotation));
 
         ImGui::Text("Settings: 0x%02X",
-                    static_cast<unsigned int>(tile.settings));
+                    static_cast<unsigned int>(tile.flags));
 
-        if (tile.settings == 0) {
+        if (tile.flags == 0) {
           ImGui::TextUnformatted("Flags: none");
         } else {
           ImGui::TextUnformatted("Flags:");
 
-          if (tile.hasFlag(eld::map::TileFlag::Solid)) {
+          if (tile.hasFlag(eld::region::TileFlag::Solid)) {
             ImGui::BulletText("0x01 solid / floor clipped");
           }
 
-          if (tile.hasFlag(eld::map::TileFlag::Bridge)) {
+          if (tile.hasFlag(eld::region::TileFlag::Bridge)) {
             ImGui::BulletText("0x02 bridge");
           }
 
-          if (tile.hasFlag(eld::map::TileFlag::Roof)) {
+          if (tile.hasFlag(eld::region::TileFlag::Roof)) {
             ImGui::BulletText("0x04 roof marker");
           }
 
-          if (tile.hasFlag(eld::map::TileFlag::ForceLevelZero)) {
+          if (tile.hasFlag(eld::region::TileFlag::ForceLevelZero)) {
             ImGui::BulletText("0x08 force draw level 0");
           }
 
-          if (tile.hasFlag(eld::map::TileFlag::LowMemoryHidden)) {
+          if (tile.hasFlag(eld::region::TileFlag::LowMemoryHidden)) {
             ImGui::BulletText("0x10 low-memory hidden");
           }
 
-          if (tile.hasFlag(eld::map::TileFlag::Unknown20)) {
+          if (tile.hasFlag(eld::region::TileFlag::Unknown20)) {
             ImGui::BulletText("0x20 unknown / preserved");
           }
         }

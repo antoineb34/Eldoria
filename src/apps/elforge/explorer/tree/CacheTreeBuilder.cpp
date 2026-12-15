@@ -4,7 +4,7 @@
 #include "interface/WidgetLoader.h"
 #include "item/ItemLoader.h"
 #include "location/LocationLoader.h"
-#include "map/MapLoader.h"
+#include "map/MapIndexData.h"
 #include "message/MessageLoader.h"
 #include "message_animation/MessageAnimationLoader.h"
 #include "npc/NpcLoader.h"
@@ -1316,9 +1316,9 @@ void addIndex(CacheTreeNode &root, const eld::cache::Cache &cache,
   }
 
   if (index.id == eld::cache::IndexId::Maps) {
-    const eld::map::MapLoader loader(cache);
+    const auto mapIndex = eld::map::readMapIndex(cache);
 
-    for (const eld::map::MapIndexEntry &entry : loader.entries()) {
+    for (const eld::map::MapIndexEntry &entry : mapIndex.entries) {
       indexNode.children.push_back(makeMapRegionNode(entry));
     }
 

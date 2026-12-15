@@ -326,13 +326,13 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
       ),
       worldStreamer_(
           world_,
-          assets_.maps,
+          assets_.regions,
           assets_.locations,
           workspace && !online ? eld::runtime::map::SpawnSource{[this](std::uint16_t region) -> const auto& {
-              return editor_ ? editor_->spawns(region) : assets_.maps.locations(region);
+              return editor_ ? editor_->spawns(region) : assets_.regions.read(region).locations;
           }} : eld::runtime::map::SpawnSource{},
           workspace && !online ? eld::runtime::map::TerrainSource{[this](std::uint16_t region) -> const auto& {
-              return editor_ ? editor_->terrain(region) : assets_.maps.terrain(region);
+              return editor_ ? editor_->terrain(region) : assets_.regions.read(region);
           }} : eld::runtime::map::TerrainSource{}
       ),
       playerController_(
@@ -375,9 +375,9 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
         };
     }
     if (workspace && !online_ && sdl_.valid()) {
-        auto terrain = eld::runtime::map::makeTerrainAuthoring(assets_.maps, assets_.locations);
+        auto terrain = eld::runtime::map::makeTerrainAuthoring(assets_.regions, assets_.locations, eld::cache::Cache(cache));
         editor_ = std::make_unique<SceneryEditor>(sdl_.window(), sdl_.context(), std::move(*workspace),
-            assets_.maps, assets_.locations, world_, worldScene_, scene_, sceneOrigin_,
+            assets_.regions, assets_.locations, world_, worldScene_, scene_, sceneOrigin_,
             assets_.floors, std::move(terrain));
     }
 }
@@ -476,7 +476,7 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
             if (!id) {
                 throw std::logic_error("Copper binding has no native region");
             }
-            unloaded.emplace(eld::runtime::map::RegionProvider(assets_.maps, assets_.locations).load(*id));
+            unloaded.emplace(eld::runtime::map::RegionProvider(assets_.regions, assets_.locations).load(*id));
             copperRegion = &*unloaded;
         }
         for (const auto& site : CopperSites) {

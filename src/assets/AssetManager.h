@@ -12,7 +12,7 @@
 #include "interface/WidgetLoader.h"
 #include "item/ItemLoader.h"
 #include "location/LocationLoader.h"
-#include "map/MapLoader.h"
+#include "region/RegionStore.h"
 #include "message/MessageLoader.h"
 #include "message_animation/MessageAnimationLoader.h"
 #include "midi/MidiLoader.h"
@@ -43,7 +43,7 @@ class AssetManager {
       eld::identity_kit::IdentityKitLoader identityKits;
       eld::item::ItemLoader items;
       eld::location::LocationLoader locations;
-      eld::map::MapLoader maps;
+      eld::region::RegionStore regions;
       eld::message_animation::MessageAnimationLoader messageAnimations;
       eld::message::MessageLoader messages;
       eld::midi::MidiLoader midi;

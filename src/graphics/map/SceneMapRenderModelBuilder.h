@@ -48,7 +48,7 @@ struct SceneLocationRenderStats {
 };
 
 struct SceneLocationRenderBuildResult {
-  std::array<eld::render::Model, eld::map::PlaneCount> staticPlaneModels;
+  std::array<eld::render::Model, eld::region::RegionData::LevelCount> staticPlaneModels;
   std::vector<SceneLocationCameraRenderVariant> cameraVariants;
   SceneLocationRenderStats stats;
 };
