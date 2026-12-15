@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "render/camera/LitWorldCamera.h"
-#include "sprite/SpriteLoader.h"
+#include "sprite/SpriteStore.h"
 
 namespace eld::client {
 namespace {
@@ -85,7 +85,7 @@ ClassicMinimap::Mask ClassicMinimap::maskFromFrame(const eld::image::ImageData& 
     return mask;
 }
 
-ClassicMinimap::ClassicMinimap(const eld::sprite::SpriteLoader& sprites)
+ClassicMinimap::ClassicMinimap(const eld::sprite::SpriteStore& sprites)
     : sprites_(sprites), iconSprites_(sprites.countFrames("mapfunction.dat")),
       image_{Width, Height, std::vector<eld::image::RgbaPixel>(Width * Height)} {
     if (sprites.contains("mapback.dat")) {

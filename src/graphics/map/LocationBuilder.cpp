@@ -138,7 +138,7 @@ LocationBuildResult LocationBuilder::build(
     const eld::world::Region& region,
     std::size_t scenePlane,
 
-    const eld::location::LocationLoader& definitions,
+    const eld::location::LocationStore& definitions,
     const eld::model::ModelStore& models,
     eld::graphics::ModelLibrary& modelLibrary
 ) const {
@@ -150,7 +150,7 @@ LocationBuildResult LocationBuilder::build(
     std::span<const eld::world::Location> placements,
     std::size_t scenePlane,
 
-    const eld::location::LocationLoader& definitions,
+    const eld::location::LocationStore& definitions,
     const eld::model::ModelStore& models,
     eld::graphics::ModelLibrary& modelLibrary
 ) const {

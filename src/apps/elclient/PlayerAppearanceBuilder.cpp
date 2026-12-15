@@ -9,7 +9,7 @@ namespace eld::client {
 const eld::identity_kit::IdentityKitData*
 PlayerAppearanceBuilder::defaultKit(
     std::uint8_t bodyPartId,
-    const eld::identity_kit::IdentityKitLoader& identityKits
+    const eld::identity_kit::IdentityKitStore& identityKits
 ) const {
     for (
         const std::uint16_t id :
@@ -141,7 +141,7 @@ void PlayerAppearanceBuilder::appendModel(
 
 std::optional<eld::model::ModelData>
 PlayerAppearanceBuilder::buildDefaultMale(
-    const eld::identity_kit::IdentityKitLoader& identityKits,
+    const eld::identity_kit::IdentityKitStore& identityKits,
     const eld::model::ModelStore& models
 ) const {
     eld::model::ModelData combined;

@@ -9,7 +9,7 @@
 
 #include "views/interface/InterfaceViewState.h"
 
-#include "interface/WidgetLoader.h"
+#include "interface/WidgetStore.h"
 
 namespace eld::elforge {
 
@@ -17,7 +17,7 @@ class InterfaceView {
 public:
   std::optional<InterfaceViewState>
   build(const eld::interface::WidgetData &root,
-        const eld::interface::WidgetLoader &repository) const {
+        const eld::interface::WidgetStore &repository) const {
     std::unordered_set<std::uint16_t> stack;
 
     std::optional<InterfaceViewNode> rootNode =
@@ -135,7 +135,7 @@ private:
 
   std::optional<InterfaceViewNode>
   buildNode(const eld::interface::WidgetData &widget,
-            const eld::interface::WidgetLoader &repository, int x, int y,
+            const eld::interface::WidgetStore &repository, int x, int y,
             std::unordered_set<std::uint16_t> &stack) const {
     if (stack.contains(widget.id)) {
       return std::nullopt;

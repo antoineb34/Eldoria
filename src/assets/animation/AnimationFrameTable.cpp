@@ -4,12 +4,12 @@
 #include <string>
 #include <utility>
 
-#include "animation/AnimationLoader.h"
+#include "animation/AnimationStore.h"
 
 namespace eld::animation {
 
 AnimationFrameTable::AnimationFrameTable(
-    const AnimationLoader& animations
+    const AnimationStore& animations
 )
     : animations_(&animations) {
 }

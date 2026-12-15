@@ -15,11 +15,11 @@
 #include "cache/Cache.h"
 #include "map/MapIndexData.h"
 #include "region/RegionStore.h"
-#include "midi/MidiLoader.h"
+#include "midi/MidiStore.h"
 #include "midi/MidiPlayer.h"
 
 #include "animation/AnimationFrameTable.h"
-#include "animation/AnimationLoader.h"
+#include "animation/AnimationStore.h"
 #include "animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "animation/ModelAnimator.h"
@@ -34,24 +34,24 @@
 #include "viewport/ViewportPanel.h"
 
 #include "archive/Archive.h"
-#include "floor/FloorLoader.h"
-#include "font/FontLoader.h"
-#include "identity_kit/IdentityKitLoader.h"
-#include "interface/WidgetLoader.h"
-#include "item/ItemLoader.h"
-#include "location/LocationLoader.h"
-#include "message/MessageLoader.h"
-#include "message_animation/MessageAnimationLoader.h"
+#include "floor/FloorStore.h"
+#include "font/FontStore.h"
+#include "identity_kit/IdentityKitStore.h"
+#include "interface/WidgetStore.h"
+#include "item/ItemStore.h"
+#include "location/LocationStore.h"
+#include "message/MessageStore.h"
+#include "message_animation/MessageAnimationStore.h"
 #include "model/ModelStore.h"
-#include "npc/NpcLoader.h"
-#include "parameter/ParameterLoader.h"
-#include "sequence/SequenceLoader.h"
-#include "spot_animation/SpotAnimationLoader.h"
-#include "sprite/SpriteLoader.h"
-#include "texture/TextureLoader.h"
-#include "title/TitleLoader.h"
-#include "varbit/VarbitLoader.h"
-#include "varp/VarpLoader.h"
+#include "npc/NpcStore.h"
+#include "parameter/ParameterStore.h"
+#include "sequence/SequenceStore.h"
+#include "spot_animation/SpotAnimationStore.h"
+#include "sprite/SpriteStore.h"
+#include "texture/TextureStore.h"
+#include "title/TitleStore.h"
+#include "varbit/VarbitStore.h"
+#include "varp/VarpStore.h"
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureSystem.h"
@@ -129,12 +129,12 @@ private:
   eld::cache::Cache cache_;
   eld::region::RegionStore regions_;
   eld::map::MapIndexData mapIndex_;
-  eld::midi::MidiLoader midiLoader_;
+  eld::midi::MidiStore midiStore_;
   bool explorerPanelOpen_ = true;
 
   eld::audio::MidiPlayer midiPlayer_;
 
-  eld::animation::AnimationLoader animationLoader_;
+  eld::animation::AnimationStore animationStore_;
   eld::animation::AnimationFrameTable animationFrameTable_;
   eld::render::AnimationPlayer animationPlayer_;
   eld::render::ModelAnimator modelAnimator_;
@@ -204,26 +204,26 @@ private:
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
-  eld::texture::TextureLoader textureLoader_;
+  eld::texture::TextureStore textureStore_;
   eld::model::ModelStore modelStore_;
-  eld::sprite::SpriteLoader titleSpriteLoader_;
-  eld::sprite::SpriteLoader mediaSpriteLoader_;
-  eld::title::TitleLoader titleLoader_;
-  eld::font::FontLoader titleFontLoader_;
-  eld::archive::Archive definitionArchive_;
-  eld::floor::FloorLoader floorLoader_;
-  eld::identity_kit::IdentityKitLoader identityKitLoader_;
-  eld::location::LocationLoader locationLoader_;
-  eld::npc::NpcLoader npcLoader_;
-  eld::item::ItemLoader itemLoader_;
-  eld::sequence::SequenceLoader sequenceLoader_;
-  eld::spot_animation::SpotAnimationLoader spotAnimationLoader_;
-  eld::varp::VarpLoader varpLoader_;
-  eld::varbit::VarbitLoader varbitLoader_;
-  eld::parameter::ParameterLoader parameterLoader_;
-  eld::message::MessageLoader messageLoader_;
-  eld::message_animation::MessageAnimationLoader messageAnimationLoader_;
-  eld::interface::WidgetLoader widgetLoader_;
+  eld::sprite::SpriteStore titleSpriteStore_;
+  eld::sprite::SpriteStore mediaSpriteStore_;
+  eld::title::TitleStore titleStore_;
+  eld::font::FontStore titleFontStore_;
+  std::shared_ptr<const eld::archive::Archive> definitionArchive_;
+  eld::floor::FloorStore floorStore_;
+  eld::identity_kit::IdentityKitStore identityKitStore_;
+  eld::location::LocationStore locationStore_;
+  eld::npc::NpcStore npcStore_;
+  eld::item::ItemStore itemStore_;
+  eld::sequence::SequenceStore sequenceStore_;
+  eld::spot_animation::SpotAnimationStore spotAnimationStore_;
+  eld::varp::VarpStore varpStore_;
+  eld::varbit::VarbitStore varbitStore_;
+  eld::parameter::ParameterStore parameterStore_;
+  eld::message::MessageStore messageStore_;
+  eld::message_animation::MessageAnimationStore messageAnimationStore_;
+  eld::interface::WidgetStore widgetStore_;
 
   eld::render::TextureManager textureManager_;
   eld::graphics::TextureSystem textureSystem_;

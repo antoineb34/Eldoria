@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "identity_kit/IdentityKitLoader.h"
+#include "identity_kit/IdentityKitStore.h"
 #include "item/ItemData.h"
 #include "model/ModelData.h"
 #include "model/ModelStore.h"
@@ -22,7 +22,7 @@ public:
 
   std::optional<eld::model::ModelData>
   buildEquipped(const eld::item::ItemData &definition, ItemViewGender gender,
-                const eld::identity_kit::IdentityKitLoader &identityKits,
+                const eld::identity_kit::IdentityKitStore &identityKits,
                 const eld::model::ModelStore &repository) const;
 };
 

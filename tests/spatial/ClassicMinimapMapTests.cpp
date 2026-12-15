@@ -5,11 +5,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "cache/Cache.h"
-#include "floor/FloorLoader.h"
-#include "location/LocationLoader.h"
+#include "floor/FloorStore.h"
+#include "location/LocationStore.h"
 #include "map/ClassicMinimapMap.h"
-#include "sprite/SpriteLoader.h"
-#include "texture/TextureLoader.h"
+#include "sprite/SpriteStore.h"
+#include "texture/TextureStore.h"
 #include "world/World.h"
 
 namespace {
@@ -29,10 +29,10 @@ constexpr int TilePixels = ClassicMinimapPixelsPerTile;
 
 struct NativeAssets {
     eld::cache::Cache cache;
-    eld::floor::FloorLoader floors{cache};
-    eld::texture::TextureLoader textures{cache};
-    eld::location::LocationLoader locations{cache};
-    eld::sprite::SpriteLoader sprites{cache, eld::sprite::SpriteArchive::Media};
+    eld::floor::FloorStore floors{cache};
+    eld::texture::TextureStore textures{cache};
+    eld::location::LocationStore locations{cache};
+    eld::sprite::SpriteStore sprites{cache, eld::sprite::SpriteArchive::Media};
 
     ClassicMinimapMap build(const World& world, int plane = 0,
                             std::span<const ClassicMinimapSceneryOverride> overrides = {}) const {

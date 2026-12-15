@@ -197,7 +197,7 @@ std::string lower(std::string value)
 }
 
 void inspectCatalog(Arguments& args, std::ostream& out, const SceneryEditor& editor,
-                    const eld::floor::FloorLoader& floors)
+                    const eld::floor::FloorStore& floors)
 {
     const auto type = args.next("catalog type");
     const auto query = lower(std::string(args.next("query")));

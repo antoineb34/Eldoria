@@ -14,7 +14,7 @@
 #include "app/LiveGameplayTiming.h"
 #include "app/OakwatchMeleeContent.h"
 #include "app/ServerRunLoop.h"
-#include "assets/AssetManager.h"
+#include "assets/Assets.h"
 #include "game/GameWorld.h"
 #include "map/RegionProvider.h"
 #include "TcpServer.h"
@@ -53,7 +53,7 @@ namespace eld::elserver
         try {
             constexpr std::size_t MilestonePlayerLimit = 8;
             const auto center = skilling ? app::starter::CopperApproach : world::TilePosition{3232, 3232, 0};
-            eld::asset::AssetManager assets;
+            eld::asset::Assets assets;
             const eld::runtime::map::RegionProvider provider(assets.regions, assets.locations);
             eld::world::World regions;
             auto regionIds = eld::world::World::desiredRegionIds(

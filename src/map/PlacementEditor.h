@@ -56,7 +56,7 @@ class PlacementEditor {
 public:
     using Publish = std::function<void(PlacementUpdate)>;
 
-    PlacementEditor(const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
+    PlacementEditor(const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                     PlacementIdentities identities = {}, std::uint64_t nextId = FirstNewId,
                     PlacementGroups groups = {}, std::uint64_t nextGroupId = 1,
                     TerrainAuthoring* terrainAuthoring = nullptr);
@@ -117,7 +117,7 @@ private:
                 const eld::world::World& world, std::span<const eld::world::TilePosition> protectedTiles,
                 const Publish& publish);
     const eld::region::RegionStore& maps_;
-    const eld::location::LocationLoader& definitions_;
+    const eld::location::LocationStore& definitions_;
     PlacementIdentities identities_;
     std::map<std::uint16_t, std::vector<eld::region::RegionData::Location>> editedSpawns_;
     std::set<std::uint16_t> changed_;

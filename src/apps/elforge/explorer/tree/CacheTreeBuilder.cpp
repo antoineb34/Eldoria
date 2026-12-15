@@ -1,21 +1,22 @@
 #include "explorer/tree/CacheTreeBuilder.h"
 
-#include "identity_kit/IdentityKitLoader.h"
-#include "interface/WidgetLoader.h"
-#include "item/ItemLoader.h"
-#include "location/LocationLoader.h"
+#include "identity_kit/IdentityKitStore.h"
+#include "interface/WidgetStore.h"
+#include "item/ItemStore.h"
+#include "location/LocationStore.h"
 #include "map/MapIndexData.h"
-#include "message/MessageLoader.h"
-#include "message_animation/MessageAnimationLoader.h"
-#include "npc/NpcLoader.h"
-#include "parameter/ParameterLoader.h"
-#include "sequence/SequenceLoader.h"
-#include "spot_animation/SpotAnimationLoader.h"
-#include "varbit/VarbitLoader.h"
-#include "varp/VarpLoader.h"
+#include "message/MessageStore.h"
+#include "message_animation/MessageAnimationStore.h"
+#include "npc/NpcStore.h"
+#include "parameter/ParameterStore.h"
+#include "sequence/SequenceStore.h"
+#include "spot_animation/SpotAnimationStore.h"
+#include "varbit/VarbitStore.h"
+#include "varp/VarpStore.h"
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,8 +27,8 @@
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveParser.h"
 #include "cache/Store.h"
-#include "floor/FloorLoader.h"
-#include "sprite/SpriteLoader.h"
+#include "floor/FloorStore.h"
+#include "sprite/SpriteStore.h"
 
 namespace eld::elforge {
 
@@ -102,7 +103,7 @@ CacheTreeNode makeMediaSpriteNode(eld::cache::IndexId index,
                                   std::uint16_t archiveId,
                                   const eld::archive::ArchiveFile &file,
                                   std::optional<std::string_view> name,
-                                  const eld::sprite::SpriteLoader &repository) {
+                                  const eld::sprite::SpriteStore &repository) {
   const std::vector<std::uint16_t> frameIds = repository.listFrameIds(file.id);
 
   const std::string groupLabel = name.has_value()
@@ -147,7 +148,7 @@ CacheTreeNode makeMediaSpriteNode(eld::cache::IndexId index,
 CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
                                 std::uint16_t archiveId, std::uint16_t fileId,
                                 const eld::interface::WidgetData &definition,
-                                const eld::interface::WidgetLoader &repository,
+                                const eld::interface::WidgetStore &repository,
                                 std::unordered_set<std::uint16_t> &visited) {
   CacheTreeNode node;
 
@@ -189,7 +190,7 @@ CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
 CacheTreeNode
 makeInterfaceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
                        const eld::archive::ArchiveFile &file,
-                       const eld::interface::WidgetLoader &repository) {
+                       const eld::interface::WidgetStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -358,7 +359,7 @@ CacheTreeNode makeSpriteFrameNode(eld::cache::IndexId index,
 CacheTreeNode makeSpriteNode(eld::cache::IndexId index, std::uint16_t archiveId,
                              const eld::archive::ArchiveFile &file,
                              std::string_view groupName,
-                             const eld::sprite::SpriteLoader &repository) {
+                             const eld::sprite::SpriteStore &repository) {
   const std::vector<std::uint16_t> frameIds =
       repository.listFrameIds(groupName);
 
@@ -496,7 +497,7 @@ makeParameterNode(eld::cache::IndexId index, std::uint16_t archiveId,
 CacheTreeNode
 makeParameterGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
                        const eld::archive::ArchiveFile &file,
-                       const eld::parameter::ParameterLoader &repository) {
+                       const eld::parameter::ParameterStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -606,7 +607,7 @@ CacheTreeNode makeSpotAnimationNode(
 CacheTreeNode makeSpotAnimationGroupNode(
     eld::cache::IndexId index, std::uint16_t archiveId,
     const eld::archive::ArchiveFile &file,
-    const eld::spot_animation::SpotAnimationLoader &repository) {
+    const eld::spot_animation::SpotAnimationStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -658,7 +659,7 @@ CacheTreeNode makeSequenceNode(eld::cache::IndexId index,
 CacheTreeNode
 makeSequenceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
                       const eld::archive::ArchiveFile &file,
-                      const eld::sequence::SequenceLoader &repository) {
+                      const eld::sequence::SequenceStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -712,7 +713,7 @@ CacheTreeNode makeItemNode(eld::cache::IndexId index, std::uint16_t archiveId,
 CacheTreeNode makeItemGroupNode(eld::cache::IndexId index,
                                 std::uint16_t archiveId,
                                 const eld::archive::ArchiveFile &file,
-                                const eld::item::ItemLoader &repository) {
+                                const eld::item::ItemStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -765,7 +766,7 @@ CacheTreeNode makeNpcNode(eld::cache::IndexId index, std::uint16_t archiveId,
 CacheTreeNode makeNpcGroupNode(eld::cache::IndexId index,
                                std::uint16_t archiveId,
                                const eld::archive::ArchiveFile &file,
-                               const eld::npc::NpcLoader &repository) {
+                               const eld::npc::NpcStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -817,7 +818,7 @@ CacheTreeNode makeLocationNode(eld::cache::IndexId index,
 CacheTreeNode
 makeLocationGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
                       const eld::archive::ArchiveFile &file,
-                      const eld::location::LocationLoader &repository) {
+                      const eld::location::LocationStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -872,7 +873,7 @@ makeIdentityKitNode(eld::cache::IndexId index, std::uint16_t archiveId,
 CacheTreeNode makeIdentityKitGroupNode(
     eld::cache::IndexId index, std::uint16_t archiveId,
     const eld::archive::ArchiveFile &file,
-    const eld::identity_kit::IdentityKitLoader &repository) {
+    const eld::identity_kit::IdentityKitStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -926,7 +927,7 @@ CacheTreeNode makeFloorNode(eld::cache::IndexId index, std::uint16_t archiveId,
 CacheTreeNode makeFloorGroupNode(eld::cache::IndexId index,
                                  std::uint16_t archiveId,
                                  const eld::archive::ArchiveFile &file,
-                                 const eld::floor::FloorLoader &repository) {
+                                 const eld::floor::FloorStore &repository) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::DefinitionGroup;
@@ -959,13 +960,13 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
 
   eld::archive::ArchiveParser parser;
 
-  std::optional<eld::archive::Archive> archive =
-      parser.parse(cacheFile.getBytes());
+  auto parsedArchive = parser.parse(cacheFile.getBytes());
 
-  if (!archive.has_value()) {
+  if (!parsedArchive) {
     return std::nullopt;
   }
 
+  const auto archive = std::make_shared<const eld::archive::Archive>(std::move(*parsedArchive));
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Archive;
@@ -980,101 +981,101 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
 
   node.archiveId = static_cast<int>(entry.fileId);
 
-  std::optional<eld::sprite::SpriteLoader> spriteLoader;
+  std::optional<eld::sprite::SpriteStore> spriteStore;
 
   if (entry.fileId == 1 || entry.fileId == 4) {
-    spriteLoader.emplace(cache,
+    spriteStore.emplace(cache,
                          static_cast<eld::sprite::SpriteArchive>(entry.fileId));
   }
 
-  std::optional<eld::interface::WidgetLoader> widgetLoader;
+  std::optional<eld::interface::WidgetStore> widgetStore;
 
   if (entry.fileId == 3) {
-    widgetLoader.emplace(cache);
+    widgetStore.emplace(cache);
   }
 
-  std::optional<eld::floor::FloorLoader> floorLoader;
+  std::optional<eld::floor::FloorStore> floorStore;
 
-  std::optional<eld::identity_kit::IdentityKitLoader> identityKitLoader;
+  std::optional<eld::identity_kit::IdentityKitStore> identityKitStore;
 
-  std::optional<eld::location::LocationLoader> locationLoader;
+  std::optional<eld::location::LocationStore> locationStore;
 
-  std::optional<eld::npc::NpcLoader> npcLoader;
+  std::optional<eld::npc::NpcStore> npcStore;
 
-  std::optional<eld::item::ItemLoader> itemLoader;
+  std::optional<eld::item::ItemStore> itemStore;
 
-  std::optional<eld::sequence::SequenceLoader> sequenceLoader;
+  std::optional<eld::sequence::SequenceStore> sequenceStore;
 
-  std::optional<eld::spot_animation::SpotAnimationLoader> spotAnimationLoader;
+  std::optional<eld::spot_animation::SpotAnimationStore> spotAnimationStore;
 
-  std::optional<eld::varp::VarpLoader> varpLoader;
+  std::optional<eld::varp::VarpStore> varpStore;
 
-  std::optional<eld::varbit::VarbitLoader> varbitLoader;
+  std::optional<eld::varbit::VarbitStore> varbitStore;
 
-  std::optional<eld::parameter::ParameterLoader> parameterLoader;
+  std::optional<eld::parameter::ParameterStore> parameterStore;
 
-  std::optional<eld::message::MessageLoader> messageLoader;
+  std::optional<eld::message::MessageStore> messageStore;
 
-  std::optional<eld::message_animation::MessageAnimationLoader>
-      messageAnimationLoader;
+  std::optional<eld::message_animation::MessageAnimationStore>
+      messageAnimationStore;
 
   if (entry.fileId == 2) {
 
-    floorLoader.emplace(cache);
+    floorStore.emplace(cache);
 
-    identityKitLoader.emplace(cache);
+    identityKitStore.emplace(cache);
 
-    locationLoader.emplace(cache);
+    locationStore.emplace(archive);
 
-    npcLoader.emplace(cache);
+    npcStore.emplace(archive);
 
-    itemLoader.emplace(cache);
+    itemStore.emplace(archive);
 
-    sequenceLoader.emplace(cache);
+    sequenceStore.emplace(cache);
 
-    spotAnimationLoader.emplace(cache);
+    spotAnimationStore.emplace(cache);
 
-    varpLoader.emplace(cache);
+    varpStore.emplace(cache);
 
-    varbitLoader.emplace(cache);
+    varbitStore.emplace(cache);
 
-    parameterLoader.emplace(cache);
+    parameterStore.emplace(cache);
 
-    messageLoader.emplace(cache);
+    messageStore.emplace(cache);
 
-    messageAnimationLoader.emplace(cache);
+    messageAnimationStore.emplace(cache);
   }
 
   for (const eld::archive::ArchiveFile &file : archive->list()) {
     const std::optional<std::string_view> name =
         eld::archive::findName(file.nameHash);
 
-    if (entry.fileId == 4 && spriteLoader.has_value() &&
+    if (entry.fileId == 4 && spriteStore.has_value() &&
         (!name.has_value() || *name != "index.dat")) {
       const std::vector<std::uint16_t> frameIds =
-          spriteLoader->listFrameIds(file.id);
+          spriteStore->listFrameIds(file.id);
 
       if (!frameIds.empty()) {
         node.children.push_back(makeMediaSpriteNode(index, entry.fileId, file,
-                                                    name, *spriteLoader));
+                                                    name, *spriteStore));
 
         continue;
       }
     }
 
-    if (widgetLoader.has_value() && name.has_value() && *name == "data") {
+    if (widgetStore.has_value() && name.has_value() && *name == "data") {
       node.children.push_back(
-          makeInterfaceGroupNode(index, entry.fileId, file, *widgetLoader));
+          makeInterfaceGroupNode(index, entry.fileId, file, *widgetStore));
 
       continue;
     }
 
-    if (messageAnimationLoader.has_value() && name.has_value() &&
+    if (messageAnimationStore.has_value() && name.has_value() &&
         *name == "mesanim.dat") {
       node.children.push_back(makeEmptyDefinitionGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::MessageAnimation,
           "mesanim", "Message Animations", "Message Animation",
-          *messageAnimationLoader));
+          *messageAnimationStore));
 
       continue;
     }
@@ -1083,10 +1084,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (messageLoader.has_value() && name.has_value() && *name == "mes.dat") {
+    if (messageStore.has_value() && name.has_value() && *name == "mes.dat") {
       node.children.push_back(makeEmptyDefinitionGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::Message, "mes",
-          "Messages", "Message", *messageLoader));
+          "Messages", "Message", *messageStore));
 
       continue;
     }
@@ -1095,10 +1096,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (parameterLoader.has_value() && name.has_value() &&
+    if (parameterStore.has_value() && name.has_value() &&
         *name == "param.dat") {
       node.children.push_back(
-          makeParameterGroupNode(index, entry.fileId, file, *parameterLoader));
+          makeParameterGroupNode(index, entry.fileId, file, *parameterStore));
 
       continue;
     }
@@ -1107,10 +1108,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (varpLoader.has_value() && name.has_value() && *name == "varp.dat") {
+    if (varpStore.has_value() && name.has_value() && *name == "varp.dat") {
       node.children.push_back(makeVariableGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::Varp, "varp", "Varps",
-          "Varp", *varpLoader));
+          "Varp", *varpStore));
 
       continue;
     }
@@ -1119,10 +1120,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (varbitLoader.has_value() && name.has_value() && *name == "varbit.dat") {
+    if (varbitStore.has_value() && name.has_value() && *name == "varbit.dat") {
       node.children.push_back(makeVariableGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::Varbit, "varbit",
-          "Varbits", "Varbit", *varbitLoader));
+          "Varbits", "Varbit", *varbitStore));
 
       continue;
     }
@@ -1131,10 +1132,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (spotAnimationLoader.has_value() && name.has_value()) {
+    if (spotAnimationStore.has_value() && name.has_value()) {
       if (*name == "spotanim.dat") {
         node.children.push_back(makeSpotAnimationGroupNode(
-            index, entry.fileId, file, *spotAnimationLoader));
+            index, entry.fileId, file, *spotAnimationStore));
 
         continue;
       }
@@ -1144,10 +1145,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (sequenceLoader.has_value() && name.has_value()) {
+    if (sequenceStore.has_value() && name.has_value()) {
       if (*name == "seq.dat") {
         node.children.push_back(
-            makeSequenceGroupNode(index, entry.fileId, file, *sequenceLoader));
+            makeSequenceGroupNode(index, entry.fileId, file, *sequenceStore));
 
         continue;
       }
@@ -1157,10 +1158,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (itemLoader.has_value() && name.has_value()) {
+    if (itemStore.has_value() && name.has_value()) {
       if (*name == "obj.dat") {
         node.children.push_back(
-            makeItemGroupNode(index, entry.fileId, file, *itemLoader));
+            makeItemGroupNode(index, entry.fileId, file, *itemStore));
 
         continue;
       }
@@ -1170,10 +1171,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (npcLoader.has_value() && name.has_value()) {
+    if (npcStore.has_value() && name.has_value()) {
       if (*name == "npc.dat") {
         node.children.push_back(
-            makeNpcGroupNode(index, entry.fileId, file, *npcLoader));
+            makeNpcGroupNode(index, entry.fileId, file, *npcStore));
 
         continue;
       }
@@ -1183,10 +1184,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (locationLoader.has_value() && name.has_value()) {
+    if (locationStore.has_value() && name.has_value()) {
       if (*name == "loc.dat") {
         node.children.push_back(
-            makeLocationGroupNode(index, entry.fileId, file, *locationLoader));
+            makeLocationGroupNode(index, entry.fileId, file, *locationStore));
 
         continue;
       }
@@ -1196,10 +1197,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (identityKitLoader.has_value() && name.has_value()) {
+    if (identityKitStore.has_value() && name.has_value()) {
       if (*name == "idk.dat") {
         node.children.push_back(makeIdentityKitGroupNode(
-            index, entry.fileId, file, *identityKitLoader));
+            index, entry.fileId, file, *identityKitStore));
 
         continue;
       }
@@ -1209,10 +1210,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (floorLoader.has_value() && name.has_value()) {
+    if (floorStore.has_value() && name.has_value()) {
       if (*name == "flo.dat") {
         node.children.push_back(
-            makeFloorGroupNode(index, entry.fileId, file, *floorLoader));
+            makeFloorGroupNode(index, entry.fileId, file, *floorStore));
 
         continue;
       }
@@ -1222,9 +1223,9 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (spriteLoader.has_value() && name.has_value() && isTitleSprite(*name)) {
+    if (spriteStore.has_value() && name.has_value() && isTitleSprite(*name)) {
       node.children.push_back(
-          makeSpriteNode(index, entry.fileId, file, *name, *spriteLoader));
+          makeSpriteNode(index, entry.fileId, file, *name, *spriteStore));
 
       continue;
     }

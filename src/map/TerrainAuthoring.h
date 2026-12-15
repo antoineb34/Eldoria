@@ -154,7 +154,7 @@ public:
 };
 
 std::unique_ptr<TerrainAuthoring> makeTerrainAuthoring(const eld::region::RegionStore& maps,
-                                                       const eld::location::LocationLoader& definitions,
+                                                       const eld::location::LocationStore& definitions,
                                                        const eld::cache::Cache& cache);
 
 } // namespace eld::runtime::map

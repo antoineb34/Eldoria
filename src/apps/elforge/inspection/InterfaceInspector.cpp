@@ -12,7 +12,7 @@ namespace {
 
 void appendInterfaceDump(std::ostringstream &stream,
                          const eld::interface::WidgetData &widget,
-                         const eld::interface::WidgetLoader &repository,
+                         const eld::interface::WidgetStore &repository,
                          int depth, int x, int y) {
   const std::string indent(static_cast<std::size_t>(depth) * 2, ' ');
 
@@ -108,7 +108,7 @@ void appendInterfaceDump(std::ostringstream &stream,
 
 std::string
 InterfaceInspector::inspect(const eld::interface::WidgetData &root,
-                            const eld::interface::WidgetLoader &repository) {
+                            const eld::interface::WidgetStore &repository) {
   std::ostringstream stream;
 
   stream << "Interface subtree dump\n";

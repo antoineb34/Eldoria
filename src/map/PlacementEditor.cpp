@@ -71,7 +71,7 @@ void validateGroups(const PlacementGroups& groups, ContainsPlacement contains)
 } // namespace
 
 PlacementEditor::PlacementEditor(const eld::region::RegionStore& maps,
-                                 const eld::location::LocationLoader& definitions,
+                                 const eld::location::LocationStore& definitions,
                                  PlacementIdentities identities, std::uint64_t nextId,
                                  PlacementGroups groups, std::uint64_t nextGroupId,
                                  TerrainAuthoring* terrainAuthoring)

@@ -74,8 +74,8 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       const AnimationInspector relations(
-          animationLoader_, sequenceLoader_, npcLoader_, locationLoader_,
-          spotAnimationLoader_, itemLoader_, widgetLoader_,
+          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
       state_.activeAnimation = relations.inspect(
@@ -99,7 +99,7 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       state_.activeMidi =
-          midiLoader_.data(static_cast<std::uint16_t>(state_.selection.fileId));
+          midiStore_.data(static_cast<std::uint16_t>(state_.selection.fileId));
 
       if (midiPlayer_.isAvailable()) {
         if (midiPlayer_.load(state_.activeMidi->bytes)) {
@@ -129,7 +129,7 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     try {
-      const MapView view(regions_, floorLoader_, locationLoader_,
+      const MapView view(regions_, floorStore_, locationStore_,
                          modelStore_, modelLibrary_,
                          textureSystem_);
 
@@ -192,7 +192,7 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.fileId);
 
     try {
-      if (const auto* texture = textureLoader_.find(textureId)) {
+      if (const auto* texture = textureStore_.find(textureId)) {
         state_.activeTexture = *texture;
       } else {
         state_.activeTexture.reset();
@@ -210,7 +210,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    state_.activeFont = titleFontLoader_.find(
+    state_.activeFont = titleFontStore_.find(
         static_cast<std::uint16_t>(state_.selection.fileId));
 
     if (state_.activeFont.has_value()) {
@@ -227,14 +227,14 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Widget: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = widgetLoader_.find(
+      const auto definition = widgetStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
         state_.activeInterface = *definition;
 
         state_.activeInterfaceDump =
-            InterfaceInspector::inspect(*definition, widgetLoader_);
+            InterfaceInspector::inspect(*definition, widgetStore_);
 
         if (definition->type == 6 && definition->modelId.has_value()) {
           try {
@@ -262,7 +262,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Message: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = messageLoader_.find(
+      const auto definition = messageStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition.has_value()) {
@@ -275,7 +275,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::MessageAnimation: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = messageAnimationLoader_.find(
+      const auto definition = messageAnimationStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition.has_value()) {
@@ -288,7 +288,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Parameter: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = parameterLoader_.find(
+      const auto definition = parameterStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
@@ -301,7 +301,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Varp: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = varpLoader_.find(
+      const auto definition = varpStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
@@ -314,7 +314,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Varbit: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = varbitLoader_.find(
+      const auto definition = varbitStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
@@ -332,7 +332,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = spotAnimationLoader_.find(
+    const auto definition = spotAnimationStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
@@ -370,7 +370,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = sequenceLoader_.find(
+    const auto definition = sequenceStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
@@ -387,7 +387,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = itemLoader_.find(
+    const auto definition = itemStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition.has_value()) {
@@ -405,7 +405,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = npcLoader_.find(
+    const auto definition = npcStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
@@ -444,7 +444,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = locationLoader_.find(
+    const auto definition = locationStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition.has_value()) {
@@ -482,7 +482,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = identityKitLoader_.find(
+    const auto definition = identityKitStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition.has_value()) {
@@ -510,7 +510,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto floor = floorLoader_.find(
+    const auto floor = floorStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (floor.has_value()) {
@@ -518,7 +518,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       if (floor->textureId.has_value()) {
         if (const auto* texture =
-                textureLoader_.find(*floor->textureId)) {
+                textureStore_.find(*floor->textureId)) {
           state_.activeTexture = *texture;
         } else {
           state_.activeTexture.reset();
@@ -536,7 +536,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Image: {
     if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
-      state_.activeImage = titleLoader_.find(state_.selection.name);
+      state_.activeImage = titleStore_.find(state_.selection.name);
     }
 
     break;
@@ -555,12 +555,12 @@ void CacheExplorer::handleSelectionChanged() {
 
     if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
       state_.activeSprite =
-          titleSpriteLoader_.find(state_.selection.name, frameId);
+          titleSpriteStore_.find(state_.selection.name, frameId);
     } else if (state_.selection.archiveId == 4 &&
                state_.selection.fileId >= 0 &&
                state_.selection.fileId <=
                    std::numeric_limits<std::uint16_t>::max()) {
-      state_.activeSprite = mediaSpriteLoader_.find(
+      state_.activeSprite = mediaSpriteStore_.find(
           static_cast<std::uint16_t>(state_.selection.fileId), frameId);
     }
 

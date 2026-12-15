@@ -7,10 +7,10 @@
 #include <vector>
 
 #include "content/animation/AnimationPresentationCatalog.h"
-#include "item/ItemLoader.h"
+#include "item/ItemStore.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
-#include "sequence/SequenceLoader.h"
+#include "sequence/SequenceStore.h"
 #include "world/Position.h"
 
 namespace eld::graphics {
@@ -34,19 +34,19 @@ public:
     bool prepare(
         std::uint32_t itemId, std::uint16_t nativeItem, const eld::model::ModelData& body,
         const eld::animation::presentation::AnimationPresentationCatalog& catalog,
-        const eld::item::ItemLoader& items, const eld::model::ModelStore& assets,
-        const eld::sequence::SequenceLoader& sequences, ModelLibrary& modelLibrary
+        const eld::item::ItemStore& items, const eld::model::ModelStore& assets,
+        const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
     );
 
     bool prepareSequence(
         std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
         const eld::model::ModelData& body, const eld::model::ModelStore& assets,
-        const eld::sequence::SequenceLoader& sequences, ModelLibrary& modelLibrary
+        const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
     );
 
     bool prepareModelSequence(
         std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::ModelData& model,
-        const eld::sequence::SequenceLoader& sequences, ModelLibrary& modelLibrary
+        const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
     );
 
     std::optional<ChopFrame> sample(

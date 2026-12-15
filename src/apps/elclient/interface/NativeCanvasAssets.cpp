@@ -15,8 +15,8 @@ unsigned char spacingGlyph(NativeFace face, unsigned char character) {
 
 } // namespace
 
-NativeCanvasAssets::NativeCanvasAssets(const eld::font::FontLoader& fonts,
-                                       const eld::sprite::SpriteLoader& sprites)
+NativeCanvasAssets::NativeCanvasAssets(const eld::font::FontStore& fonts,
+                                       const eld::sprite::SpriteStore& sprites)
     : fonts_(fonts), sprites_(sprites) {}
 
 const eld::font::FontData& NativeCanvasAssets::font(NativeFace face) const {

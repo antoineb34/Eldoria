@@ -6,10 +6,10 @@
 #include <unordered_map>
 
 #include "ClassicTerrainShape.h"
-#include "floor/FloorLoader.h"
-#include "location/LocationLoader.h"
-#include "sprite/SpriteLoader.h"
-#include "texture/TextureLoader.h"
+#include "floor/FloorStore.h"
+#include "location/LocationStore.h"
+#include "sprite/SpriteStore.h"
+#include "texture/TextureStore.h"
 #include "world/World.h"
 
 namespace eld::graphics {
@@ -74,7 +74,7 @@ RgbaPixel meanTextureColour(const ImageData& texture) {
 }
 
 RgbaPixel floorColour(const eld::floor::FloorData& floor,
-                      const eld::texture::TextureLoader& textures) {
+                      const eld::texture::TextureStore& textures) {
     constexpr std::uint32_t InvisibleFloor = 0xff00ff;
     if (floor.rgb == InvisibleFloor) {
         return {};
@@ -101,7 +101,7 @@ RgbaPixel floorColour(const eld::floor::FloorData& floor,
 
 class FloorColours {
 public:
-    FloorColours(const eld::floor::FloorLoader& floors, const eld::texture::TextureLoader& textures)
+    FloorColours(const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures)
         : floors_(floors), textures_(textures), floorCount_(floors.count()) {}
 
     RgbaPixel get(std::optional<eld::world::FloorId> floor) {
@@ -116,8 +116,8 @@ public:
     }
 
 private:
-    const eld::floor::FloorLoader& floors_;
-    const eld::texture::TextureLoader& textures_;
+    const eld::floor::FloorStore& floors_;
+    const eld::texture::TextureStore& textures_;
     std::size_t floorCount_;
     std::unordered_map<eld::world::FloorId, RgbaPixel> colours_;
 };
@@ -294,8 +294,8 @@ ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions
 
 ClassicMinimapMap buildClassicMinimapMap(
     const eld::world::World& world, int effectivePlane,
-    const eld::floor::FloorLoader& floors, const eld::texture::TextureLoader& textures,
-    const eld::location::LocationLoader& locations, const eld::sprite::SpriteLoader& sprites,
+    const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures,
+    const eld::location::LocationStore& locations, const eld::sprite::SpriteStore& sprites,
     std::span<const ClassicMinimapSceneryOverride> overrides) {
     std::vector<const eld::world::Region*> regions;
     for (const auto id : world.loadedRegionIds()) {

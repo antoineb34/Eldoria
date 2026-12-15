@@ -1,12 +1,12 @@
 add_library(eldoria_assets STATIC
-    AssetManager.cpp
+    Assets.cpp
     animation/AnimationDecoder.cpp
-    animation/AnimationLoader.cpp
+    animation/AnimationStore.cpp
     animation/AnimationFrameTable.cpp
     content/animation/AnimationPresentationCatalog.cpp
     interface/WidgetDecoder.cpp
     interface/WidgetAssembler.cpp
-    interface/WidgetLoader.cpp
+    interface/WidgetStore.cpp
     map/MapIndexDecoder.cpp
     map/MapIndexEncoder.cpp
     map/TerrainDecoder.cpp
@@ -18,45 +18,45 @@ add_library(eldoria_assets STATIC
     region/RegionEncoder.cpp
     region/RegionStore.cpp
     midi/MidiDecoder.cpp
-    midi/MidiLoader.cpp
+    midi/MidiStore.cpp
     model/ModelDecoder.cpp
     model/ModelStore.cpp
     image/ImageDecoder.cpp
-    title/TitleLoader.cpp
+    title/TitleStore.cpp
     font/FontDecoder.cpp
-    font/FontLoader.cpp
+    font/FontStore.cpp
     floor/FloorDecoder.cpp
-    floor/FloorLoader.cpp
+    floor/FloorStore.cpp
     identity_kit/IdentityKitDecoder.cpp
-    identity_kit/IdentityKitLoader.cpp
+    identity_kit/IdentityKitStore.cpp
     content/definition/DefinitionIndex.cpp
     content/definition/DefinitionWriter.cpp
     location/LocationDecoder.cpp
     location/LocationEncoder.cpp
-    location/LocationLoader.cpp
+    location/LocationStore.cpp
     npc/NpcDecoder.cpp
-    npc/NpcLoader.cpp
+    npc/NpcStore.cpp
     item/ItemDecoder.cpp
-    item/ItemLoader.cpp
+    item/ItemStore.cpp
     sequence/SequenceDecoder.cpp
     sequence/SequenceAssembler.cpp
-    sequence/SequenceLoader.cpp
+    sequence/SequenceStore.cpp
     spot_animation/SpotAnimationDecoder.cpp
     spot_animation/SpotAnimationAssembler.cpp
-    spot_animation/SpotAnimationLoader.cpp
+    spot_animation/SpotAnimationStore.cpp
     varp/VarpDecoder.cpp
-    varp/VarpLoader.cpp
+    varp/VarpStore.cpp
     varbit/VarbitDecoder.cpp
-    varbit/VarbitLoader.cpp
+    varbit/VarbitStore.cpp
     parameter/ParameterDecoder.cpp
-    parameter/ParameterLoader.cpp
+    parameter/ParameterStore.cpp
     message/MessageDecoder.cpp
-    message/MessageLoader.cpp
+    message/MessageStore.cpp
     message_animation/MessageAnimationDecoder.cpp
-    message_animation/MessageAnimationLoader.cpp
-    texture/TextureLoader.cpp
+    message_animation/MessageAnimationStore.cpp
+    texture/TextureStore.cpp
     sprite/SpriteAssembler.cpp
-    sprite/SpriteLoader.cpp
+    sprite/SpriteStore.cpp
 )
 
 add_library(Eldoria::Assets ALIAS eldoria_assets)

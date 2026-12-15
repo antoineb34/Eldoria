@@ -8,8 +8,8 @@
 #include <utility>
 
 #include "CanvasRenderer.h"
-#include "font/FontLoader.h"
-#include "sprite/SpriteLoader.h"
+#include "font/FontStore.h"
+#include "sprite/SpriteStore.h"
 
 namespace eld::client {
 
@@ -17,8 +17,8 @@ enum class NativeFace : std::uint8_t { Small, Plain, Bold, Fancy };
 
 class NativeCanvasAssets {
 public:
-    NativeCanvasAssets(const eld::font::FontLoader& fonts,
-                       const eld::sprite::SpriteLoader& sprites);
+    NativeCanvasAssets(const eld::font::FontStore& fonts,
+                       const eld::sprite::SpriteStore& sprites);
 
     int textWidth(NativeFace face, std::string_view text) const;
     int lineHeight(NativeFace face) const;
@@ -46,8 +46,8 @@ private:
     void drawLine(CanvasRenderer& canvas, NativeFace face, int x, int y,
                   std::string_view text, std::uint32_t color);
 
-    const eld::font::FontLoader& fonts_;
-    const eld::sprite::SpriteLoader& sprites_;
+    const eld::font::FontStore& fonts_;
+    const eld::sprite::SpriteStore& sprites_;
     std::array<FontAtlas, 4> atlases_;
     std::map<std::pair<std::string, std::uint16_t>, Sprite> spriteTextures_;
 };

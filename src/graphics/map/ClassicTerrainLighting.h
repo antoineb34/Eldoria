@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "floor/FloorLoader.h"
+#include "floor/FloorStore.h"
 #include "math/Vec4.h"
 #include "world/Terrain.h"
 
@@ -32,7 +32,7 @@ struct ClassicTileLighting
 ClassicTileLighting buildClassicTerrainLighting(
     const eld::world::Terrain& terrain,
     const eld::world::TerrainLayerPosition& position,
-    const eld::floor::FloorLoader& floors
+    const eld::floor::FloorStore& floors
 );
 
 int classicShadeForPoint(

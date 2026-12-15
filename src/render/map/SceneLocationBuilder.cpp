@@ -50,7 +50,7 @@ SceneLocationKind kindForShape(std::uint8_t shape) {
 
 std::vector<SceneLocationPlacement> SceneLocationBuilder::build(
     const std::vector<eld::region::RegionData::Location> &spawns,
-    const eld::location::LocationLoader &locations,
+    const eld::location::LocationStore &locations,
     const SceneLocationTileSampler &sampleTile) const {
   std::vector<SceneLocationPlacement> result;
   result.reserve(spawns.size());

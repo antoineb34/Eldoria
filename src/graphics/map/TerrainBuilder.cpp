@@ -38,7 +38,7 @@ namespace eld::graphics::terrain
     std::optional<TileAppearance>
     resolveAppearance(
         const eld::world::Tile &tile,
-        const eld::floor::FloorLoader &floors,
+        const eld::floor::FloorStore &floors,
         eld::graphics::TextureSystem &textures);
 
 }
@@ -104,7 +104,7 @@ namespace eld::graphics::terrain
             const std::optional<
                 eld::world::FloorId> &floorId,
 
-            const eld::floor::FloorLoader &floors)
+            const eld::floor::FloorStore &floors)
         {
             if (!floorId.has_value())
             {
@@ -164,7 +164,7 @@ namespace eld::graphics::terrain
     std::optional<TileAppearance>
     resolveAppearance(
         const eld::world::Tile &tile,
-        const eld::floor::FloorLoader &floors,
+        const eld::floor::FloorStore &floors,
         eld::graphics::TextureSystem &textures)
     {
         const auto *underlay =
@@ -408,7 +408,7 @@ namespace eld::graphics::terrain
         const eld::world::Terrain &terrain,
         const eld::world::TerrainLayerPosition &position,
 
-        const eld::floor::FloorLoader &floors,
+        const eld::floor::FloorStore &floors,
 
         const TileAppearance &appearance)
     {
@@ -912,7 +912,7 @@ namespace eld::graphics
     TerrainBuilder::build(
         const eld::world::Terrain &terrain,
         std::size_t scenePlane,
-        const eld::floor::FloorLoader &floors,
+        const eld::floor::FloorStore &floors,
         eld::graphics::TextureSystem &textures,
         std::vector<int>* meshSourcePlanes) const
     {

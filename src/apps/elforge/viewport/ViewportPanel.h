@@ -25,11 +25,11 @@ class TextureManager;
 }
 
 namespace eld::interface {
-class WidgetLoader;
+class WidgetStore;
 }
 
 namespace eld::sprite {
-class SpriteLoader;
+class SpriteStore;
 }
 
 namespace eld::elforge {
@@ -54,8 +54,8 @@ public:
       CacheExplorerState &state,
       eld::graphics::ModelLibrary &modelLibrary,
       eld::render::TextureManager &textures,
-      const eld::interface::WidgetLoader &interfaces,
-      eld::sprite::SpriteLoader &interfaceSprites);
+      const eld::interface::WidgetStore &interfaces,
+      eld::sprite::SpriteStore &interfaceSprites);
 
 private:
   ViewportSurface viewportSurface_;

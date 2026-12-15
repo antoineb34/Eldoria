@@ -119,7 +119,7 @@ std::uint32_t widgetColor(std::uint32_t rgb) {
 
 } // namespace
 
-ClassicInterface::ClassicInterface(const eld::asset::AssetManager& assets,
+ClassicInterface::ClassicInterface(const eld::asset::Assets& assets,
                                    eld::graphics::TextureSystem& textures,
                                    const eld::render::TextureManager& textureManager)
     : assets_(assets), native_(assets.fonts, assets.sprites), minimap_(assets.sprites),

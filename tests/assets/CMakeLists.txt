@@ -1,4 +1,5 @@
 add_executable(eldoria_asset_tests
+    AssetsTests.cpp
     DefinitionIndexTests.cpp
     DefinitionWriterTests.cpp
     LocationDefinitionTests.cpp
@@ -13,3 +14,11 @@ target_link_libraries(eldoria_asset_tests PRIVATE
 
 include(Catch)
 catch_discover_tests(eldoria_asset_tests)
+
+add_test(NAME "Asset Stores have no world, graphics or render dependencies"
+    COMMAND ${CMAKE_COMMAND}
+        "-DASSET_SOURCE_DIR=${PROJECT_SOURCE_DIR}/src/assets"
+        "-DASSET_LINK_LIBRARIES=$<TARGET_PROPERTY:eldoria_assets,LINK_LIBRARIES>"
+        "-DASSET_INCLUDE_DIRECTORIES=$<TARGET_PROPERTY:eldoria_assets,INCLUDE_DIRECTORIES>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckAssetDependencies.cmake"
+)

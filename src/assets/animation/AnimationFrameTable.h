@@ -9,13 +9,13 @@
 
 namespace eld::animation {
 
-class AnimationLoader;
+class AnimationStore;
 
 
 class AnimationFrameTable {
 public:
     explicit AnimationFrameTable(
-        const AnimationLoader& animations
+        const AnimationStore& animations
     );
 
     std::optional<AnimationFrameResource> find(
@@ -34,7 +34,7 @@ private:
 
     void build() const;
 
-    const AnimationLoader* animations_;
+    const AnimationStore* animations_;
 
     mutable std::map<
         std::uint16_t,

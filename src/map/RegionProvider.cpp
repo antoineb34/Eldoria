@@ -8,7 +8,7 @@ namespace eld::runtime::map
 
     RegionProvider::RegionProvider(
         const eld::region::RegionStore& maps,
-        const eld::location::LocationLoader& locations,
+        const eld::location::LocationStore& locations,
         SpawnSource source, TerrainSource terrainSource
     )
         : maps_(maps),

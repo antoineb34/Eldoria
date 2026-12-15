@@ -176,7 +176,7 @@ std::optional<int> supportLayer(const eld::world::Terrain& terrain, TilePosition
 
 class NativeTerrainAuthoring final : public TerrainAuthoring {
 public:
-    NativeTerrainAuthoring(const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
+    NativeTerrainAuthoring(const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                            const eld::cache::Cache& cache)
         : maps_(maps), definitions_(definitions), nativeMaps_(cache.open(eld::cache::IndexId::Maps)),
           nativeIndex_(eld::map::readMapIndex(cache)) {}
@@ -529,7 +529,7 @@ private:
     }
 
     const eld::region::RegionStore& maps_;
-    const eld::location::LocationLoader& definitions_;
+    const eld::location::LocationStore& definitions_;
     eld::cache::Store nativeMaps_;
     eld::map::MapIndexData nativeIndex_;
     RegionBuilder builder_;
@@ -539,7 +539,7 @@ private:
 } // namespace
 
 std::unique_ptr<TerrainAuthoring> makeTerrainAuthoring(const eld::region::RegionStore& maps,
-                                                       const eld::location::LocationLoader& definitions,
+                                                       const eld::location::LocationStore& definitions,
                                                        const eld::cache::Cache& cache)
 {
     return std::make_unique<NativeTerrainAuthoring>(maps, definitions, cache);

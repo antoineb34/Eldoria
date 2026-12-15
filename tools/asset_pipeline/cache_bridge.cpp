@@ -1,11 +1,11 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
-#include "assets/location/LocationLoader.h"
+#include "assets/location/LocationStore.h"
 #include "map/MapIndexData.h"
 #include "region/RegionStore.h"
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelStore.h"
-#include "assets/texture/TextureLoader.h"
+#include "assets/texture/TextureStore.h"
 #include "map/RegionBuilder.h"
 #include "storage/archive/Archive.h"
 #include "storage/cache/Cache.h"
@@ -75,7 +75,7 @@ void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
 
 void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint16_t locationId) {
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader locations(cache);
+    const eld::location::LocationStore locations(cache);
     const auto loaded = eld::runtime::map::RegionBuilder{}.build(regionId, maps, locations);
     const auto& origin = loaded.terrain.origin();
     for (const auto& place : loaded.locations) {
@@ -121,7 +121,7 @@ void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
 }
 
 void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
-    const eld::texture::TextureLoader loader(cache);
+    const eld::texture::TextureStore loader(cache);
     const auto& image = loader.get(textureId);
     std::ofstream file(output, std::ios::binary);
     for (const auto& pixel : image.pixels) {

@@ -57,10 +57,10 @@ bool supportsEditorShape(unsigned shape)
 
 SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
                              eld::runtime::map::PlacementRevisions workspace,
-                             const eld::region::RegionStore& maps, const eld::location::LocationLoader& definitions,
+                             const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                              eld::world::World& world, WorldScene& worldScene,
                              eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
-                             const eld::floor::FloorLoader& floors,
+                             const eld::floor::FloorStore& floors,
                              std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring)
     : window_(window), workspace_(std::move(workspace)), terrainAuthoring_(std::move(terrainAuthoring)),
       placements_(maps, definitions, workspace_.identities(), workspace_.nextId(),

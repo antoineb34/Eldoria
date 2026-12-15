@@ -6,7 +6,7 @@
 #include <functional>
 #include <vector>
 
-#include "location/LocationLoader.h"
+#include "location/LocationStore.h"
 #include "region/RegionData.h"
 
 namespace eld::render::map {
@@ -86,7 +86,7 @@ public:
 
   std::vector<SceneLocationPlacement>
   build(const std::vector<eld::region::RegionData::Location> &spawns,
-        const eld::location::LocationLoader &locations,
+        const eld::location::LocationStore &locations,
         const SceneLocationTileSampler &sampleTile) const;
 };
 

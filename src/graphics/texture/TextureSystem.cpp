@@ -6,7 +6,7 @@ namespace eld::graphics
 {
 
 TextureSystem::TextureSystem(
-    const eld::texture::TextureLoader& loader,
+    const eld::texture::TextureStore& loader,
     eld::render::TextureManager& manager)
     : loader_(loader),
       manager_(manager)

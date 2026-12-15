@@ -4,7 +4,7 @@
 #include <functional>
 #include <utility>
 
-#include "location/LocationLoader.h"
+#include "location/LocationStore.h"
 #include "region/RegionStore.h"
 #include "world/Region.h"
 
@@ -22,7 +22,7 @@ public:
     eld::world::Region build(
         std::uint16_t regionId,
         const eld::region::RegionStore& maps,
-        const eld::location::LocationLoader& locations,
+        const eld::location::LocationStore& locations,
         const SpawnSource& source = {},
         const eld::world::Terrain* existingTerrain = nullptr,
         const TerrainSource& terrainSource = {}
@@ -31,7 +31,7 @@ public:
     eld::world::Location preview(
         std::uint16_t regionId, const eld::region::RegionData::Location& spawn,
         const std::vector<eld::region::RegionData::Location>& otherSpawns, const eld::region::RegionStore& maps,
-        const eld::location::LocationLoader& definitions, const eld::world::Terrain& terrain
+        const eld::location::LocationStore& definitions, const eld::world::Terrain& terrain
     ) const;
 };
 

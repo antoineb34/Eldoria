@@ -114,7 +114,7 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader definitions(cache);
+    const eld::location::LocationStore definitions(cache);
     REQUIRE(definitions.data(1).width == 3);
     REQUIRE(definitions.data(1).length == 4);
     REQUIRE(definitions.data(0).width == 2);
@@ -164,7 +164,7 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
     const eld::cache::Cache saved(reopened.cache());
     const eld::region::RegionStore savedMaps(saved);
-    const eld::location::LocationLoader savedDefinitions(saved);
+    const eld::location::LocationStore savedDefinitions(saved);
     const PlacementEditor recovered(savedMaps, savedDefinitions, reopened.identities(), reopened.nextId());
     CHECK(recovered.find(second.id) == moved);
     CHECK_FALSE(recovered.find(first.id));
@@ -180,7 +180,7 @@ TEST_CASE("A building selection can move in one command and roll back as a unit"
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader definitions(cache);
+    const eld::location::LocationStore definitions(cache);
     const RegionProvider provider(maps, definitions);
     World world;
     world.insertRegion(provider.load(West));
@@ -219,7 +219,7 @@ TEST_CASE("Named placement groups rotate rectangular footprints across seams and
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader definitions(cache);
+    const eld::location::LocationStore definitions(cache);
     const RegionProvider provider(maps, definitions);
     World world;
     world.insertRegion(provider.load(West));
@@ -284,7 +284,7 @@ TEST_CASE("Named placement groups rotate rectangular footprints across seams and
     const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
     const eld::cache::Cache saved(reopened.cache());
     const eld::region::RegionStore savedMaps(saved);
-    const eld::location::LocationLoader savedDefinitions(saved);
+    const eld::location::LocationStore savedDefinitions(saved);
     const PlacementEditor recovered(savedMaps, savedDefinitions, reopened.identities(), reopened.nextId(),
                                     reopened.groups(), reopened.nextGroupId());
     CHECK(recovered.groups() == editor.groups());
@@ -298,7 +298,7 @@ TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader definitions(cache);
+    const eld::location::LocationStore definitions(cache);
     World world;
     world.insertRegion(RegionProvider(maps, definitions).load(West));
     PlacementEditor editor(maps, definitions);
@@ -421,7 +421,7 @@ TEST_CASE("Terrain and scenery share one generation, undo order, and native cach
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
-    const eld::location::LocationLoader definitions(cache);
+    const eld::location::LocationStore definitions(cache);
     const RegionProvider provider(maps, definitions);
     World world;
     world.insertRegion(provider.load(West));

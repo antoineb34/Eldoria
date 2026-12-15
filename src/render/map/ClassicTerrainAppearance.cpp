@@ -30,7 +30,7 @@ std::uint32_t fallbackFloorRgb(std::uint8_t rawId) {
 }
 
 std::uint32_t floorRgb(std::uint8_t rawId,
-                       const eld::floor::FloorLoader &floors) {
+                       const eld::floor::FloorStore &floors) {
   if (rawId == 0) {
     return 0;
   }
@@ -271,7 +271,7 @@ int ClassicTerrainAppearanceBuilder::vertexLight(
 
 SceneTileAppearance ClassicTerrainAppearanceBuilder::build(
     std::size_t plane, int tileX, int tileY, const TerrainTileSampler &sample,
-    const eld::floor::FloorLoader &floors) const {
+    const eld::floor::FloorStore &floors) const {
   SceneTileAppearance result;
 
   const eld::region::RegionData::Tile *tile = sample(plane, tileX, tileY);
