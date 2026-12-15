@@ -1,4 +1,4 @@
-"""Read author-independent triangle exports and encode classic static models."""
+"""Prepare structured static meshes for the native cache bridge."""
 
 from collections import Counter
 import colorsys
@@ -6,7 +6,6 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
-import struct
 
 
 @dataclass(frozen=True)
@@ -179,14 +178,6 @@ def wavefront(path, material_inputs):
     return Mesh(points, faces, mappings, sorted(notices))
 
 
-def signed_smart(number):
-    if -64 <= number < 64:
-        return bytes((number + 64,))
-    if -16384 <= number < 16384:
-        return struct.pack(">H", number + 49152)
-    raise ValueError(f"Native vertex or face delta exceeds signed-smart range: {number}")
-
-
 def nonzero(points, a, b, c):
     u = [points[b][axis] - points[a][axis] for axis in range(3)]
     v = [points[c][axis] - points[a][axis] for axis in range(3)]
@@ -272,35 +263,17 @@ def native_mesh(mesh, coordinates, textures, max_dropped, max_error_texels):
         raise ValueError(f"Grid removed {len(dropped)} faces (allowed {max_dropped}), indices: {dropped}")
     if worst_error > max_error_texels:
         raise ValueError(f"UV drift of {worst_error:.3f} texels exceeds {max_error_texels}")
-    flags, streams, previous = bytearray(), [bytearray() for _ in range(3)], (0, 0, 0)
-    for point in points:
-        changes = [value - old for value, old in zip(point, previous)]
-        flags.append(sum(1 << axis for axis, delta in enumerate(changes) if delta))
-        for stream, delta in zip(streams, changes):
-            if delta:
-                stream.extend(signed_smart(delta))
-        previous = point
-
-    shading, face_indices, colors = bytearray(), bytearray(), bytearray()
-    previous_index = 0
     verification = []
     for face in kept:
-        a, b, c = face.corners
-        for index in (a, b, c):
-            face_indices.extend(signed_smart(index - previous_index))
-            previous_index = index
         texture = textures[face.texture]["id"] if face.texture is not None else -1
         color = face.color if texture < 0 else texture
-        shading.append(face.flat if texture < 0 else face.flat | 2 | (face.basis << 2))
-        colors.extend(struct.pack(">H", color))
-        verification.append((a, b, c, color, face.flat, texture, face.basis))
-    vertex_stream_lengths = [len(axis) for axis in streams]
-    if max(*vertex_stream_lengths, len(face_indices)) > 65535:
-        raise ValueError("Native delta stream exceeds the 16-bit footer limit")
-    footer = struct.pack(">HH6B4H", len(points), len(kept), len(mesh.bases), 1, 0, 0, 0, 0,
-                         *vertex_stream_lengths, len(face_indices))
-    maps = b"".join(struct.pack(">3H", *basis) for basis in mesh.bases)
-    payload = b"".join((flags, bytes([1]) * len(kept), shading, face_indices, colors, maps, *streams, footer))
+        verification.append((*face.corners, color, face.flat, texture, face.basis))
+    records = (
+        [("v", *point) for point in points] +
+        [("f", *face) for face in verification] +
+        [("m", *mapping) for mapping in mesh.bases]
+    )
+    payload = "".join(",".join(map(str, row)) + "\n" for row in records).encode("ascii")
     stats = {
         "vertices": len(points), "source_faces": len(mesh.faces), "native_faces": len(kept),
         "texture_bases": len(mesh.bases), "quantized_face_indices_dropped": dropped,

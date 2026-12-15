@@ -40,36 +40,23 @@ object on the next render after the final CPU owner releases it.
 ## Models
 
 ```text
-ModelStore -> NativeModel -> ModelBuilder -> ModelLibrary
-                                               |
-                                               v
-                              shared_ptr<const render::Model> -> RenderObject
+GLB → GltfReader → GltfDocument → ModelCompiler → NativeModel
+                                                     ↕
+                                            ModelStore ↔ Cache
+                                                     ↓
+                        ModelBuilder → shared const Model → RenderObject
 ```
 
-`ModelBuilder` uses `TextureLibrary` for native face textures.
-`Model::create` validates mesh indices and material sections, calculates
-local bounds, and publishes a shared immutable model. `ModelStore::data(id)`
-resolves the native ID to identity-free `NativeModel`. A synchronized weak cache
-lets concurrent lookups in one `ModelLibrary` share a live model. The library
-rebuilds an expired model and publishes independent uncached models for
-transient inputs. Each `RenderObject` retains its model and owns its transform
-and visibility.
+`ModelStore::get(id)` decodes native model contents by `ModelId`. The store
+encodes and validates models before staged creation or replacement.
+`NativeModel` carries structured geometry and native attributes.
 
-`ModelEncoder` takes `NativeModel` in native coordinates and produces an
-uncompressed model payload for `ModelDecoder`. The cache index supplies the
-model ID. Cache storage owns compression and publication. A publication path
-that needs to preserve an untouched file byte for byte must keep its original
-payload.
-
-The codec supports delta-coded vertices and face indices, face colours and
-render flags, texture mapping triangles, priorities, alpha, and both skin
-tables. The encoder writes a deterministic layout, omitting sections for
-default values and using a global priority when every face shares a value
-below 255. The skin tables require a group for every vertex or face when
-present. A textured face shares one native word between its colour and texture
-ID and references a mapping through a six-bit index. Counts and delta stream
-lengths must fit the footer, indices must refer to existing entries, and
-coordinates must be expressible as a sequence of native integer deltas.
+`ModelBuilder::build` resolves materials through `TextureLibrary` and
+publishes validated immutable render geometry with bounds. A synchronized
+weak cache lets concurrent lookups in one `ModelLibrary` share a live model.
+The library rebuilds an expired model and builds independent transient models
+for animation and composition. Each `RenderObject` retains its model and owns
+its transform and visibility. [Native model authoring](systems/native-model-authoring.md)
 
 ## Regions
 

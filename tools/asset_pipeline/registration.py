@@ -201,19 +201,22 @@ def register(args):
         losses = target["allowed_losses"]
         if mesh.notices and not losses.get("accept_mesh_notices", False):
             raise ValueError("Acknowledge representation notices in the manifest: " + ", ".join(mesh.notices))
-        model, statistics, expected = native_mesh(
+        model_records, statistics, expected = native_mesh(
             mesh, basis, texture_ids, losses["grid_faces"], losses["uv_texels"])
         allocated, _ = cache.place_record(config, asset["label"], model_id, definition)
         if allocated != location_id:
             raise ValueError("Location allocation changed during registration")
         (native / "config.bin").write_bytes(cache.pack_archive(config))
-        (native / "model.bin").write_bytes(model)
+        model_input = native / "model.csv"
+        model_input.write_bytes(model_records)
+        encoded_model = scratch / "validated-model.bin"
+        cache.invoke(args.bridge, "encode-model", baseline, model_input, encoded_model)
         intended_locations = records(config)
         binding = {
             "key": asset["id"], "revision": asset["revision"], "label": asset["label"],
             "package_sha256": digest, "registry_sha256": approval,
             "parent_cache_fingerprint": before, "model_id": model_id, "location_id": location_id,
-            "model_sha256": hashlib.sha256(model).hexdigest(),
+            "model_sha256": cache.digest(encoded_model),
             "location_sha256": hashlib.sha256(intended_locations[location_id]).hexdigest(),
             "textures": {name: metadata | {"rgba_sha256": hashlib.sha256(images[name]).hexdigest()}
                          for name, metadata in texture_ids.items()},

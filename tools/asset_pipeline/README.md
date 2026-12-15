@@ -148,3 +148,8 @@ package, `ELDORIA_SCENERY_BRIDGE` to the compiled bridge and
 discovery command above. The suite uses fresh workspaces and covers repeated
 registration, a new immutable revision, invalid approval, failure after
 staging, and two publishers competing for one head.
+
+For authored GLB models, the cache bridge provides `model-create` and
+`model-update` on marked staging copies. The existing scenery package tools
+submit structured geometry records to the bridge and use the native C++
+encoder for validation and publication. [Native model authoring](../../docs/systems/native-model-authoring.md)
