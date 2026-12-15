@@ -61,12 +61,14 @@ std::optional<Archive> ArchiveParser::parse(
                 sections
             );
 
-        return Archive(
+        Archive archive(
             std::move(payload),
             header,
             sections,
             std::move(files)
         );
+        archive.releaseDuplicatedPayload();
+        return archive;
     }
     catch (const std::exception&) {
         return std::nullopt;
