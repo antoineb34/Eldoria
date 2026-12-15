@@ -51,3 +51,18 @@ The overload taking an original payload retains unchanged tags, including
 redundant fields and height terminators. An upper tile's height tag is
 retained when its offset from the lower layer is unchanged. Both overloads
 return uncompressed terrain bytes.
+
+## Map loading and cache revisions
+
+`MapLoader` owns a maps `Store` by value and reads the region index during
+construction. The `Cache` passed to its constructor can go out of scope.
+The caller owns the cache revision on disk and must keep its files
+available and unchanged while the loader uses them. Create a loader for
+each opened revision.
+
+On first access, the loader reads and decodes a region's terrain or
+placements into its own region caches. References to decoded regions and
+references or pointers into the region index stay valid across later
+loads and are tied to the loader's lifetime. `terrainPayload` reads
+uncompressed bytes from the store on each call and returns an owned copy.
+Callers must serialize concurrent access to a loader's lazy caches.

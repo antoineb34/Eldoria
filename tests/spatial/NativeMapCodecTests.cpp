@@ -1,13 +1,21 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
+#include "archive/ArchiveHashes.h"
+#include "binary/ByteWriter.h"
 #include "map/LocationSpawnDecoder.h"
 #include "map/LocationSpawnEncoder.h"
 #include "map/MapIndexDecoder.h"
 #include "map/MapIndexEncoder.h"
+#include "map/MapLoader.h"
+#include "map/TerrainEncoder.h"
 
 using namespace eld::map;
 
@@ -121,4 +129,87 @@ TEST_CASE("Native location decoding rejects out-of-range packed positions and ma
         CAPTURE(bytes);
         CHECK_THROWS_AS(decoder.decode(bytes), std::runtime_error);
     }
+}
+
+namespace {
+
+struct MapCacheFixture {
+    MapCacheFixture()
+    {
+        auto pattern = (std::filesystem::temp_directory_path() / "eldoria-map-codecs-XXXXXX").string();
+        const auto* created = ::mkdtemp(pattern.data());
+        REQUIRE(created);
+        root = created;
+        for (const auto* extension : {"dat", "idx0", "idx1", "idx2", "idx3", "idx4"}) {
+            std::ofstream file(root / (std::string("main_file_cache.") + extension), std::ios::binary);
+            REQUIRE(file);
+        }
+    }
+
+    ~MapCacheFixture()
+    {
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+    }
+
+    std::filesystem::path root;
+};
+
+void writeMapIndex(eld::cache::Store config, const MapIndexData& index)
+{
+    using eld::binary::CompressionType;
+    const auto bytes = MapIndexEncoder{}.encode(index);
+    constexpr std::uint32_t FileTableSize = 2 + 4 + 3 + 3;
+    const auto archiveSize = FileTableSize + static_cast<std::uint32_t>(bytes.size());
+    eld::binary::ByteWriter archive;
+    archive.writeU24(archiveSize);
+    archive.writeU24(archiveSize);
+    archive.writeU16(1);
+    archive.writeU32(eld::archive::hashName("map_index"));
+    archive.writeU24(bytes.size());
+    archive.writeU24(bytes.size());
+    archive.writeBytes(bytes);
+    for (int id = 0; id < 5; ++id) {
+        config.create({{0}, CompressionType::None});
+    }
+    REQUIRE(config.create({archive.takeData(), CompressionType::None}) == 5);
+}
+
+} // namespace
+
+TEST_CASE("MapLoader owns decoded data for newly encoded native cache regions")
+{
+    using eld::binary::CompressionType;
+    const MapCacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    auto store = cache.open(eld::cache::IndexId::Maps);
+    constexpr std::uint16_t Region = 0xfe01;
+    TerrainData terrain;
+    terrain.tile(0, 0, 0) = {.height = -16, .underlayId = 23};
+    terrain.tile(1, 0, 0).height = -256;
+    terrain.tile(2, 0, 0).height = -496;
+    terrain.tile(3, 0, 0).height = -496;
+    const auto terrainPayload = TerrainEncoder{}.encode(terrain, Region);
+    const MapLocationData placements{{1, 3, 63, 63, 10, 3}, {1, 3, 63, 63, 10, 3}};
+    const auto terrainId = store.create({terrainPayload, CompressionType::Gzip});
+    const auto locationId = store.create({LocationSpawnEncoder{}.encode(placements), CompressionType::Gzip});
+    const auto entry = MapIndexEntry::fromCoordinates(254, 1, terrainId, locationId, true);
+    const auto adjacent = MapIndexEntry::fromCoordinates(255, 1, terrainId, locationId);
+    writeMapIndex(cache.open(eld::cache::IndexId::Config), {{adjacent, entry}});
+
+    const MapLoader maps{eld::cache::Cache(fixture.root)};
+    CHECK(maps.listIds() == std::vector<std::uint16_t>{Region, adjacent.regionId});
+    const auto* indexed = maps.findEntry(Region);
+    REQUIRE(indexed);
+    CHECK(*indexed == entry);
+    const auto& loadedTerrain = maps.terrain(Region);
+    const auto& loadedSpawns = maps.locations(Region);
+    CHECK(loadedTerrain.tiles == terrain.tiles);
+    CHECK(loadedSpawns == placements);
+    CHECK(maps.terrainPayload(Region) == terrainPayload);
+    CHECK(maps.terrain(adjacent.regionId).tile(0, 0, 0) == terrain.tile(0, 0, 0));
+    CHECK(maps.locations(adjacent.regionId) == placements);
+    CHECK(&maps.terrain(Region) == &loadedTerrain);
+    CHECK(&maps.locations(Region) == &loadedSpawns);
+    CHECK(maps.findEntry(Region) == indexed);
 }
