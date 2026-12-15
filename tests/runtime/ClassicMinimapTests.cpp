@@ -135,6 +135,7 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
         if (pixel.alpha && pixel.red > 100 && pixel.red > pixel.green * 2 && pixel.red > pixel.blue * 2) break;
     }
     REQUIRE(redOffset < flag->rgba.size() / 4);
+    const auto red = eld::image::Rgba::fromBytes(&flag->rgba[redOffset * 4]);
     const int dx = int(redOffset % flag->width) - int(flag->width) / 2;
     const int dy = int(redOffset / flag->width) - int(flag->height) / 2;
 
@@ -152,14 +153,14 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
     const ClassicMinimapProjection initial{{3263, 3232, 0}, {0.5f, 0.5f}};
     REQUIRE(minimap.prepare(&map, initial, bounds));
     REQUIRE(minimap.prepare(&map, initial, bounds, target));
-    CHECK(pixel(106, 55).red == red->red);
+    CHECK(pixel(106, 55).red == red.red);
     CHECK_FALSE(minimap.prepare(&map, initial, bounds, target));
 
     const ClassicMinimapProjection acrossSeam{{3264, 3232, 0}, {0.5f, 0.5f}, 0.0, 1.0};
     map.origin.x = 3232;
     minimap.invalidate();
     REQUIRE(minimap.prepare(&map, acrossSeam, bounds, target));
-    CHECK(pixel(122, 83).red == red->red);
+    CHECK(pixel(122, 83).red == red.red);
     REQUIRE(minimap.prepare(&map, acrossSeam, bounds));
     CHECK(pixel(122, 83).red == Floor.red);
     CHECK_FALSE(minimap.prepare(&map, acrossSeam, bounds, TilePosition{3265, 3238, 1}));

@@ -67,39 +67,54 @@ def pack_archive(files):
     return u24(len(body)) * 2 + body
 
 
-def add_textures(files, inputs, threshold):
-    index_key = name_hash("index.dat")
-    index = bytearray(files[index_key])
-    options = iter(range(65536))
+def prepare_model_texture(source, destination, threshold):
+    with Image.open(source) as image:
+        size = image.size
+        if image.format != "PNG" or size not in ((64, 64), (128, 128)):
+            raise ValueError(f"Model texture {source.name} needs a square 64 or 128 pixel PNG")
+        with image.convert("RGBA") as rgba:
+            raw = rgba.tobytes()
+        pixels = list(zip(raw[0::4], raw[1::4], raw[2::4], raw[3::4]))
+    partial = sum(0 < alpha < 255 for _, _, _, alpha in pixels)
+    if partial and threshold is None:
+        raise ValueError(f"Texture {source.name} has {partial} partial-alpha pixels. Declare a cutout threshold or bake alpha.")
+
+    cutoff = 1 if threshold is None else threshold
+    opaque = {pixel[:3] for pixel in pixels if pixel[3] >= cutoff}
+    expected = [(*pixel[:3], 255) if pixel[3] >= cutoff else (0, 0, 0, 0) for pixel in pixels]
+    prepared = source
+    if partial:
+        # This explicit model-authoring policy runs before native compilation.
+        with Image.new("RGBA", size) as cutout:
+            cutout.putdata(expected)
+            cutout.save(destination)
+        prepared = destination
+    metadata = {"size": size, "palette_colors": len(opaque),
+                "transparent_pixels": sum(pixel[3] == 0 for pixel in expected),
+                "partial_alpha_pixels_changed": partial}
+    return prepared, metadata, b"".join(map(bytes, expected))
+
+
+def prepare_model_textures(inputs, threshold, scratch):
+    return {name: prepare_model_texture(source, scratch / f"cutout-{ordinal}.png", threshold)
+            for ordinal, (name, source) in enumerate(sorted(inputs.items()))}
+
+
+def install_textures(bridge, staged, prepared):
     textures, images = {}, {}
-    for name, source in sorted(inputs.items()):
-        texture_id = next((value for value in options if name_hash(f"{value}.dat") not in files), None)
-        if texture_id is None or len(index) > 65535 or len(files) >= 65535:
-            raise ValueError("Indexed texture archive has no addressable capacity")
-        with Image.open(source) as image:
-            size = image.size
-            if image.format != "PNG" or any(dimension not in (64, 128) for dimension in size) or size[0] != size[1]:
-                raise ValueError(f"Texture {name} needs a square 64 or 128 pixel PNG")
-            rgba = image.convert("RGBA").tobytes()
-        values = [tuple(rgba[i:i + 4]) for i in range(0, len(rgba), 4)]
-        partial = sum(0 < pixel[3] < 255 for pixel in values)
-        if partial and threshold is None:
-            raise ValueError(f"Texture {name} has {partial} partial-alpha pixels. Declare a cutout threshold or bake alpha.")
-        cutoff = 1 if threshold is None else threshold
-        palette = sorted({pixel[:3] for pixel in values if pixel[3] >= cutoff})
-        if not palette or len(palette) > 254:
-            raise ValueError(f"Texture {name} has {len(palette)} opaque colors (allowed 1–254)")
-        colors = {color: i + 1 for i, color in enumerate(palette)}
-        encoded = bytes(colors[pixel[:3]] if pixel[3] >= cutoff else 0 for pixel in values)
-        images[name] = b"".join(bytes((*palette[index - 1], 255)) if index else b"\0\0\0\0" for index in encoded)
-        files[name_hash(f"{texture_id}.dat")] = u16(len(index)) + encoded
-        index.extend(struct.pack(">HHB", *size, len(palette) + 1))
-        index.extend(bytes(channel for color in palette for channel in color))
-        index.extend(struct.pack(">BBHHB", 0, 0, *size, 0))
-        textures[name] = {"id": texture_id, "size": size, "palette_colors": len(palette),
-                          "transparent_pixels": encoded.count(0), "partial_alpha_pixels_changed": partial}
-    files[index_key] = bytes(index)
+    for name, (png, metadata, expected) in prepared.items():
+        texture_id = int(invoke(bridge, "texture-create", staged, png))
+        textures[name] = {"id": texture_id, **metadata}
+        images[name] = expected
     return textures, images
+
+
+def plan_textures(bridge, baseline, prepared, scratch):
+    if not prepared:
+        return {}, {}
+    staging = scratch / "planned-textures-cache"
+    copy_cache(baseline, staging)
+    return install_textures(bridge, staging, prepared)
 
 
 def place_record(files, name, model_id, placement):

@@ -164,17 +164,15 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     CHECK(library.find(id) == first.texture);
     CHECK(library.get(ids[1]) != first.texture);
 
-    const auto& source = store.get(id);
-    const auto transient = library.create(source);
+    const auto source = store.get(id);
+    const auto transient = library.create(*source);
     REQUIRE(transient);
     CHECK(transient != first.texture);
-    CHECK(transient != library.create(source));
-    CHECK(transient->width == source.width);
-    CHECK(transient->height == source.height);
+    CHECK(transient != library.create(*source));
+    CHECK(transient->width == source->canvasWidth);
+    CHECK(transient->height == source->canvasHeight);
     CHECK(transient->rgba == first.texture->rgba);
-    const std::array firstPixel{source.pixels.front().red, source.pixels.front().green,
-                                source.pixels.front().blue, source.pixels.front().alpha};
-    CHECK(std::ranges::equal(firstPixel, std::span(transient->rgba).first(4)));
+
 
     RenderMaterial second = first;
     second.sampler.filter = TextureFilter::Linear;

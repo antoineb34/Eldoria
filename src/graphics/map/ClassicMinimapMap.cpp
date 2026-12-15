@@ -86,7 +86,7 @@ Rgba floorColour(const eld::floor::FloorData& floor,
         return {};
     }
     if (floor.textureId) {
-        if (const auto* texture = textures.find(*floor.textureId)) {
+        if (const auto texture = textures.find(*floor.textureId)) {
             const auto colour = meanTextureColour(*texture);
             if (colour.alpha != 0) {
                 return colour;

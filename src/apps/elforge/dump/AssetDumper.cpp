@@ -1058,7 +1058,7 @@ bool dumpActiveAsset(
             !state.activeFloor.has_value() &&
             !state.activeFont.has_value() &&
             !static_cast<bool>(state.activeTexture) &&
-            !state.activeSprite.has_value() &&
+            !state.activeSpritePreview &&
             !state.activeImage.has_value() &&
             !state.activeModel.has_value()
         ) {

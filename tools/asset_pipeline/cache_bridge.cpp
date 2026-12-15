@@ -8,6 +8,8 @@
 #include "assets/model/ModelStore.h"
 #include "assets/texture/TextureStore.h"
 #include "graphics/texture/TextureBuilder.h"
+#include "graphics/image/ImageCompiler.h"
+#include "graphics/image/PngReader.h"
 #include "world/region/RegionLoader.h"
 #include "storage/archive/ArchiveReader.h"
 #include "storage/cache/Cache.h"
@@ -203,13 +205,27 @@ void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
 
 void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
     const eld::texture::TextureStore loader(cache);
-    const auto image = eld::graphics::TextureBuilder{}.build(loader.get(textureId));
+    const auto image = eld::graphics::TextureBuilder{}.build(*loader.get(textureId));
     std::ofstream file(output, std::ios::binary);
     file.write(reinterpret_cast<const char*>(image->rgba.data()), image->rgba.size());
     if (!file) {
         throw std::runtime_error("Could not write native texture readback");
     }
     std::cout << image->width << ',' << image->height << '\n';
+}
+
+std::uint16_t authorTexture(const eld::cache::Cache& cache, const fs::path& path,
+                            const fs::path& png, std::optional<std::uint16_t> textureId) {
+    if (!fs::is_regular_file(path / ".asset-pipeline-copy")) {
+        throw std::runtime_error("Native writes require a marked staging copy");
+    }
+    const auto image = eld::image::ImageCompiler{}.compile(eld::image::PngReader{}.read(png));
+    eld::texture::TextureStore store(cache);
+    if (textureId) {
+        store.update(*textureId, image);
+        return *textureId;
+    }
+    return store.create(image);
 }
 
 void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
@@ -281,9 +297,6 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
     }
     auto configs = cache.open(IndexId::Config);
     configs.update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
-    if (fs::exists(input / "textures.bin")) {
-        configs.update(6, {readBytes(input / "textures.bin"), eld::binary::CompressionType::None});
-    }
     return modelId;
 }
 
@@ -318,6 +331,14 @@ int main(int argc, char** argv) {
         }
         if (command == "floor-update" && argc == 10) {
             std::cout << authorFloor(cache, cachePath, id(argv[3]), argv + 4) << '\n';
+            return 0;
+        }
+        if (command == "texture-create" && argc == 4) {
+            std::cout << authorTexture(cache, cachePath, argv[3], std::nullopt) << '\n';
+            return 0;
+        }
+        if (command == "texture-update" && argc == 5) {
+            std::cout << authorTexture(cache, cachePath, argv[4], id(argv[3])) << '\n';
             return 0;
         }
         const auto arg = id(argv[3]);

@@ -11,6 +11,7 @@ class Archive;
 struct ArchiveMember {
     std::uint32_t nameHash;
     std::vector<std::uint8_t> payload;
+    bool compressMember = false;
 };
 
 enum class ArchiveCompression {

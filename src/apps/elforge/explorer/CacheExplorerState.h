@@ -32,7 +32,6 @@
 #include "parameter/ParameterData.h"
 #include "sequence/SequenceResource.h"
 #include "spot_animation/SpotAnimationData.h"
-#include "sprite/SpriteResource.h"
 #include "varbit/VarbitData.h"
 #include "varp/VarpData.h"
 
@@ -113,7 +112,6 @@ struct CacheExplorerState {
 
   std::shared_ptr<const eld::render::Texture> activeTexture;
 
-  std::optional<eld::sprite::SpriteResource> activeSprite;
   std::shared_ptr<const eld::render::Texture> activeSpritePreview;
   std::optional<eld::image::RgbaImage> activeImage;
   std::optional<eld::font::FontData> activeFont;

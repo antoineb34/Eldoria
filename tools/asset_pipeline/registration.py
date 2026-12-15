@@ -191,14 +191,10 @@ def register(args):
         model_id, location_id = native_ids(baseline, original_locations)
         native = scratch / "native"
         native.mkdir()
-        texture_ids, images = {}, {}
-        if textures:
-            texture_archive = archive(args.bridge, baseline, 6, scratch / "base-textures")
-            texture_ids, images = cache.add_textures(
-                texture_archive, textures, target["allowed_losses"].get("cutout_threshold"))
-            (native / "textures.bin").write_bytes(cache.pack_archive(texture_archive))
-
         losses = target["allowed_losses"]
+        prepared = cache.prepare_model_textures(textures, losses.get("cutout_threshold"), scratch)
+        texture_ids, images = cache.plan_textures(args.bridge, baseline, prepared, scratch)
+
         if mesh.notices and not losses.get("accept_mesh_notices", False):
             raise ValueError("Acknowledge representation notices in the manifest: " + ", ".join(mesh.notices))
         model, statistics, expected = native_mesh(
@@ -228,6 +224,9 @@ def register(args):
         model_index = stage / "main_file_cache.idx1"
         if int(cache.invoke(args.bridge, "register", stage, model_id, native)) != model_id:
             raise ValueError("Native model did not receive the planned ID")
+        installed, _ = cache.install_textures(args.bridge, stage, prepared)
+        if installed != texture_ids:
+            raise ValueError("Native textures did not receive the planned IDs")
         index = (baseline / "main_file_cache.idx1").read_bytes()
         if model_index.read_bytes()[:len(index)] != index:
             raise ValueError("Static registration changed an existing model index entry")
@@ -235,8 +234,6 @@ def register(args):
         decoded_config = archive(args.bridge, stage, 2, scratch / "readback-config")
         if decoded_config != config:
             raise ValueError("Static registration config archive differs on native readback")
-        if textures and archive(args.bridge, stage, 6, scratch / "readback-textures") != texture_archive:
-            raise ValueError("Static registration texture archive differs on native readback")
         cache.verify_model_and_textures(args.bridge, stage, model_id, texture_ids, expected, images, scratch)
         verify_bindings(args.bridge, stage, intended_locations, [binding], scratch)
         if package(args.manifest)[0] != digest or approved_revision(args.registry, asset, digest) != approval:

@@ -2,14 +2,11 @@
 
 #include <map>
 #include <memory>
-#include <optional>
-#include <string>
 #include <string_view>
 #include <vector>
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
-#include "sprite/SpriteResource.h"
 #include "texture/ImageDecoder.h"
 
 namespace eld::sprite {
@@ -26,8 +23,8 @@ public:
     const texture::NativeImage& data(std::string_view groupName) const;
     const texture::NativeImage& data(std::uint16_t fileId) const;
 
-    std::optional<SpriteResource> find(std::string_view groupName, std::uint16_t frameId = 0) const;
-    std::optional<SpriteResource> find(std::uint16_t fileId, std::uint16_t frameId = 0) const;
+    std::shared_ptr<const texture::NativeImage> find(std::string_view groupName, std::uint16_t frameId = 0) const;
+    std::shared_ptr<const texture::NativeImage> find(std::uint16_t fileId, std::uint16_t frameId = 0) const;
 
     bool contains(std::string_view groupName, std::uint16_t frameId = 0) const;
     bool contains(std::uint16_t fileId, std::uint16_t frameId = 0) const;

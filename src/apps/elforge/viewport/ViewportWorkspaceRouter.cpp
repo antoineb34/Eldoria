@@ -58,7 +58,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
         return ViewportViewKind::Model;
     }
 
-    if (state.activeSprite.has_value()) {
+    if (state.activeSpritePreview) {
         return ViewportViewKind::Sprite;
     }
 

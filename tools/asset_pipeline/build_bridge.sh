@@ -8,4 +8,4 @@ output=${2:?Provide the bridge executable path}
   -I "$repo/src" -I "$repo/src/assets" -I "$repo/src/graphics" -I "$repo/src/storage" \
   "$tool_dir/cache_bridge.cpp" -L "$build/lib" \
   -leldoria_runtime_map -leldoria_graphics -leldoria_render -leldoria_world -leldoria_assets -leldoria_storage \
-  -leldoria_binary -lz -lbz2 -o "$output"
+  -leldoria_binary -leldoria_spng -lz -lbz2 -o "$output"

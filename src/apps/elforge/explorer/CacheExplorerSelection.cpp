@@ -70,7 +70,6 @@ void CacheExplorer::handleSelectionChanged() {
   state_.activeModel.reset();
   state_.activeRenderModel.reset();
   state_.activeTexture.reset();
-  state_.activeSprite.reset();
   state_.activeSpritePreview.reset();
   state_.activeImage.reset();
   state_.activeFont.reset();
@@ -576,20 +575,21 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     const auto frameId = static_cast<std::uint16_t>(selectedFrame);
+    std::shared_ptr<const eld::texture::NativeImage> image;
 
     if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
-      state_.activeSprite =
+      image =
           titleSpriteStore_.find(state_.selection.name, frameId);
     } else if (state_.selection.archiveId == 4 &&
                state_.selection.fileId >= 0 &&
                state_.selection.fileId <=
                    std::numeric_limits<std::uint16_t>::max()) {
-      state_.activeSprite = mediaSpriteStore_.find(
+      image = mediaSpriteStore_.find(
           static_cast<std::uint16_t>(state_.selection.fileId), frameId);
     }
-    if (state_.activeSprite) {
+    if (image) {
       state_.activeSpritePreview =
-          eld::graphics::TextureBuilder{}.build(*state_.activeSprite->image, frameId);
+          eld::graphics::TextureBuilder{}.build(*image, frameId);
     }
 
     break;

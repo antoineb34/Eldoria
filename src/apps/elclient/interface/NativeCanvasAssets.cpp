@@ -100,8 +100,8 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
     auto found = spriteTextures_.find(key);
     if (found == spriteTextures_.end()) {
         Sprite sprite{};
-        if (const auto resource = sprites_.find(group, frame)) {
-            const auto texture = eld::graphics::TextureBuilder{}.build(*resource->image, frame);
+        if (const auto image = sprites_.find(group, frame)) {
+            const auto texture = eld::graphics::TextureBuilder{}.build(*image, frame);
             sprite = {canvas.upload(*texture), static_cast<int>(texture->width), static_cast<int>(texture->height)};
         }
         found = spriteTextures_.emplace(std::move(key), sprite).first;

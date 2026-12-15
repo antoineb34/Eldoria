@@ -8,6 +8,7 @@ add_executable(eldoria_asset_tests
     ModelEncoderTests.cpp
     NativeImageTests.cpp
     RegionStoreTests.cpp
+    TextureStoreTests.cpp
 )
 
 target_link_libraries(eldoria_asset_tests PRIVATE

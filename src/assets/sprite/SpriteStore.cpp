@@ -36,18 +36,18 @@ const texture::NativeImage& SpriteStore::data(std::uint16_t fileId) const {
     return *image(archive_.get(fileId));
 }
 
-std::optional<SpriteResource> SpriteStore::find(std::string_view groupName, std::uint16_t frameId) const {
+std::shared_ptr<const texture::NativeImage> SpriteStore::find(std::string_view groupName, std::uint16_t frameId) const {
     if (!contains(groupName, frameId)) {
-        return std::nullopt;
+        return {};
     }
-    return SpriteResource{std::string(groupName), frameId, image(archive_.get(groupName))};
+    return image(archive_.get(groupName));
 }
 
-std::optional<SpriteResource> SpriteStore::find(std::uint16_t fileId, std::uint16_t frameId) const {
+std::shared_ptr<const texture::NativeImage> SpriteStore::find(std::uint16_t fileId, std::uint16_t frameId) const {
     if (!contains(fileId, frameId)) {
-        return std::nullopt;
+        return {};
     }
-    return SpriteResource{"file-" + std::to_string(fileId), frameId, image(archive_.get(fileId))};
+    return image(archive_.get(fileId));
 }
 
 std::size_t SpriteStore::countFrames(const eld::archive::ArchiveFile* file) const {

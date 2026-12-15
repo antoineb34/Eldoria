@@ -93,6 +93,8 @@ TEST_CASE("PNG normalizes native color types while retaining exact RGBA8 alpha",
           std::vector<Rgba>{{3, 3, 3, 1}, {170, 170, 170, 0}});
     CHECK(reader.read(png(3, {0, 1})).pixels ==
           std::vector<Rgba>{{40, 50, 60, 0}, {70, 80, 90, 255}});
+    CHECK(reader.read(png(3, {0x40}, 2, 1, false, 1)).pixels ==
+          std::vector<Rgba>{{40, 50, 60, 0}, {70, 80, 90, 255}});
     CHECK(reader.read(png(6, {0x12, 0x34, 0xab, 0xcd, 1, 2, 0x91, 0x82}, 1, 1, false, 16)).pixels ==
           std::vector<Rgba>{{0x12, 0xab, 1, 0x91}});
 }
@@ -108,6 +110,10 @@ TEST_CASE("PNG rejects malformed headers, chunks and streams before returning pi
     invalid = valid;
     invalid[invalid.size() - 1] ^= 1;
     CHECK(errorKind(invalid) == PngReadErrorKind::Data);
+    invalid = valid;
+    invalid.push_back(0);
+    CHECK(errorKind(invalid) == PngReadErrorKind::Data);
+    CHECK(errorKind(png(3, {0, 2})) == PngReadErrorKind::Data);
     CHECK(errorKind(png(0, {3}, 0)) == PngReadErrorKind::Dimensions);
     CHECK(errorKind(png(0, {3}, 0x7fffffff, 0x7fffffff)) == PngReadErrorKind::Dimensions);
     CHECK(errorKind(png(0, {3, 170}, 2, 1, true)) == PngReadErrorKind::Data);
@@ -258,9 +264,9 @@ TEST_CASE("Every fixture texture round trips with exact native record bytes", "[
         for (const auto id : store.listIds()) {
             CAPTURE(path, id);
             const auto& nativeData = archive.get(std::to_string(id) + ".dat").payload;
-            const auto& image = store.get(id);
-            const auto encoded = encoder.encode(image);
-            CHECK(decoder.decode(encoded.data, encoded.index) == image);
+            const auto image = store.get(id);
+            const auto encoded = encoder.encode(*image);
+            CHECK(decoder.decode(encoded.data, encoded.index) == *image);
             CHECK(encoder.encode(decoder.decode(encoded.data, encoded.index)) == encoded);
             CHECK(std::ranges::equal(std::span(nativeData).subspan(2), std::span(encoded.data).subspan(2)));
             const auto offset = (std::size_t{nativeData[0]} << 8) | nativeData[1];

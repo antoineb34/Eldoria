@@ -264,14 +264,13 @@ public:
       return &found->second;
     }
 
-    std::optional<eld::sprite::SpriteResource> sprite =
-        repository_.find(ref->group, ref->frame);
+    const auto sprite = repository_.find(ref->group, ref->frame);
 
-    if (!sprite.has_value()) {
+    if (!sprite) {
       return nullptr;
     }
 
-    SpriteTexture texture = makeTexture(*eld::graphics::TextureBuilder{}.build(*sprite->image, sprite->frameId));
+    SpriteTexture texture = makeTexture(*eld::graphics::TextureBuilder{}.build(*sprite, ref->frame));
 
     if (texture.texture == nullptr) {
       return nullptr;

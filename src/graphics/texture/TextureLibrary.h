@@ -7,7 +7,7 @@
 
 #include "TextureBuilder.h"
 
-namespace eld::texture { class TextureStore; }
+#include "texture/TextureStore.h"
 
 namespace eld::graphics {
 
@@ -15,15 +15,20 @@ class TextureLibrary {
 public:
     explicit TextureLibrary(const eld::texture::TextureStore& store);
 
-    std::shared_ptr<const eld::render::Texture> get(std::uint16_t id);
-    std::shared_ptr<const eld::render::Texture> find(std::uint16_t id);
+    std::shared_ptr<const eld::render::Texture> get(texture::TextureId id);
+    std::shared_ptr<const eld::render::Texture> find(texture::TextureId id);
     std::shared_ptr<const eld::render::Texture> create(const eld::texture::NativeImage& data) const;
 
 private:
-    const eld::texture::TextureStore& store_;
+    struct Entry {
+        std::weak_ptr<const texture::NativeImage> image;
+        std::weak_ptr<const render::Texture> texture;
+    };
+
+    const texture::TextureStore& store_;
     TextureBuilder builder_;
     std::mutex mutex_;
-    std::unordered_map<std::uint16_t, std::weak_ptr<const eld::render::Texture>> textures_;
+    std::unordered_map<texture::TextureId, Entry> textures_;
 };
 
 }
