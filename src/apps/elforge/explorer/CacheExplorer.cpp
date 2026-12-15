@@ -23,10 +23,10 @@ CacheExplorer::CacheExplorer()
       mediaSpriteLoader_(cache_, eld::sprite::SpriteArchive::Media),
 
       titleLoader_(cache_), titleFontLoader_(cache_),
-      definitionArchive_(
-          eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2)),
-      floorLoader_(cache_), identityKitLoader_(cache_), locationLoader_(cache_),
-      npcLoader_(cache_), itemLoader_(cache_),
+      definitionArchive_(std::make_shared<const eld::archive::Archive>(
+          eld::archive::load(cache_.open(eld::cache::IndexId::Config), 2))),
+      floorLoader_(cache_), identityKitLoader_(cache_), locationLoader_(definitionArchive_),
+      npcLoader_(definitionArchive_), itemLoader_(definitionArchive_),
       sequenceLoader_(cache_, animationFrameTable_),
       spotAnimationLoader_(cache_), varpLoader_(cache_), varbitLoader_(cache_),
       parameterLoader_(cache_), messageLoader_(cache_),

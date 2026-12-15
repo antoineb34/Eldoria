@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -18,6 +19,7 @@ namespace eld::npc {
 class NpcLoader {
 public:
   explicit NpcLoader(const eld::cache::Cache &cache);
+  explicit NpcLoader(std::shared_ptr<const eld::archive::Archive> archive);
 
   const NpcData &data(std::uint16_t id) const;
 
@@ -42,7 +44,7 @@ private:
 
   static constexpr std::string_view IndexFile = "npc.idx";
 
-  eld::archive::Archive archive_;
+  std::shared_ptr<const eld::archive::Archive> archive_;
   NpcDecoder decoder_;
 
   mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;

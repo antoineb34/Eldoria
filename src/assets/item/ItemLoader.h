@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -18,6 +19,7 @@ namespace eld::item {
 class ItemLoader {
 public:
   explicit ItemLoader(const eld::cache::Cache &cache);
+  explicit ItemLoader(std::shared_ptr<const eld::archive::Archive> archive);
 
   const ItemData &data(std::uint16_t id) const;
 
@@ -42,7 +44,7 @@ private:
 
   static constexpr std::string_view IndexFile = "obj.idx";
 
-  eld::archive::Archive archive_;
+  std::shared_ptr<const eld::archive::Archive> archive_;
   ItemDecoder decoder_;
 
   mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;

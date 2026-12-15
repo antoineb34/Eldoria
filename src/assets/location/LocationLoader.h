@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -20,6 +21,7 @@ namespace eld::location
   {
   public:
     explicit LocationLoader(const eld::cache::Cache &cache);
+    explicit LocationLoader(std::shared_ptr<const eld::archive::Archive> archive);
 
     const LocationData &data(std::uint16_t id) const;
 
@@ -44,7 +46,7 @@ namespace eld::location
 
     static constexpr std::string_view IndexFile = "loc.idx";
 
-    eld::archive::Archive archive_;
+    std::shared_ptr<const eld::archive::Archive> archive_;
     LocationDecoder decoder_;
 
     mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;

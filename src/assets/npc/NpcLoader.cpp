@@ -3,16 +3,25 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace eld::npc {
 
 NpcLoader::NpcLoader(const eld::cache::Cache &cache)
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
+    : NpcLoader(std::make_shared<const eld::archive::Archive>(
+          eld::archive::load(cache.open(Index), ArchiveId))) {}
+
+NpcLoader::NpcLoader(std::shared_ptr<const eld::archive::Archive> archive)
+    : archive_(std::move(archive)) {
+  if (!archive_) {
+    throw std::invalid_argument("NpcLoader requires a configuration archive");
+  }
+}
 
 NpcData NpcLoader::loadData(std::uint16_t id) const {
   const auto &index = definitionIndex();
-  const auto data = index.record(id, archive_.get(DataFile).payload);
+  const auto data = index.record(id, archive_->get(DataFile).payload);
 
   try {
     NpcData asset = decoder_.decode(data);
@@ -54,8 +63,8 @@ std::size_t NpcLoader::count() const { return definitionIndex().count(); }
 
 const eld::definition::DefinitionIndex &NpcLoader::definitionIndex() const {
   if (!definitionIndex_) {
-    definitionIndex_.emplace(archive_.get(DataFile).payload,
-                             archive_.get(IndexFile).payload, "NPC");
+    definitionIndex_.emplace(archive_->get(DataFile).payload,
+                             archive_->get(IndexFile).payload, "NPC");
   }
   return *definitionIndex_;
 }

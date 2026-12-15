@@ -3,16 +3,25 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace eld::location {
 
 LocationLoader::LocationLoader(const eld::cache::Cache &cache)
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
+    : LocationLoader(std::make_shared<const eld::archive::Archive>(
+          eld::archive::load(cache.open(Index), ArchiveId))) {}
+
+LocationLoader::LocationLoader(std::shared_ptr<const eld::archive::Archive> archive)
+    : archive_(std::move(archive)) {
+  if (!archive_) {
+    throw std::invalid_argument("LocationLoader requires a configuration archive");
+  }
+}
 
 LocationData LocationLoader::loadData(std::uint16_t id) const {
   const auto &index = definitionIndex();
-  const auto data = index.record(id, archive_.get(DataFile).payload);
+  const auto data = index.record(id, archive_->get(DataFile).payload);
 
   try {
     LocationData asset = decoder_.decode(data);
@@ -54,8 +63,8 @@ std::size_t LocationLoader::count() const { return definitionIndex().count(); }
 
 const eld::definition::DefinitionIndex &LocationLoader::definitionIndex() const {
   if (!definitionIndex_) {
-    definitionIndex_.emplace(archive_.get(DataFile).payload,
-                             archive_.get(IndexFile).payload, "Location");
+    definitionIndex_.emplace(archive_->get(DataFile).payload,
+                             archive_->get(IndexFile).payload, "Location");
   }
   return *definitionIndex_;
 }

@@ -3,16 +3,25 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace eld::item {
 
 ItemLoader::ItemLoader(const eld::cache::Cache &cache)
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
+    : ItemLoader(std::make_shared<const eld::archive::Archive>(
+          eld::archive::load(cache.open(Index), ArchiveId))) {}
+
+ItemLoader::ItemLoader(std::shared_ptr<const eld::archive::Archive> archive)
+    : archive_(std::move(archive)) {
+  if (!archive_) {
+    throw std::invalid_argument("ItemLoader requires a configuration archive");
+  }
+}
 
 ItemData ItemLoader::loadData(std::uint16_t id) const {
   const auto &index = definitionIndex();
-  const auto data = index.record(id, archive_.get(DataFile).payload);
+  const auto data = index.record(id, archive_->get(DataFile).payload);
 
   try {
     ItemData asset = decoder_.decode(data);
@@ -54,8 +63,8 @@ std::size_t ItemLoader::count() const { return definitionIndex().count(); }
 
 const eld::definition::DefinitionIndex &ItemLoader::definitionIndex() const {
   if (!definitionIndex_) {
-    definitionIndex_.emplace(archive_.get(DataFile).payload,
-                             archive_.get(IndexFile).payload, "Item");
+    definitionIndex_.emplace(archive_->get(DataFile).payload,
+                             archive_->get(IndexFile).payload, "Item");
   }
   return *definitionIndex_;
 }

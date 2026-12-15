@@ -2,6 +2,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+
+#include "archive/Archive.h"
 
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationLoader.h"
@@ -32,6 +35,7 @@ class AssetManager {
 
     private:
       eld::cache::Cache cache_;
+      std::shared_ptr<const eld::archive::Archive> definitionArchive_;
 
     public:
       explicit AssetManager(const std::filesystem::path& cachePath = "cache");

@@ -209,7 +209,7 @@ private:
   eld::sprite::SpriteLoader mediaSpriteLoader_;
   eld::title::TitleLoader titleLoader_;
   eld::font::FontLoader titleFontLoader_;
-  eld::archive::Archive definitionArchive_;
+  std::shared_ptr<const eld::archive::Archive> definitionArchive_;
   eld::floor::FloorLoader floorLoader_;
   eld::identity_kit::IdentityKitLoader identityKitLoader_;
   eld::location::LocationLoader locationLoader_;

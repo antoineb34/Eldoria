@@ -40,8 +40,10 @@ infrastructure. Individual game domains do not live under a generic
 
 ## Indexed definition tables
 
-The location, item, and NPC loaders own their archive payloads and each builds
-a `DefinitionIndex` on first access to its table. A native data/index pair starts
+The location, item, and NPC loaders hold an immutable configuration archive.
+AssetManager and ElForge share one archive among the three loaders for a cache
+revision. Standalone loaders can still load their own archive from a Cache.
+Each loader keeps its own decoded data cache and builds a `DefinitionIndex` on first access to its table. A native data/index pair starts
 each file with the same big-endian 16-bit record count. The index then stores a
 16-bit length for each record in order. The data file holds those records end to
 end. `DefinitionIndex` validates the table and retains the record offsets. The

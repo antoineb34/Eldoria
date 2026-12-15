@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -959,13 +960,12 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
 
   eld::archive::ArchiveParser parser;
 
-  std::optional<eld::archive::Archive> archive =
-      parser.parse(cacheFile.getBytes());
-
-  if (!archive.has_value()) {
+  auto parsed = parser.parse(cacheFile.getBytes());
+  if (!parsed) {
     return std::nullopt;
   }
 
+  const auto archive = std::make_shared<const eld::archive::Archive>(std::move(*parsed));
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Archive;
@@ -1024,11 +1024,11 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
 
     identityKitLoader.emplace(cache);
 
-    locationLoader.emplace(cache);
+    locationLoader.emplace(archive);
 
-    npcLoader.emplace(cache);
+    npcLoader.emplace(archive);
 
-    itemLoader.emplace(cache);
+    itemLoader.emplace(archive);
 
     sequenceLoader.emplace(cache);
 
