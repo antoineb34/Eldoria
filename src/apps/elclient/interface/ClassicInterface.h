@@ -30,7 +30,7 @@ public:
                      const eld::render::TextureManager& textureManager);
 
     InterfaceAction click(const CanvasTransform& transform, InterfacePoint point, bool primary,
-                          bool running, const SelectWorld& selectWorld);
+                          const SelectWorld& selectWorld);
     const ClassicLayout& layout() const { return layout_; }
     bool menuVisible() const { return menu_.visible(); }
     void closeMenu() { menu_.close(); selectedUse_.reset(); }
@@ -57,7 +57,7 @@ public:
 private:
     enum class Tab { Inventory, Skills, Equipment };
 
-    std::vector<MenuEntry> worldEntries(const WorldSelection& selection, bool running) const;
+    std::vector<MenuEntry> worldEntries(const WorldSelection& selection) const;
     void appendCancel(std::vector<MenuEntry>& entries) const;
     void openMenu(InterfacePoint anchor, InterfaceRect clip, std::vector<MenuEntry> entries);
     InterfaceAction clickInventory(const CanvasTransform& transform, InterfacePoint point, bool primary);

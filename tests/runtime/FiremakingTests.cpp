@@ -3,6 +3,7 @@
 
 #include "GameplayFixture.h"
 #include "../../src/apps/StarterFiremaking.h"
+#include "../../src/apps/elserver/app/LiveGameplayTiming.h"
 
 using namespace eld::game;
 using namespace eld::game::test;
@@ -30,15 +31,26 @@ TEST_CASE("Combined Firemaking permits clear ground at both starter areas", "[fi
     CHECK_FALSE(allows({40, 8, 0}));
 
     const auto site = GENERATE_COPY(Oakwatch, Copper);
+    const bool liveRunning = GENERATE(false, true);
+    if (liveRunning) {
+        eld::elserver::useRunningTick(content);
+    }
+    const auto ignitionTicks = settings.ignitionTicks;
+    const auto lifetimeTicks = settings.lifetimeTicks;
+    const auto tickDuration = liveRunning ? eld::app::PlayerRunStep : eld::app::ClassicGameplayTick;
+    CHECK(ignitionTicks * tickDuration == std::chrono::milliseconds(2400));
+    CHECK(lifetimeTicks * tickDuration == std::chrono::seconds(60));
     REQUIRE(allows(site));
     GameWorld world(std::move(spatial), {site}, 1, std::move(content));
     const auto actor = world.join().value();
     const auto& player = world.players().at(actor);
     const auto accepted = world.advanceTick({{actor, LightLogCommand{1, 0, 1, player.inventory.revision()}}});
     REQUIRE(reported(accepted, actor, 1, OutcomePhase::Receipt, OutcomeCode::Accepted));
-    for (int tick = 0; tick < 4; ++tick) {
+    for (std::uint32_t tick = 1; tick < ignitionTicks; ++tick) {
         world.advanceTick();
+        CHECK(world.activeFires().empty());
     }
+    world.advanceTick();
     REQUIRE(world.activeFires().size() == 1);
     CHECK(world.activeFires().begin()->second.tile == site);
     CHECK(player.position == TilePosition{site.x - 1, site.y, site.plane});

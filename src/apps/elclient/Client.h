@@ -73,10 +73,7 @@ private:
     void spawnPlayer(const eld::world::TilePosition& spawn);
     void movePlayer(int dx, int dy);
 
-    void walkPlayerTo(
-        const eld::world::TilePosition& destination,
-        bool running
-    );
+    void walkPlayerTo(const eld::world::TilePosition& destination);
 
     void syncPlayerRenderObject();
     bool placePlayerObject(const Player& player, float groundOffset, eld::render::RenderObject& object);
@@ -249,13 +246,6 @@ private:
 
     bool playerWalking_ = false;
 
-    bool playerRunning_ =
-        false;
-
-
-    bool playerRunningAnimationActive_ =
-        false;
-
     std::optional<eld::world::TilePosition>
         selectedTile_;
 
@@ -273,7 +263,6 @@ private:
     struct PointerClick {
         InterfacePoint drawable;
         PointerAction action;
-        bool running;
     };
     std::vector<PointerClick> pointerClicks_;
 

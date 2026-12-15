@@ -92,6 +92,15 @@ class PairedReplayTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "XP owner mismatch"):
             trace.frame(True, 0x10, pack("IIIBIBHHH", 1, 2, 175, 1, 0, 1, 0, 0, 0))
 
+    def test_ignition_durations_follow_negotiated_tick_interval(self):
+        for interval, ignition, lifetime in ((600, 4, 100), (300, 8, 200)):
+            with self.subTest(interval=interval):
+                trace = replay.Trace()
+                trace.frame(False, 0x03, pack("I", replay.DRAFT))
+                trace.frame(True, 0x03, pack("IH", 1, interval))
+                self.assertEqual(trace.ticks_for(2400), ignition)
+                self.assertEqual(trace.ticks_for(60_000), lifetime)
+
 
 if __name__ == "__main__":
     unittest.main()

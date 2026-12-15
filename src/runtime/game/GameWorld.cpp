@@ -99,7 +99,9 @@ namespace eld::game
         processCommands(commands, outcomes);
         prepareMeleeApproaches(outcomes);
         advanceMovement(outcomes);
-        advanceNpcMovement();
+        if (tick_ % content_.npcMovementInterval == 0) {
+            advanceNpcMovement();
+        }
         advanceCombat(outcomes);
         advanceInteractions(outcomes);
         return outcomes;

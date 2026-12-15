@@ -97,6 +97,7 @@ namespace eld::game
         std::vector<EquipmentDefinition> equipment;
         std::vector<NpcDefinition> npcDefinitions;
         std::vector<NpcSpawn> npcSpawns;
+        std::uint16_t npcMovementInterval = 1;
         PlayerDeathSettings playerDeath;
         std::optional<PickaxeDefinition> pickaxe;
         std::vector<RockDefinition> rocks;

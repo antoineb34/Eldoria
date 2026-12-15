@@ -62,10 +62,17 @@ class Trace:
         self.connected = False
         self.error = None
         self.owner = None
+        self.tick_milliseconds = None
         self.catalog = None
         self.pending = None
         self.ticks = {}
         self.requests = []
+
+    def ticks_for(self, milliseconds):
+        require(self.tick_milliseconds, "Missing server tick interval")
+        ticks, remainder = divmod(milliseconds, self.tick_milliseconds)
+        require(ticks > 0 and remainder == 0, "Duration does not match the server tick interval")
+        return ticks
 
     def frame(self, server, opcode, payload):
         if not server:
@@ -80,7 +87,7 @@ class Trace:
             raise RuntimeError("Server refused draft content admission")
         if opcode == 0x03:
             require(self.catalog == DRAFT and self.owner is None, "Unexpected admission")
-            self.owner, _ = struct.unpack(">IH", payload)
+            self.owner, self.tick_milliseconds = struct.unpack(">IH", payload)
             return
         reader = Reader(payload)
         if opcode == 0x04:
@@ -295,7 +302,7 @@ async def run(port, timeout):
         revived = await match("shared revival", depleted[0].number,
                               lambda ticks: ticks[actor].rocks[COPPER][-1] == 0)
         expected = (rock, revision + 2, *before_rock[2:-1], 0)
-        require(revived[0].number == depleted[0].number + 4 and
+        require(revived[0].number == depleted[0].number + traces[actor].ticks_for(2400) and
                 all(t.rocks[COPPER] == expected for t in revived), "Wrong shared revival revision or tick")
         report_pair(f"client-{actor + 1}-revival", revived)
         return revived
@@ -308,6 +315,8 @@ async def run(port, timeout):
         emit("relay-ports", None, ports=[server.sockets[0].getsockname()[1] for server in listeners])
         before = await match("two admitted clients", 0, lambda ticks: all(COPPER in t.rocks for t in ticks))
         require(before[0].owner != before[1].owner, "Both relays reported the same owner")
+        require(traces[0].tick_milliseconds == traces[1].tick_milliseconds,
+                "Peers reported different server tick intervals")
         require(all(t.items() == Counter({PICKAXE: 1, TINDERBOX: 1, LOG: 2}) and
                     t.skills[:2] == (0, 0) for t in before), "Incorrect starter kit or XP")
         report_pair("starter", before)
@@ -328,8 +337,8 @@ async def run(port, timeout):
                 accepted[0].bag[log][0] == LOG and not accepted[1].events, "Invalid or leaked ignition receipt")
         lit = await match("both clients see one fire", accepted[0].number, lambda ticks: bool(ticks[0].fires))
         fire_id, (tile, start_tick, expiry) = shared_fire(lit)
-        require(tile == site and lit[0].number == start_tick == accepted[0].number + 4 and
-                expiry == start_tick + 100, "Wrong authoritative fire site or timing")
+        require(tile == site and lit[0].number == start_tick == accepted[0].number + traces[0].ticks_for(2400) and
+                expiry == start_tick + traces[0].ticks_for(60_000), "Wrong authoritative fire site or timing")
         require((0x0A, sequence, COMPLETED) in lit[0].events and not lit[1].events,
                 "Missing private ignition completion")
         actor = lit[0].owner

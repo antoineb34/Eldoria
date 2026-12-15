@@ -222,7 +222,7 @@ namespace eld::client
                 }
             }
             worldScene_.presentNpcs(npcs, npcSwings_, assets_.npcs, assets_.sequences,
-                                   world_, sceneOrigin_, scene_, joined_->tickMilliseconds);
+                                   world_, sceneOrigin_, scene_, app::ClassicGameplayTick.count());
             npcSwings_.clear();
         }
         auto minimapScenery = worldScene_.minimapScenery();
@@ -387,8 +387,11 @@ namespace eld::client
                 return frame;
             }
         }
-        return sample(BronzeSword, walking ? PlayerWalkSequence : PlayerIdleSequence,
-                      milliseconds(now.time_since_epoch()), true, false);
+        const bool hasRunAnimation = !playerRunAnimationModels_.empty();
+        const auto sequence = !walking ? PlayerIdleSequence
+            : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
+        const auto elapsed = milliseconds(now.time_since_epoch()) * (walking && !hasRunAnimation ? 2 : 1);
+        return sample(BronzeSword, sequence, elapsed, true, false);
     }
 
     void Client::applySnapshot(const eld::protocol::WorldSnapshot& snapshot,
@@ -564,6 +567,7 @@ namespace eld::client
 
     void Client::updateRemotePlayers(float dt)
     {
+        const bool hasRunAnimation = !playerRunAnimationModels_.empty();
         for (auto& [id, remote] : remotePlayers_) {
             const float interval = joined_->tickMilliseconds / 1000.0f;
             const bool walking = remote.movement.moving();
@@ -581,10 +585,14 @@ namespace eld::client
                     continue;
                 }
             }
+            const auto& models = !walking ? playerAnimationModels_
+                : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
+            const auto& offsets = !walking ? playerAnimationGroundOffsets_
+                : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
             if (!remote.animation.sequence() || walking != remote.walking) {
                 remote.walking = walking;
-                const auto sequence = walking ? PlayerWalkSequence : PlayerIdleSequence;
-                const auto& models = walking ? playerWalkAnimationModels_ : playerAnimationModels_;
+                const auto sequence = !walking ? PlayerIdleSequence
+                    : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
                 if (models.empty()) {
                     remote.animation.clear();
                 } else {
@@ -596,11 +604,8 @@ namespace eld::client
 
             object.model = remoteFallbackModel_;
             float offset = remoteFallbackGroundOffset_;
-            const auto& models = walking ? playerWalkAnimationModels_ : playerAnimationModels_;
-            const auto& offsets = walking
-                ? playerWalkAnimationGroundOffsets_ : playerAnimationGroundOffsets_;
             if (!models.empty()) {
-                remote.animationRemainder += dt * 1000.0;
+                remote.animationRemainder += dt * 1000.0 * (walking && !hasRunAnimation ? 2 : 1);
                 const auto milliseconds = static_cast<std::uint64_t>(remote.animationRemainder);
                 remote.animationRemainder -= milliseconds;
                 remote.animation.update(milliseconds);

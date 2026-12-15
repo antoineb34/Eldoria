@@ -234,6 +234,7 @@ TEST_CASE("Player movement preserves the validated upper plane across a region s
     const eld::world::Pathfinder pathfinder;
     eld::client::Player player{.tile = source};
     eld::client::PlayerController controller(player, world, pathfinder);
+    REQUIRE(controller.correctTo(source));
     REQUIRE(controller.walkTo(goal).path.status == eld::world::PathStatus::Success);
     CHECK(controller.destinationTile() == seam);
     REQUIRE(controller.update(0.075f).positionChanged);

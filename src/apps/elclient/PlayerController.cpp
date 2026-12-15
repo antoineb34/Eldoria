@@ -38,31 +38,6 @@ namespace eld::client
         return moving_ ? std::optional{destinationTile_} : std::nullopt;
     }
 
-    bool PlayerController::running() const noexcept
-    {
-        return running_;
-    }
-
-
-    void PlayerController::setRunning(
-        bool running
-    ) noexcept
-    {
-        running_ =
-            running;
-    }
-
-
-    bool PlayerController::toggleRunning() noexcept
-    {
-        running_ =
-            !running_;
-
-        return running_;
-    }
-
-
-
     PlayerWalkResult
     PlayerController::walkTo(
         const eld::world::TilePosition& destination
@@ -255,11 +230,6 @@ namespace eld::client
         moving_ =
             false;
 
-        running_ =
-            false;
-
-
-
         elapsed_ =
             0.0f;
 
@@ -297,7 +267,7 @@ namespace eld::client
 
     PlayerMovementUpdate
     PlayerController::update(
-        float dt, float walkDuration
+        float dt, float stepDuration
     )
     {
         PlayerMovementUpdate
@@ -309,12 +279,6 @@ namespace eld::client
         }
 
 
-        const float moveDuration =
-            running_
-                ? 0.30f
-                : walkDuration;
-
-
         elapsed_ +=
             dt;
 
@@ -322,7 +286,7 @@ namespace eld::client
         const float progress =
             std::clamp(
                 elapsed_ /
-                    moveDuration,
+                    stepDuration,
                 0.0f,
                 1.0f
             );
@@ -405,7 +369,7 @@ namespace eld::client
             return result;
         }
 
-        result.remainingTime = std::max(0.0f, elapsed_ - moveDuration);
+        result.remainingTime = std::max(0.0f, elapsed_ - stepDuration);
 
         player_.tile =
             destinationTile_;

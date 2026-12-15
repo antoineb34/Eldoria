@@ -274,7 +274,7 @@ void ClassicInterface::reset() {
 }
 
 InterfaceAction ClassicInterface::click(const CanvasTransform& transform, InterfacePoint point,
-                                         bool primary, bool running, const SelectWorld& selectWorld) {
+                                         bool primary, const SelectWorld& selectWorld) {
     if (auto consumed = menu_.click(transform, point, primary)) {
         if (const auto* use = std::get_if<UseItemSelection>(&*consumed)) {
             if (isCurrent(*use, player_)) {
@@ -329,7 +329,7 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
     if (mapBounds.contains(point)) {
         if (primary) {
             if (const auto destination = minimap_.destination(point, mapBounds)) {
-                return WalkSelection{*destination, running, WalkSource::Minimap};
+                return WalkSelection{*destination, WalkSource::Minimap};
             }
         }
         return {};
@@ -340,7 +340,7 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
         const auto& rock = copperRocks_.front();
         WorldSelection selection;
         selection.target = rock;
-        auto entries = worldEntries(selection, running);
+        auto entries = worldEntries(selection);
         if (primary) {
             if (const auto mine = mineIntent(rock, copperRocks_)) {
                 return GameplayIntent{*mine};
@@ -353,7 +353,7 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
         return {};
     }
     if (const auto pixel = transform.viewportPixel(layout_.world, point)) {
-        auto entries = worldEntries(selectWorld(*pixel), running);
+        auto entries = worldEntries(selectWorld(*pixel));
         if (primary) {
             if (!entries.empty()) {
                 return std::move(entries.front().action);
@@ -458,7 +458,7 @@ InterfaceAction ClassicInterface::clickEquipment(const CanvasTransform& transfor
     return {};
 }
 
-std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& selection, bool running) const {
+std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& selection) const {
     std::vector<MenuEntry> entries;
     std::optional<MenuEntry> description;
     if (selection.target) {
@@ -505,7 +505,7 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
         }, *selection.target);
     }
     if (selection.ground) {
-        entries.push_back({"Walk here", WalkSelection{*selection.ground, running}});
+        entries.push_back({"Run here", WalkSelection{*selection.ground}});
     }
     if (description) {
         entries.push_back(std::move(*description));

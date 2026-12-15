@@ -22,14 +22,20 @@ prediction or a discontinuous position applies an authoritative correction.
 Remote players share the local avatar's read-only animation models and use
 the existing scene and renderer.
 
-Run ElClient with `--offline` for the single-client mode. Movement,
-running, and the local appearance controls remain available in that mode.
+Players always run in live and offline play, with unlimited energy. ElServer
+publishes one validated adjacent step per 300 ms tick. Each complete tick
+preserves that step for the mover and observers, including through turns.
+Live combat, resource and item durations retain their authored real-time
+lengths, and NPC movement keeps its 600 ms cadence.
+
+Run ElClient with `--offline` for the single-client mode and its local
+appearance controls.
 Without flags, ElClient tries the default loopback server and falls back to
 offline mode if it cannot connect. Pass `--port PORT` to require an online
 connection. Both executables use port 43594 by default.
 
-The eight-player admission limit, fixed avatar, preloaded map, and
-walking-only movement are milestone settings. The wire format and
+The eight-player admission limit, fixed avatar, and preloaded map are
+milestone settings. The wire format and
 connection state machine have no dependency on those settings or on
 asset cache revisions. Two-step movement will need enough path detail
 for remote animation through turns. Different avatars will need a

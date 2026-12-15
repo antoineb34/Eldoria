@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "app/LiveGameplayTiming.h"
 #include "app/ServerRunLoop.h"
 #include "game/GameWorld.h"
 #include "HelloPackets.h"
@@ -55,11 +56,11 @@ namespace
     {
         asio::io_context io;
         GameWorld world = testWorld();
-        ServerRunLoop loop{io, world, 40ms};
+        ServerRunLoop loop;
         eld::network::TcpServer server{io, {asio::ip::address_v4::loopback(), 0},
             [this](auto transport) { loop.addConnection(std::move(transport)); }};
 
-        RunningServer()
+        explicit RunningServer(std::chrono::milliseconds interval = 40ms) : loop(io, world, interval)
         {
             server.start();
             loop.start();
@@ -148,6 +149,37 @@ namespace
             throw std::runtime_error("Expected snapshot did not arrive");
         }
     };
+}
+
+TEST_CASE("Live running publishes every adjacent step to both peers at the run cadence")
+{
+    RunningServer server(eld::app::PlayerRunStep);
+    Peer mover(server);
+    Peer observer(server);
+    const auto runner = mover.join();
+    const auto spectator = observer.join();
+    REQUIRE(runner.tickMilliseconds == 300);
+    CHECK(spectator.tickMilliseconds == runner.tickMilliseconds);
+    mover.snapshot([](const auto& snapshot) { return snapshot.players.size() == 2; });
+
+    const std::array route{Tile{64, 1, 0}, Tile{65, 1, 0}, Tile{65, 2, 0}, Tile{65, 3, 0}};
+    mover.send(WalkRequest{1, {63, 1, 0}, {{1, 0}, {1, 0}, {0, 1}, {0, 1}}});
+    auto snapshot = mover.snapshot([](const auto& state) { return state.lastWalkSequence == 1; });
+    for (std::size_t step = 0; step < route.size(); ++step) {
+        CAPTURE(step);
+        CHECK(snapshot.walkOutcome == WalkOutcome::Accepted);
+        CHECK(snapshot.stepsTaken == step + 1);
+        REQUIRE(snapshot.players.front().playerId == runner.selfId);
+        CHECK(snapshot.players.front().tile == route[step]);
+        const auto peer = observer.snapshot([&](const auto& state) { return state.tick >= snapshot.tick; });
+        CHECK(peer.tick == snapshot.tick);
+        CHECK(peer.players == snapshot.players);
+        if (step + 1 < route.size()) {
+            const auto next = mover.nextTick().world;
+            CHECK(next.tick == snapshot.tick + 1);
+            snapshot = next;
+        }
+    }
 }
 
 TEST_CASE("Server world validates routes atomically using cross-region collision")

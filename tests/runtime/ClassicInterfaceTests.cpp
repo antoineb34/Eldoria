@@ -52,7 +52,7 @@ TEST_CASE("A visible context menu consumes dismissals without selecting a row") 
 
     const auto openMenu = [&] {
         menu.open({515, 337}, layout.world, 110, {
-            {"Walk here", WalkSelection{{3232, 3233, 0}, false}},
+            {"Run here", WalkSelection{{3232, 3233, 0}}},
             {"Cancel", std::monostate{}},
         });
     };

@@ -72,9 +72,9 @@ placement keys through agreed content bindings.
 
 ElServer binds the Oakwatch oak at absolute tile `(3235, 3230, 0)` to
 native tree 1278 and stump 1342. Each player starts with a Bronze axe. A
-successful chop awards one log and 25 XP. The stump lasts eight server ticks
-(4.8 seconds), and a dropped pile stays private to its owner for six ticks
-(3.6 seconds). The shared [Oakwatch bindings](../../src/apps/OakwatchWoodcutting.h)
+successful chop awards one log and 25 XP. The stump lasts 4.8 seconds, and a
+dropped pile stays private to its owner for 3.6 seconds. The shared
+[Oakwatch bindings](../../src/apps/OakwatchWoodcutting.h)
 keep protocol content ID `0x4f414b01` and semantic item IDs separate from cache
 item, scenery and animation IDs. Client and server validate the authored tree
 placement before using it.

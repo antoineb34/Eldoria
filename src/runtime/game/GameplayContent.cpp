@@ -45,6 +45,9 @@ namespace eld::game
         if (groundItems.lifetimeTicks == 0 || groundItems.privateTicks > groundItems.lifetimeTicks) {
             throw std::invalid_argument("Invalid ground item lifetime settings");
         }
+        if (npcMovementInterval == 0) {
+            throw std::invalid_argument("NPC movement interval must be at least one tick");
+        }
         if (playerDeath.deathTicks == 0) {
             throw std::invalid_argument("Player death duration must be positive");
         }

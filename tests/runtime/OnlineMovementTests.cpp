@@ -173,10 +173,10 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
     send(*first, 1);
     movement.predict(1, {east, oldGoal});
     REQUIRE(movement.startStep(controller, player.tile, true));
-    CHECK(controller.update(0.2f).positionChanged);
+    CHECK(controller.update(0.2f, 0.6f).positionChanged);
     CHECK(player.tile == start);
 
-    const WalkSelection interim{oldGoal, false, clickSource};
+    const WalkSelection interim{oldGoal, clickSource};
     movement.queueWalk({interim.destination});
     CHECK_FALSE(movement.takeReadyWalk(player.tile, controller.moving()));
 
@@ -191,7 +191,7 @@ TEST_CASE("Rapid world and minimap walk replacement waits for a settled authorit
     CHECK(controller.moving());
     CHECK(controller.destinationTile() == east);
 
-    const WalkSelection replacement{newGoal, false, clickSource};
+    const WalkSelection replacement{newGoal, clickSource};
     movement.queueWalk({replacement.destination});
     if (replay == Replay::Original) {
         // The original dispatch checked only awaitingReply. It would send now.

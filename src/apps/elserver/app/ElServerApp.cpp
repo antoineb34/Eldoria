@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "app/MultiplayerDemo.h"
+#include "app/LiveGameplayTiming.h"
 #include "app/OakwatchMeleeContent.h"
 #include "app/ServerRunLoop.h"
 #include "assets/AssetManager.h"
@@ -108,9 +109,10 @@ namespace eld::elserver
             if (melee || combined) {
                 addOakwatchMeleeContent(content);
             }
+            useRunningTick(content);
             game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit, std::move(content));
             asio::io_context io;
-            ServerRunLoop loop(io, world, ServerRunLoop::DefaultTickInterval,
+            ServerRunLoop loop(io, world, app::PlayerRunStep,
                                combined ? protocol::CombinedReviewContentId :
                                skilling ? protocol::SkillingDraftContentId :
                                melee ? app::oakwatch::melee::CompatibilityId : app::oakwatch::CompatibilityId);

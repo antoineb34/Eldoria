@@ -688,7 +688,7 @@ void Client::processEvents(
             }
         }
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE) {
-            pointerClicks_.push_back({{}, PointerAction::Dismiss, false});
+            pointerClicks_.push_back({{}, PointerAction::Dismiss});
             continue;
         }
         if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -703,7 +703,7 @@ void Client::processEvents(
                 (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)) {
                 const auto action = event.button.button == SDL_BUTTON_LEFT
                     ? PointerAction::Primary : PointerAction::Secondary;
-                pointerClicks_.push_back({drawable, action, bool(SDL_GetModState() & SDL_KMOD_CTRL)});
+                pointerClicks_.push_back({drawable, action});
                 continue;
             }
             if (interface_.menuVisible() || !interfaceTransform_.viewportPixel(interface_.layout().world, drawable)) {
@@ -762,8 +762,8 @@ void Client::processEvents(
             !event.key.repeat
         ) {
             const auto key = event.key.scancode;
-            // Online players use the fixed avatar and walking movement.
-            if (online_ && (key == SDL_SCANCODE_Y || key == SDL_SCANCODE_T || key == SDL_SCANCODE_R)) {
+            // Online players use the fixed avatar.
+            if (online_ && (key == SDL_SCANCODE_Y || key == SDL_SCANCODE_T)) {
                 continue;
             }
             switch (
@@ -967,34 +967,6 @@ void Client::processEvents(
                 break;
             }
 
-
-            case SDL_SCANCODE_R:
-            {
-                const bool enabled =
-                    playerController_.toggleRunning();
-
-                std::cout
-                    << "run = "
-                    << (
-                        enabled
-                            ? "on"
-                            : "off"
-                    )
-                    << "\n";
-
-
-                // Refresh immediately when toggled during
-                // an active route.
-                if (
-                    playerController_.moving()
-                ) {
-                    setPlayerWalking(
-                        true
-                    );
-                }
-
-                break;
-            }
 
             default:
                 break;
@@ -1233,9 +1205,6 @@ void Client::buildPlayerIdleAnimation(
     constexpr std::uint16_t walkSequenceId =
         PlayerWalkSequence;
 
-    constexpr std::uint16_t runSequenceId =
-        824;
-
 
     const bool idleReady =
         buildSequence(
@@ -1255,7 +1224,7 @@ void Client::buildPlayerIdleAnimation(
 
 
     buildSequence(
-        runSequenceId,
+        PlayerRunSequence,
         playerRunAnimationModels_,
         playerRunAnimationGroundOffsets_,
         "run"
@@ -1277,7 +1246,6 @@ void Client::buildPlayerIdleAnimation(
 
     playerModels_ = std::move(replacement);
     playerWalking_ = false;
-    playerRunningAnimationActive_ = false;
 
 
     if (idleReady) {
@@ -1330,7 +1298,7 @@ void Client::prepareMeleePlayerModels(const eld::model::ModelData& body)
         }
     };
     prepare(BronzeSword, PlayerIdleSequence, *armed);
-    prepare(BronzeSword, PlayerWalkSequence, *armed);
+    prepare(BronzeSword, playerRunAnimationModels_.empty() ? PlayerWalkSequence : PlayerRunSequence, *armed);
     prepare(BronzeSword, SwordStab, *armed);
     prepare(BronzeSword, PlayerDeath, *armed);
     prepare(0, PlayerDeath, body);
@@ -1377,12 +1345,13 @@ void Client::updatePlayerAnimation(
     }
 
 
+    const bool hasRunAnimation = !playerRunAnimationModels_.empty();
     const auto& models =
         crystalSwordAttackActive
             ? crystalSwordAttackModels_
             : !playerWalking_
                 ? playerAnimationModels_
-                : playerRunning_
+                : hasRunAnimation
                     ? playerRunAnimationModels_
                     : playerWalkAnimationModels_;
 
@@ -1392,7 +1361,7 @@ void Client::updatePlayerAnimation(
             ? crystalSwordAttackGroundOffsets
             : !playerWalking_
                 ? playerAnimationGroundOffsets_
-                : playerRunning_
+                : hasRunAnimation
                     ? playerRunAnimationGroundOffsets_
                     : playerWalkAnimationGroundOffsets_;
 
@@ -1407,8 +1376,7 @@ void Client::updatePlayerAnimation(
     const double animationSpeed =
         !crystalSwordAttackActive &&
         playerWalking_ &&
-        playerController_.running() &&
-        !playerRunningAnimationActive_
+        !hasRunAnimation
             ? 2.0
             : 1.0;
 
@@ -1453,17 +1421,10 @@ void Client::updatePlayerAnimation(
         const bool walking =
             playerController_.moving();
 
-        const bool running =
-            walking &&
-            playerController_.running();
-
         // Force setPlayerWalking() to refresh the sequence
         // even when we were idle before attacking.
         playerWalking_ =
             !walking;
-
-        playerRunning_ =
-            !running;
 
         setPlayerWalking(
             walking
@@ -1516,111 +1477,36 @@ void Client::updatePlayerAnimation(
 }
 
 
-void Client::setPlayerWalking(
-    bool walking
-)
+void Client::setPlayerWalking(bool moving)
 {
-    const bool running =
-        walking &&
-        playerController_.running();
-
-
-    if (
-        walking == playerWalking_ &&
-        running == playerRunning_
-    ) {
+    if (moving == playerWalking_) {
         return;
     }
 
-
-    constexpr std::uint16_t idleSequenceId =
-        PlayerIdleSequence;
-
-    constexpr std::uint16_t walkSequenceId =
-        PlayerWalkSequence;
-
-    constexpr std::uint16_t runSequenceId =
-        824;
-
-
-    const std::uint16_t sequenceId =
-        !walking
-            ? idleSequenceId
-            : running
-                ? runSequenceId
-                : walkSequenceId;
-
-
-    const auto& models =
-        !walking
-            ? playerAnimationModels_
-            : running
-                ? playerRunAnimationModels_
-                : playerWalkAnimationModels_;
-
-
-    const auto& groundOffsets =
-        !walking
-            ? playerAnimationGroundOffsets_
-            : running
-                ? playerRunAnimationGroundOffsets_
-                : playerWalkAnimationGroundOffsets_;
-
-
-    if (
-        models.empty() ||
-        groundOffsets.empty() ||
-        !assets_.sequences.contains(
-            sequenceId
-        )
-    ) {
+    const bool hasRunAnimation = !playerRunAnimationModels_.empty();
+    const auto sequenceId = !moving ? PlayerIdleSequence
+        : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
+    const auto& models = !moving ? playerAnimationModels_
+        : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
+    const auto& groundOffsets = !moving ? playerAnimationGroundOffsets_
+        : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
+    if (models.empty() || groundOffsets.empty() || !assets_.sequences.contains(sequenceId)) {
         return;
     }
 
-
-    playerWalking_ =
-        walking;
-
-    playerRunning_ =
-        running;
-
-
-    playerAnimation_.setSequence(
-        assets_.sequences.resource(
-            sequenceId
-        )
-    );
-
-    playerAnimation_.setLooping(
-        true
-    );
-
+    playerWalking_ = moving;
+    playerAnimation_.setSequence(assets_.sequences.resource(sequenceId));
+    playerAnimation_.setLooping(true);
     playerAnimation_.restart();
     playerAnimation_.play();
+    playerAnimationMillisecondRemainder_ = 0.0;
 
-    playerAnimationMillisecondRemainder_ =
-        0.0;
-
-
-    if (
-        playerObjectIndex_.has_value() &&
-        *playerObjectIndex_ <
-            scene_.objects.size()
-    ) {
-        scene_.objects[
-            *playerObjectIndex_
-        ].model =
-            models.front();
-
-
-        playerGroundOffset_ =
-            groundOffsets.front();
-
-
+    if (playerObjectIndex_ && *playerObjectIndex_ < scene_.objects.size()) {
+        scene_.objects[*playerObjectIndex_].model = models.front();
+        playerGroundOffset_ = groundOffsets.front();
         syncPlayerRenderObject();
     }
 }
-
 
 void Client::updatePlayerMovement(
     float dt
@@ -1629,9 +1515,10 @@ void Client::updatePlayerMovement(
     if (online_ && (disconnected_ || pendingCorrection_)) {
         return;
     }
-    const float walkDuration = joined_ ? joined_->tickMilliseconds / 1000.0f : 0.60f;
+    const float stepDuration = joined_ ? joined_->tickMilliseconds / 1000.0f
+        : std::chrono::duration<float>(app::PlayerRunStep).count();
     for (;;) {
-        const auto movement = playerController_.update(dt, walkDuration);
+        const auto movement = playerController_.update(dt, stepDuration);
         if (!movement.positionChanged) {
             return;
         }
@@ -1960,7 +1847,7 @@ void Client::updateMouseSelection()
             continue;
         }
         dispatch(interface_.click(interfaceTransform_, click.drawable, click.action == PointerAction::Primary,
-                                  click.running, select), click.drawable);
+                                  select), click.drawable);
     }
     pointerClicks_.clear();
 }
@@ -1982,7 +1869,7 @@ void Client::dispatch(InterfaceAction action, InterfacePoint point)
         } else {
             showCross(false);
         }
-        walkPlayerTo(walk->destination, walk->running);
+        walkPlayerTo(walk->destination);
     } else if (auto* examine = std::get_if<ExamineSelection>(&action)) {
         interface_.message(std::move(examine->description));
     } else if (const auto* intent = std::get_if<GameplayIntent>(&action)) {
@@ -2190,8 +2077,7 @@ bool Client::placePlayerObject(
 
 
 void Client::walkPlayerTo(
-    const eld::world::TilePosition& destination,
-    bool running
+    const eld::world::TilePosition& destination
 )
 {
 
@@ -2199,10 +2085,6 @@ void Client::walkPlayerTo(
         submitOnlineWalk({destination});
         return;
     }
-
-    playerController_.setRunning(
-        running
-    );
 
     const auto walk =
         playerController_.walkTo(
@@ -2339,10 +2221,6 @@ void Client::movePlayer(
         }
         return;
     }
-
-    playerController_.setRunning(
-        false
-    );
 
     if (
         !playerController_.moveBy(

@@ -3,6 +3,7 @@
 #include <deque>
 #include <optional>
 
+#include "../GameplayTiming.h"
 #include "Player.h"
 #include "world/Pathfinder.h"
 #include "world/World.h"
@@ -58,7 +59,7 @@ namespace eld::client
 
 
         PlayerMovementUpdate update(
-            float dt, float walkDuration = 0.60f
+            float dt, float stepDuration = std::chrono::duration<float>(app::PlayerRunStep).count()
         );
 
 
@@ -72,15 +73,8 @@ namespace eld::client
 
         bool moving() const noexcept;
 
-        bool running() const noexcept;
         const eld::world::TilePosition& destinationTile() const noexcept { return destinationTile_; }
         std::optional<eld::world::TilePosition> walkDestination() const noexcept;
-
-        void setRunning(
-            bool running
-        ) noexcept;
-
-        bool toggleRunning() noexcept;
 
 
     private:
@@ -109,10 +103,6 @@ namespace eld::client
 
         bool moving_ =
             false;
-
-        bool running_ =
-            true;
-
 
         eld::world::TilePosition
             startTile_{};
