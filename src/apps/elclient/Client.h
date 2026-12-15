@@ -34,7 +34,7 @@
 #include "texture/TextureSystem.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "render/animation/AnimationPlayer.h"
+#include "graphics/animation/AnimationPlayer.h"
 #include "render/scene/RenderScene.h"
 #include "render/texture/TextureManager.h"
 
@@ -110,7 +110,7 @@ private:
         FacingDirection facing = FacingDirection::South;
         std::size_t sceneSlot = 0;
         bool walking = false;
-        eld::render::AnimationPlayer animation;
+        eld::graphics::AnimationPlayer animation;
         double animationRemainder = 0.0;
     };
 
@@ -211,7 +211,7 @@ private:
         0.0f;
 
 
-    eld::render::AnimationPlayer
+    eld::graphics::AnimationPlayer
         playerAnimation_;
 
     std::vector<std::shared_ptr<const eld::render::Model>>

@@ -1,6 +1,6 @@
 #include "ModelSkinGroups.h"
 
-namespace eld::render {
+namespace eld::graphics {
 
 ModelSkinGroups ModelSkinGroups::build(
     const eld::model::ModelData& mesh

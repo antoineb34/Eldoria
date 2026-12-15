@@ -8,14 +8,15 @@ Index 2 animation archives
     -> data/animation/AnimationRepository
     -> global frame id -> AnimationFrame + Skeleton
 
-ModelMesh + AnimationFrame + Skeleton
-    -> render/animation/ModelAnimator
-    -> deformed ModelMesh
-    -> GraphicsResources
+ModelData + AnimationFrameData + Skeleton
+    -> graphics/animation/ModelAnimator
+    -> deformed ModelData
+    -> graphics/model/ModelBuilder
     -> Render
 ```
 
-`render/` contains no RS317 animation semantics.
+Graphics owns native playback, model deformation and skin grouping. Render
+receives generic models built from the deformed data.
 
 ## Applied transform semantics
 
@@ -38,7 +39,7 @@ The working NPC animation probe uses the production `AnimationRepository`, `Anim
 
 ## Playback
 
-`eld::render::AnimationPlayer` owns reusable sequence playback state.
+`eld::graphics::AnimationPlayer` owns reusable sequence playback state.
 
 It tracks the selected sequence, current frame, elapsed frame time,
 play/pause state, playback speed and looping. It does not own a model or any

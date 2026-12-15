@@ -6,7 +6,7 @@
 
 #include "sequence/SequenceResource.h"
 
-namespace eld::render {
+namespace eld::graphics {
 
 class AnimationPlayer {
 public:

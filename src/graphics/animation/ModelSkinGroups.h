@@ -7,7 +7,7 @@
 
 #include "model/ModelData.h"
 
-namespace eld::render {
+namespace eld::graphics {
 
 class ModelSkinGroups {
 public:

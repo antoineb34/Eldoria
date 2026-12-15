@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace eld::render {
+namespace eld::graphics {
 
 void AnimationPlayer::setSequence(
     const eld::sequence::SequenceResource& sequence

@@ -20,7 +20,7 @@
 #include "animation/AnimationStore.h"
 #include "npc/NpcStore.h"
 #include "world/region/RegionLoader.h"
-#include "render/animation/AnimationPlayer.h"
+#include "graphics/animation/AnimationPlayer.h"
 #include "sequence/SequenceStore.h"
 
 namespace {
@@ -213,7 +213,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         const auto attackFirst = scene.objects[slot].model;
         CHECK(attackFirst != idle.lock());
 
-        eld::render::AnimationPlayer timing;
+        eld::graphics::AnimationPlayer timing;
         timing.setSequence(sequences.resource(GoblinAttack));
         view.updateNpcs((timing.currentFrameDurationMilliseconds() + 1) / 1000.0f, world, Origin, scene);
         const auto attackNext = scene.objects[slot].model;
@@ -522,7 +522,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const auto initial = frames.sample(pose, 100, 600);
     REQUIRE(initial);
     CHECK(initial->facing == FacingDirection::East);
-    eld::render::AnimationPlayer timeline;
+    eld::graphics::AnimationPlayer timeline;
     timeline.setSequence(sequences.resource(sequence));
     CHECK_FALSE(initial->model->meshes.empty());
     const auto following = frames.sample(pose, 100, 600, timeline.currentFrameDurationMilliseconds());

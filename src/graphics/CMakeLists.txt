@@ -1,4 +1,8 @@
 add_library(eldoria_graphics STATIC
+    animation/AnimationPlayer.cpp
+    animation/ModelSkinGroups.cpp
+    animation/ModelAnimator.cpp
+
     map/SceneMapRenderModelBuilder.cpp
 
     map/TerrainBuilder.cpp

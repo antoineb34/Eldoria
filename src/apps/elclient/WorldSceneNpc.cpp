@@ -11,8 +11,8 @@
 #include "../OakwatchMelee.h"
 #include "model/NpcModel.h"
 #include "npc/NpcData.h"
-#include "render/animation/AnimationPlayer.h"
-#include "render/animation/ModelAnimator.h"
+#include "graphics/animation/AnimationPlayer.h"
+#include "graphics/animation/ModelAnimator.h"
 #include "render/camera/LitWorldCamera.h"
 #include "sequence/SequenceStore.h"
 
@@ -76,9 +76,9 @@ namespace eld::client
                     if (sequences.contains(*id)) {
                         const auto& sequence = sequences.resource(*id);
                         if (!sequence.resolvedFrames.empty()) {
-                            eld::render::AnimationPlayer timing;
+                            eld::graphics::AnimationPlayer timing;
                             timing.setSequence(sequence);
-                            const eld::render::ModelAnimator animator;
+                            const eld::graphics::ModelAnimator animator;
                             frames.reserve(sequence.resolvedFrames.size());
                             std::uint32_t end = 0;
                             for (const auto& resolved : sequence.resolvedFrames) {
