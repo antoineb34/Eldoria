@@ -182,6 +182,24 @@ TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]"
     CHECK(std::ranges::equal(types, Bytes{1, 2, 3, 4}));
 }
 
+TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "[model]") {
+    ModelData data;
+    data.vertices.resize(32001);
+
+    SECTION("Opcode 3 with a positive delta beyond the limit") {
+        data.faces = {{0, 16000, 0}, {0, 16000, 32000}};
+    }
+    SECTION("Opcode 4 with a positive delta beyond the limit") {
+        data.faces = {{16000, 0, 0}, {0, 16000, 32000}};
+    }
+    SECTION("Opcode 3 with a negative delta beyond the limit") {
+        data.faces = {{0, 16000, 32000}, {32000, 16000, 0}};
+    }
+
+    const auto payload = roundTrip(data);
+    CHECK(payload[data.vertices.size() + 1] == 1);
+}
+
 TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
     ModelData data;
     SECTION("coordinate deltas and unchanged vertices") {

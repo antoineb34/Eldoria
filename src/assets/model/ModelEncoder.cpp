@@ -218,14 +218,16 @@ std::vector<std::uint8_t> ModelEncoder::encode(const ModelData& data) const {
             faceData.writeSignedSmart(delta);
         };
 
-        // Reuse two indices when possible. If multiple opcodes match, use the
-        // lowest. All four opcodes leave the same accumulator at face.c.
+        // Reuse requires the final index to fit one delta from the previous face.
+        // Opcode 1 can reach it through face.a and face.b instead.
+        const int reuseDelta = static_cast<int>(face.c) - static_cast<int>(previousFace->c);
+        const bool canReuse = reuseDelta >= MinSmart && reuseDelta <= MaxSmart;
         auto indexBase = previousFace->c;
-        if (face.a == previousFace->a && face.b == previousFace->c) {
+        if (canReuse && face.a == previousFace->a && face.b == previousFace->c) {
             faceTypes.writeU8(2);
-        } else if (face.a == previousFace->c && face.b == previousFace->b) {
+        } else if (canReuse && face.a == previousFace->c && face.b == previousFace->b) {
             faceTypes.writeU8(3);
-        } else if (face.a == previousFace->b && face.b == previousFace->a) {
+        } else if (canReuse && face.a == previousFace->b && face.b == previousFace->a) {
             faceTypes.writeU8(4);
         } else {
             faceTypes.writeU8(1);
