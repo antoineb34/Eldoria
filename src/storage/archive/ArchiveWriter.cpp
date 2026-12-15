@@ -88,6 +88,16 @@ void ArchiveWriter::remove(std::size_t id) {
 }
 
 Bytes ArchiveWriter::serialize(ArchiveCompression compression) const {
+    return serializeArchive(compression, nullptr);
+}
+
+Bytes ArchiveWriter::serializePreservingMembers(const Archive& original) const {
+    const auto compression = original.getHeader().compressed()
+        ? ArchiveCompression::WholeBzip2 : ArchiveCompression::None;
+    return serializeArchive(compression, &original);
+}
+
+Bytes ArchiveWriter::serializeArchive(ArchiveCompression compression, const Archive* original) const {
     constexpr auto MaxStoredBodySize = format::MaxSize - format::HeaderSize;
     if (compression != ArchiveCompression::None &&
         compression != ArchiveCompression::WholeBzip2 &&
@@ -112,6 +122,17 @@ Bytes ArchiveWriter::serialize(ArchiveCompression compression) const {
                 member.payload, "Archive member " + std::to_string(id)
             );
             stored = compressed;
+        } else if (original && id < original->count()) {
+            const auto& previous = original->list()[id];
+            if (previous.compressed() && previous.nameHash == member.nameHash &&
+                previous.payload == member.payload) {
+                const auto originalBody = std::span(original->getPayload());
+                if (previous.data.offset > originalBody.size() ||
+                    previous.data.size > originalBody.size() - previous.data.offset) {
+                    throw std::invalid_argument("Original archive member lies outside the body");
+                }
+                stored = originalBody.subspan(previous.data.offset, previous.data.size);
+            }
         }
 
         if (stored.size() > bodyLimit - body.size()) {
