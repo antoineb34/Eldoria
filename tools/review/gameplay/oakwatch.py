@@ -6,6 +6,7 @@ import asyncio
 from collections import Counter
 from contextlib import AsyncExitStack
 from pathlib import Path
+import signal
 import struct
 
 from session import Session, command, require, wait_for
@@ -203,6 +204,15 @@ async def run(scenario, output, decoder):
     print("PASS", flush=True)
 
 
+async def main(scenario, output, decoder):
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    try:
+        await run(scenario, output, decoder)
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=("woodcutting", "melee"))
@@ -211,6 +221,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenario = woodcutting if args.scenario == "woodcutting" else melee
     try:
-        asyncio.run(run(scenario, args.output.resolve(), args.decoder.resolve()))
+        asyncio.run(main(scenario, args.output.resolve(), args.decoder.resolve()))
+    except (KeyboardInterrupt, asyncio.CancelledError) as error:
+        parser.exit(130 if isinstance(error, KeyboardInterrupt) else 143, "Interrupted\n")
     except (OSError, RuntimeError, TimeoutError) as error:
         parser.exit(1, f"FAIL {error}\n")

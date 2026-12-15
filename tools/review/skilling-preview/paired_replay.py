@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -209,7 +210,6 @@ def check_ashes_take(before, after, ash_id, sequences):
 
 async def run(port, timeout):
     traces = [Trace(), Trace()]
-    listeners = []
 
     async def wait(label, probe):
         async def poll():
@@ -275,10 +275,9 @@ async def run(port, timeout):
         report_pair(f"client-{actor + 1}-revival", revived)
         return revived
 
-    try:
-        for trace in traces:
-            listeners.append(await open_relay(trace, port))
-        emit("relay-ports", None, ports=[server.sockets[0].getsockname()[1] for server in listeners])
+    async with AsyncExitStack() as resources:
+        ports = [await resources.enter_async_context(open_relay(trace, port)) for trace in traces]
+        emit("relay-ports", None, ports=ports)
         before = await match("two admitted clients", 0, lambda ticks: all(COPPER in t.rocks for t in ticks))
         require(before[0].owner != before[1].owner, "Both relays reported the same owner")
         require(traces[0].tick_milliseconds == traces[1].tick_milliseconds,
@@ -343,10 +342,6 @@ async def run(port, timeout):
         winner = check_ashes_take(expiry_pair, removed, ash_id, takes)
         report_pair("contested-ashes-removed", removed)
         emit("pass", removed[0].number, ash_id=ash_id, winner=removed[winner].owner)
-    finally:
-        for listener in listeners:
-            listener.close()
-            await listener.wait_closed()
 
 
 if __name__ == "__main__":

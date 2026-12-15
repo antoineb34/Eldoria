@@ -1,15 +1,19 @@
 """One stock connection per port, with a passive callback for each frame."""
 
 import asyncio
+from contextlib import asynccontextmanager
 import struct
 
 
+@asynccontextmanager
 async def open_relay(trace, upstream_port):
-    async def accept(reader, writer):
+    connections = {}
+    closing = False
+
+    async def forward(reader, writer):
         if trace.connected:
             trace.error = "A relay port received a second connection"
-            writer.close()
-            await writer.wait_closed()
+            writer.transport.abort()
             return
 
         trace.connected = True
@@ -34,14 +38,36 @@ async def open_relay(trace, upstream_port):
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 task.result()
-        except (RuntimeError, OSError, EOFError, struct.error) as error:
+        except Exception as error:
             trace.error = f"{type(error).__name__}: {error}"
         finally:
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            writer.close()
+            writers = [writer]
             if upstream_writer:
-                upstream_writer.close()
+                writers.append(upstream_writer)
+            for stream in writers:
+                stream.transport.abort()
+            await asyncio.gather(*tasks, *(stream.wait_closed() for stream in writers), return_exceptions=True)
 
-    return await asyncio.start_server(accept, "127.0.0.1", 0)
+    def accept(reader, writer):
+        if closing:
+            writer.transport.abort()
+            return
+        task = asyncio.create_task(forward(reader, writer))
+        connections[task] = writer
+        task.add_done_callback(connections.pop)
+
+    listener = await asyncio.start_server(accept, "127.0.0.1", 0, start_serving=False)
+    try:
+        await listener.start_serving()
+        yield listener.sockets[0].getsockname()[1]
+    finally:
+        closing = True
+        listener.close()
+        active = tuple(connections.items())
+        for task, writer in active:
+            writer.transport.abort()
+            task.cancel()
+        await asyncio.gather(*(task for task, _ in active), return_exceptions=True)
+        await listener.wait_closed()

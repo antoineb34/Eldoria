@@ -1,7 +1,7 @@
 """Drive stock X11 clients and observe their confirmed loopback state."""
 
 import asyncio
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 import json
 from pathlib import Path
 import re
@@ -33,12 +33,14 @@ async def command(*args, allow_missing=False):
     process = await asyncio.create_subprocess_exec(
         *map(str, args), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
+    communication = asyncio.create_task(process.communicate())
     try:
-        output, error = await asyncio.wait_for(process.communicate(), 8)
+        output, error = await asyncio.wait_for(asyncio.shield(communication), 8)
     except TimeoutError:
-        process.kill()
-        await process.wait()
         raise RuntimeError(f"Timed out running {args[0]}") from None
+    finally:
+        await stop(process)
+        await communication
     if allow_missing and process.returncode == 1:
         return ""
     require(process.returncode == 0, f"{args[0]} failed: {error.decode().strip()}")
@@ -134,12 +136,27 @@ class Trace:
 
 async def stop(process):
     if process.returncode is None:
-        process.terminate()
+        with suppress(ProcessLookupError):
+            process.terminate()
         try:
             await asyncio.wait_for(process.wait(), 3)
         except TimeoutError:
-            process.kill()
+            with suppress(ProcessLookupError):
+                process.kill()
             await process.wait()
+
+
+async def finish_decoder(process, log, exc_type):
+    process.stdin.close()
+    try:
+        status = await asyncio.wait_for(process.wait(), 5)
+    except TimeoutError:
+        await stop(process)
+        if exc_type is None:
+            raise RuntimeError(f"Tick observer did not exit after EOF. See {log}.") from None
+    else:
+        if status and exc_type is None:
+            raise RuntimeError(f"Tick observer exited with status {status}. See {log}.")
 
 
 class Session:
@@ -150,7 +167,8 @@ class Session:
         self.windows = []
 
     async def start_process(self, args, name, *, decode=False):
-        with (self.output / f"{name}.log").open("wb") as log:
+        log_file = self.output / f"{name}.log"
+        with log_file.open("wb") as log:
             if decode:
                 with (self.output / f"{name}.jsonl").open("wb") as ticks:
                     process = await asyncio.create_subprocess_exec(
@@ -158,7 +176,13 @@ class Session:
                     )
             else:
                 process = await asyncio.create_subprocess_exec(*args, stdout=log, stderr=log)
-        self.resources.push_async_callback(stop, process)
+        if decode:
+            async def close_decoder(exc_type, _exc, _traceback):
+                await finish_decoder(process, log_file, exc_type)
+
+            self.resources.push_async_exit(close_decoder)
+        else:
+            self.resources.push_async_callback(stop, process)
         return process
 
     async def start(self, profile, decoder):
@@ -171,22 +195,14 @@ class Session:
             return int(match[1]) if match else None
 
         port = await wait_for("ElServer loopback listener", server_port, 20)
-        arguments = ["--skilling"] if profile in ("combined", "skilling") else []
+        arguments = ["--live"]
+        if profile in ("combined", "skilling"):
+            arguments.append("--skilling")
         for label, position in (("A", (20, 40)), ("B", (805, 40))):
             title = f"Eldoria Gameplay Review {label}"
             probe = await self.start_process((decoder, *arguments), f"{label}-ticks", decode=True)
-
-            async def finish_probe(process):
-                process.stdin.close()
-                require(await asyncio.wait_for(process.wait(), 5) == 0,
-                        "Tick observer ended with an error. Check its log.")
-
-            self.resources.push_async_callback(finish_probe, probe)
             trace = Trace(self.resources, probe, self.output, label)
-            relay = await open_relay(trace, port)
-            self.resources.push_async_callback(relay.wait_closed)
-            self.resources.callback(relay.close)
-            relay_port = relay.sockets[0].getsockname()[1]
+            relay_port = await self.resources.enter_async_context(open_relay(trace, port))
             client = await self.start_process(
                 (LAUNCHER, "software", "client", profile, str(relay_port), title), f"client-{label}",
             )
@@ -199,7 +215,8 @@ class Session:
             await wait_for(f"client {label} to receive state", joined, 20)
             self.traces.append(trace)
             self.windows.append(await Window.find(title, self.output, position))
-        await asyncio.gather(*(window.wait_for_frame() for window in self.windows))
+        for window in self.windows:
+            await window.wait_for_frame()
 
     def observed_tick(self):
         self.traces[0].read_ticks()
