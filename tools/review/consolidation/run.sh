@@ -4,10 +4,17 @@ set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 if [[ -f "$script_dir/alderfall-000011.sha256" ]]; then
     packet="$script_dir"
+    output=${ELDORIA_REVIEW_OUTPUT:-"$packet"}
 else
     repo=$(cd -- "$script_dir/../../.." && pwd -P)
-    packet="$repo/exports/consolidation-milestone"
+    if [[ -n ${ELDORIA_REVIEW_FIXTURES:-} ]]; then
+        packet=$(cd -- "$ELDORIA_REVIEW_FIXTURES/consolidation-milestone" && pwd -P)
+    else
+        packet="$repo/exports/consolidation-milestone"
+    fi
+    output=${ELDORIA_REVIEW_OUTPUT:-"$repo/exports/consolidation-sessions"}
 fi
+if [[ "$output" != /* ]]; then output="$PWD/$output"; fi
 stock="$packet/stock"
 if [[ -d "$packet/review-stock" ]]; then
     stock="$packet/review-stock"
@@ -72,7 +79,8 @@ case "$mode" in
         else
             check_alderfall
             umask 077
-            session=$(mktemp -d "$packet/disposable.XXXXXX")
+            mkdir -p -- "$output"
+            session=$(mktemp -d "$output/disposable.XXXXXX")
             cp -a -- "$workspace" "$session/workspace"
             workspace="$session/workspace"
             check_alderfall
@@ -132,7 +140,8 @@ if [[ "$mode" != pair ]]; then
 fi
 
 umask 077
-session=$(mktemp -d "$packet/multiplayer/session.XXXXXX")
+mkdir -p -- "$output"
+session=$(mktemp -d "$output/session.XXXXXX")
 cp -- "$stock/checkpoint.txt" "$session/"
 printf '%s\n' "$profile" > "$session/profile.txt"
 printf 'Private session logs %s\n' "$session"

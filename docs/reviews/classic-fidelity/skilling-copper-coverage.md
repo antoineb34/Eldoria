@@ -18,7 +18,7 @@ The pinned skilling cache’s native region 13108 has source origin `(3264,3328)
 | 1751 | (3289,3363,0) | 2090 → 450 | 10 |
 | 1752 | (3290,3362,0) | 2091 → 451 | 11 |
 
-The decorative Boulder is location 445, instance 121 at `(3277,3366,0)`. Instances 1753–1762 use definitions 2092–2095 with different recolors. They remain outside the Copper manifest. The [full placement evidence](/home/clizard34/worktrees/Eldoria/engineering/exports/skilling-copper-coverage/native-placements.csv) gives their exact tiles, shape and rotation. It was generated from the retained native cache bridge for region 13108 against the pinned skilling cache.
+The decorative Boulder is location 445, instance 121 at `(3277,3366,0)`. Instances 1753–1762 use definitions 2092–2095 with different recolors. They remain outside the Copper manifest. The private review bundle's `game-evidence/skilling-copper-coverage/native-placements.csv` gives their exact tiles, shape and rotation. It was generated from the retained native cache bridge for region 13108 against the pinned skilling cache.
 
 Each added placement has a distinct server key and independent revision. The client resolves that key to its exact native placement and validates the confirmed anchor and footprint before offering Mine. Depleted instances use the matching native appearance and reject stale or depleted selections. All nine nodes share the existing Bronze pickaxe requirement, Copper reward, XP and respawn definition.
 

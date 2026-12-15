@@ -6,13 +6,12 @@ This private draft uses accepted base `d2bb9f1360030b55c62433cc8b681685f5c3799e`
 
 ## Local verification
 
-From the registered Networking worktree use the approved shared workflow:
+From the checkout for the selected source checkpoint, use the repository build helper:
 
 ```sh
-dev=/home/clizard34/.local/share/eldoria-architect/telegram/development.py
-python3 -B "$dev" networking configure
-python3 -B "$dev" networking build --target elclient elserver eldoria_gameplay_network_tests eldoria_interface_tests
-python3 -B "$dev" networking test --no-tests=error -R 'Skilling paired (complete ticks|relay socket-free checks)|Skilling draft snapshot is mandatory|Classic Mine|Stock skilling|Legacy complete ticks|Drop intent|Confirmed skilling rejection'
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+tools/dev-heavy.sh build build --target elclient elserver eldoria_gameplay_network_tests eldoria_interface_tests
+tools/dev-heavy.sh test build --no-tests=error -R 'Skilling paired (complete ticks|relay socket-free checks)|Skilling draft snapshot is mandatory|Classic Mine|Stock skilling|Legacy complete ticks|Drop intent|Confirmed skilling rejection'
 ```
 
 The paired C++ test advances the authoritative world and exchanges encoded complete ticks in memory. When Python 3 is available, CTest also registers the relay check. It feeds complete v4 frames to both relay traces and verifies that the recipient views stay private. Neither check opens sockets. When private loopback execution is authorized, run the full gameplay-network CTest suite and execute the stock replay below.
@@ -21,10 +20,10 @@ For the mismatch control use the default online client against the draft server,
 
 ## Paired replay
 
-Set `source` and `build` to the checkout and build directory for the same checkpoint. Use the authorized private display and run the binaries from the native asset working directory `/home/clizard34/worktrees/Eldoria/editor-integration`. Use separate terminals so the relay shows the prompts and the stock client/server logs can be kept separately. The server binds ephemeral loopback:
+Set `source` and `build` to absolute paths for the checkout and build directory at the same checkpoint. Set `native_stock` to the private fixture directory's `consolidation-milestone/multiplayer` directory. Run the binaries from that directory so they share its native cache. Use separate terminals so the relay shows the prompts and the stock client/server logs can be kept separately. The server binds ephemeral loopback:
 
 ```sh
-cd /home/clizard34/worktrees/Eldoria/editor-integration
+cd "$native_stock"
 "$build/bin/elserver" --skilling-draft --port 0
 ```
 

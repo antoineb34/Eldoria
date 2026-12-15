@@ -1,6 +1,6 @@
 # Private consolidation review
 
-Run from the Engineering checkout. The launcher verifies the packaged executables, animation bindings and the cache used by the selected mode. Start on the authorized private host with a local X11 display and isolated loopback. The default, melee and skilling selections remain available as controls.
+Run from your checkout with `ELDORIA_REVIEW_FIXTURES` set to the absolute path of the private fixture directory. The launcher verifies the packaged executables, animation bindings and native cache for each mode. Use a local X11 display and isolated loopback. The default, melee and skilling selections remain available as controls. Disposable workspaces and recorded sessions go to the checkout's `exports/consolidation-sessions` unless `ELDORIA_REVIEW_OUTPUT` specifies another directory.
 
 ```bash
 tools/review/consolidation/run.sh --verify
@@ -27,15 +27,14 @@ The pair command starts a fresh loopback server and waits for two clients titled
 
 ## Technical regressions
 
-Configure and build through the Engineering helper with the retained Graphics fixtures and existing shared cache.
+The private fixtures directory provides the renderer CMake include and C++ fixtures in `renderer/`, the native caches and stock launcher inputs in `consolidation-milestone/`, the registration and cold readback inputs in `world005/`, and the source test logs for the 109-case gate in `baselines/`. Set `ELDORIA_REVIEW_FIXTURES` in each session. Use a separate local build directory per checkout.
 
 ```bash
-helper=/home/clizard34/.local/share/eldoria-architect/telegram/development.py
-python3 -B "$helper" engineering configure -DCMAKE_BUILD_TYPE=Release \
-  -DELDORIA_CONSOLIDATION_REVIEW=ON -DPython3_EXECUTABLE=/usr/bin/python3 \
-  -DCMAKE_PROJECT_Eldoria_INCLUDE="$PWD/exports/combined-combat-qualification/offline-fixtures.cmake"
-python3 -B "$helper" engineering build --target all
-tools/review/consolidation/regressions.sh offline
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DELDORIA_CONSOLIDATION_REVIEW=ON \
+  -DCMAKE_PROJECT_Eldoria_INCLUDE="$ELDORIA_REVIEW_FIXTURES/renderer/offline-fixtures.cmake"
+tools/dev-heavy.sh build build
+tools/review/consolidation/regressions.sh offline build
 ```
 
-On the authorized isolated loopback host, use `tools/review/consolidation/regressions.sh host` at the exact build checkpoint. That runs the full suite, stages a fresh disposable World 005 Save fixture, and applies the existing 109-name checker to the resulting CTest log. The offline invocation excludes socket tests and logs discovered tests separately. Host play, artistic decisions, and release approval are separate.
+With isolated loopback available, run `tools/review/consolidation/regressions.sh host build` at the exact build checkpoint. That runs the full suite and applies the 109-name checker to the CTest log. Both modes stage a disposable World 005 Save fixture, validate its cold readback and write evidence under the checkout's `exports/`. The offline invocation excludes socket tests.
