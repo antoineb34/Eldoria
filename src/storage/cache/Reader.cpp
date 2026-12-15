@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <fstream>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -35,9 +36,16 @@ File Reader::readFile(
         );
     }
 
+    std::ifstream dataStream(dataPath, std::ios::binary);
+    if (!dataStream.is_open()) {
+        throw std::runtime_error(
+            "Failed to open cache data file: " + dataPath.string()
+        );
+    }
+
     Payload payload =
         readPayload(
-            dataPath,
+            dataStream,
             index,
             fileId,
             *entry
@@ -65,23 +73,11 @@ std::optional<IndexEntry> Reader::findEntry(
 }
 
 Payload Reader::readPayload(
-    const std::filesystem::path& dataPath,
+    std::istream& dataStream,
     const Index& index,
     std::uint16_t fileId,
     const IndexEntry& entry
 ) const {
-    std::ifstream dataStream(
-        dataPath,
-        std::ios::binary
-    );
-
-    if (!dataStream.is_open()) {
-        throw std::runtime_error(
-            "Failed to open cache data file: " +
-            dataPath.string()
-        );
-    }
-
     const std::size_t expectedSectorCount =
         (
             static_cast<std::size_t>(
@@ -182,14 +178,12 @@ Payload Reader::readPayload(
 }
 
 Sector Reader::readSector(
-    std::ifstream& dataStream,
+    std::istream& dataStream,
     std::uint32_t sectorId,
     std::size_t requiredDataBytes
 ) const {
-    if (
-        requiredDataBytes == 0 ||
-        requiredDataBytes > Sector::DataSize
-    ) {
+    // A zero-length read inspects the header without assuming a payload size.
+    if (requiredDataBytes > Sector::DataSize) {
         throw std::invalid_argument(
             "Invalid cache sector payload size"
         );

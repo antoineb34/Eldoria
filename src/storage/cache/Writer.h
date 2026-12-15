@@ -19,6 +19,8 @@ enum class FileIdAllocationPolicy : std::uint8_t {
 
 class Writer {
 public:
+    Writer() = default;
+
     std::uint16_t createFile(
         const std::filesystem::path& dataPath,
         const Index& index,
@@ -34,6 +36,10 @@ public:
     ) const;
 
 private:
+    friend class Store;
+
+    explicit Writer(std::vector<Index> indexes);
+
     void writeFile(
         const std::filesystem::path& dataPath,
         const Index& index,
@@ -58,7 +64,14 @@ private:
 
     std::vector<std::uint32_t> allocateSectors(
         std::fstream& dataStream,
+        const Index& index,
         std::size_t sectorCount
+    ) const;
+
+    void validateShortTail(
+        std::istream& dataStream,
+        const Index& index,
+        std::uint32_t tailSectorId
     ) const;
 
     void writePayload(
@@ -74,6 +87,8 @@ private:
         std::uint32_t sectorId,
         const Sector& sector
     ) const;
+
+    std::vector<Index> indexes_;
 };
 
 }

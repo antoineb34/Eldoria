@@ -49,6 +49,14 @@ public:
     );
 
 private:
+    friend class Cache;
+
+    Store(
+        std::filesystem::path dataPath,
+        Index index,
+        std::vector<Index> indexes
+    );
+
     std::filesystem::path dataPath_;
     Index index_;
 

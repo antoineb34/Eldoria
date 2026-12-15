@@ -25,7 +25,7 @@ python3 -B "$tool/capture.py" --client "$build/bin/elclient" --baseline "$stock"
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$tool/tests" -v
 ```
 
-The fingerprint command supplies the exact base-cache must-match value for a package. Use `plan` to inspect proposed IDs, format losses and placement before copying. `stage` writes a new output directory after validation. A failed attempt keeps its partial cache private. The stock cache and alternate stage directories can coexist. Re-stage from the copied `source/manifest.json` to test independent replay. The classic DAT may end in a short sector, so the tool pads its private copy to a full sector. Staging and registration use `Store::create` with `FileIdAllocationPolicy::Append`, which places the new model after the last index slot and preserves existing records and gaps. Creation defaults to `Reuse` for other callers and fills the first empty slot when one exists.
+The fingerprint command supplies the exact base-cache must-match value for a package. Use `plan` to inspect proposed IDs, format losses and placement before copying. `stage` writes a new output directory after validation. A failed attempt keeps its partial cache private. The stock cache and alternate stage directories can coexist. Re-stage from the copied `source/manifest.json` to test independent replay. Staging copies the DAT byte-for-byte. Cache storage validates a short final sector before allocating space for new data. Staging and registration use `Store::create` with `FileIdAllocationPolicy::Append`, which places the new model after the last index slot and preserves existing records and gaps. Creation defaults to `Reuse` for other callers and fills the first empty slot when one exists.
 
 ## Package contract
 

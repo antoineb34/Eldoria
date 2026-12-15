@@ -2,13 +2,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <unordered_set>
 #include <utility>
 
 #include "IndexReader.h"
+#include "Reader.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
 
@@ -31,6 +35,10 @@ std::size_t calculateSectorCount(
         Sector::DataSize;
 }
 
+}
+
+Writer::Writer(std::vector<Index> indexes)
+    : indexes_(std::move(indexes)) {
 }
 
 std::uint16_t Writer::createFile(
@@ -103,6 +111,7 @@ void Writer::writeFile(
     const std::vector<std::uint32_t> sectorIds =
         allocateSectors(
             dataStream,
+            index,
             sectorCount
         );
 
@@ -288,6 +297,7 @@ void Writer::writeEntry(
 std::vector<std::uint32_t>
 Writer::allocateSectors(
     std::fstream& dataStream,
+    const Index& index,
     std::size_t sectorCount
 ) const {
     if (sectorCount == 0) {
@@ -312,27 +322,13 @@ Writer::allocateSectors(
         );
     }
 
-    if (
-        size %
-        static_cast<std::streamoff>(
-            Sector::TotalSize
-        ) != 0
-    ) {
-        throw std::runtime_error(
-            "Cache data file has an invalid size"
-        );
-    }
-
-    const std::uint64_t existingSectorCount =
-        static_cast<std::uint64_t>(
-            size
-        ) /
-        Sector::TotalSize;
-
+    const auto dataSize = static_cast<std::uint64_t>(size);
+    const auto completeSectors = dataSize / Sector::TotalSize;
+    const bool hasShortTail = dataSize % Sector::TotalSize != 0;
     const std::uint64_t firstSectorId =
         std::max<std::uint64_t>(
             1,
-            existingSectorCount
+            completeSectors + hasShortTail
         );
 
     const std::uint64_t lastSectorId =
@@ -344,6 +340,17 @@ Writer::allocateSectors(
         throw std::runtime_error(
             "Cache data file has no remaining 24-bit sector IDs"
         );
+    }
+
+    if (hasShortTail) {
+        try {
+            validateShortTail(dataStream, index, static_cast<std::uint32_t>(completeSectors));
+        } catch (const std::exception& error) {
+            throw std::runtime_error(
+                "Cannot extend cache DAT after short sector " +
+                std::to_string(completeSectors) + ": " + error.what()
+            );
+        }
     }
 
     std::vector<std::uint32_t> sectorIds;
@@ -366,6 +373,80 @@ Writer::allocateSectors(
     }
 
     return sectorIds;
+}
+
+void Writer::validateShortTail(
+    std::istream& dataStream,
+    const Index& index,
+    std::uint32_t tailSectorId
+) const {
+    if (tailSectorId == 0) {
+        throw std::runtime_error("The reserved DAT sector is incomplete");
+    }
+
+    const Reader reader;
+    const auto tail = reader.readSector(dataStream, tailSectorId, 0).header;
+    const auto indexes = indexes_.empty()
+        ? std::span(&index, 1)
+        : std::span<const Index>(indexes_);
+    const auto owner = std::ranges::find(indexes, tail.indexId, &Index::id);
+    if (owner == indexes.end()) {
+        throw std::runtime_error(
+            "Owning cache index " + std::to_string(static_cast<unsigned int>(tail.indexId)) +
+            " is unavailable"
+        );
+    }
+
+    const auto entry = reader.findEntry(*owner, tail.fileId);
+    const auto ownerName = owner->path.string() + " file " + std::to_string(tail.fileId);
+    if (!entry) {
+        throw std::runtime_error("Missing owning IDX entry in " + ownerName);
+    }
+
+    // Check the entire indexed payload before any seek for writing can extend the DAT.
+    const auto payload = reader.readPayload(dataStream, *owner, tail.fileId, *entry);
+    auto lastSectorId = entry->firstSector;
+    std::unordered_set<std::uint32_t> ownerSectors{lastSectorId};
+    for (const auto& sector : payload.getSectors()) {
+        if (sector.header.nextSector == 0) {
+            break;
+        }
+        lastSectorId = sector.header.nextSector;
+        ownerSectors.insert(lastSectorId);
+    }
+    if (lastSectorId != tailSectorId) {
+        throw std::runtime_error("Short DAT sector is outside the chain for " + ownerName);
+    }
+
+    // A second entry can claim the same chain even when the header names only one owner.
+    for (const auto& candidate : indexes) {
+        IndexReader entries(candidate);
+        for (std::size_t slot = 0; slot < entries.entryCount(); ++slot) {
+            const auto fileId = static_cast<std::uint16_t>(slot);
+            if (candidate.id == owner->id && fileId == tail.fileId) {
+                continue;
+            }
+            const auto other = entries.find(fileId);
+            if (!other) {
+                continue;
+            }
+            auto sectorId = other->firstSector;
+            const auto sectorCount = calculateSectorCount(other->size);
+            for (std::size_t chunk = 0; chunk < sectorCount && sectorId != 0 && sectorId <= tailSectorId; ++chunk) {
+                if (ownerSectors.contains(sectorId)) {
+                    throw std::runtime_error(
+                        "Ambiguous owner for " + ownerName + ": chain also referenced by " +
+                        candidate.path.string() + " file " + std::to_string(fileId)
+                    );
+                }
+                const auto header = reader.readSector(dataStream, sectorId, 0).header;
+                if (header.fileId != fileId || header.indexId != candidate.id || header.chunkId != chunk) {
+                    break;
+                }
+                sectorId = header.nextSector;
+            }
+        }
+    }
 }
 
 void Writer::writePayload(
