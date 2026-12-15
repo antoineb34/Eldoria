@@ -1,0 +1,5 @@
+network | listening on 127.0.0.1:32965
+player joined | id=1
+player joined | id=2
+player disconnected | id=1 | server shutting down
+player disconnected | id=2 | server shutting down
