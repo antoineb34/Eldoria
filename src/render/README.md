@@ -108,7 +108,7 @@ choice to keep effects configurable.
 ## World interaction presentation
 
 ```text
-decoded placements -> WorldScene-owned static batches + placement ranges
+world Region -> graphics RegionBuilder -> ElClient or ElForge RenderScene
 complete client view -> WorldScene-owned tree stages and visible ground piles
 confirmed actor pose -> WoodcuttingPresentation-owned animated model frames
                                   |
@@ -132,10 +132,14 @@ tile and the visible surface on its effective plane. Region unload retires
 the region's slots and models. Reapply the most recent complete view after
 streaming so reloaded regions recover their current state.
 
-Terrain and static scenery builders compact bit-identical vertices before
-publishing their meshes. Position, normal, colour and UV all participate
-in the comparison. Index entries keep the same triangle order, section
-boundaries and placement offsets, so picking uses the original triangles.
+RegionBuilder supplies terrain source planes, the direct or batched placement
+ranges used by picking, and the alternate objects and anchors used for wall
+decorations in the map preview. Both applications select which objects to
+show in their own RenderScene. Terrain and static scenery builders compact
+bit-identical vertices before publishing their meshes. Position, normal,
+colour and UV all participate in the comparison. Index entries keep the
+same triangle order, section boundaries and placement offsets, so picking
+uses the original triangles.
 
 `ScenePicker` queries the submitted LitWorld scene in viewport-local drawable
 pixels. It checks transformed triangles, clipping, depth and material alpha.

@@ -16,7 +16,7 @@
 #include "floor/FloorStore.h"
 #include "item/ItemStore.h"
 #include "map/ClassicMinimapMap.h"
-#include "map/LocationBatchBuilder.h"
+#include "region/RegionBuilder.h"
 #include "map/TerrainPicker.h"
 #include "map/PlacementEditor.h"
 #include "map/WorldStreamer.h"
@@ -284,31 +284,20 @@ namespace eld::client
             std::optional<float> swingSeconds;
         };
 
-        struct SceneryPlacements
-        {
-            std::optional<std::size_t> direct;
-            std::vector<eld::graphics::LocationIndexRange> ranges;
-        };
-
         struct RenderedRegion
         {
             std::vector<std::size_t>
                 objectSlots;
 
             std::size_t terrainSlot = 0;
-            std::vector<SceneryPlacements> placements;
+            std::vector<eld::graphics::RegionSceneryPlacement> placements;
             std::vector<int> terrainLayers;
         };
 
 
-        struct PreparedScenery {
-            std::vector<eld::render::RenderObject> objects;
-            std::vector<SceneryPlacements> placements;
-        };
-
-        PreparedScenery prepareScenery(const eld::world::Region& region,
-                                       const eld::world::TerrainOrigin& origin) const;
-        void installScenery(RenderedRegion& region, PreparedScenery scenery, eld::render::RenderScene& scene);
+        std::vector<std::size_t> managedPlacements(const eld::world::Region& region) const;
+        void installScenery(RenderedRegion& region, eld::graphics::RegionSceneryBuild scenery,
+                            eld::render::RenderScene& scene);
 
         std::size_t placeObject(
             eld::render::RenderObject object,
@@ -340,8 +329,7 @@ namespace eld::client
         );
 
 
-        const eld::floor::FloorStore&
-            floors_;
+        eld::graphics::RegionBuilder regionBuilder_;
 
         const eld::model::ModelStore&
             models_;

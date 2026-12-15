@@ -4,10 +4,6 @@ add_library(eldoria_render STATIC
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
     animation/ModelAnimator.cpp
-    map/ClassicTerrainAppearance.cpp
-    map/SceneLocationBuilder.cpp
-    map/SceneLocationModelBuilder.cpp
-    map/SceneTerrainBuilder.cpp
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp

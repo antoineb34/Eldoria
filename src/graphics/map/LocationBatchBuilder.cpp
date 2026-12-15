@@ -475,7 +475,8 @@ buildChunkModel(
 
 LocationBatchBuildResult
 LocationBatchBuilder::build(
-    std::span<const PlacedLocation> objects
+    std::span<const PlacedLocation> objects,
+    const LocationBatchOptions& options
 ) const {
     LocationBatchBuildResult result;
 
@@ -483,11 +484,8 @@ LocationBatchBuilder::build(
         objects.size();
 
 
-    std::vector<ChunkBatch>
-        chunks(
-            ChunksPerAxis *
-            ChunksPerAxis
-        );
+    const bool chunked = options.scope == LocationBatchScope::Chunks;
+    std::vector<ChunkBatch> chunks(chunked ? ChunksPerAxis * ChunksPerAxis : 1);
 
 
     for (
@@ -508,9 +506,10 @@ LocationBatchBuilder::build(
         const auto& model = *object.model;
 
 
-        // Keep true alpha-blended models separate for now.
-        // Their draw order can affect the final image.
+        // The world scene keeps alpha-blended objects in their own draws.
+        // The fixed map preview combines them by material.
         if (
+            !options.combineBlended &&
             containsBlendedMaterial(
                 model
             )
@@ -524,12 +523,7 @@ LocationBatchBuilder::build(
         }
 
 
-        auto& chunk =
-            chunks.at(
-                chunkIndex(
-                    object.transform
-                )
-            );
+        auto& chunk = chunks.at(chunked ? chunkIndex(object.transform) : 0);
 
         appendObject(
             chunk,

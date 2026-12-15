@@ -9,7 +9,6 @@
 #include "explorer/CacheExplorerState.h"
 
 #include "render/camera/Projection.h"
-#include "render/scene/Transform.h"
 
 namespace eld::elforge {
 
@@ -58,20 +57,6 @@ MapOverlayPoint projectMapOverlayPoint(
     const MapViewState& viewState =
         *state.activeMap;
 
-    const std::size_t terrainIndex =
-        viewState.terrainObjectIndices[0];
-
-    if (terrainIndex >= viewState.scene.objects.size()) {
-        return {};
-    }
-
-    const eld::math::Vec3 world =
-        eld::render::buildModelMatrix(
-            viewState.scene.objects[terrainIndex].transform
-        ).transformPoint(
-            localPoint
-        );
-
     const eld::math::Mat4 view =
         eld::render::buildViewMatrix(
             viewState.scene.camera
@@ -84,7 +69,7 @@ MapOverlayPoint projectMapOverlayPoint(
 
     const eld::render::ScreenPoint point =
         eld::render::projectPoint(
-            world,
+            localPoint,
             view,
             projection,
             viewState.scene.camera
@@ -143,61 +128,20 @@ void drawMapSelectionOverlay(
     const MapViewState& viewState =
         *state.activeMap;
 
-    if (
-        state.selectedMapLocIndex.has_value() &&
-        *state.selectedMapLocIndex < viewState.sceneLocs.size()
-    ) {
-        const eld::render::map::SceneLocationPlacement& loc =
-            viewState.sceneLocs[*state.selectedMapLocIndex];
-
-        drawMapSelectionCross(
-            renderer,
-            projectMapOverlayPoint(
-                state,
-                {
-                    static_cast<float>(loc.sceneX),
-                    -static_cast<float>(loc.sceneY),
-                    static_cast<float>(loc.sceneZ)
-                }
-            ),
-            9.0f
-        );
-
+    if (state.selectedMapLocationOrdinal &&
+        *state.selectedMapLocationOrdinal < viewState.region.locations().size()) {
+        const auto &location = viewState.region.location(*state.selectedMapLocationOrdinal);
+        drawMapSelectionCross(renderer, projectMapOverlayPoint(state, viewState.locationPoint(location)), 9.0f);
         return;
     }
 
-    if (!state.selectedMapTile.has_value()) {
-        return;
+    if (state.selectedMapTile) {
+        const auto &selection = *state.selectedMapTile;
+        const eld::world::Position position{selection.x, selection.y};
+        if (selection.plane < eld::world::Region::PlaneCount && eld::world::Terrain::contains(position)) {
+            drawMapSelectionCross(renderer, projectMapOverlayPoint(state, viewState.tilePoint(selection.plane, position)), 7.0f);
+        }
     }
-
-    const MapTileSelection& selection =
-        *state.selectedMapTile;
-
-    if (
-        selection.plane >= eld::region::RegionData::LevelCount ||
-        selection.x < 0 ||
-        selection.x >= static_cast<int>(eld::region::RegionData::Size) ||
-        selection.y < 0 ||
-        selection.y >= static_cast<int>(eld::region::RegionData::Size)
-    ) {
-        return;
-    }
-
-    const eld::region::RegionData::Tile& tile =
-        viewState.centerTerrain.tile(selection.plane, {selection.x, selection.y});
-
-    drawMapSelectionCross(
-        renderer,
-        projectMapOverlayPoint(
-            state,
-            {
-                static_cast<float>(selection.x * 128 + 64),
-                -static_cast<float>(tile.height),
-                static_cast<float>(selection.y * 128 + 64)
-            }
-        ),
-        7.0f
-    );
 }
 
 }

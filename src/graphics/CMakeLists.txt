@@ -1,10 +1,11 @@
 add_library(eldoria_graphics STATIC
-    map/SceneMapRenderModelBuilder.cpp
+    region/RegionBuilder.cpp
 
     map/TerrainBuilder.cpp
     map/TerrainPicker.cpp
     map/ScenePicker.cpp
     map/ClassicTerrainLighting.cpp
+    map/ClassicTerrainAppearance.cpp
     map/ClassicTerrainShape.cpp
     map/ClassicMinimapMap.cpp
     map/LocationBuilder.cpp

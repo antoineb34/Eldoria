@@ -36,7 +36,7 @@ void CacheExplorer::handleSelectionChanged() {
   state_.activeMap.reset();
   state_.mapViewError.clear();
   state_.selectedMapTile.reset();
-  state_.selectedMapLocIndex.reset();
+  state_.selectedMapLocationOrdinal.reset();
   state_.activeModel.reset();
   state_.activeRenderModel.reset();
   state_.activeTexture.reset();

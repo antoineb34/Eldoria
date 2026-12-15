@@ -477,10 +477,10 @@ bool dumpActiveAsset(
                 << map.worldBaseY()
                 << "\n";
             out << "Objects: "
-                << map.centerLocationCount
+                << map.centerTerrain.locations.size()
                 << "\n";
             out << "Scene locs: "
-                << map.sceneLocs.size()
+                << map.region.locations().size()
                 << "\n";
             out << "Terrain triangles: "
                 << map.stats.terrainTriangles
@@ -541,40 +541,16 @@ bool dumpActiveAsset(
             }
 
             out << "\nScene Locations\n";
-            for (
-                std::size_t index = 0;
-                index < map.sceneLocs.size();
-                ++index
-            ) {
-                const auto& loc =
-                    map.sceneLocs[index];
-
-                out << index
-                    << ": id=" << loc.id
-                    << " kind="
-                    << static_cast<int>(loc.kind)
-                    << " shape="
-                    << static_cast<unsigned int>(loc.shape)
-                    << " modelType="
-                    << static_cast<unsigned int>(loc.modelType)
-                    << " rotation="
-                    << static_cast<unsigned int>(loc.rotation)
-                    << " sourcePlane="
-                    << static_cast<unsigned int>(loc.sourcePlane)
-                    << " scenePlane="
-                    << static_cast<unsigned int>(loc.scenePlane)
-                    << " tile="
-                    << loc.tileX << ',' << loc.tileZ
-                    << " footprint="
-                    << loc.footprintWidth << 'x'
-                    << loc.footprintLength
-                    << " scene="
-                    << loc.sceneX << ','
-                    << loc.sceneY << ','
-                    << loc.sceneZ
-                    << " yaw="
-                    << loc.sceneYaw
-                    << '\n';
+            for (const auto& loc : map.region.locations()) {
+                const auto point = map.locationPoint(loc);
+                out << loc.ordinal << ": id=" << loc.id
+                    << " shape=" << static_cast<unsigned int>(loc.shape)
+                    << " rotation=" << static_cast<unsigned int>(eld::world::quarterTurns(loc.rotation))
+                    << " sourcePlane=" << static_cast<unsigned int>(loc.sourcePlane)
+                    << " scenePlane=" << loc.tile.plane
+                    << " tile=" << loc.tile.x - map.worldBaseX() << ',' << loc.tile.y - map.worldBaseY()
+                    << " footprint=" << loc.footprintWidth << 'x' << loc.footprintLength
+                    << " preview=" << point.x << ',' << point.y << ',' << point.z << '\n';
             }
 
             out << "\n[Raw Source]\n";

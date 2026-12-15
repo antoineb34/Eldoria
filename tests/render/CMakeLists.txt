@@ -28,3 +28,17 @@ target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
     Eldoria::Protocol
 )
 catch_discover_tests(eldoria_ground_pile_render_tests)
+
+add_executable(eldoria_map_view_tests
+    MapViewTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elforge/views/map/MapView.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elforge/views/map/MapViewState.cpp
+)
+target_include_directories(eldoria_map_view_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/apps/elforge
+)
+target_link_libraries(eldoria_map_view_tests PRIVATE
+    Eldoria::Graphics
+    Catch2::Catch2WithMain
+)
+catch_discover_tests(eldoria_map_view_tests)

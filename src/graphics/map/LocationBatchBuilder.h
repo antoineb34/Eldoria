@@ -9,6 +9,13 @@
 
 namespace eld::graphics {
 
+enum class LocationBatchScope { Chunks, Region };
+
+struct LocationBatchOptions {
+    LocationBatchScope scope = LocationBatchScope::Chunks;
+    bool combineBlended = false;
+};
+
 struct LocationIndexRange {
     std::size_t locationIndex;
     std::uint32_t firstIndex;
@@ -32,7 +39,8 @@ struct LocationBatchBuildResult {
 class LocationBatchBuilder {
 public:
     LocationBatchBuildResult build(
-        std::span<const PlacedLocation> objects
+        std::span<const PlacedLocation> objects,
+        const LocationBatchOptions& options = {}
     ) const;
 };
 

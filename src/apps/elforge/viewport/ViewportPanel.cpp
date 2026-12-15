@@ -2241,7 +2241,7 @@ void renderMapToolbar(CacheExplorerState &state) {
   ImGui::TextUnformatted("PLANE");
   ImGui::SameLine();
 
-  for (std::size_t plane = 0; plane < eld::region::RegionData::LevelCount; ++plane) {
+  for (std::size_t plane = 0; plane < eld::world::Region::PlaneCount; ++plane) {
     if (plane != 0) {
       ImGui::SameLine();
     }
@@ -2254,7 +2254,7 @@ void renderMapToolbar(CacheExplorerState &state) {
                           ImVec2(32.0f, 0.0f))) {
       state.mapPlane = plane;
       state.selectedMapTile.reset();
-      state.selectedMapLocIndex.reset();
+      state.selectedMapLocationOrdinal.reset();
       state.mapViewportDirty = true;
     }
 
@@ -2277,7 +2277,7 @@ void renderMapToolbar(CacheExplorerState &state) {
 
   if (ImGui::Checkbox("Objects", &state.mapShowLocs)) {
     if (!state.mapShowLocs) {
-      state.selectedMapLocIndex.reset();
+      state.selectedMapLocationOrdinal.reset();
     }
 
     state.mapViewportDirty = true;
@@ -2290,7 +2290,7 @@ void renderMapToolbar(CacheExplorerState &state) {
                  state.mapDistance);
 
     state.selectedMapTile.reset();
-    state.selectedMapLocIndex.reset();
+    state.selectedMapLocationOrdinal.reset();
     state.mapViewportDirty = true;
   }
 }
@@ -2302,7 +2302,6 @@ struct MapProjectedPoint {
 };
 
 struct MapProjectionContext {
-  eld::math::Mat4 model;
   eld::math::Mat4 view;
   eld::math::Mat4 projection;
   eld::render::Camera camera;
@@ -2318,15 +2317,7 @@ MapProjectionContext makeMapProjectionContext(const CacheExplorerState &state) {
 
   const MapViewState &viewState = *state.activeMap;
 
-  const std::size_t terrainIndex = viewState.terrainObjectIndices[0];
-
-  if (terrainIndex >= viewState.scene.objects.size()) {
-    return {};
-  }
-
-  return {eld::render::buildModelMatrix(
-              viewState.scene.objects[terrainIndex].transform),
-          eld::render::buildViewMatrix(viewState.scene.camera),
+  return {eld::render::buildViewMatrix(viewState.scene.camera),
           eld::render::buildProjectionMatrix(viewState.scene.camera),
           viewState.scene.camera,
           static_cast<float>(state.viewportX),
@@ -2340,10 +2331,8 @@ MapProjectedPoint projectMapLocalPoint(const MapProjectionContext &context,
     return {};
   }
 
-  const eld::math::Vec3 world = context.model.transformPoint(localPoint);
-
   const eld::render::ScreenPoint point = eld::render::projectPoint(
-      world, context.view, context.projection, context.camera);
+      localPoint, context.view, context.projection, context.camera);
 
   return {ImVec2(context.viewportX + point.x, context.viewportY + point.y),
           point.depth,
@@ -2376,47 +2365,20 @@ void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
     return;
   }
 
-  constexpr float LocRadius = 18.0f;
   constexpr float TileRadius = 24.0f;
 
   if (state.mapShowLocs) {
-    std::optional<std::size_t> bestLoc;
-    float bestLocDistance = LocRadius * LocRadius;
-
-    for (std::size_t index = 0; index < viewState.sceneLocs.size(); ++index) {
-      const eld::render::map::SceneLocationPlacement &loc =
-          viewState.sceneLocs[index];
-
-      if (loc.scenePlane != state.mapPlane) {
-        continue;
-      }
-
-      const MapProjectedPoint projected =
-          projectMapLocalPoint(projection, {static_cast<float>(loc.sceneX),
-                                            -static_cast<float>(loc.sceneY),
-                                            static_cast<float>(loc.sceneZ)});
-
-      if (!projected.valid) {
-        continue;
-      }
-
-      const float distance = mapScreenDistanceSquared(mouse, projected.screen);
-
-      if (distance < bestLocDistance) {
-        bestLocDistance = distance;
-        bestLoc = index;
-      }
-    }
-
-    if (bestLoc.has_value()) {
-      state.selectedMapLocIndex = *bestLoc;
+    const auto ordinal = pickMapLocation(viewState, state.mapPlane,
+                                         mouse.x - state.viewportX, mouse.y - state.viewportY);
+    if (ordinal) {
+      state.selectedMapLocationOrdinal = ordinal;
       state.selectedMapTile.reset();
       return;
     }
   }
 
   if (!state.mapShowTerrain) {
-    state.selectedMapLocIndex.reset();
+    state.selectedMapLocationOrdinal.reset();
     state.selectedMapTile.reset();
     return;
   }
@@ -2424,14 +2386,9 @@ void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
   std::optional<MapTileSelection> bestTile;
   float bestTileDistance = TileRadius * TileRadius;
 
-  for (int x = 0; x < static_cast<int>(eld::region::RegionData::Size); ++x) {
-    for (int y = 0; y < static_cast<int>(eld::region::RegionData::Size); ++y) {
-      const eld::region::RegionData::Tile &tile = viewState.centerTerrain.tile(state.mapPlane, {x, y});
-
-      const MapProjectedPoint projected =
-          projectMapLocalPoint(projection, {static_cast<float>(x * 128 + 64),
-                                            -static_cast<float>(tile.height),
-                                            static_cast<float>(y * 128 + 64)});
+  for (int x = 0; x < eld::world::Terrain::Size; ++x) {
+    for (int y = 0; y < eld::world::Terrain::Size; ++y) {
+      const auto projected = projectMapLocalPoint(projection, viewState.tilePoint(state.mapPlane, {x, y}));
 
       if (!projected.valid) {
         continue;
@@ -2446,7 +2403,7 @@ void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
     }
   }
 
-  state.selectedMapLocIndex.reset();
+  state.selectedMapLocationOrdinal.reset();
   state.selectedMapTile = bestTile;
 }
 

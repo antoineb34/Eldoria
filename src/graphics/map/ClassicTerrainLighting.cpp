@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "render/map/ClassicTerrainAppearance.h"
+#include "map/ClassicTerrainAppearance.h"
 
 namespace eld::graphics::terrain
 {
@@ -1061,14 +1061,10 @@ eld::math::Vec4 classicTerrainColor(
 {
     const std::uint32_t rgb =
         textured
-            ? eld::render::map::
-                  ClassicTerrainAppearanceBuilder::
-                  textureModulationRgb(
+            ? textureModulationRgb(
                       shade
                   )
-            : eld::render::map::
-                  ClassicTerrainAppearanceBuilder::
-                  paletteRgb(
+            : paletteRgb(
                       shade
                   );
 
