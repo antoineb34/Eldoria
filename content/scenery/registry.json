@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "assets": {
+    "alderfall.scenery.cliff-rock-face": {
+      "current": "candidate-001",
+      "revisions": {
+        "candidate-001": {
+          "sha256": "582b9f78e9d54a099c1eba935ed6eb79dc41554e41832595041a2c4159197b74",
+          "artifact": "assets-production/exports/alderfall-rock-face-fixture/source",
+          "label": "Alderfall fractured rock face"
+        }
+      }
+    }
+  }
+}

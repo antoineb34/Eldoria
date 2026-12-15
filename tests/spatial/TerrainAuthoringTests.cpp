@@ -4,7 +4,9 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <cstdlib>
 #include <fstream>
+#include <map>
 #include <stdexcept>
 
 #include "archive/ArchiveHashes.h"
@@ -465,4 +467,179 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     CHECK(session.maps.terrainPayload(NE) == nativeTerrain(NE));
     PlacementEditor recovered(maps, definitions, reopened.identities(), reopened.nextId());
     CHECK(recovered.find(placement->id) == moved);
+}
+
+TEST_CASE("World 005 publishes paint and a registered scenery group through one history",
+          "[world005-joined-save]")
+{
+    const char* fixture = std::getenv("ELDORIA_WORLD005_JOINED_WORKSPACE");
+    if (!fixture) {
+        SKIP("Run the World 005 fixture staging script to opt in");
+    }
+    const auto workspace = fs::canonical(fixture);
+    REQUIRE(workspace.filename() == "workspace");
+    REQUIRE(workspace.parent_path().filename().string().starts_with("review."));
+    REQUIRE(fs::is_regular_file(workspace.parent_path() / "parent-before.json"));
+    const auto parent = workspace / "revision-000001";
+    const auto child = workspace / "revision-000002";
+    const auto contents = [](const fs::path& file) {
+        std::ifstream stream(file, std::ios::binary);
+        REQUIRE(stream.is_open());
+        return std::string(std::istreambuf_iterator<char>(stream), {});
+    };
+    const auto snapshotParent = [&] {
+        std::map<fs::path, std::string> files;
+        for (const auto& entry : fs::recursive_directory_iterator(parent)) {
+            if (entry.is_regular_file()) {
+                files.emplace(entry.path().lexically_relative(parent), contents(entry.path()));
+            }
+        }
+        return files;
+    };
+    const auto checkStaging = [&](bool published) {
+        for (const auto& entry : fs::directory_iterator(workspace)) {
+            const auto name = entry.path().filename().string();
+            CHECK_FALSE(name.starts_with(".save-"));
+            CHECK_FALSE(name.starts_with(".latest-"));
+            if (name.starts_with("revision-")) {
+                CHECK((entry.path() == parent || (published && entry.path() == child)));
+            }
+        }
+    };
+    REQUIRE(contents(workspace / "LATEST") == "revision-000001\n");
+    REQUIRE_FALSE(fs::exists(child));
+    checkStaging(false);
+    const auto parentBytes = snapshotParent();
+    // The base is a sibling input, so default resolution must actually open LATEST.
+    PlacementRevisions publisher(workspace, parent / "cache");
+    REQUIRE(publisher.revision() == "revision-000001");
+    REQUIRE(publisher.cache() == fs::canonical(parent / "cache"));
+    REQUIRE(publisher.groups().empty());
+
+    const eld::cache::Cache originalCache(publisher.cache());
+    const eld::map::MapLoader maps(originalCache);
+    const eld::location::LocationLoader definitions(originalCache);
+    const RegionProvider provider(maps, definitions);
+    World world;
+    for (const auto id : Regions) world.insertRegion(provider.load(id));
+    auto authoring = makeTerrainAuthoring(maps, definitions);
+    PlacementEditor editor(maps, definitions, publisher.identities(), publisher.nextId(),
+                           publisher.groups(), publisher.nextGroupId(), authoring.get());
+    const auto publishLive = [&](AuthoringRegionUpdate update) {
+        for (auto& region : update.regions) world.insertRegion(std::move(region));
+    };
+    const TilePosition spawn{5214, 5174, 0};
+    const std::array protectedTiles{spawn};
+    const auto parentCollision = world.region(SE)->collision;
+    REQUIRE_FALSE(parentCollision.blocked(spawn));
+    REQUIRE(maps.findEntry(SE)->terrainFileId == 32);
+    REQUIRE(maps.findEntry(SE)->locationFileId == 33);
+
+    auto solid = stroke(TerrainBrushOperation::SetSolid, spawn.x + .5, spawn.y + .5);
+    const auto openingGeneration = editor.generation();
+    solid.generation = openingGeneration;
+    solid.brush.solid = true;
+    const auto blockedSpawn = editor.previewTerrain(solid, world, protectedTiles);
+    REQUIRE(error(blockedSpawn));
+    REQUIRE_THROWS(editor.applyTerrain(blockedSpawn, world, protectedTiles, publishLive));
+    CHECK(editor.generation() == openingGeneration);
+    CHECK_FALSE(editor.canUndo());
+    CHECK(editor.terrainPayloads().empty());
+    CHECK(world.region(SE)->collision == parentCollision);
+
+    const TerrainLayerPosition paintCell{5184, 5168, 0};
+    auto paint = stroke(TerrainBrushOperation::Paint, paintCell.x + .5, paintCell.y + .5);
+    paint.generation = editor.generation();
+    paint.brush.paint.underlay = 49;
+    auto preview = editor.previewTerrain(paint, world, protectedTiles);
+    REQUIRE_FALSE(error(preview));
+    REQUIRE(preview.edit.corners.empty());
+    REQUIRE(preview.edit.cells.size() == 1);
+    REQUIRE(preview.edit.cells.front().position == paintCell);
+    REQUIRE(preview.edit.cells.front().before.underlay == 29);
+    REQUIRE(preview.edit.cells.front().after.underlay == 49);
+    editor.applyTerrain(std::move(preview), world, protectedTiles, publishLive);
+    REQUIRE(editor.terrainPayloads().size() == 1);
+    REQUIRE(editor.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    REQUIRE(world.region(SE)->collision == parentCollision);
+
+    const auto tree = editor.placementAt(SE, 0);
+    REQUIRE(tree);
+    const TerrainLayerPosition existingAnchor{5210, 5163, 0};
+    REQUIRE(PlacementEditor::anchor(*tree) == existingAnchor);
+    REQUIRE(tree->spawn.id == 1276);
+    const TerrainLayerPosition rockAnchor{5215, 5177, 0};
+    const auto rock = editor.create(7253, 10, rockAnchor);
+    REQUIRE(static_cast<std::uint64_t>(rock.id) == PlacementEditor::FirstNewId);
+    REQUIRE(rock.spawn.rotation == 0);
+    const auto group = editor.makeGroup("Alderfall rock witness", rockAnchor, {tree->id, rock.id});
+    editor.applyEdit({{{std::nullopt, rock}}, {{std::nullopt, group}}}, world, protectedTiles, publishLive);
+    const auto checkGroup = [&] {
+        REQUIRE(editor.find(rock.id) == rock);
+        REQUIRE(editor.find(tree->id) == tree);
+        REQUIRE(editor.groupFor(rock.id));
+        REQUIRE(*editor.groupFor(rock.id) == group);
+    };
+    checkGroup();
+    editor.undo(world, protectedTiles, publishLive);
+    CHECK_FALSE(editor.find(rock.id));
+    CHECK(editor.groups().empty());
+    CHECK(editor.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    editor.undo(world, protectedTiles, publishLive);
+    CHECK_FALSE(editor.canUndo());
+    CHECK(editor.terrainPayloads().empty());
+    CHECK(editor.terrain(SE).tile(0, 0, 48).underlayId == 29);
+    editor.redo(world, protectedTiles, publishLive);
+    CHECK_FALSE(editor.find(rock.id));
+    CHECK(editor.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    editor.redo(world, protectedTiles, publishLive);
+    CHECK_FALSE(editor.canRedo());
+    checkGroup();
+
+    // Diverge only the staged collision readback input. Both native payloads
+    // have already been written and read back when this post-write check fails.
+    const auto collision = world.region(SE)->collision;
+    REQUIRE_FALSE(collision.blocked(spawn));
+    world.region(SE)->collision.blockTile(spawn);
+    std::string failure;
+    try {
+        static_cast<void>(publisher.save(editor, world, spawn));
+    } catch (const std::runtime_error& exception) {
+        failure = exception.what();
+    }
+    world.region(SE)->collision = collision;
+    REQUIRE(failure == "Native collision readback differs in region 20816");
+    CHECK(contents(workspace / "LATEST") == "revision-000001\n");
+    CHECK_FALSE(fs::exists(child));
+    CHECK(snapshotParent() == parentBytes);
+    checkStaging(false);
+    checkGroup();
+
+    REQUIRE(publisher.save(editor, world, spawn) == "revision-000002");
+    REQUIRE(contents(workspace / "LATEST") == "revision-000002\n");
+    CHECK(snapshotParent() == parentBytes);
+    checkStaging(true);
+    const PlacementRevisions reopened(workspace, parent / "cache");
+    REQUIRE(reopened.revision() == "revision-000002");
+    const eld::cache::Cache coldCache(reopened.cache());
+    const eld::map::MapLoader coldMaps(coldCache);
+    const eld::location::LocationLoader coldDefinitions(coldCache);
+    PlacementEditor recovered(coldMaps, coldDefinitions, reopened.identities(), reopened.nextId(),
+                              reopened.groups(), reopened.nextGroupId());
+    CHECK(recovered.find(rock.id) == rock);
+    CHECK(recovered.find(tree->id) == tree);
+    REQUIRE(recovered.groupFor(rock.id));
+    CHECK(*recovered.groupFor(rock.id) == group);
+    CHECK(coldMaps.terrain(SE).tile(0, 0, 48).underlayId == 49);
+    CHECK(coldMaps.terrain(SE).tile(0, 0, 48).height == -68 * 8);
+    CHECK(coldMaps.terrain(SE).tile(0, 0, 48).overlayId == maps.terrain(SE).tile(0, 0, 48).overlayId);
+    CHECK(RegionProvider(coldMaps, coldDefinitions).load(SE).collision == collision);
+    CHECK(maps.terrain(SE).tile(0, 0, 48).underlayId == 29);
+    CHECK(contents(child / "spawn.txt") == contents(parent / "spawn.txt"));
+    for (const auto* name : {"scenery-bindings.json", "scenery-bindings.sha256"}) {
+        CHECK(fs::is_regular_file(child / name));
+        if (fs::is_regular_file(child / name)) {
+            CHECK(contents(child / name) == contents(parent / name));
+        }
+    }
 }

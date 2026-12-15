@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+tool_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd -- "$tool_dir/../.." && pwd)
+build=$(cd -- "${1:?Provide the baseline CMake build directory}" && pwd)
+output=${2:?Provide the bridge executable path}
+"${CXX:-c++}" -std=c++20 -O2 -Wall -Wextra \
+  -I "$repo/src" -I "$repo/src/assets" -I "$repo/src/storage" -I "$repo/src/runtime" \
+  "$tool_dir/cache_bridge.cpp" -L "$build/lib" \
+  -leldoria_runtime_map -leldoria_world -leldoria_assets -leldoria_storage \
+  -leldoria_binary -lz -lbz2 -o "$output"
