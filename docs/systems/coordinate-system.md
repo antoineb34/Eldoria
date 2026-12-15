@@ -149,8 +149,11 @@ flowchart LR
 4. Interpolate between tile centers in horizontal world units and recover
    the horizontal tile with floor. The movement controller preserves the
    effective plane of the validated step throughout interpolation. Scene
-   placement samples terrain height separately. World north adds to tile Y
-   and reduces scene Z.
+   placement samples the player footprint separately. Each probe uses its
+   loaded owning region and the highest terrain surface projected onto the
+   player's effective plane. A native layer without floor material can
+   still provide height when it matches that plane. World north adds to
+   tile Y and reduces scene Z.
    Camera orbit changes the screen point for that move. The compass,
    collision flags and packet deltas retain their world meanings.
    [Movement interpolation](../../src/apps/elclient/PlayerController.cpp) ·
