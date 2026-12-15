@@ -5,46 +5,14 @@
 #include <string>
 #include <vector>
 
-#include "binary/ByteReader.h"
-
 namespace eld::location {
 
 LocationLoader::LocationLoader(const eld::cache::Cache &cache)
     : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
 
 LocationData LocationLoader::loadData(std::uint16_t id) const {
-  const eld::archive::ArchiveFile &dataFile = archive_.get(DataFile);
-
-  const eld::archive::ArchiveFile &indexFile = archive_.get(IndexFile);
-
-  eld::binary::ByteReader dataReader(dataFile.payload);
-
-  eld::binary::ByteReader indexReader(indexFile.payload);
-
-  const auto dataCount = dataReader.readU16();
-  const auto indexCount = indexReader.readU16();
-
-  if (dataCount != indexCount) {
-    throw std::runtime_error("Location data/index count mismatch");
-  }
-
-  if (id >= dataCount) {
-    throw std::out_of_range("Location does not exist");
-  }
-
-  if (offsets_.size() <= static_cast<std::size_t>(id) + 1) {
-    indexReader.skip((offsets_.size() - 1) * 2);
-    while (offsets_.size() <= static_cast<std::size_t>(id) + 1) {
-      const auto size = indexReader.readU16();
-      const auto offset = offsets_.back();
-      if (size > dataFile.payload.size() - offset) {
-        throw std::runtime_error("Location asset exceeds data file");
-      }
-      offsets_.push_back(offset + size);
-    }
-  }
-  const auto offset = offsets_[id];
-  const auto data = std::span(dataFile.payload).subspan(offset, offsets_[id + 1] - offset);
+  const auto &index = definitionIndex();
+  const auto data = index.record(id, archive_.get(DataFile).payload);
 
   try {
     LocationData asset = decoder_.decode(data);
@@ -82,23 +50,14 @@ std::vector<std::uint16_t> LocationLoader::listIds() const {
 
 bool LocationLoader::contains(std::uint16_t id) const { return id < count(); }
 
-std::size_t LocationLoader::count() const {
-  const eld::archive::ArchiveFile &dataFile = archive_.get(DataFile);
+std::size_t LocationLoader::count() const { return definitionIndex().count(); }
 
-  const eld::archive::ArchiveFile &indexFile = archive_.get(IndexFile);
-
-  eld::binary::ByteReader dataReader(dataFile.payload);
-
-  eld::binary::ByteReader indexReader(indexFile.payload);
-
-  const auto dataCount = dataReader.readU16();
-  const auto indexCount = indexReader.readU16();
-
-  if (dataCount != indexCount) {
-    throw std::runtime_error("Location data/index count mismatch");
+const eld::definition::DefinitionIndex &LocationLoader::definitionIndex() const {
+  if (!definitionIndex_) {
+    definitionIndex_.emplace(archive_.get(DataFile).payload,
+                             archive_.get(IndexFile).payload, "Location");
   }
-
-  return dataCount;
+  return *definitionIndex_;
 }
 
 const LocationData &LocationLoader::data(std::uint16_t id) const {

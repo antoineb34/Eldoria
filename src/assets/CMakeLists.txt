@@ -24,6 +24,7 @@ add_library(eldoria_assets STATIC
     floor/FloorLoader.cpp
     identity_kit/IdentityKitDecoder.cpp
     identity_kit/IdentityKitLoader.cpp
+    content/definition/DefinitionIndex.cpp
     location/LocationDecoder.cpp
     location/LocationEncoder.cpp
     location/LocationLoader.cpp

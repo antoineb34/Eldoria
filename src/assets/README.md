@@ -38,6 +38,16 @@ Game-authored concepts composed from or referring to resources:
 infrastructure. Individual game domains do not live under a generic
 `definition/` umbrella.
 
+## Indexed definition tables
+
+The location, item, and NPC loaders own their archive payloads and each builds
+a `DefinitionIndex` on first access to its table. A native data/index pair starts
+each file with the same big-endian 16-bit record count. The index then stores a
+16-bit length for each record in order. The data file holds those records end to
+end. `DefinitionIndex` validates the table and retains the record offsets. The
+loaders pass views of individual records to their domain decoders and cache
+the decoded results by ID.
+
 ## Native location records
 
 `LocationDecoder` reads one opcode record into `LocationData`.

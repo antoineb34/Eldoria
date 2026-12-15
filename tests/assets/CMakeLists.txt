@@ -1,4 +1,5 @@
 add_executable(eldoria_asset_tests
+    DefinitionIndexTests.cpp
     LocationDefinitionTests.cpp
     LocationEncoderTests.cpp
 )

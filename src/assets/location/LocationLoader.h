@@ -9,6 +9,7 @@
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
+#include "content/definition/DefinitionIndex.h"
 #include "location/LocationData.h"
 #include "location/LocationDecoder.h"
 
@@ -33,6 +34,8 @@ namespace eld::location
   private:
     LocationData loadData(std::uint16_t id) const;
 
+    const eld::definition::DefinitionIndex &definitionIndex() const;
+
     static constexpr auto Index = eld::cache::IndexId::Config;
 
     static constexpr std::uint16_t ArchiveId = 2;
@@ -44,10 +47,8 @@ namespace eld::location
     eld::archive::Archive archive_;
     LocationDecoder decoder_;
 
-    // The first two data bytes are the definition count. The offsets grow on
-  // demand, so enumerating scenery reads each native index entry once.
-  mutable std::vector<std::size_t> offsets_{2};
-  mutable std::unordered_map<std::uint16_t, LocationData> dataCache_;
+    mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;
+    mutable std::unordered_map<std::uint16_t, LocationData> dataCache_;
   };
 
 } // namespace eld::location
