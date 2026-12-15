@@ -9,13 +9,15 @@
 #include "cache/Cache.h"
 #include "map/LocationSpawnDecoder.h"
 #include "map/MapIndexData.h"
-#include "map/MapIndexDecoder.h"
 #include "map/MapLocationData.h"
 #include "map/TerrainData.h"
 #include "map/TerrainDecoder.h"
 
 namespace eld::map {
 
+// Retains a map store for one cache revision. The Cache used to construct it
+// may go out of scope, while the revision's files must remain available for
+// lazy loads. Returned references and entry pointers are owned by the loader.
 class MapLoader {
 public:
     explicit MapLoader(
@@ -60,9 +62,9 @@ private:
     static constexpr std::string_view
         MapIndexFile = "map_index";
 
-    MapIndexData readMapIndex(
+    static MapIndexData readMapIndex(
         const eld::cache::Cache& cache
-    ) const;
+    );
 
     const MapIndexEntry& requireEntry(
         std::uint16_t regionId
@@ -77,7 +79,6 @@ private:
     eld::cache::Store maps_;
     MapIndexData index_;
 
-    MapIndexDecoder indexDecoder_;
     TerrainDecoder terrainDecoder_;
     LocationSpawnDecoder locationDecoder_;
 

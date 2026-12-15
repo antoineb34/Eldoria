@@ -4,8 +4,21 @@
 #include <stdexcept>
 
 #include "binary/ByteReader.h"
+#include "map/MapTile.h"
 
 namespace eld::map {
+
+namespace {
+
+int readDelta(eld::binary::ByteReader& reader) {
+  try {
+    return reader.readUnsignedSmart();
+  } catch (const std::out_of_range&) {
+    throw std::runtime_error("Object map ended within an unsigned smart delta");
+  }
+}
+
+} // namespace
 
 MapLocationData
 LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
@@ -20,15 +33,15 @@ LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
           "Object map ended before the object-id terminator");
     }
 
-    const int idDelta = reader.readUnsignedSmart();
+    const int idDelta = readDelta(reader);
     if (idDelta == 0) {
       break;
     }
 
-    if (idDelta < 0 || objectId > std::numeric_limits<int>::max() - idDelta) {
-      throw std::runtime_error("Object-id delta overflow");
-    }
     objectId += idDelta;
+    if (objectId > std::numeric_limits<std::uint16_t>::max()) {
+      throw std::runtime_error("Object ID is outside the classic map range");
+    }
 
     int packedLocation = 0;
 
@@ -38,17 +51,15 @@ LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
             "Object map ended before the placement terminator");
       }
 
-      const int locationDelta = reader.readUnsignedSmart();
+      const int locationDelta = readDelta(reader);
       if (locationDelta == 0) {
         break;
       }
 
-      if (locationDelta < 1 ||
-          locationDelta - 1 >
-              std::numeric_limits<int>::max() - packedLocation) {
-        throw std::runtime_error("Object-location delta overflow");
-      }
       packedLocation += locationDelta - 1;
+      if (packedLocation >= static_cast<int>(RegionTileCount)) {
+        throw std::runtime_error("Packed object position is outside the classic map range");
+      }
 
       if (reader.atEnd()) {
         throw std::runtime_error(
@@ -56,16 +67,11 @@ LocationSpawnDecoder::decode(std::span<const std::uint8_t> payload) const {
       }
 
       const std::uint8_t attributes = reader.readU8();
-      const int plane = (packedLocation >> 12) & 3;
+      const int plane = packedLocation >> 12;
       const int x = (packedLocation >> 6) & 63;
       const int y = packedLocation & 63;
       const int type = attributes >> 2;
       const int rotation = attributes & 3;
-
-      if (objectId < 0 || objectId > 65535 || type > 63) {
-        throw std::runtime_error(
-            "Object placement is outside the classic map range");
-      }
 
       objects.push_back(MapLocationSpawn{
           static_cast<std::uint16_t>(objectId),

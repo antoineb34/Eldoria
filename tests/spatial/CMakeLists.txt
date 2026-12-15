@@ -1,6 +1,7 @@
 add_executable(eldoria_spatial_tests
     SpatialConventionTests.cpp
     ScenePickingTests.cpp
+    NativeMapCodecTests.cpp
     TerrainCodecTests.cpp
     TerrainAuthoringTests.cpp
     PlacementEditorTests.cpp

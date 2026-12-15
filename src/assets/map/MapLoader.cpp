@@ -7,6 +7,7 @@
 
 #include "archive/Archive.h"
 #include "cache/File.h"
+#include "map/MapIndexDecoder.h"
 
 namespace eld::map {
 
@@ -132,7 +133,7 @@ MapLoader::entries() const {
 
 MapIndexData MapLoader::readMapIndex(
     const eld::cache::Cache& cache
-) const {
+) {
     const eld::archive::Archive archive =
         eld::archive::load(
             cache.open(ConfigIndex),
@@ -143,7 +144,7 @@ MapIndexData MapLoader::readMapIndex(
         archive.get(MapIndexFile);
 
     try {
-        return indexDecoder_.decode(
+        return MapIndexDecoder{}.decode(
             file.payload
         );
     }
