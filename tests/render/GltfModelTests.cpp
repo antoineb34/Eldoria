@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -360,6 +361,14 @@ TEST_CASE("GLB compiler resolves native UV mappings, textures and mapping reuse"
         CHECK(result->meshes[0].vertices[1].uv.x == 1.0f);
         CHECK(result->meshes[0].vertices[2].uv.y == 1.0f);
     }
+    SECTION("matching positions in different accessors share a mapping") {
+        fixture.floats({0, 0, 0, 4, 0, 0, 0, 4, 0}, "VEC3", 3);
+        fixture.primitives.push_back(R"({"attributes":{"POSITION":2,"TEXCOORD_0":1},"material":0})");
+        const auto model = compile(fixture, compiler);
+        CHECK(model.vertices.size() == 6);
+        CHECK(model.textureMappings.size() == 1);
+        CHECK(model.faces[1].textureMappingIndex == model.faces[0].textureMappingIndex);
+    }
     SECTION("integer affine inverse can add helper points") {
         fixture = triangle(false);
         addTexture(fixture, {0.25f, 0, 1.25f, 0, 0.25f, 1});
@@ -403,6 +412,16 @@ TEST_CASE("GLB compiler accepts one exact native group and rejects blended or in
     fixture.floats({1,0,0,0, 1,0,0,0, 1,0,0,0}, "VEC4", 3);
     fixture.primitives = {R"({"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}})"};
     SECTION("assign joint ordinal") {
+        const auto model = compile(fixture);
+        CHECK(model.vertices[0].skin == 2);
+        CHECK(model.vertices[1].skin == 2);
+        CHECK(model.vertices[2].skin == 2);
+    }
+    SECTION("normalized repeated influences sum to one effective joint") {
+        fixture.append({2,2,0,0, 2,2,0,0, 2,2,0,0}, "VEC4", 5121, 3);
+        const auto normalized = fixture.append({128,127,0,0, 255,0,0,0, 0,255,0,0}, "VEC4", 5121, 3);
+        fixture.accessors[normalized].insert(fixture.accessors[normalized].size() - 1, R"(,"normalized":true)");
+        fixture.primitives = {R"({"attributes":{"POSITION":0,"JOINTS_0":3,"WEIGHTS_0":4}})"};
         const auto model = compile(fixture);
         CHECK(model.vertices[0].skin == 2);
         CHECK(model.vertices[1].skin == 2);
@@ -496,10 +515,18 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
     models.update(id, changed);
     CHECK(eld::model::ModelStore(eld::cache::Cache(fixture.root)).get(id) == changed);
     CHECK(models.count() == 1);
-    const auto original = opened.open(eld::cache::IndexId::Models).get(id).storedBytes();
-    const auto dataSize = std::filesystem::file_size(fixture.root / "main_file_cache.dat");
+    const auto snapshot = [&] {
+        std::vector<Bytes> files;
+        for (const auto* name : {"main_file_cache.dat", "main_file_cache.idx0", "main_file_cache.idx1",
+                                 "main_file_cache.idx2", "main_file_cache.idx3", "main_file_cache.idx4"}) {
+            std::ifstream input(fixture.root / name, std::ios::binary);
+            REQUIRE(input);
+            files.emplace_back(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        }
+        return files;
+    };
+    const auto original = snapshot();
     auto invalid = triangle(false, 0.5f);
     CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(GltfReader{}.read(invalid.bytes()))), ModelCompileError);
-    CHECK(opened.open(eld::cache::IndexId::Models).get(id).storedBytes() == original);
-    CHECK(std::filesystem::file_size(fixture.root / "main_file_cache.dat") == dataSize);
+    CHECK(snapshot() == original);
 }

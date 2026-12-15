@@ -67,7 +67,7 @@ Graphics.
   uses within `0.00001` UV units. The compiler reuses matching vertices and
   mappings in encounter order. Static meshes may add exact integer basis
   vertices. The six-bit face field can address 64 mappings.
-- **Skinning** JOINTS_0 and WEIGHTS_0 must select one full-weight joint per
+- **Skinning** JOINTS_0 and WEIGHTS_0 must select one effective full-weight joint per
   vertex. The joint ordinal is the native skin group, from 0 through 255.
   Meshes sharing a model use one skin, and its rest pose must match the mesh
   node transform. Skinned texture bases must reuse existing geometry so

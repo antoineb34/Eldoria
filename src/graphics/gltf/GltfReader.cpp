@@ -224,9 +224,16 @@ void validateJson(Bytes json) {
                 }
             }
         }
-        if (auto* texture = yyjson_obj_get(pbr, "baseColorTexture")) {
-            unsignedField(texture, "index", true);
-            unsignedField(texture, "texCoord");
+        for (const auto* field : {"normalTexture", "occlusionTexture", "emissiveTexture",
+                                  "baseColorTexture", "metallicRoughnessTexture"}) {
+            auto* texture = yyjson_obj_get(material, field);
+            if (!texture) {
+                texture = yyjson_obj_get(pbr, field);
+            }
+            if (texture) {
+                unsignedField(texture, "index", true);
+                unsignedField(texture, "texCoord");
+            }
         }
     });
     objects(root, "nodes", [](auto* node) {

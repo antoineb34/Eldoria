@@ -321,22 +321,37 @@ std::uint8_t jointGroup(const Attributes& attributes, const cgltf_skin& skin, st
     if (!cgltf_accessor_read_uint(attributes.joints, index, joints.data(), joints.size())) {
         fail(Kind::Skin, context, "could not read joint influences");
     }
-    const auto weights = readFloats<4>(*attributes.weights, index, Kind::Skin, context);
+    const auto& weightAccessor = *attributes.weights;
+    std::array<double, 4> weights{};
+    double fullWeight = 1.0;
+    if (weightAccessor.component_type == cgltf_component_type_r_32f) {
+        std::ranges::copy(readFloats<4>(weightAccessor, index, Kind::Skin, context), weights.begin());
+    } else {
+        std::array<cgltf_uint, 4> normalized{};
+        if (!cgltf_accessor_read_uint(&weightAccessor, index, normalized.data(), normalized.size())) {
+            fail(Kind::Skin, context, "could not read normalized joint weights");
+        }
+        std::ranges::copy(normalized, weights.begin());
+        fullWeight = weightAccessor.component_type == cgltf_component_type_r_8u ? 255.0 : 65535.0;
+    }
     std::optional<cgltf_uint> group;
+    double weightSum = 0.0;
     for (std::size_t influence = 0; influence < weights.size(); ++influence) {
         if (joints[influence] >= skin.joints_count) {
             fail(Kind::Skin, context, "joint influence references an invalid joint");
         }
-        if (weights[influence] == 0.0f) {
+        if (weights[influence] == 0.0) {
             continue;
         }
-        if (weights[influence] != 1.0f || group || joints[influence] > 255) {
+        const auto joint = joints[influence];
+        if (weights[influence] < 0.0 || joint > 255 || (group && *group != joint)) {
             fail(Kind::Skin, context, "requires one full-weight joint in native group range 0–255");
         }
-        group = joints[influence];
+        group = joint;
+        weightSum += weights[influence];
     }
-    if (!group) {
-        fail(Kind::Skin, context, "vertex has no full-weight joint");
+    if (!group || weightSum != fullWeight) {
+        fail(Kind::Skin, context, "effective native joint weight is not one");
     }
 
     if (!bound[*group]) {
@@ -462,7 +477,7 @@ Basis basisVertices(NativeModel& model, const Basis& corners, const PendingMappi
             return point(model.vertices[index]) == point(vertex);
         });
         if (corner != corners.end()) {
-            indices[axis] = *corner;
+            indices[axis] = vertices.at(vertexKey(model.vertices[*corner]));
         } else if (!uniform) {
             fail(Kind::Texture, pending.context, "skinned texture basis would mix independently moving groups");
         } else if (const auto found = vertices.find(vertexKey(vertex)); found != vertices.end()) {
