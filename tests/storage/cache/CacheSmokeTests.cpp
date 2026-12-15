@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "binary/ByteWriter.h"
+#include "cache/Cache.h"
 #include "cache/Sector.h"
 #include "cache/Store.h"
 
@@ -20,6 +21,7 @@ namespace {
 namespace fs = std::filesystem;
 using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
+using eld::cache::Cache;
 using eld::cache::FileIdAllocationPolicy;
 using eld::cache::IndexEntry;
 using eld::cache::IndexId;
@@ -38,9 +40,12 @@ public:
         REQUIRE(created != nullptr);
         root = created;
         dataPath = root / "main_file_cache.dat";
-        indexPath = root / "main_file_cache.idx1";
+        indexPath = indexPathFor(IndexId::Models);
         REQUIRE(std::ofstream(dataPath, std::ios::binary).is_open());
-        REQUIRE(std::ofstream(indexPath, std::ios::binary).is_open());
+        for (const auto id : {IndexId::Config, IndexId::Models, IndexId::Animations,
+                              IndexId::Midi, IndexId::Maps}) {
+            REQUIRE(std::ofstream(indexPathFor(id), std::ios::binary).is_open());
+        }
     }
 
     ~CacheFixture() {
@@ -50,6 +55,14 @@ public:
 
     Store open() const {
         return Store(dataPath, {IndexId::Models, indexPath});
+    }
+
+    Cache openCache() const {
+        return Cache(root);
+    }
+
+    fs::path indexPathFor(IndexId id) const {
+        return root / ("main_file_cache.idx" + std::to_string(static_cast<unsigned int>(id)));
     }
 
     void writeIndex(std::initializer_list<IndexEntry> entries) const {
@@ -344,4 +357,151 @@ TEST_CASE("Both cache allocation policies reject invalid index data before writi
     CHECK_THROWS_AS(store.create({OriginalPayload, CompressionType::None}, policy), std::runtime_error);
     CHECK(readBytes(fixture.indexPath) == originalIndex);
     CHECK(readBytes(fixture.dataPath) == originalData);
+}
+
+
+TEST_CASE("A standalone store writes after its own valid short final sector") {
+    const auto policy = GENERATE(FileIdAllocationPolicy::Reuse, FileIdAllocationPolicy::Append);
+    const auto padding = GENERATE(0, 11);
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const std::vector<std::uint8_t> original(Sector::DataSize + 3, 71);
+    const auto existing = store.create({original, CompressionType::None});
+    constexpr auto tailSector = 2;
+    fs::resize_file(
+        fixture.dataPath, tailSector * Sector::TotalSize + Sector::HeaderSize + 3 + padding
+    );
+    const auto previousData = readBytes(fixture.dataPath);
+    REQUIRE(store.get(existing).getBytes() == original);
+
+    SECTION("Allocation starts at the next sector boundary") {
+        const auto added = store.create({OriginalPayload, CompressionType::None}, policy);
+        const auto file = store.get(added);
+        CHECK(file.getEntry().firstSector == tailSector + 1);
+        CHECK(file.getBytes() == OriginalPayload);
+        CHECK(store.get(existing).getBytes() == original);
+    }
+    SECTION("Replacing the tail owner still validates and preserves its old bytes") {
+        store.update(existing, {OriginalPayload, CompressionType::None});
+        const auto file = store.get(existing);
+        CHECK(file.getEntry().firstSector == tailSector + 1);
+        CHECK(file.getBytes() == OriginalPayload);
+    }
+
+    const auto data = readBytes(fixture.dataPath);
+    REQUIRE(data.size() == (tailSector + 2) * Sector::TotalSize);
+    CHECK(std::equal(previousData.begin(), previousData.end(), data.begin()));
+}
+
+TEST_CASE("A store validates a short sector owned by a different cache index") {
+    const CacheFixture fixture;
+    auto maps = fixture.openCache().open(IndexId::Maps);
+    auto models = fixture.openCache().open(IndexId::Models);
+    const auto mapId = maps.create({OriginalPayload, CompressionType::None});
+    const std::vector<std::uint8_t> ownerPayload(Sector::DataSize + 3, 82);
+    const auto modelId = models.create({ownerPayload, CompressionType::None});
+    constexpr auto tailSector = 3;
+    fs::resize_file(fixture.dataPath, tailSector * Sector::TotalSize + Sector::HeaderSize + 3);
+    const auto previousData = readBytes(fixture.dataPath);
+    const auto modelIndex = readBytes(fixture.indexPath);
+    REQUIRE(models.get(modelId).getBytes() == ownerPayload);
+
+    const std::vector<std::uint8_t> payload{17, 23};
+    SECTION("Append leaves the owner's IDX and payload intact") {
+        const auto appended = maps.create({payload, CompressionType::None}, FileIdAllocationPolicy::Append);
+        CHECK(appended == mapId + 1);
+        CHECK(maps.get(appended).getEntry().firstSector == tailSector + 1);
+        CHECK(maps.get(appended).getBytes() == payload);
+        CHECK(maps.get(mapId).getBytes() == OriginalPayload);
+    }
+    SECTION("Replacement keeps the file ID and writes a new chain") {
+        maps.update(mapId, {payload, CompressionType::None});
+        CHECK(maps.get(mapId).getEntry().firstSector == tailSector + 1);
+        CHECK(maps.get(mapId).getBytes() == payload);
+    }
+
+    const auto data = readBytes(fixture.dataPath);
+    REQUIRE(data.size() == (tailSector + 2) * Sector::TotalSize);
+    CHECK(std::equal(previousData.begin(), previousData.end(), data.begin()));
+    CHECK(readBytes(fixture.indexPath) == modelIndex);
+    CHECK(models.get(modelId).getBytes() == ownerPayload);
+}
+
+TEST_CASE("Invalid short cache sectors prevent appending and replacement before any write") {
+    const CacheFixture fixture;
+    const auto cache = fixture.openCache();
+    auto maps = cache.open(IndexId::Maps);
+    auto models = cache.open(IndexId::Models);
+    REQUIRE(maps.create({OriginalPayload, CompressionType::None}) == 0);
+    const std::vector<std::uint8_t> ownerPayload(Sector::DataSize + 3, 82);
+    REQUIRE(models.create({ownerPayload, CompressionType::None}) == 0);
+    constexpr auto tailOffset = 3 * Sector::TotalSize;
+    constexpr auto indexMarker = Sector::HeaderSize - 1;
+    ByteWriter dat(readBytes(fixture.dataPath));
+    dat.resize(tailOffset + Sector::HeaderSize + 3);
+
+    SECTION("The reserved sector is incomplete") {
+        dat.resize(Sector::HeaderSize);
+    }
+    SECTION("The tail header is incomplete") {
+        dat.resize(tailOffset + Sector::HeaderSize - 1);
+    }
+    SECTION("Indexed payload bytes are missing") {
+        dat.resize(tailOffset + Sector::HeaderSize + 2);
+    }
+    SECTION("The header names an invalid index") {
+        dat.setU8(tailOffset + indexMarker, 6);
+    }
+    SECTION("The header names an absent slot") {
+        dat.setU16(tailOffset, 1);
+    }
+    SECTION("The owner index record is incomplete") {
+        fs::resize_file(fixture.indexPath, EntrySize - 1);
+    }
+    SECTION("The tail has the wrong chunk ID") {
+        dat.setU16(tailOffset + 2, 2);
+    }
+    SECTION("The tail continues beyond the declared payload") {
+        dat.setU24(tailOffset + 4, 4);
+    }
+    SECTION("An earlier sector fails validation") {
+        dat.setU24(2 * Sector::TotalSize + 4, 0);
+    }
+    SECTION("An existing file matches the tail header but its chain ends elsewhere") {
+        dat.setU16(tailOffset + 2, 0);
+        dat.setU8(tailOffset + indexMarker, static_cast<std::uint8_t>(IndexId::Maps) + 1);
+    }
+
+    {
+        std::ofstream stream(fixture.dataPath, std::ios::binary | std::ios::trunc);
+        stream.write(reinterpret_cast<const char*>(dat.data().data()), dat.size());
+        stream.close();
+        REQUIRE(stream.good());
+    }
+    const auto mapIndexPath = fixture.indexPathFor(IndexId::Maps);
+    const auto mapIndex = readBytes(mapIndexPath);
+    const auto modelIndex = readBytes(fixture.indexPath);
+    CHECK_THROWS_AS(maps.create({OriginalPayload, CompressionType::None}, FileIdAllocationPolicy::Append),
+                    std::runtime_error);
+    CHECK_THROWS_AS(maps.update(0, {OriginalPayload, CompressionType::None}), std::runtime_error);
+    CHECK_THROWS_AS(models.update(0, {OriginalPayload, CompressionType::None}), std::runtime_error);
+    CHECK(readBytes(fixture.dataPath) == dat.data());
+    CHECK(readBytes(mapIndexPath) == mapIndex);
+    CHECK(readBytes(fixture.indexPath) == modelIndex);
+}
+
+TEST_CASE("A standalone store cannot extend a partial sector with an unavailable owner index") {
+    const CacheFixture fixture;
+    auto maps = fixture.openCache().open(IndexId::Maps);
+    const auto id = maps.create({OriginalPayload, CompressionType::None});
+    fs::resize_file(fixture.dataPath, Sector::TotalSize + Sector::HeaderSize + OriginalPayload.size());
+    const auto previous = readBytes(fixture.dataPath);
+    const auto ownerIndex = readBytes(fixture.indexPathFor(IndexId::Maps));
+    REQUIRE(maps.get(id).getBytes() == OriginalPayload);
+
+    auto standalone = fixture.open();
+    CHECK_THROWS_AS(standalone.create({OriginalPayload, CompressionType::None}), std::runtime_error);
+    CHECK(readBytes(fixture.dataPath) == previous);
+    CHECK(readBytes(fixture.indexPath).empty());
+    CHECK(readBytes(fixture.indexPathFor(IndexId::Maps)) == ownerIndex);
 }

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <vector>
 
 #include "File.h"
@@ -19,6 +20,8 @@ enum class FileIdAllocationPolicy : std::uint8_t {
 
 class Writer {
 public:
+    Writer() = default;
+
     std::uint16_t createFile(
         const std::filesystem::path& dataPath,
         const Index& index,
@@ -34,6 +37,12 @@ public:
     ) const;
 
 private:
+    friend class Store;
+
+    explicit Writer(
+        std::shared_ptr<const std::vector<Index>> indexes
+    );
+
     void writeFile(
         const std::filesystem::path& dataPath,
         const Index& index,
@@ -58,7 +67,19 @@ private:
 
     std::vector<std::uint32_t> allocateSectors(
         std::fstream& dataStream,
+        const Index& index,
         std::size_t sectorCount
+    ) const;
+
+    void validatePartialSector(
+        std::istream& dataStream,
+        const Index& index,
+        std::uint32_t sectorId
+    ) const;
+
+    const Index& findSectorOwner(
+        const Index& index,
+        IndexId ownerId
     ) const;
 
     void writePayload(
@@ -74,6 +95,9 @@ private:
         std::uint32_t sectorId,
         const Sector& sector
     ) const;
+
+private:
+    std::shared_ptr<const std::vector<Index>> indexes_;
 };
 
 }

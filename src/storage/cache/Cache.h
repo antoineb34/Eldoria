@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 #include "Index.h"
@@ -22,7 +23,7 @@ public:
 
 private:
     std::filesystem::path dataPath_;
-    std::vector<Index> indexes_;
+    std::shared_ptr<const std::vector<Index>> indexes_;
 };
 
 }

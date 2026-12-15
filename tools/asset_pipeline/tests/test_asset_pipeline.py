@@ -7,7 +7,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import add_textures, name_hash, pack_spawns
+from classic_cache import CACHE_FILES, add_textures, copy_cache, name_hash, pack_spawns
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -67,6 +67,17 @@ class AssetPipelineTests(unittest.TestCase):
     def test_packs_equal_tile_spawns_without_losing_order(self):
         data = pack_spawns([(3, 0, 1, 2, 10, 0), (3, 0, 1, 2, 10, 3), (4, 0, 0, 0, 22, 1)])
         self.assertEqual(data, bytes((4, 67, 40, 1, 43, 0, 1, 1, 89, 0, 0)))
+
+    def test_cache_copy_preserves_short_data_file(self):
+        source = self.root / "source"
+        source.mkdir()
+        for name in CACHE_FILES:
+            (source / name).write_bytes(name.encode())
+        destination = self.root / "copy"
+        copy_cache(source, destination)
+        for name in CACHE_FILES:
+            self.assertEqual((destination / name).read_bytes(), (source / name).read_bytes())
+        self.assertTrue((destination / ".asset-pipeline-copy").is_file())
 
     def test_stage_publish_discards_a_failed_attempt(self):
         output = self.root / "target"
