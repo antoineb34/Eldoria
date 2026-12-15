@@ -8,6 +8,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../src/apps/OakwatchWoodcutting.h"
+#include "../../src/apps/StarterFiremaking.h"
+#include "../../src/apps/StarterMining.h"
 #include "../runtime/CombatFixture.h"
 #include "../runtime/GameplayFixture.h"
 #include "app/GameplayGateway.h"
@@ -31,15 +34,16 @@ namespace
 
     struct Host
     {
+        std::uint32_t compatibilityId;
         asio::io_context io;
         GameplayIngress ingress;
         std::vector<std::shared_ptr<Session>> sessions;
         eld::network::TcpServer server{io, {asio::ip::address_v4::loopback(), 0},
             [this](auto transport) {
-                sessions.push_back(Session::attach(std::move(transport), ingress, ContentId));
+                sessions.push_back(Session::attach(std::move(transport), ingress, compatibilityId));
             }};
 
-        Host()
+        explicit Host(std::uint32_t profile = ContentId) : compatibilityId(profile)
         {
             server.start();
         }
@@ -112,7 +116,7 @@ namespace
         std::shared_ptr<Session> join(std::uint32_t id)
         {
             send(ClientHello{ProtocolVersion});
-            send(ContentHello{ContentId});
+            send(ContentHello{host.compatibilityId});
             host.runUntil([this] {
                 return !host.sessions.empty() && host.sessions.back()->awaitingAdmission();
             });
@@ -125,7 +129,7 @@ namespace
 
         GameplayTick nextTick()
         {
-            GameplayTickDecoder tickDecoder;
+            GameplayTickDecoder tickDecoder(host.compatibilityId == SkillingDraftContentId);
             for (std::size_t frame = 0; frame < MaxGameplayTickFrames; ++frame) {
                 if (auto tick = tickDecoder.accept(next())) {
                     return std::move(*tick);
@@ -187,6 +191,39 @@ TEST_CASE("Gameplay admission requires matching protocol and content before a pl
     });
     CHECK_FALSE(host.sessions.back()->playerId());
     CHECK(host.ingress.take().empty());
+}
+
+TEST_CASE("Skilling draft TCP refuses the opposite Oakwatch content profile before admission",
+          "[skilling-transport]")
+{
+    constexpr auto oakwatch = eld::app::oakwatch::CompatibilityId;
+    const std::array profiles{
+        std::pair{oakwatch, SkillingDraftContentId},
+        std::pair{SkillingDraftContentId, oakwatch}
+    };
+    for (const auto& [serverProfile, clientProfile] : profiles) {
+        CAPTURE(serverProfile, clientProfile);
+        Host host(serverProfile);
+        Peer mismatched(host);
+        auto frames = encode(ClientHello{ProtocolVersion});
+        const auto offer = encode(ContentHello{clientProfile});
+        const auto replayOffer = encode(ContentHello{serverProfile});
+        frames.insert(frames.end(), offer.begin(), offer.end());
+        // A second ContentHello with the correct ID cannot repair a refused connection.
+        frames.insert(frames.end(), replayOffer.begin(), replayOffer.end());
+        asio::write(mismatched.socket, asio::buffer(frames));
+
+        CHECK(decodeJoinRefusal(mismatched.next()) == JoinRefusal::IncompatibleContent);
+        host.runUntil([&] {
+            mismatched.read();
+            return mismatched.disconnected;
+        });
+        REQUIRE(host.sessions.size() == 1);
+        CHECK(host.sessions.front()->closed());
+        CHECK_FALSE(host.sessions.front()->playerId());
+        CHECK(mismatched.packets.empty());
+        CHECK(host.ingress.take().empty());
+    }
 }
 
 TEST_CASE("Authenticated gameplay ingress keeps receive order across connections")
@@ -636,4 +673,487 @@ TEST_CASE("Two v4 sessions share one Goblin defeat, one Bones award, and a new l
     CHECK_FALSE(rejoined.combat->owner.equipment[weapon]);
     CHECK(rejoined.combat->npcs[0].ref == respawned);
     CHECK(rejoined.groundItems.empty());
+}
+
+namespace
+{
+    namespace skillGame = eld::game;
+    namespace starter = eld::app::starter;
+
+    struct SkillingPeers
+    {
+        skillGame::GameWorld& world;
+        Host host{SkillingDraftContentId};
+        Peer first{host};
+        const std::uint32_t firstId = world.join().value();
+        const std::shared_ptr<Session> firstSession = first.join(firstId);
+        Peer second{host};
+        const std::uint32_t secondId = world.join().value();
+        const std::shared_ptr<Session> secondSession = second.join(secondId);
+        std::vector<eld::elserver::ReceivedCommand> commands;
+
+        explicit SkillingPeers(skillGame::GameWorld& game) : world(game) {}
+
+        std::pair<GameplayTick, GameplayTick> advance()
+        {
+            const auto events = eld::elserver::advanceGameplayTick(world, commands);
+            commands.clear();
+            REQUIRE(firstSession->sendGameplayTick(eld::elserver::makeGameplayView(world, firstId, events, SkillingDraftContentId)));
+            REQUIRE(secondSession->sendGameplayTick(eld::elserver::makeGameplayView(world, secondId, events, SkillingDraftContentId)));
+            return {first.nextTick(), second.nextTick()};
+        }
+
+        void collect(std::size_t total)
+        {
+            collectCommands(host, commands, total);
+        }
+    };
+
+    void expectPrivateEvent(const GameplayTick& recipient, const GameplayTick& observer,
+                            const GameplayEvent& event)
+    {
+        CHECK(std::ranges::find(recipient.events, event) != recipient.events.end());
+        CHECK(observer.events.empty());
+    }
+}
+
+TEST_CASE("Skilling draft TCP Copper race rejects replay and stale rock identity", "[skilling-transport]")
+{
+    auto content = skillGame::test::basicContent();
+    starter::addMining(content);
+    const eld::world::TilePosition rockTile{8, 8, 0};
+    content.rockSpawns.front().anchor = rockTile;
+    content.treeSpawns.front().anchor = {12, 12, 0};
+    auto spatial = skillGame::test::spatialWorld(content);
+    spatial.regionAt(rockTile)->collision.blockTile(rockTile);
+    skillGame::GameWorld world(std::move(spatial), {{8, 7, 0}, {7, 8, 0}}, 2,
+        std::move(content), [](std::uint32_t) { return 0u; });
+    SkillingPeers peers(world);
+    const auto rock = world.objects().at(skillGame::WorldObjectId{2}).ref;
+    const ObjectRef target{static_cast<std::uint32_t>(rock.id), rock.revision};
+    peers.second.send(MineRequest{1, target});
+    peers.collect(1);
+    peers.first.send(MineRequest{1, target});
+    peers.second.send(MineRequest{1, target});
+    peers.collect(3);
+    auto [first, second] = peers.advance();
+    CHECK(first.events == std::vector<GameplayEvent>{CommandReceipt{1, 1, OutcomeCode::Accepted}});
+    CHECK(second.events == std::vector<GameplayEvent>{
+        CommandReceipt{1, 1, OutcomeCode::Accepted}, CommandReceipt{1, 1, OutcomeCode::Duplicate}});
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    REQUIRE(first.skilling->rocks.size() == 1);
+    CHECK(first.skilling->rocks == second.skilling->rocks);
+    CHECK(first.skilling->rocks.front().ref == target);
+    CHECK(first.skilling->rocks.front().stage == ObjectStage::Ready);
+    CHECK(first.skilling->poses == std::vector<WorkPose>{
+        {peers.firstId, WorkKind::Mine, 1, static_cast<std::uint32_t>(starter::BronzePickaxe), 1},
+        {peers.secondId, WorkKind::Mine, 1, static_cast<std::uint32_t>(starter::BronzePickaxe), 1}});
+    const auto initialInventory = first.owner.inventory;
+    const auto initialRevision = first.owner.inventoryRevision;
+
+    while (world.tick() < 9) {
+        std::tie(first, second) = peers.advance();
+    }
+    CHECK(first.events == std::vector<GameplayEvent>{ActionOutcome{9, 1, OutcomeCode::TargetUnavailable}});
+    CHECK(second.events == std::vector<GameplayEvent>{ActionOutcome{9, 1, OutcomeCode::Completed}});
+    CHECK(first.owner.inventory == initialInventory);
+    CHECK(first.owner.inventoryRevision == initialRevision);
+    CHECK(std::ranges::find(second.owner.inventory,
+        std::optional{ItemStackState{static_cast<std::uint32_t>(starter::CopperOre), 1}}) !=
+        second.owner.inventory.end());
+    CHECK(world.players().at(peers.firstId).skills.experience(skillGame::Skill::Mining) == 0);
+    CHECK(world.players().at(peers.secondId).skills.experience(skillGame::Skill::Mining) == 175);
+
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->ownerId == peers.firstId);
+    CHECK(second.skilling->ownerId == peers.secondId);
+    CHECK(first.skilling->miningExperience == 0);
+    CHECK(second.skilling->miningExperience == 175);
+    REQUIRE(first.skilling->rocks.size() == 1);
+    CHECK(first.skilling->rocks == second.skilling->rocks);
+    CHECK(first.skilling->rocks.front().ref == ObjectRef{target.id, target.revision + 1});
+    CHECK(first.skilling->rocks.front().stage == ObjectStage::Depleted);
+    CHECK(first.skilling->poses.empty());
+
+    peers.first.send(MineRequest{2, target});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    expectPrivateEvent(first, second, CommandReceipt{10, 2, OutcomeCode::StaleTarget});
+
+    // Free one slot and admit a different owner while the rock is still depleted.
+    peers.first.socket.close();
+    peers.host.runUntil([&] { return peers.firstSession->closed(); });
+    world.leave(peers.firstId);
+    Peer viewer(peers.host);
+    const auto viewerId = world.join().value();
+    REQUIRE(viewerId != peers.firstId);
+    REQUIRE(viewerId != peers.secondId);
+    const auto viewerSession = viewer.join(viewerId);
+    CHECK(world.tick() == 10);
+
+    const auto advanceWithViewer = [&] {
+        const auto events = eld::elserver::advanceGameplayTick(world, peers.commands);
+        peers.commands.clear();
+        REQUIRE(viewerSession->sendGameplayTick(
+            eld::elserver::makeGameplayView(world, viewerId, events, SkillingDraftContentId)));
+        REQUIRE(peers.secondSession->sendGameplayTick(
+            eld::elserver::makeGameplayView(world, peers.secondId, events, SkillingDraftContentId)));
+        return std::pair{viewer.nextTick(), peers.second.nextTick()};
+    };
+
+    auto [late, miner] = advanceWithViewer();
+    REQUIRE(late.world.tick == 11);
+    REQUIRE(late.skilling);
+    REQUIRE(miner.skilling);
+    CHECK(late.owner.playerId == viewerId);
+    CHECK(late.skilling->ownerId == viewerId);
+    CHECK(late.owner.inventory == initialInventory);
+    CHECK(late.skilling->miningExperience == 0);
+    CHECK(late.skilling->firemakingExperience == 0);
+    CHECK(miner.skilling->ownerId == peers.secondId);
+    CHECK(miner.skilling->miningExperience == 175);
+    CHECK(late.events.empty());
+
+    REQUIRE(late.skilling->rocks.size() == 1);
+    CHECK(late.skilling->rocks == miner.skilling->rocks);
+    const auto depleted = late.skilling->rocks.front();
+    CHECK(depleted.ref == ObjectRef{target.id, target.revision + 1});
+    CHECK(depleted.placementKey == "varrock-southeast-copper");
+    CHECK(depleted.stage == ObjectStage::Depleted);
+    const MineRequest captured{1, depleted.ref};
+
+    std::tie(late, miner) = advanceWithViewer();
+    REQUIRE(late.world.tick == 12);
+    REQUIRE(late.skilling);
+    CHECK(late.skilling->rocks == std::vector<RockState>{depleted});
+
+    std::tie(late, miner) = advanceWithViewer();
+    REQUIRE(late.world.tick == 13);
+    REQUIRE(late.skilling);
+    REQUIRE(miner.skilling);
+    auto restored = depleted;
+    ++restored.ref.revision;
+    restored.stage = ObjectStage::Ready;
+    CHECK(late.skilling->rocks == std::vector<RockState>{restored});
+    CHECK(miner.skilling->rocks == late.skilling->rocks);
+
+    viewer.send(captured);
+    peers.collect(1);
+    std::tie(late, miner) = advanceWithViewer();
+    expectPrivateEvent(late, miner, CommandReceipt{14, 1, OutcomeCode::StaleTarget});
+    REQUIRE(late.skilling);
+    REQUIRE(miner.skilling);
+    CHECK(late.skilling->rocks == std::vector<RockState>{restored});
+    CHECK(late.skilling->poses.empty());
+    CHECK(late.owner.inventory == initialInventory);
+    CHECK(late.skilling->miningExperience == 0);
+    CHECK(miner.skilling->miningExperience == 175);
+}
+
+TEST_CASE("Skilling draft TCP ignition rejects stale bags and replay and publishes public Ashes",
+          "[skilling-transport]")
+{
+    const eld::world::TilePosition site{9, 10, 0};
+    skillGame::GameplayContent content;
+    starter::addFiremaking(content, {site});
+    content.startingItems.push_back({starter::OrdinaryLogs, 1});
+    auto spatial = skillGame::test::spatialWorld(content);
+    skillGame::GameWorld world(std::move(spatial), {site, {8, 10, 0}}, 2, std::move(content));
+    SkillingPeers peers(world);
+    auto [first, second] = peers.advance();
+    const auto revision = first.owner.inventoryRevision;
+    REQUIRE(revision > 0);
+    const auto observerInventory = second.owner.inventory;
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->fires.empty());
+
+    peers.first.send(LightLogRequest{1, 0, 1, revision - 1});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    expectPrivateEvent(first, second, CommandReceipt{2, 1, OutcomeCode::StaleInventory});
+    CHECK(first.owner.inventoryRevision == revision);
+
+    peers.first.send(LightLogRequest{2, 0, 1, revision});
+    peers.first.send(LightLogRequest{2, 0, 1, revision});
+    peers.collect(2);
+    std::tie(first, second) = peers.advance();
+    CHECK(first.events == std::vector<GameplayEvent>{
+        CommandReceipt{3, 2, OutcomeCode::Accepted}, CommandReceipt{3, 2, OutcomeCode::Duplicate}});
+    CHECK(second.events.empty());
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    const WorkPose lighting{peers.firstId, WorkKind::LightLog, 2,
+        static_cast<std::uint32_t>(starter::Tinderbox), 3};
+    CHECK(first.skilling->poses == std::vector<WorkPose>{lighting});
+    CHECK(second.skilling->poses == first.skilling->poses);
+    peers.first.send(LightLogRequest{3, 0, 1, revision});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    expectPrivateEvent(first, second, CommandReceipt{4, 3, OutcomeCode::AlreadyActive, 2});
+    while (world.tick() < 7) {
+        std::tie(first, second) = peers.advance();
+    }
+    expectPrivateEvent(first, second, ActionOutcome{7, 2, OutcomeCode::Completed});
+    CHECK_FALSE(first.owner.inventory[1]);
+    CHECK(first.owner.inventoryRevision == revision + 1);
+    CHECK(second.owner.inventory == observerInventory);
+    CHECK(world.players().at(peers.firstId).skills.experience(skillGame::Skill::Firemaking) == 400);
+    CHECK(world.players().at(peers.secondId).skills.experience(skillGame::Skill::Firemaking) == 0);
+    REQUIRE(world.activeFires().size() == 1);
+    CHECK(world.activeFires().begin()->second.startTick == 7);
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->ownerId == peers.firstId);
+    CHECK(second.skilling->ownerId == peers.secondId);
+    CHECK(first.skilling->firemakingExperience == 400);
+    CHECK(second.skilling->firemakingExperience == 0);
+    CHECK(first.skilling->poses.empty());
+    REQUIRE(first.skilling->fires.size() == 1);
+    CHECK(first.skilling->fires == second.skilling->fires);
+    CHECK(first.skilling->fires.front().startTick == 7);
+    CHECK(first.skilling->fires.front().expiryTick == 107);
+
+    while (world.tick() < 107) {
+        std::tie(first, second) = peers.advance();
+    }
+    REQUIRE(first.groundItems.size() == 1);
+    CHECK(second.groundItems == first.groundItems);
+    CHECK(first.groundItems.front().stack ==
+        ItemStackState{static_cast<std::uint32_t>(starter::Ashes), 1});
+    CHECK(world.activeFires().empty());
+
+    peers.first.socket.close();
+    peers.host.runUntil([&] { return peers.firstSession->closed(); });
+    world.leave(peers.firstId);
+    Peer returning(peers.host);
+    const auto newId = world.join().value();
+    REQUIRE(newId != peers.firstId);
+    const auto session = returning.join(newId);
+    const auto initial = eld::elserver::advanceGameplayTick(world, {});
+    REQUIRE(session->sendGameplayTick(eld::elserver::makeGameplayView(world, newId, initial, SkillingDraftContentId)));
+    const auto rejoined = returning.nextTick();
+    REQUIRE(rejoined.skilling);
+    CHECK(rejoined.skilling->ownerId == newId);
+    CHECK(rejoined.skilling->firemakingExperience == 0);
+    CHECK(rejoined.skilling->miningExperience == 0);
+    CHECK(rejoined.skilling->fires.empty());
+    CHECK(rejoined.skilling->poses.empty());
+    CHECK(rejoined.owner.playerId == newId);
+    CHECK(rejoined.owner.inventory[1] == ItemStackState{static_cast<std::uint32_t>(starter::OrdinaryLogs), 1});
+    returning.send(LightLogRequest{1, 0, 1, rejoined.owner.inventoryRevision});
+    peers.collect(1);
+    const auto events = eld::elserver::advanceGameplayTick(world, peers.commands);
+    REQUIRE(session->sendGameplayTick(eld::elserver::makeGameplayView(world, newId, events, SkillingDraftContentId)));
+    CHECK(returning.nextTick().events == std::vector<GameplayEvent>{
+        CommandReceipt{world.tick(), 1, OutcomeCode::Accepted}});
+}
+
+TEST_CASE("Skilling draft TCP fire and Ashes are isolated by effective plane", "[skilling-transport]")
+{
+    const eld::world::TilePosition down{9, 10, 0};
+    const eld::world::TilePosition up{9, 10, 1};
+    skillGame::GameplayContent content;
+    starter::addFiremaking(content, {down, up});
+    content.startingItems.push_back({starter::OrdinaryLogs, 1});
+    auto spatial = skillGame::test::spatialWorld(content);
+    skillGame::GameWorld world(std::move(spatial), {down, up}, 2, std::move(content));
+    SkillingPeers peers(world);
+    auto [first, second] = peers.advance();
+    peers.first.send(LightLogRequest{1, 0, 1, first.owner.inventoryRevision});
+    peers.collect(1);
+    peers.second.send(LightLogRequest{1, 0, 1, second.owner.inventoryRevision});
+    peers.collect(2);
+    std::tie(first, second) = peers.advance();
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    REQUIRE(first.skilling->poses.size() == 1);
+    REQUIRE(second.skilling->poses.size() == 1);
+    CHECK(first.skilling->poses.front().playerId == peers.firstId);
+    CHECK(second.skilling->poses.front().playerId == peers.secondId);
+    while (world.tick() < 105) {
+        std::tie(first, second) = peers.advance();
+    }
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    REQUIRE(first.skilling->fires.size() == 1);
+    REQUIRE(second.skilling->fires.size() == 1);
+    CHECK(first.skilling->fires.front().id != second.skilling->fires.front().id);
+    CHECK(first.skilling->fires.front().tile == Tile{9, 10, 0});
+    CHECK(second.skilling->fires.front().tile == Tile{9, 10, 1});
+    CHECK(first.skilling->fires.front().startTick == 6);
+    CHECK(first.skilling->fires.front().expiryTick == 106);
+    CHECK(first.groundItems.empty());
+    CHECK(second.groundItems.empty());
+
+    std::tie(first, second) = peers.advance();
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->fires.empty());
+    CHECK(second.skilling->fires.empty());
+    REQUIRE(first.groundItems.size() == 1);
+    REQUIRE(second.groundItems.size() == 1);
+    CHECK(first.groundItems.front().tile == Tile{9, 10, 0});
+    CHECK(second.groundItems.front().tile == Tile{9, 10, 1});
+    CHECK(first.groundItems.front().stack ==
+        ItemStackState{static_cast<std::uint32_t>(starter::Ashes), 1});
+    CHECK(second.groundItems.front().stack == first.groundItems.front().stack);
+}
+
+TEST_CASE("Skilling draft TCP same-tile ignition and delayed Ashes award once", "[skilling-transport]")
+{
+    const eld::world::TilePosition site{9, 10, 0};
+    const Tile siteTile{9, 10, 0};
+    skillGame::GameplayContent content;
+    starter::addFiremaking(content, {site});
+    content.startingItems.push_back({starter::OrdinaryLogs, 1});
+    content.groundItems.maxPiles = 1;
+    content.groundItems.lifetimeTicks = 3;
+    content.groundItems.privateTicks = 0;
+    auto spatial = skillGame::test::spatialWorld(content);
+    skillGame::GameWorld world(std::move(spatial), {{8, 10, 0}, site}, 2, std::move(content));
+    SkillingPeers peers(world);
+    auto [first, second] = peers.advance();
+
+    peers.first.send(WalkRequest{1, {8, 10, 0}, {{1, 0}}});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    const auto walker = std::ranges::find(first.world.players, peers.firstId, &PlayerState::playerId);
+    REQUIRE(walker != first.world.players.end());
+    REQUIRE(walker->tile == siteTile);
+    const auto firstBeforeIgnition = first.owner;
+    const auto secondBeforeIgnition = second.owner;
+
+    // B enters the authoritative queue first. Neither request advances the tick.
+    peers.second.send(LightLogRequest{1, 0, 1, second.owner.inventoryRevision});
+    peers.collect(1);
+    peers.first.send(LightLogRequest{2, 0, 1, first.owner.inventoryRevision});
+    peers.collect(2);
+    std::tie(first, second) = peers.advance();
+    const auto accepted = world.tick();
+    CHECK(first.events == std::vector<GameplayEvent>{CommandReceipt{accepted, 2, OutcomeCode::Accepted}});
+    CHECK(second.events == std::vector<GameplayEvent>{CommandReceipt{accepted, 1, OutcomeCode::Accepted}});
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->poses == second.skilling->poses);
+    REQUIRE(first.skilling->poses.size() == 2);
+    for (const auto& pose : first.skilling->poses) {
+        CHECK(pose.kind == WorkKind::LightLog);
+        CHECK(pose.poseStartTick == accepted);
+    }
+    CHECK(first.skilling->fires.empty());
+    CHECK(second.skilling->fires.empty());
+    while (world.tick() < accepted + 4) {
+        std::tie(first, second) = peers.advance();
+    }
+    const auto ignited = world.tick();
+    CHECK(first.events == std::vector<GameplayEvent>{
+        ActionOutcome{ignited, 2, OutcomeCode::TargetUnavailable}});
+    CHECK(second.events == std::vector<GameplayEvent>{ActionOutcome{ignited, 1, OutcomeCode::Completed}});
+    CHECK(first.owner.inventory == firstBeforeIgnition.inventory);
+    CHECK(first.owner.inventoryRevision == firstBeforeIgnition.inventoryRevision);
+    auto expectedIgnitionBag = secondBeforeIgnition.inventory;
+    expectedIgnitionBag[1].reset();
+    CHECK(second.owner.inventory == expectedIgnitionBag);
+    CHECK(second.owner.inventoryRevision == secondBeforeIgnition.inventoryRevision + 1);
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->ownerId == peers.firstId);
+    CHECK(second.skilling->ownerId == peers.secondId);
+    CHECK(first.skilling->firemakingExperience == 0);
+    CHECK(second.skilling->firemakingExperience == 400);
+    CHECK(first.skilling->poses.empty());
+    CHECK(second.skilling->poses.empty());
+    REQUIRE(first.skilling->fires.size() == 1);
+    CHECK(first.skilling->fires == second.skilling->fires);
+    const auto fire = first.skilling->fires.front();
+    CHECK(fire.tile == siteTile);
+    CHECK(fire.startTick == ignited);
+    REQUIRE(fire.expiryTick == ignited + 100);
+
+    peers.first.send(LightLogRequest{3, 0, 1, first.owner.inventoryRevision});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    expectPrivateEvent(first, second, CommandReceipt{world.tick(), 3, OutcomeCode::TargetUnavailable});
+    CHECK(first.owner.inventory == firstBeforeIgnition.inventory);
+    CHECK(first.owner.inventoryRevision == firstBeforeIgnition.inventoryRevision);
+
+    while (world.tick() + 2 < fire.expiryTick) {
+        std::tie(first, second) = peers.advance();
+    }
+    // Occupy the only ground slot with a public Tinderbox through the burnout tick.
+    peers.second.send(DropRequest{2, 0, second.owner.inventoryRevision, 1});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    const auto dropped = world.tick();
+    expectPrivateEvent(second, first, CommandReceipt{dropped, 2, OutcomeCode::Completed});
+    REQUIRE(first.groundItems.size() == 1);
+    CHECK(first.groundItems == second.groundItems);
+    const auto blocker = first.groundItems.front();
+    CHECK(blocker.tile == siteTile);
+    CHECK(blocker.stack == ItemStackState{static_cast<std::uint32_t>(starter::Tinderbox), 1});
+
+    while (world.tick() < dropped + 3) {
+        std::tie(first, second) = peers.advance();
+        REQUIRE(first.skilling);
+        REQUIRE(second.skilling);
+        CHECK(first.skilling->fires.empty());
+        CHECK(second.skilling->fires.empty());
+        if (world.tick() < dropped + 3) {
+            CHECK(first.groundItems == std::vector<GroundItemState>{blocker});
+            CHECK(second.groundItems == first.groundItems);
+        }
+    }
+    REQUIRE(first.groundItems.size() == 1);
+    CHECK(first.groundItems == second.groundItems);
+    const auto ash = first.groundItems.front();
+    REQUIRE(ash.groundItemId != blocker.groundItemId);
+    CHECK(ash.tile == siteTile);
+    CHECK(ash.stack == ItemStackState{static_cast<std::uint32_t>(starter::Ashes), 1});
+
+    peers.first.send(TakeRequest{4, blocker.groundItemId});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    expectPrivateEvent(first, second, CommandReceipt{world.tick(), 4, OutcomeCode::TargetUnavailable});
+    CHECK(first.groundItems == std::vector<GroundItemState>{ash});
+    CHECK(second.groundItems == first.groundItems);
+    const auto firstBeforeTake = first.owner;
+    const auto secondBeforeTake = second.owner;
+
+    // Reverse the winner for the Take race. Both peers use the same published pile ID.
+    peers.first.send(TakeRequest{5, ash.groundItemId});
+    peers.collect(1);
+    peers.second.send(TakeRequest{3, ash.groundItemId});
+    peers.collect(2);
+    std::tie(first, second) = peers.advance();
+    const auto taken = world.tick();
+    CHECK(first.events == std::vector<GameplayEvent>{
+        CommandReceipt{taken, 5, OutcomeCode::Accepted}, ActionOutcome{taken, 5, OutcomeCode::Completed}});
+    CHECK(second.events == std::vector<GameplayEvent>{
+        CommandReceipt{taken, 3, OutcomeCode::Accepted}, ActionOutcome{taken, 3, OutcomeCode::TargetUnavailable}});
+    CHECK(first.groundItems.empty());
+    CHECK(second.groundItems.empty());
+    auto expectedTakeBag = firstBeforeTake.inventory;
+    REQUIRE_FALSE(expectedTakeBag[2]);
+    expectedTakeBag[2] = ash.stack;
+    CHECK(first.owner.inventory == expectedTakeBag);
+    CHECK(first.owner.inventoryRevision == firstBeforeTake.inventoryRevision + 1);
+    CHECK(second.owner.inventory == secondBeforeTake.inventory);
+    CHECK(second.owner.inventoryRevision == secondBeforeTake.inventoryRevision);
+    REQUIRE(first.skilling);
+    REQUIRE(second.skilling);
+    CHECK(first.skilling->firemakingExperience == 0);
+    CHECK(second.skilling->firemakingExperience == 400);
+
+    peers.second.send(TakeRequest{4, ash.groundItemId});
+    peers.collect(1);
+    std::tie(first, second) = peers.advance();
+    expectPrivateEvent(second, first, CommandReceipt{world.tick(), 4, OutcomeCode::TargetUnavailable});
+    CHECK(second.owner.inventory == secondBeforeTake.inventory);
+    CHECK(second.owner.inventoryRevision == secondBeforeTake.inventoryRevision);
+    CHECK(first.owner.inventory == expectedTakeBag);
+    CHECK(first.groundItems.empty());
+    CHECK(second.groundItems.empty());
 }

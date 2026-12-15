@@ -42,8 +42,9 @@ namespace eld::game
         player.inventory = stagedInventory;
 
         if (player.interaction) {
-            if (const auto* tree = std::get_if<ObjectRef>(&player.interaction->target)) {
-                const auto code = canChop(player, *tree).code;
+            if (const auto* ref = std::get_if<ObjectRef>(&player.interaction->target)) {
+                const auto code = std::holds_alternative<TreeId>(objects_.at(ref->id).definition)
+                    ? canChop(player, *ref).code : canMine(player, *ref).code;
                 if (code != OutcomeCode::Accepted) {
                     finishInteraction(id, player, code, outcomes);
                 }
@@ -52,15 +53,17 @@ namespace eld::game
         return OutcomeCode::Completed;
     }
 
-    bool GameWorld::placeGroundItem(ItemStack stack, const world::TilePosition& tile, PlayerId owner)
+    bool GameWorld::placeGroundItem(ItemStack stack, const world::TilePosition& tile,
+                                    std::optional<PlayerId> owner)
     {
         const auto& settings = content_.groundItems;
         if (nextGroundItemId_ == 0 || groundItems_.size() >= settings.maxPiles) {
             return false;
         }
         const auto id = static_cast<GroundItemId>(nextGroundItemId_);
-        groundItems_.emplace(id, GroundItem{{id, stack, tile}, owner,
-            std::uint64_t{tick_} + settings.privateTicks, std::uint64_t{tick_} + settings.lifetimeTicks});
+        const auto publicTick = std::uint64_t{tick_} + (owner ? settings.privateTicks : 0);
+        groundItems_.emplace(id, GroundItem{{id, stack, tile}, owner.value_or(0),
+            publicTick, std::uint64_t{tick_} + settings.lifetimeTicks});
         ++nextGroundItemId_;
         return true;
     }

@@ -193,6 +193,7 @@ namespace eld::client
     {
         trees_.clear();
         piles_.clear();
+        fireSlots_.clear();
         npcs_.clear();
         npcAppearances_.clear();
         pileOwners_.clear();
@@ -611,6 +612,61 @@ namespace eld::client
             }
         }
         treeBindings_ = std::move(byKey);
+    }
+
+    void WorldScene::setFireFrame(std::uint32_t id, int plane, eld::render::ModelHandle model,
+                                  eld::render::RenderScene& scene)
+    {
+        if (plane == effectivePlane_) {
+            if (const auto slot = fireSlots_.find(id); slot != fireSlots_.end()) {
+                scene.objects.at(slot->second).model = model;
+            }
+        }
+    }
+
+    void WorldScene::presentFires(std::span<const VisibleFire> fires, std::uint16_t definitionId,
+                                  const eld::world::World& world, const eld::world::TerrainOrigin& origin,
+                                  eld::render::RenderScene& scene)
+    {
+        std::set<std::uint32_t> visible;
+        for (const auto& fire : fires) {
+            if (fire.tile.plane != effectivePlane_) {
+                continue;
+            }
+            const auto* region = world.regionAt(fire.tile);
+            if (!region || !renderedRegions_.contains(region->id)) {
+                continue;
+            }
+            const auto height = supportHeight(region->terrain, fire.tile, {0.5f, 0.5f});
+            if (!height) {
+                continue;
+            }
+            const auto& definition = locations_.data(definitionId);
+            if (definition.models.size() != 1) {
+                throw std::runtime_error("Expected one native model for the skilling fire");
+            }
+            eld::render::RenderObject object{modelSystem_.get(definition.models.front().id), {}};
+            object.transform.position = {
+                static_cast<float>(fire.tile.x - origin.x) + 0.5f,
+                *height,
+                -(static_cast<float>(fire.tile.y - origin.y) + 0.5f),
+            };
+            constexpr float scale = 1.0f / 128.0f;
+            object.transform.scale = {scale, scale, -scale};
+            if (const auto slot = fireSlots_.find(fire.id); slot != fireSlots_.end()) {
+                scene.objects.at(slot->second) = object;
+            } else {
+                fireSlots_.emplace(fire.id, placeObject(object, scene));
+            }
+            visible.insert(fire.id);
+        }
+        std::erase_if(fireSlots_, [&](const auto& entry) {
+            if (visible.contains(entry.first)) {
+                return false;
+            }
+            releaseObject(entry.second, scene);
+            return true;
+        });
     }
 
     void WorldScene::setGroundItemBindings(std::span<const GroundItemSceneBinding> bindings)

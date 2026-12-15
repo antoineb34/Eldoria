@@ -58,6 +58,12 @@ namespace eld::elserver
                 } else if constexpr (std::is_same_v<Intent, protocol::UnequipRequest>) {
                     command.intent = game::UnequipCommand{intent.sequence, toGame(intent.slot),
                         intent.inventoryRevision, intent.equipmentRevision};
+                } else if constexpr (std::is_same_v<Intent, protocol::MineRequest>) {
+                    command.intent = game::MineCommand{intent.sequence,
+                        {static_cast<game::WorldObjectId>(intent.target.id), intent.target.revision}};
+                } else if constexpr (std::is_same_v<Intent, protocol::LightLogRequest>) {
+                    command.intent = game::LightLogCommand{intent.sequence, intent.tinderboxSlot,
+                        intent.logSlot, intent.inventoryRevision};
                 } else {
                     static_assert(std::is_same_v<Intent, protocol::AttackNpcRequest>);
                     command.intent = game::AttackNpcCommand{intent.sequence,
@@ -100,6 +106,13 @@ namespace eld::elserver
                 case Game::WeaponRequired: return Wire::WeaponRequired;
                 case Game::ActorDead: return Wire::ActorDead;
                 case Game::InterruptedByCombat: return Wire::InterruptedByCombat;
+                case Game::MiningLevelRequired: return Wire::MiningLevelRequired;
+                case Game::PickaxeRequired: return Wire::PickaxeRequired;
+                case Game::PickaxeLevelRequired: return Wire::PickaxeLevelRequired;
+                case Game::FiremakingLevelRequired: return Wire::FiremakingLevelRequired;
+                case Game::InvalidFiremakingItems: return Wire::InvalidFiremakingItems;
+                case Game::FiremakingTileUnavailable: return Wire::FiremakingTileUnavailable;
+                case Game::FireCapacity: return Wire::FireCapacity;
             }
             throw std::logic_error("Unknown Gameplay outcome code");
         }
@@ -135,6 +148,10 @@ namespace eld::elserver
                         interaction.sequence, static_cast<std::uint32_t>(action->axe),
                         action->poseStartTick}};
                 }
+                if (std::holds_alternative<game::MiningAction>(interaction.action) ||
+                    std::holds_alternative<game::LightLogAction>(interaction.action)) {
+                    return {id, protocol::ActorPoseKind::Idle, std::nullopt};
+                }
                 const auto* melee = std::get_if<game::MeleeAction>(&interaction.action);
                 const auto pose = melee && melee->inRange ?
                     protocol::ActorPoseKind::Idle : protocol::ActorPoseKind::Approach;
@@ -145,7 +162,7 @@ namespace eld::elserver
             return {id, kind, std::nullopt};
         }
 
-        protocol::ActionStatus actionStatus(const game::Player& player)
+        protocol::ActionStatus actionStatus(const game::GameWorld& world, const game::Player& player)
         {
             if (!player.interaction) {
                 return {};
@@ -156,8 +173,18 @@ namespace eld::elserver
                     melee->inRange ? protocol::ActionPhase::Working : protocol::ActionPhase::Approaching,
                     interaction.sequence};
             }
-            const auto kind = std::holds_alternative<game::ObjectRef>(interaction.target) ?
-                protocol::ActionKind::Chop : protocol::ActionKind::Take;
+            if (std::holds_alternative<eld::world::TilePosition>(interaction.target)) {
+                return {};
+            }
+            const auto* target = std::get_if<game::ObjectRef>(&interaction.target);
+            if (target) {
+                const auto object = world.objects().find(target->id);
+                if (object != world.objects().end() &&
+                    std::holds_alternative<game::RockId>(object->second.definition)) {
+                    return {};
+                }
+            }
+            const auto kind = target ? protocol::ActionKind::Chop : protocol::ActionKind::Take;
             const auto phase = std::holds_alternative<game::WoodcuttingAction>(interaction.action) ?
                 protocol::ActionPhase::Working : protocol::ActionPhase::Approaching;
             return {kind, phase, interaction.sequence};
@@ -300,7 +327,7 @@ namespace eld::elserver
 
     protocol::GameplayTick makeGameplayView(
         const game::GameWorld& world, game::PlayerId recipient,
-        std::span<const PlayerGameplayEvent> events)
+        std::span<const PlayerGameplayEvent> events, std::uint32_t compatibilityId)
     {
         static_assert(game::Inventory::SlotCount == protocol::InventorySlots);
         const auto& owner = world.players().at(recipient);
@@ -318,14 +345,38 @@ namespace eld::elserver
         }
         view.owner.woodcuttingExperience = owner.skills.woodcuttingExperience();
         view.owner.woodcuttingLevel = owner.skills.woodcuttingLevel();
-        view.owner.action = actionStatus(owner);
+        view.owner.action = actionStatus(world, owner);
         auto& combat = view.combat.emplace();
         combat.owner = combatOwner(recipient, owner);
+        if (compatibilityId == protocol::SkillingDraftContentId) {
+            auto& viewSkills = view.skilling.emplace();
+            viewSkills.ownerId = recipient;
+            viewSkills.miningExperience = owner.skills.experience(game::Skill::Mining);
+            viewSkills.miningLevel = owner.skills.level(game::Skill::Mining);
+            viewSkills.firemakingExperience = owner.skills.experience(game::Skill::Firemaking);
+            viewSkills.firemakingLevel = owner.skills.level(game::Skill::Firemaking);
+            for (const auto& [id, fire] : world.activeFires()) {
+                if (fire.tile.plane == owner.position.plane) {
+                    viewSkills.fires.push_back({
+                        static_cast<std::uint32_t>(id), toWire(fire.tile), fire.startTick, fire.expiryTick});
+                }
+            }
+        }
 
         for (const auto& [id, player] : world.players()) {
             view.world.players.push_back({
                 id, toWire(player.position), static_cast<protocol::Facing>(player.facing)});
             view.actors.entries.push_back(actorPose(id, player));
+            if (view.skilling && player.position.plane == owner.position.plane && player.interaction) {
+                const auto& interaction = *player.interaction;
+                if (const auto* mine = std::get_if<game::MiningAction>(&interaction.action)) {
+                    view.skilling->poses.push_back({id, protocol::WorkKind::Mine, interaction.sequence,
+                        static_cast<std::uint32_t>(mine->pickaxe), mine->poseStartTick});
+                } else if (const auto* light = std::get_if<game::LightLogAction>(&interaction.action)) {
+                    view.skilling->poses.push_back({id, protocol::WorkKind::LightLog, interaction.sequence,
+                        static_cast<std::uint32_t>(light->tinderbox), light->poseStartTick});
+                }
+            }
             const auto& weapon = player.equipment.weapon();
             combat.players.push_back({id, player.generation,
                 weapon ? static_cast<std::uint32_t>(weapon->item) : 0,
@@ -342,9 +393,21 @@ namespace eld::elserver
 
         for (const auto& [id, object] : world.objects()) {
             const auto& placement = object.placement;
+            const auto* tree = std::get_if<game::TreeId>(&object.definition);
+            if (!tree) {
+                if (view.skilling && placement.anchor.plane == owner.position.plane) {
+                    view.skilling->rocks.push_back({
+                        {static_cast<std::uint32_t>(id), object.ref.revision},
+                        static_cast<std::uint32_t>(std::get<game::RockId>(object.definition)), toWire(placement.anchor),
+                        static_cast<std::uint8_t>(placement.width), static_cast<std::uint8_t>(placement.length),
+                        object.ready() ? protocol::ObjectStage::Ready : protocol::ObjectStage::Depleted,
+                        placement.placementKey});
+                }
+                continue;
+            }
             view.objects.push_back({
                 {static_cast<std::uint32_t>(id), object.ref.revision},
-                static_cast<std::uint32_t>(placement.tree), placement.placementKey,
+                static_cast<std::uint32_t>(*tree), placement.placementKey,
                 toWire(placement.anchor), static_cast<std::uint8_t>(placement.width),
                 static_cast<std::uint8_t>(placement.length),
                 object.ready() ? protocol::ObjectStage::Ready : protocol::ObjectStage::Depleted});

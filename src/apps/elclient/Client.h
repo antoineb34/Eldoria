@@ -27,7 +27,7 @@
 
 #include "model/ModelSystem.h"
 #include "model/WoodcuttingPresentation.h"
-#include "GameplayTick.h"
+#include "GameplayInterfaceAdapter.h"
 #include "texture/TextureSystem.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
@@ -86,6 +86,7 @@ private:
     );
 
     void drawClickCross();
+    WorldSelection selectWorld(InterfacePoint pixel);
     void updateMouseSelection();
     void dispatch(InterfaceAction action, InterfacePoint point);
 
@@ -119,10 +120,13 @@ private:
     void applySnapshot(const eld::protocol::WorldSnapshot& snapshot, std::uint32_t interactionSequence,
                        bool resetPrediction);
     bool meleeEnabled() const;
+    bool skillingEnabled() const;
+    SkillingRequests skillingRequests_;
     bool canWalkOnline() const;
     bool currentNpc(NpcRef ref) const;
     const eld::protocol::CombatPlayerState* combatPlayer(std::uint32_t playerId) const;
     bool receiveCombat(const eld::protocol::GameplayTick& tick);
+    void prepareSkillingPlayerModels(const eld::model::ModelData& body);
     void prepareMeleePlayerModels(const eld::model::ModelData& body);
     std::optional<eld::graphics::ChopFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
     void presentGameplayScene();
@@ -133,6 +137,8 @@ private:
     void submitOnlineWalk(WalkIntent intent);
     bool startOnlineStep();
     void updateRemoteRoster(const std::vector<eld::protocol::PlayerState>& players);
+    std::uint32_t elapsedGameplayTick() const;
+    void updateFireAnimation();
     void updateRemotePlayers(float dt);
     void endOnlineSession(const std::string& reason);
     void setOnlineTitle(const std::string& status);

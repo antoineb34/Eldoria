@@ -8,9 +8,12 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 #include "network/ClientSession.h"
+#include "../StarterFiremaking.h"
+#include "../StarterMining.h"
 
 namespace eld::client
 {
@@ -37,8 +40,11 @@ namespace eld::client
                 const bool resetPrediction = receiveCombat(*tick);
                 confirmedGameplay_ = std::move(*tick);
                 gameplayReceived_ = std::chrono::steady_clock::now();
-                applySnapshot(confirmedGameplay_->world, confirmedGameplay_->owner.action.sequence, resetPrediction);
-                applyGameplayUpdate(toGameplayUpdate(*confirmedGameplay_, meleeEnabled()));
+                const auto update = toGameplayUpdate(*confirmedGameplay_, meleeEnabled(),
+                    skillingEnabled() ? &skillingRequests_ : nullptr);
+                applySnapshot(confirmedGameplay_->world,
+                    update.player.activeInteraction.value_or(0), resetPrediction);
+                applyGameplayUpdate(update);
                 gameplaySceneDirty_ = true;
             } else {
                 endOnlineSession(std::get<Disconnected>(message).reason);
@@ -55,6 +61,11 @@ namespace eld::client
     bool Client::meleeEnabled() const
     {
         return online_ && joined_ && hasMeleeContent(server_.compatibilityId());
+    }
+
+    bool Client::skillingEnabled() const
+    {
+        return online_ && joined_ && server_.compatibilityId() == protocol::SkillingDraftContentId;
     }
 
     const protocol::CombatPlayerState* Client::combatPlayer(std::uint32_t playerId) const
@@ -142,6 +153,7 @@ namespace eld::client
         }
         std::vector<ConfirmedTree> trees;
         std::vector<VisibleGroundPile> piles;
+        std::vector<VisibleFire> fires;
         if (confirmedGameplay_) {
             trees.reserve(confirmedGameplay_->objects.size());
             for (const auto& object : confirmedGameplay_->objects) {
@@ -150,12 +162,26 @@ namespace eld::client
                     tilePosition(object.anchor), object.stage == eld::protocol::ObjectStage::Depleted,
                 });
             }
+            if (skillingEnabled() && confirmedGameplay_->skilling) {
+                for (const auto& state : confirmedGameplay_->skilling->rocks) {
+                    if (const auto rock = copperRockTarget(state)) {
+                        trees.push_back({{rock->object.id, rock->object.revision}, state.placementKey,
+                                         tilePosition(state.anchor), !rock->ready});
+                    }
+                }
+            }
             piles.reserve(confirmedGameplay_->groundItems.size());
             for (const auto& pile : confirmedGameplay_->groundItems) {
                 piles.push_back({pile.groundItemId, pile.stack.itemId, pile.stack.quantity, tilePosition(pile.tile)});
             }
         }
         worldScene_.presentConfirmed(trees, piles, assets_.items, world_, sceneOrigin_, scene_);
+        if (skillingEnabled() && confirmedGameplay_ && confirmedGameplay_->skilling) {
+            for (const auto& fire : confirmedGameplay_->skilling->fires) {
+                fires.push_back({fire.id, tilePosition(fire.tile)});
+            }
+        }
+        worldScene_.presentFires(fires, app::starter::FireLocation, world_, sceneOrigin_, scene_);
         if (meleeEnabled() && confirmedGameplay_ && confirmedGameplay_->combat) {
             std::vector<ConfirmedNpc> npcs;
             for (const auto& npc : confirmedGameplay_->combat->npcs) {
@@ -188,7 +214,7 @@ namespace eld::client
             return std::nullopt;
         }
         if (const auto* pile = std::get_if<PickedGroundPile>(&*target)) {
-            return PileTarget{pile->id, nativeGameplayItem(pile->itemId, meleeEnabled())};
+            return PileTarget{pile->id, nativeGameplayItem(pile->itemId, meleeEnabled(), skillingEnabled())};
         }
         if (const auto* npc = std::get_if<PickedNpc>(&*target)) {
             const NpcRef ref{npc->id, npc->generation};
@@ -197,6 +223,11 @@ namespace eld::client
             }
         }
         if (const auto* tree = std::get_if<WorldObjectRef>(&*target)) {
+            if (skillingEnabled() && confirmedGameplay_->skilling) {
+                if (const auto rock = pickConfirmedRock(*confirmedGameplay_->skilling, {tree->id, tree->revision})) {
+                    return *rock;
+                }
+            }
             const auto object = std::ranges::find_if(confirmedGameplay_->objects, [tree](const auto& object) {
                 return object.ref.id == tree->id && object.ref.revision == tree->revision;
             });
@@ -209,29 +240,98 @@ namespace eld::client
         return std::nullopt;
     }
 
+    void Client::prepareSkillingPlayerModels(const eld::model::ModelData& body)
+    {
+        using namespace app::starter;
+        const auto prepare = [&](auto item, std::uint16_t sequence) {
+            const auto id = static_cast<std::uint16_t>(item);
+            const auto tool = assets_.items.find(id);
+            if (!tool || !woodcutting_.prepareSequence(id, *tool, sequence, body, assets_.models,
+                                                       assets_.sequences, modelSystem_)) {
+                throw std::runtime_error("Missing native skilling pose for item " + std::to_string(id));
+            }
+        };
+        prepare(BronzePickaxe, BronzeMiningSequence);
+        prepare(Tinderbox, LightLogSequence);
+
+        const auto& fire = assets_.locations.data(FireLocation);
+        if (fire.animationId != FireLocationSequence || fire.models.size() != 1) {
+            return;
+        }
+        const auto& mesh = assets_.models.get(fire.models.front().id);
+        try {
+            woodcutting_.prepareModelSequence(FireLocation, FireLocationSequence, mesh,
+                                              assets_.sequences, modelSystem_);
+        } catch (const std::runtime_error& error) {
+            std::cerr << "Native fire animation unavailable: " << error.what() << '\n';
+        }
+    }
+
+    std::uint32_t Client::elapsedGameplayTick() const
+    {
+        const auto elapsed = std::min(std::chrono::steady_clock::now() - gameplayReceived_,
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::milliseconds(joined_->tickMilliseconds)));
+        return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+    }
+
+    void Client::updateFireAnimation()
+    {
+        if (!skillingEnabled() || !confirmedGameplay_ || !confirmedGameplay_->skilling) {
+            return;
+        }
+        const auto& tick = *confirmedGameplay_;
+        const auto elapsed = elapsedGameplayTick();
+        for (const auto& fire : tick.skilling->fires) {
+            const auto frame = woodcutting_.sample(eld::graphics::ConfirmedChopPose{
+                fire.id, app::starter::FireLocation, fire.startTick, FacingDirection::South},
+                tick.world.tick, joined_->tickMilliseconds, elapsed);
+            if (frame) {
+                worldScene_.setFireFrame(fire.id, fire.tile.plane, frame->model, scene_);
+            }
+        }
+    }
+
     std::optional<eld::graphics::ChopFrame> Client::chopFrame(std::uint32_t playerId) const
     {
         if (!confirmedGameplay_ || !joined_) {
             return std::nullopt;
         }
         const auto& tick = *confirmedGameplay_;
-        const auto pose = std::ranges::find(tick.actors.entries, playerId, &eld::protocol::ActorPose::playerId);
-        if (pose == tick.actors.entries.end() || !pose->chop) {
-            return std::nullopt;
-        }
         const auto player = std::ranges::find(tick.world.players, playerId,
                                              &eld::protocol::PlayerState::playerId);
         if (player == tick.world.players.end()) {
             return std::nullopt;
         }
+        const auto elapsed = elapsedGameplayTick();
+        const auto sample = [&](std::uint32_t action, std::uint32_t item, std::uint32_t startTick) {
+            return woodcutting_.sample(eld::graphics::ConfirmedChopPose{
+                action, item, startTick, static_cast<FacingDirection>(player->facing)},
+                tick.world.tick, joined_->tickMilliseconds, elapsed);
+        };
+        if (skillingEnabled() && tick.skilling) {
+            const auto owner = std::ranges::find(tick.world.players, joined_->selfId,
+                                                 &protocol::PlayerState::playerId);
+            if (owner == tick.world.players.end() || player->tile.plane != owner->tile.plane) {
+                return std::nullopt;
+            }
+            const auto work = std::ranges::find(tick.skilling->poses, playerId, &protocol::WorkPose::playerId);
+            if (work == tick.skilling->poses.end()) {
+                return std::nullopt;
+            }
+            using namespace app::starter;
+            const auto item = work->kind == protocol::WorkKind::Mine ? BronzePickaxe : Tinderbox;
+            if (work->toolItemId != static_cast<std::uint32_t>(item)) {
+                return std::nullopt;
+            }
+            return sample(work->actionSequence, work->toolItemId, work->poseStartTick);
+        }
+        const auto pose = std::ranges::find(tick.actors.entries, playerId, &protocol::ActorPose::playerId);
+        if (pose == tick.actors.entries.end() || !pose->chop) {
+            return std::nullopt;
+        }
         const auto& chop = *pose->chop;
-        const auto elapsed = std::min(std::chrono::steady_clock::now() - gameplayReceived_,
-            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                std::chrono::milliseconds(joined_->tickMilliseconds)));
-        return woodcutting_.sample(eld::graphics::ConfirmedChopPose{
-            chop.actionSequence, chop.axeItemId, chop.startTick, static_cast<FacingDirection>(player->facing)},
-            tick.world.tick, joined_->tickMilliseconds,
-            static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+        return sample(chop.actionSequence, chop.axeItemId, chop.startTick);
     }
 
     std::optional<eld::graphics::ChopFrame> Client::meleeFrame(std::uint32_t playerId, bool walking) const
@@ -388,6 +488,9 @@ namespace eld::client
                 endOnlineSession("could not send movement");
                 return;
             }
+            if (skillingEnabled()) {
+                skillingRequests_.requests.emplace(*sequence, SkillingRequests::Request{});
+            }
             onlineMovement_.predict(*sequence, std::move(route));
             startOnlineStep();
         }
@@ -397,7 +500,8 @@ namespace eld::client
     {
         if (pendingCorrection_ || !canWalkOnline() || playerController_.moving()
             || onlineMovement_.position() != player_.tile
-            || (confirmedGameplay_ && confirmedGameplay_->owner.action.sequence != 0)) {
+            || (confirmedGameplay_ && confirmedGameplay_->owner.action.sequence != 0)
+            || (skillingEnabled() && skillingRequests_.active)) {
             return false;
         }
         if (const auto next = onlineMovement_.nextStep();
@@ -529,6 +633,7 @@ namespace eld::client
         pendingIntent_.reset();
         pendingCorrection_.reset();
         confirmedGameplay_.reset();
+        skillingRequests_ = {};
         combatPoses_.clear();
         npcSwings_.clear();
         worldScene_.clearNpcs(scene_);

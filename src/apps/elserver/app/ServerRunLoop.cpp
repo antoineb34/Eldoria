@@ -102,7 +102,8 @@ namespace eld::elserver
         const auto events = advanceGameplayTick(world_, ingress_.take());
         for (const auto& session : sessions_) {
             if (session->active()) {
-                session->sendGameplayTick(makeGameplayView(world_, *session->playerId(), events));
+                session->sendGameplayTick(makeGameplayView(world_, *session->playerId(), events,
+                    session->compatibilityId()));
             }
         }
     }

@@ -20,5 +20,5 @@ namespace eld::elserver
 
     protocol::GameplayTick makeGameplayView(
         const game::GameWorld& world, game::PlayerId recipient,
-        std::span<const PlayerGameplayEvent> events);
+        std::span<const PlayerGameplayEvent> events, std::uint32_t compatibilityId = 0);
 }

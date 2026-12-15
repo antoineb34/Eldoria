@@ -18,7 +18,9 @@ namespace eld::protocol
         CancelAction = 0x07,
         Equip = 0x08,
         Unequip = 0x09,
-        AttackNpc = 0x0a
+        AttackNpc = 0x0a,
+        Mine = 0x0b,
+        LightLog = 0x0c
     };
 
 
@@ -39,7 +41,8 @@ namespace eld::protocol
         CombatOwnerState = 0x0c,
         VisibleCombatPlayers = 0x0d,
         VisibleNpcs = 0x0e,
-        CombatEvents = 0x0f
+        CombatEvents = 0x0f,
+        SkillingState = 0x10
     };
 
 }

@@ -24,7 +24,14 @@ struct ExamineSelection {
     std::string description;
 };
 
-using InterfaceAction = std::variant<std::monostate, WalkSelection, ExamineSelection, GameplayIntent>;
+struct UseItemSelection {
+    std::uint8_t slot;
+    std::uint64_t inventoryRevision;
+    std::uint16_t cacheItemId;
+};
+
+using InterfaceAction = std::variant<std::monostate, WalkSelection, ExamineSelection,
+                                     GameplayIntent, UseItemSelection>;
 
 struct MenuEntry {
     std::string label;
@@ -55,6 +62,13 @@ private:
 };
 
 bool isCurrent(const DropIntent& drop, const std::optional<ConfirmedPlayerView>& view);
+bool isFiremakingItem(std::optional<std::uint16_t> cacheItemId);
+bool isCurrent(const UseItemSelection& use, const std::optional<ConfirmedPlayerView>& view);
+bool isCurrent(const LightLogIntent& light, const std::optional<ConfirmedPlayerView>& view);
+std::optional<LightLogIntent> lightLogWith(const UseItemSelection& first, std::uint8_t secondSlot,
+                                           const ConfirmedPlayerView& view);
+std::optional<MineIntent> mineIntent(const RockTarget& picked, const std::vector<RockTarget>& confirmed);
+bool isCurrent(const MineIntent& mine, const std::vector<RockTarget>& confirmed);
 bool isCurrentEquipment(const EquipIntent& equip, const std::optional<ConfirmedPlayerView>& view);
 bool isCurrentEquipment(const UnequipIntent& unequip, const std::optional<ConfirmedPlayerView>& view);
 

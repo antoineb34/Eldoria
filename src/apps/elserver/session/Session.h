@@ -25,6 +25,7 @@ namespace eld::elserver
             GameplayIngress& ingress, std::uint32_t compatibilityId);
 
         bool awaitingAdmission() const noexcept { return state_ == State::JoinPending; }
+        std::uint32_t compatibilityId() const noexcept { return compatibilityId_; }
         bool active() const noexcept { return state_ == State::Active; }
         bool closed() const noexcept { return state_ == State::Closed; }
         std::optional<std::uint32_t> playerId() const noexcept { return playerId_; }

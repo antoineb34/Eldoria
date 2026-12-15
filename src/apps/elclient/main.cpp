@@ -15,6 +15,7 @@ int main(int argc, char** argv)
     bool allowOffline = true;
     bool offline = false;
     bool melee = false;
+    bool skilling = false;
     std::string title = "Eldoria";
     for (int index = 1; index < argc; ++index) {
         const std::string_view arg(argv[index]);
@@ -29,24 +30,30 @@ int main(int argc, char** argv)
                 return 1;
             }
             allowOffline = false;
+        } else if (arg == "--skilling-draft") {
+            skilling = true;
         } else if (arg == "--melee") {
             melee = true;
         } else if (arg == "--title" && index + 1 < argc) {
             title = argv[++index];
         } else {
-            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--melee]\n";
+            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--melee | --skilling-draft]\n";
             return 1;
         }
     }
 
-    eld::client::ClientSession server(
+    if (skilling && (offline || melee)) {
+        std::cerr << "ElClient: --skilling-draft requires its own online profile\n";
+        return 1;
+    }
+    eld::client::ClientSession server(skilling ? eld::protocol::SkillingDraftContentId :
         melee ? eld::app::oakwatch::melee::CompatibilityId : eld::app::oakwatch::CompatibilityId);
     if (!offline) {
         try {
             server.connect("127.0.0.1", port);
         } catch (const std::exception& error) {
             std::cerr << "network | connection failed | " << error.what() << '\n';
-            if (!allowOffline) {
+            if (!allowOffline || skilling) {
                 return 1;
             }
             server.stop();

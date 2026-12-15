@@ -39,6 +39,17 @@ public:
         const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
     );
 
+    bool prepareSequence(
+        std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
+        const eld::model::ModelData& body, const eld::model::ModelLoader& assets,
+        const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+    );
+
+    bool prepareModelSequence(
+        std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::ModelData& model,
+        const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+    );
+
     std::optional<ChopFrame> sample(
         const std::optional<ConfirmedChopPose>& pose, std::uint32_t serverTick,
         std::uint16_t tickMilliseconds, std::uint32_t elapsedIntoTick = 0

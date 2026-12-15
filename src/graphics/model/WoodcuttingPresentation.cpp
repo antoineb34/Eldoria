@@ -35,13 +35,33 @@ bool WoodcuttingPresentation::prepare(
     if (binding == profile.bindings.end() || !binding->sequenceId) {
         return false;
     }
-    const auto sequence = sequences.find(*binding->sequenceId);
-    if (!sequence || sequence->resolvedFrames.empty() || sequence->resolvedFrames.size() != sequence->data.frames.size()) {
+    return prepareSequence(itemId, *item, *binding->sequenceId, body, assets, sequences, modelSystem);
+}
+
+bool WoodcuttingPresentation::prepareSequence(
+    std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
+    const eld::model::ModelData& body, const eld::model::ModelLoader& assets,
+    const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+) {
+    if (animations_.contains(itemId)) {
+        return true;
+    }
+    if (body.vertices.empty()) {
         return false;
     }
+    const auto appearance = prepareWornMaleModel(body, tool, assets);
+    return appearance && prepareModelSequence(itemId, sequenceId, *appearance, sequences, modelSystem);
+}
 
-    const auto appearance = prepareWornMaleModel(body, *item, assets);
-    if (!appearance) {
+bool WoodcuttingPresentation::prepareModelSequence(
+    std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::ModelData& model,
+    const eld::sequence::SequenceLoader& sequences, ModelSystem& modelSystem
+) {
+    if (animations_.contains(bindingId)) {
+        return true;
+    }
+    const auto sequence = sequences.find(sequenceId);
+    if (!sequence || sequence->resolvedFrames.empty() || sequence->resolvedFrames.size() != sequence->data.frames.size()) {
         return false;
     }
 
@@ -53,15 +73,15 @@ bool WoodcuttingPresentation::prepare(
     std::uint64_t clock = 0;
     for (const auto& entry : sequence->resolvedFrames) {
         const auto frame = entry.primary.resource();
-        const auto animated = animator.apply(*appearance, frame.frame, frame.skeleton);
-        const auto model = modelSystem.create(animated.mesh, animation.owner);
-        const auto& bounds = models_.get(model).bounds;
+        const auto animated = animator.apply(model, frame.frame, frame.skeleton);
+        const auto handle = modelSystem.create(animated.mesh, animation.owner);
+        const auto& bounds = models_.get(handle).bounds;
         if (!bounds) {
             return false;
         }
         clock += timeline.currentFrameDurationMilliseconds();
         // ElClient's player mesh scale is one tile per 128 native model units.
-        animation.frames.push_back({model, -bounds->minimum.y / 128.0f, clock});
+        animation.frames.push_back({handle, -bounds->minimum.y / 128.0f, clock});
         timeline.stepForward();
     }
 
@@ -70,7 +90,7 @@ bool WoodcuttingPresentation::prepare(
         const auto preceding = animation.frames.size() - *sequence->data.frameStep - 1;
         animation.loopStartMilliseconds = animation.frames[preceding].endMilliseconds;
     }
-    animations_.emplace(itemId, std::move(animation));
+    animations_.emplace(bindingId, std::move(animation));
     return true;
 }
 

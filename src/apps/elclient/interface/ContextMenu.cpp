@@ -71,4 +71,58 @@ bool isCurrentEquipment(const UnequipIntent& unequip, const std::optional<Confir
     return item && item->quantity != 0;
 }
 
+namespace {
+constexpr std::uint16_t Tinderbox = 590;
+constexpr std::uint16_t Logs = 1511;
+
+bool containsItem(const ConfirmedPlayerView& view, std::uint8_t slot, std::uint16_t cacheItemId) {
+    return slot < view.inventory.size() && view.inventory[slot] &&
+           view.inventory[slot]->quantity != 0 && view.inventory[slot]->cacheItemId == cacheItemId;
+}
+}
+
+bool isFiremakingItem(std::optional<std::uint16_t> cacheItemId) {
+    return cacheItemId == Tinderbox || cacheItemId == Logs;
+}
+
+bool isCurrent(const UseItemSelection& use, const std::optional<ConfirmedPlayerView>& view) {
+    return view && view->skilling && use.inventoryRevision == view->inventoryRevision &&
+           isFiremakingItem(use.cacheItemId) && containsItem(*view, use.slot, use.cacheItemId);
+}
+
+bool isCurrent(const LightLogIntent& light, const std::optional<ConfirmedPlayerView>& view) {
+    return view && view->skilling && light.inventoryRevision == view->inventoryRevision &&
+           light.tinderboxSlot != light.logSlot && containsItem(*view, light.tinderboxSlot, Tinderbox) &&
+           containsItem(*view, light.logSlot, Logs);
+}
+
+std::optional<LightLogIntent> lightLogWith(const UseItemSelection& first, std::uint8_t secondSlot,
+                                           const ConfirmedPlayerView& view) {
+    if (!view.skilling || first.inventoryRevision != view.inventoryRevision || first.slot == secondSlot ||
+        !isFiremakingItem(first.cacheItemId) || !containsItem(view, first.slot, first.cacheItemId)) {
+        return std::nullopt;
+    }
+    const auto other = first.cacheItemId == Tinderbox ? Logs : Tinderbox;
+    if (!containsItem(view, secondSlot, other)) {
+        return std::nullopt;
+    }
+    return first.cacheItemId == Tinderbox
+        ? LightLogIntent{first.slot, secondSlot, view.inventoryRevision}
+        : LightLogIntent{secondSlot, first.slot, view.inventoryRevision};
+}
+
+bool isCurrent(const MineIntent& mine, const std::vector<RockTarget>& confirmed) {
+    return std::ranges::any_of(confirmed, [&mine](const RockTarget& rock) {
+        return rock.ready && rock.object.id == mine.rock.id && rock.object.revision == mine.rock.revision;
+    });
+}
+
+std::optional<MineIntent> mineIntent(const RockTarget& picked, const std::vector<RockTarget>& confirmed) {
+    const MineIntent mine{picked.object};
+    if (!picked.ready || !isCurrent(mine, confirmed)) {
+        return std::nullopt;
+    }
+    return mine;
+}
+
 } // namespace eld::client

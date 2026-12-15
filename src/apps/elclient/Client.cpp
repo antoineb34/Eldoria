@@ -2,6 +2,8 @@
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 #include "../OakwatchMelee.h"
+#include "../StarterMining.h"
+#include "../StarterFiremaking.h"
 #include "model/InventoryModel.h"
 #include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
@@ -432,8 +434,15 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
     }
     if (online_ && !gameplay_.submit) {
         gameplay_.submit = [this](const GameplayIntent& intent) {
-            if (!server_.sendGameplay(toGameplayRequest(intent))) {
+            if (isSkillingIntent(intent) && !skillingEnabled()) {
                 return false;
+            }
+            const auto sequence = server_.sendGameplay(toGameplayRequest(intent));
+            if (!sequence) {
+                return false;
+            }
+            if (skillingEnabled()) {
+                skillingRequests_.sent(*sequence, intent);
             }
             if (std::holds_alternative<ChopIntent>(intent) || std::holds_alternative<TakeIntent>(intent) ||
                 std::holds_alternative<AttackIntent>(intent)) {
@@ -525,7 +534,31 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     // Runtime World -> RenderScene bridge
     // --------------------------------------------------------
 
-    if (online_) {
+    if (skillingEnabled()) {
+        using namespace eld::app::starter;
+        const auto placement = std::ranges::find_if(centerRegion->locations, [](const auto& location) {
+            return location.id == CopperReadyLocation && location.tile == CopperAnchor &&
+                (location.shape == 10 || location.shape == 11);
+        });
+        if (placement == centerRegion->locations.end() ||
+            std::ranges::find_if(placement + 1, centerRegion->locations.end(), [](const auto& location) {
+                return location.id == CopperReadyLocation && location.tile == CopperAnchor &&
+                    (location.shape == 10 || location.shape == 11);
+            }) != centerRegion->locations.end()) {
+            throw std::runtime_error("Expected one authored Copper rock at (3286,3361,0)");
+        }
+        // Use the existing paired native placement presenter and occlusion-aware scene picker.
+        worldScene_.setTreeBindings({{CopperPlacementKey,
+            {centerRegion->id, static_cast<std::size_t>(placement - centerRegion->locations.begin())},
+            CopperAnchor, CopperReadyLocation, CopperDepletedLocation}});
+        worldScene_.setGroundItemBindings(std::array{
+            GroundItemSceneBinding{static_cast<std::uint32_t>(OrdinaryLogs), 1511},
+            GroundItemSceneBinding{static_cast<std::uint32_t>(Ashes), 592},
+            GroundItemSceneBinding{static_cast<std::uint32_t>(CopperOre), 436},
+            GroundItemSceneBinding{static_cast<std::uint32_t>(Tinderbox), 590},
+            GroundItemSceneBinding{static_cast<std::uint32_t>(BronzePickaxe), 1265},
+        });
+    } else if (online_) {
         using namespace eld::app::oakwatch;
         const auto* oakwatch = world_.region(RegionId);
         if (!oakwatch || !assets_.locations.contains(StumpLocation)) {
@@ -966,6 +999,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     interface_.drawFrame(interfaceRenderer_, interfaceTransform_, pointer,
                          minimap ? &minimapMap_ : nullptr, minimap, walkingDestination);
     interfaceRenderer_.drawWorld(interface_.layout().world);
+    interface_.drawSkillingPreview(interfaceRenderer_, interfaceTransform_, pointer,
+        [this](InterfacePoint pixel) { return selectWorld(pixel); });
     drawClickCross();
     interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);
     interfaceRenderer_.endFrame();
@@ -1822,18 +1857,34 @@ void Client::drawClickCross()
                          static_cast<int>(clickCrossPoint_.y), frame);
 }
 
-void Client::updateMouseSelection()
+WorldSelection Client::selectWorld(InterfacePoint pixel)
 {
-    const auto selectWorld = [this](InterfacePoint pixel) {
-        WorldSelection selection;
-        if (playerObjectIndex_ && !disconnected_) {
-            selection.ground = pickTerrainTile(pixel.x, pixel.y);
-            if (gameplay_.pickWorldTarget) {
-                selection.target = gameplay_.pickWorldTarget(worldScene_, scene_, sceneOrigin_, pixel);
+    WorldSelection selection;
+    if (playerObjectIndex_ && !disconnected_) {
+        selection.ground = pickTerrainTile(pixel.x, pixel.y);
+        if (gameplay_.pickWorldTarget) {
+            selection.target = gameplay_.pickWorldTarget(worldScene_, scene_, sceneOrigin_, pixel);
+        }
+        if (!selection.target && selection.ground && skillingEnabled() &&
+            confirmedGameplay_ && confirmedGameplay_->skilling) {
+            const auto& tile = *selection.ground;
+            const auto& rocks = confirmedGameplay_->skilling->rocks;
+            const auto found = std::ranges::find_if(rocks, [&tile](const auto& rock) {
+                return rock.anchor.x == tile.x && rock.anchor.y == tile.y && rock.anchor.plane == tile.plane;
+            });
+            if (found != rocks.end()) {
+                if (const auto rock = copperRockTarget(*found)) {
+                    selection.target = *rock;
+                }
             }
         }
-        return selection;
-    };
+    }
+    return selection;
+}
+
+void Client::updateMouseSelection()
+{
+    const auto select = [this](InterfacePoint pixel) { return selectWorld(pixel); };
 
     for (const auto& click : pointerClicks_) {
         if (click.action == PointerAction::Dismiss) {
@@ -1841,7 +1892,7 @@ void Client::updateMouseSelection()
             continue;
         }
         dispatch(interface_.click(interfaceTransform_, click.drawable, click.action == PointerAction::Primary,
-                                  click.running, selectWorld), click.drawable);
+                                  click.running, select), click.drawable);
     }
     pointerClicks_.clear();
 }
@@ -1871,9 +1922,21 @@ void Client::dispatch(InterfaceAction action, InterfacePoint point)
             interface_.message("That target is no longer available.");
             return;
         }
+        const auto* mine = std::get_if<MineIntent>(intent);
+        if (mine && !interface_.canSubmit(*mine)) {
+            interface_.message("That target is no longer available.");
+            return;
+        }
+        if (const auto* light = std::get_if<LightLogIntent>(intent); light && !interface_.canSubmit(*light)) {
+            interface_.message("Your inventory has changed.");
+            return;
+        }
         if (gameplay_.submit && !disconnected_ && gameplay_.submit(*intent)) {
+            if (isSkillingIntent(*intent)) {
+                pendingIntent_.reset();
+            }
             if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent) ||
-                std::holds_alternative<AttackIntent>(*intent)) {
+                std::holds_alternative<AttackIntent>(*intent) || mine) {
                 showCross(true);
             }
         } else {
@@ -2588,6 +2651,9 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             }
         }
 
+        if (skillingEnabled()) {
+            prepareSkillingPlayerModels(*appearance);
+        }
         if (meleeEnabled()) {
             prepareMeleePlayerModels(*appearance);
         }
@@ -2787,6 +2853,7 @@ int Client::run()
         if (meleeEnabled()) {
             worldScene_.updateNpcs(dt, world_, sceneOrigin_, scene_);
         }
+        updateFireAnimation();
         updateRemotePlayers(dt);
 
         for (

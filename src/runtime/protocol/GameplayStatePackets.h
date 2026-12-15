@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "InteractionPackets.h"
@@ -111,6 +112,59 @@ namespace eld::protocol
         std::uint16_t pageCount = 1;
         std::vector<GroundItemState> entries;
     };
+
+    struct RockState
+    {
+        ObjectRef ref;
+        std::uint32_t definitionId = 0;
+        Tile anchor;
+        std::uint8_t width = 0;
+        std::uint8_t length = 0;
+        ObjectStage stage = ObjectStage::Ready;
+        std::string placementKey;
+
+        bool operator==(const RockState&) const = default;
+    };
+
+    enum class WorkKind : std::uint8_t { Mine, LightLog };
+
+    struct WorkPose
+    {
+        std::uint32_t playerId = 0;
+        WorkKind kind = WorkKind::Mine;
+        std::uint32_t actionSequence = 0;
+        std::uint32_t toolItemId = 0;
+        std::uint32_t poseStartTick = 0;
+
+        bool operator==(const WorkPose&) const = default;
+    };
+
+    struct FireState
+    {
+        std::uint32_t id = 0;
+        Tile tile;
+        std::uint32_t startTick = 0;
+        std::uint64_t expiryTick = 0;
+
+        bool operator==(const FireState&) const = default;
+    };
+
+    struct SkillingView
+    {
+        std::uint32_t ownerId = 0;
+        std::uint32_t miningExperience = 0;
+        std::uint8_t miningLevel = 1;
+        std::uint32_t firemakingExperience = 0;
+        std::uint8_t firemakingLevel = 1;
+        std::vector<RockState> rocks;
+        std::vector<WorkPose> poses;
+        std::vector<FireState> fires;
+
+        bool operator==(const SkillingView&) const = default;
+    };
+
+    std::vector<std::uint8_t> encodeSkillingView(std::uint32_t tick, const SkillingView& view);
+    std::pair<std::uint32_t, SkillingView> decodeSkillingView(const Packet& packet);
 
     struct TickComplete
     {

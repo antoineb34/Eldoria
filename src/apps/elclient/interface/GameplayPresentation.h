@@ -36,6 +36,11 @@ struct ConfirmedCombatView {
     ConfirmedSkillView hitpoints;
 };
 
+struct ConfirmedSkillingView {
+    ConfirmedSkillView mining;
+    ConfirmedSkillView firemaking;
+};
+
 struct ConfirmedPlayerView {
     std::uint64_t inventoryRevision = 0;
     std::array<std::optional<InventoryStack>, 28> inventory;
@@ -43,6 +48,8 @@ struct ConfirmedPlayerView {
     std::uint32_t woodcuttingXpTenths = 0;
     std::optional<std::uint32_t> activeInteraction;
     std::optional<ConfirmedCombatView> combat;
+    // Present only in a negotiated session with the skilling adapter.
+    std::optional<ConfirmedSkillingView> skilling;
 };
 
 struct ObjectRef {
@@ -71,7 +78,13 @@ struct NpcTarget {
     std::uint16_t cacheDefinitionId;
 };
 
-using WorldTarget = std::variant<LocationTarget, PileTarget, NpcTarget>;
+struct RockTarget {
+    ObjectRef object;
+    std::uint16_t cacheDefinitionId;
+    bool ready;
+};
+
+using WorldTarget = std::variant<LocationTarget, PileTarget, NpcTarget, RockTarget>;
 
 struct ChopIntent {
     ObjectRef object;
@@ -107,9 +120,19 @@ struct AttackIntent {
     NpcRef npc;
 };
 
+struct MineIntent {
+    ObjectRef rock;
+};
+
+struct LightLogIntent {
+    std::uint8_t tinderboxSlot;
+    std::uint8_t logSlot;
+    std::uint64_t inventoryRevision;
+};
+
 // The session assigns request sequences and handles encoding.
 using GameplayIntent = std::variant<ChopIntent, TakeIntent, DropIntent, CancelIntent,
-                                    EquipIntent, UnequipIntent, AttackIntent>;
+                                    EquipIntent, UnequipIntent, AttackIntent, MineIntent, LightLogIntent>;
 
 enum class GameplayOutcome {
     Accepted, Completed, AlreadyActive, Duplicate, InvalidSequence, UnknownPlayer,
@@ -118,7 +141,14 @@ enum class GameplayOutcome {
     InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced,
     StaleEquipment, NotEquippable, EquipmentLevelRequired, WeaponRequired, ActorDead,
     InterruptedByCombat,
+    MiningLevelRequired, PickaxeRequired, PickaxeLevelRequired, FiremakingLevelRequired,
+    InvalidFiremakingItems, FiremakingTileUnavailable, FireCapacity,
+    MiningAccepted, FiremakingAccepted,
 };
+
+inline bool isSkillingIntent(const GameplayIntent& intent) {
+    return std::holds_alternative<MineIntent>(intent) || std::holds_alternative<LightLogIntent>(intent);
+}
 
 struct CombatFeedback {
     enum class Kind {
@@ -134,6 +164,22 @@ struct ConfirmedGameplayUpdate {
     ConfirmedPlayerView player;
     std::vector<GameplayOutcome> outcomes;
     std::vector<CombatFeedback> combatFeedback;
+    // Entire viewer-visible Copper rock set for this complete tick.
+    std::vector<RockTarget> copperRocks;
 };
+
+// Receipts and outcomes describe commands. Only the complete owner snapshot changes active state.
+inline bool acceptGameplayState(const ConfirmedGameplayUpdate& update,
+                                std::optional<std::uint32_t>& lastTick,
+                                std::optional<ConfirmedPlayerView>& player,
+                                std::vector<RockTarget>& copperRocks) {
+    if (lastTick && update.tick <= *lastTick) {
+        return false;
+    }
+    lastTick = update.tick;
+    player = update.player;
+    copperRocks = update.copperRocks;
+    return true;
+}
 
 } // namespace eld::client

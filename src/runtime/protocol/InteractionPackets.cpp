@@ -34,7 +34,7 @@ namespace eld::protocol
         {
             requireNonzero(tick, "Outcome tick");
             requireNonzero(sequence, "Outcome sequence");
-            if (outcome > OutcomeCode::InterruptedByCombat) {
+            if (outcome > OutcomeCode::FireCapacity) {
                 throw std::runtime_error("Unknown gameplay outcome");
             }
         }
@@ -218,6 +218,45 @@ namespace eld::protocol
         return result;
     }
 
+    std::vector<std::uint8_t> encode(const MineRequest& packet)
+    {
+        requireNonzero(packet.sequence, "MineRequest sequence");
+        requireNonzero(packet.target.id, "MineRequest object ID");
+        ByteWriter writer;
+        writer.writeU32(packet.sequence);
+        writer.writeU32(packet.target.id);
+        writer.writeU64(packet.target.revision);
+        return framePacket(static_cast<std::uint8_t>(ClientOpcode::Mine), writer.data());
+    }
+
+    static MineRequest decodeMineRequest(const Packet& packet)
+    {
+        auto reader = readFixedPayload(packet, ClientOpcode::Mine, 16, "MineRequest");
+        const MineRequest result{reader.readU32(), {reader.readU32(), reader.readU64()}};
+        requireNonzero(result.sequence, "MineRequest sequence");
+        requireNonzero(result.target.id, "MineRequest object ID");
+        return result;
+    }
+
+    std::vector<std::uint8_t> encode(const LightLogRequest& packet)
+    {
+        requireNonzero(packet.sequence, "LightLogRequest sequence");
+        ByteWriter writer;
+        writer.writeU32(packet.sequence);
+        writer.writeU8(packet.tinderboxSlot);
+        writer.writeU8(packet.logSlot);
+        writer.writeU64(packet.inventoryRevision);
+        return framePacket(static_cast<std::uint8_t>(ClientOpcode::LightLog), writer.data());
+    }
+
+    static LightLogRequest decodeLightLogRequest(const Packet& packet)
+    {
+        auto reader = readFixedPayload(packet, ClientOpcode::LightLog, 14, "LightLogRequest");
+        const LightLogRequest result{reader.readU32(), reader.readU8(), reader.readU8(), reader.readU64()};
+        requireNonzero(result.sequence, "LightLogRequest sequence");
+        return result;
+    }
+
     std::vector<std::uint8_t> encode(const CommandReceipt& packet)
     {
         validateOutcome(packet.tick, packet.sequence, packet.outcome);
@@ -275,6 +314,8 @@ namespace eld::protocol
             case ClientOpcode::Equip: return decodeEquipRequest(packet);
             case ClientOpcode::Unequip: return decodeUnequipRequest(packet);
             case ClientOpcode::AttackNpc: return decodeAttackNpcRequest(packet);
+            case ClientOpcode::Mine: return decodeMineRequest(packet);
+            case ClientOpcode::LightLog: return decodeLightLogRequest(packet);
             default: throw std::runtime_error("Expected a gameplay request");
         }
     }
