@@ -20,7 +20,7 @@
 #include "OnlineMovement.h"
 #include "WorldScene.h"
 #include "model/ModelData.h"
-#include "world/Region.h"
+#include "world/region/Region.h"
 
 #include "world/World.h"
 #include "world/Pathfinder.h"

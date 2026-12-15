@@ -6,7 +6,7 @@
 #include "floor/FloorStore.h"
 #include "render/model/Model.h"
 #include "texture/TextureSystem.h"
-#include "world/Terrain.h"
+#include "world/region/Region.h"
 
 namespace eld::graphics {
 
@@ -17,7 +17,7 @@ public:
     // The builder internally selects every source terrain
     // layer that projects onto it.
     eld::render::Model build(
-        const eld::world::Terrain& terrain,
+        const eld::world::Region& terrain,
         std::size_t scenePlane,
         const eld::floor::FloorStore& floors,
         TextureSystem& textures,

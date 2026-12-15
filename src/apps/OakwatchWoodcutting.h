@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "world/Region.h"
+#include "world/region/Region.h"
 
 namespace eld::app::oakwatch {
 
@@ -52,15 +52,14 @@ inline std::optional<std::uint16_t> nativeItem(std::uint32_t item)
 inline std::size_t treePlacement(const world::Region& region)
 {
     std::optional<std::size_t> match;
-    for (std::size_t index = 0; index < region.locations.size(); ++index) {
-        const auto& location = region.locations[index];
+    for (const auto& location : region.locations()) {
         if (location.id == ReadyLocation && location.tile == TreeAnchor && location.shape == 10
             && location.rotation == world::QuarterTurn::One && location.solid
             && location.footprintWidth == TreeWidth && location.footprintLength == TreeLength) {
             if (match) {
                 throw std::runtime_error("Oakwatch tree placement is ambiguous");
             }
-            match = index;
+            match = location.ordinal;
         }
     }
     if (region.id != RegionId || !match) {

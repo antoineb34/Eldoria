@@ -19,7 +19,7 @@
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationStore.h"
 #include "npc/NpcStore.h"
-#include "map/RegionProvider.h"
+#include "world/region/RegionLoader.h"
 #include "render/animation/AnimationPlayer.h"
 #include "sequence/SequenceStore.h"
 
@@ -38,16 +38,14 @@ constexpr TilePosition Home{3228, 3234, 0};
 
 eld::world::World flatWorld(std::uint16_t underlay = 0)
 {
-    constexpr std::size_t Size = eld::world::World::RegionSize;
-    eld::world::Tile tile;
-    tile.surface.underlay = underlay;
+    eld::world::Region::Terrains terrains;
+    for (int x = 0; x < eld::world::Terrain::Size; ++x) {
+        for (int y = 0; y < eld::world::Terrain::Size; ++y) {
+            terrains[0].tile({x, y}).surface.underlay = underlay;
+        }
+    }
     eld::world::World world;
-    world.insertRegion({
-        eld::world::World::regionId({50, 50}).value(),
-        {Origin, Size, Size, 1, std::vector<float>((Size + 1) * (Size + 1)),
-            std::vector<eld::world::Tile>(Size * Size, tile)},
-        {},
-    });
+    world.insertRegion({eld::world::World::regionId({50, 50}).value(), std::move(terrains)});
     return world;
 }
 
@@ -235,14 +233,14 @@ TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placement
     const eld::cache::Cache cache(cachePath);
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore locations(cache);
-    const auto region = eld::runtime::map::RegionProvider(maps, locations).load(13108);
+    const auto region = eld::world::RegionLoader(maps, locations).load(maps.read(13108));
     const auto nativeCopper = [](const auto& location) {
         return (location.id == 2090 || location.id == 2091) && location.tile.plane == 0 &&
             (location.shape == 10 || location.shape == 11);
     };
-    REQUIRE(std::ranges::count_if(region.locations, nativeCopper) == CopperSites.size());
+    REQUIRE(std::ranges::count_if(region.locations(), nativeCopper) == CopperSites.size());
     for (const auto& site : CopperSites) {
-        CHECK(std::ranges::count_if(region.locations, [&site, &nativeCopper](const auto& location) {
+        CHECK(std::ranges::count_if(region.locations(), [&site, &nativeCopper](const auto& location) {
             return nativeCopper(location) && location.tile == site.anchor && location.id == site.readyLocation;
         }) == 1);
         CHECK(locations.contains(site.depletedLocation));
@@ -258,7 +256,7 @@ TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placement
         }));
     }
     const TilePosition boulder{3277, 3366, 0};
-    CHECK(std::ranges::count_if(region.locations, [&boulder](const auto& location) {
+    CHECK(std::ranges::count_if(region.locations(), [&boulder](const auto& location) {
         return location.id == 445 && location.tile == boulder;
     }) == 1);
     CHECK_FALSE(std::ranges::any_of(CopperSites, [&boulder](const auto& site) {

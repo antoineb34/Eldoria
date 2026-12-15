@@ -60,7 +60,7 @@ region ID. The scene revision publisher owns native file IDs, gzip,
 version-list metadata, cold reopen, and atomic publication.
 
 [Runtime backend](../../src/map/TerrainAuthoring.cpp)
-· [Region building](../../src/map/RegionBuilder.cpp)
+· [Region loading](../../src/world/region/RegionLoader.cpp)
 · [Native map codecs](native-map-codecs.md#terrain)
 
 ## Verification

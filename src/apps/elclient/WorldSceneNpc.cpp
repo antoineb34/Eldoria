@@ -231,7 +231,7 @@ namespace eld::client
         };
         const auto* region = world.regionAt(tile);
         const auto height = region && renderedRegions_.contains(region->id) && tile.plane == effectivePlane_
-            ? supportHeight(region->terrain, tile, {npc.position.x - tile.x, npc.position.y - tile.y})
+            ? supportHeight(*region, tile, {npc.position.x - tile.x, npc.position.y - tile.y})
             : std::nullopt;
         object.visible = height.has_value();
         if (!height) {

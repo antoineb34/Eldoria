@@ -8,7 +8,7 @@
 #include "location/LocationData.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
-#include "world/Location.h"
+#include "world/location/Location.h"
 
 namespace eld::graphics {
 

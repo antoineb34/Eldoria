@@ -41,7 +41,7 @@ def swap(args):
                     return {"turn": turn, "width": width, "length": length,
                             "solid": bool(solid), "anchor_blocked": bool(blocked),
                             "blocked_tiles_in_world_footprint": blocked_tiles}
-            raise ValueError("RegionBuilder did not return the expected comparison location")
+            raise ValueError("RegionLoader did not return the expected comparison location")
 
         if cache.fingerprints(args.cache) != baseline_hashes:
             raise ValueError("Baseline cache changed during comparison")

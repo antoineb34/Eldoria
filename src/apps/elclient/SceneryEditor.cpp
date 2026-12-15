@@ -1,5 +1,7 @@
 #include "SceneryEditor.h"
 
+#include "world/CollisionBuilder.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -481,7 +483,7 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
                 const auto anchor = PlacementEditor::anchor(*picked);
                 const auto pivot = *selectionPivot();
                 const auto* region = world_.region(picked->region);
-                const auto resolved = placements_.preview(*picked, region->terrain);
+                const auto resolved = placements_.preview(*picked, *region);
                 const int x = std::clamp(terrain->tile.x - anchor.x, 0, std::max(0, resolved.footprintWidth - 1));
                 const int y = std::clamp(terrain->tile.y - anchor.y, 0, std::max(0, resolved.footprintLength - 1));
                 pending_ = PendingPlacement{.pivot = pivot, .offsetX = pivot.x - anchor.x - x,
@@ -569,7 +571,7 @@ void SceneryEditor::pressTerrain(InterfacePoint point)
         if (!region) {
             return;
         }
-        const auto corners = region->terrain.cornerHeights({hit->tile.x, hit->tile.y, hit->sourcePlane});
+        const auto corners = region->cornerHeights({hit->tile.x, hit->tile.y, hit->sourcePlane});
         settings.flattenTicks = static_cast<int>(std::lround(corners.southwest * 16.0f));
     }
     terrainGesture_.begin(placements_.generation(), hit->sourcePlane, settings,
@@ -678,8 +680,8 @@ void SceneryEditor::appendTerrainPreview()
     constexpr Vec4 danger{1, 0.30f, 0.15f, 0.78f};
     const auto visible = [&](LayerPosition layer) {
         const auto* region = world_.regionAt({layer.x, layer.y, 0});
-        return region && region->terrain.contains(layer)
-            && region->terrain.tile(layer).scenePlane == worldScene_.plane();
+        return region && region->contains(layer)
+            && region->tile(layer).scenePlane == worldScene_.plane();
     };
     for (const auto& corner : terrainPreview_->edit.corners) {
         const auto& p = corner.position;
@@ -725,8 +727,8 @@ void SceneryEditor::appendTerrainPreview()
             if (!region || tile.plane != worldScene_.plane()) {
                 return std::nullopt;
             }
-            const auto& terrain = region->terrain;
-            for (int plane = static_cast<int>(terrain.sourcePlaneCount()) - 1; plane >= 0; --plane) {
+            const auto& terrain = *region;
+            for (int plane = static_cast<int>(eld::world::Region::PlaneCount) - 1; plane >= 0; --plane) {
                 const LayerPosition layer{tile.x, tile.y, plane};
                 if (terrain.tile(layer).scenePlane == tile.plane) {
                     return layer;
@@ -854,13 +856,13 @@ bool SceneryEditor::validateCandidate(const PlacementEdit& edit)
             return false;
         }
         const auto anchor = PlacementEditor::anchor(placement);
-        const auto& tile = region->terrain.tile(anchor);
+        const auto& tile = region->tile(anchor);
         if ((!tile.surface.underlay && !tile.surface.overlay) ||
             (edit.placements.size() == 1 && tile.scenePlane != worldScene_.plane())) {
             candidateStatus_ = "A destination has no usable terrain on its source layer.";
             return false;
         }
-        const auto location = placements_.preview(placement, region->terrain);
+        const auto location = placements_.preview(placement, *region);
         CollisionBuilder::visit(location, [&](TilePosition blocked) {
             const auto* target = world_.regionAt(blocked);
             if (!target || std::ranges::find(protectedTiles_, blocked) != protectedTiles_.end()) {
@@ -946,7 +948,7 @@ void SceneryEditor::acceptCandidate()
 Vec3 SceneryEditor::surfacePoint(int x, int y, int plane, float u, float v) const
 {
     const auto* region = world_.regionAt({x, y, 0});
-    const float height = region ? region->terrain.heightAt({x, y, plane}, {u, v}) : 0.0f;
+    const float height = region ? region->heightAt({x, y, plane}, {u, v}) : 0.0f;
     return {x - origin_.x + u, height + 0.025f, origin_.y - y - v};
 }
 
@@ -992,7 +994,7 @@ void SceneryEditor::appendFootprint(const eld::world::Location& location, int so
 void SceneryEditor::appendPivot(LayerPosition pivot)
 {
     const auto* region = world_.regionAt({pivot.x, pivot.y, 0});
-    if (!region || region->terrain.tile(pivot).scenePlane != worldScene_.plane()) {
+    if (!region || region->tile(pivot).scenePlane != worldScene_.plane()) {
         return;
     }
     eld::render::Model resource;
@@ -1028,7 +1030,7 @@ void SceneryEditor::rebuildOverlays()
         if (!region) {
             return;
         }
-        const auto location = placements_.preview(placement, region->terrain);
+        const auto location = placements_.preview(placement, *region);
         if (location.tile.plane != worldScene_.plane()) {
             return;
         }

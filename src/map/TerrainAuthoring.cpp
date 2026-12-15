@@ -160,7 +160,7 @@ float grade(const eld::world::TerrainCornerHeights& corners)
     return std::max({std::abs(sw - se), std::abs(se - ne), std::abs(ne - nw), std::abs(nw - sw)});
 }
 
-std::optional<int> supportLayer(const eld::world::Terrain& terrain, TilePosition p)
+std::optional<int> supportLayer(const eld::world::Region& terrain, TilePosition p)
 {
     const TerrainLayerPosition levelOne{p.x, p.y, 1};
     const bool bridge = terrain.contains(levelOne) && terrain.tile(levelOne).flags.bridge;
@@ -170,7 +170,7 @@ std::optional<int> supportLayer(const eld::world::Terrain& terrain, TilePosition
     const auto& tile = terrain.tile(layer);
     if (tile.scenePlane != p.plane) return std::nullopt;
     if (source > 0 && !tile.surface.underlay &&
-        (!tile.surface.overlay || tile.surface.shape != 1)) return std::nullopt;
+        (!tile.surface.overlay || tile.surface.overlayShape() != 1)) return std::nullopt;
     return source;
 }
 
@@ -178,8 +178,8 @@ class NativeTerrainAuthoring final : public TerrainAuthoring {
 public:
     NativeTerrainAuthoring(const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                            const eld::cache::Cache& cache)
-        : maps_(maps), definitions_(definitions), nativeMaps_(cache.open(eld::cache::IndexId::Maps)),
-          nativeIndex_(eld::map::readMapIndex(cache)) {}
+        : maps_(maps), nativeMaps_(cache.open(eld::cache::IndexId::Maps)),
+          nativeIndex_(eld::map::readMapIndex(cache)), loader_(maps, definitions) {}
 
     const RegionData& terrain(RegionId region) const override
     {
@@ -187,7 +187,7 @@ public:
         return maps_.read(region);
     }
 
-    TerrainPreview preview(const TerrainStroke& stroke, const World& world, const SpawnSource& spawns,
+    TerrainPreview preview(const TerrainStroke& stroke, const World& world, const eld::world::SpawnSource& spawns,
                            std::span<const TilePosition> protectedTiles) const override
     {
         TerrainPreview result;
@@ -207,7 +207,7 @@ public:
         return result;
     }
 
-    void apply(const TerrainEdit& edit, const World& world, const SpawnSource& spawns,
+    void apply(const TerrainEdit& edit, const World& world, const eld::world::SpawnSource& spawns,
                std::span<const TilePosition> protectedTiles, const Publish& publish) override
     {
         if (edit.empty()) return;
@@ -248,7 +248,7 @@ private:
         return terrain(*region).tiles[nativeIndex(position)];
     }
 
-    TerrainEdit evaluate(const TerrainStroke& stroke, const SpawnSource& spawns) const
+    TerrainEdit evaluate(const TerrainStroke& stroke, const eld::world::SpawnSource& spawns) const
     {
         const auto& brush = stroke.brush;
         const auto operation = brush.operation;
@@ -418,10 +418,10 @@ private:
         return draft;
     }
 
-    AuthoringRegionUpdate buildUpdate(const Draft& draft, const World& world, const SpawnSource& spawns,
+    AuthoringRegionUpdate buildUpdate(const Draft& draft, const World& world, const eld::world::SpawnSource& spawns,
                                       std::span<const TilePosition> protectedTiles, TerrainPreview* preview = nullptr) const
     {
-        const TerrainSource source = [&](RegionId id) -> const RegionData& {
+        const eld::world::TerrainSource source = [&](RegionId id) -> const RegionData& {
             const auto found = draft.data.find(id);
             return found == draft.data.end() ? terrain(id) : found->second;
         };
@@ -444,18 +444,18 @@ private:
         update.regions.reserve(required.size());
         std::map<RegionId, const eld::world::Region*> rebuilt;
         for (const auto id : required) {
-            auto& after = update.regions.emplace_back(builder_.build(id, maps_, definitions_, spawns, nullptr, source));
+            auto& after = update.regions.emplace_back(loader_.load(source(id), spawns, source));
             rebuilt.emplace(id, &after);
             const auto* before = world.region(id);
             if (!before || !draft.affected.meshes.contains(id)) continue;
             const auto& records = spawns ? spawns(id) : maps_.read(id).locations;
-            for (std::size_t i = 0; i < after.locations.size(); ++i) {
-                const auto& location = after.locations[i];
-                if (i >= before->locations.size() || before->locations[i].groundHeights != location.groundHeights) {
+            for (std::size_t i = 0; i < after.locations().size(); ++i) {
+                const auto& location = after.locations()[i];
+                if (i >= before->locations().size() || before->locations()[i].groundHeights != location.groundHeights) {
                     update.scenery.insert(id);
-                    if (preview && i < before->locations.size()) {
+                    if (preview && i < before->locations().size()) {
                         preview->support.push_back({{location.tile.x, location.tile.y, records[i].level}, location.tile,
-                                                    before->locations[i].position.y, location.position.y});
+                                                    before->locations()[i].position.y, location.position.y});
                     }
                 }
             }
@@ -464,19 +464,19 @@ private:
             const auto id = owner(p.x, p.y);
             if (!id || !rebuilt.contains(*id)) continue;
             const auto& region = *rebuilt.at(*id);
-            const auto sourcePlane = supportLayer(region.terrain, p);
+            const auto sourcePlane = supportLayer(region, p);
             if (!sourcePlane || region.collision.blocked(p)) {
                 throw InvalidEdit({p.x, p.y, sourcePlane.value_or(p.plane)}, "Edit would block or remove a protected footing");
             }
             const TerrainLayerPosition position{p.x, p.y, *sourcePlane};
-            if (const auto* old = world.terrainAt(p)) {
+            if (const auto* old = world.regionAt(p)) {
                 const auto oldPlane = supportLayer(*old, p);
                 if (oldPlane && *oldPlane != *sourcePlane) {
                     throw InvalidEdit(position, "Edit would change the source layer of a protected footing");
                 }
                 if (oldPlane && preview) {
                     const auto before = old->heightAt(position, {.5f, .5f});
-                    const auto after = region.terrain.heightAt(position, {.5f, .5f});
+                    const auto after = region.heightAt(position, {.5f, .5f});
                     if (after != before) preview->support.push_back({position, p, before, after});
                 }
             }
@@ -502,14 +502,14 @@ private:
             const auto* region = regionAt(x, y);
             if (!region) continue;
             const TerrainLayerPosition source{x, y, plane};
-            const auto effective = region->terrain.tile(source).scenePlane;
+            const auto effective = region->tile(source).scenePlane;
             const TilePosition p{x, y, effective};
-            const int rise = static_cast<int>(grade(region->terrain.cornerHeights(source)) * TicksPerTile);
+            const int rise = static_cast<int>(grade(region->cornerHeights(source)) * TicksPerTile);
             const bool blocked = region->collision.blocked(p);
             if (blocked && reportedBlocked.emplace(x, y, effective).second) preview.blocked.push_back(p);
             if (rise > TicksPerTile / 2) {
                 preview.steep.push_back({source, rise});
-                if (const auto* original = world.terrainAt(p);
+                if (const auto* original = world.regionAt(p);
                     !blocked && original && grade(original->cornerHeights(source)) <= .5f) {
                     preview.findings.push_back({TerrainFinding::Kind::Warning, source,
                                                "Grade exceeds half a tile; native collision remains walkable"});
@@ -529,10 +529,9 @@ private:
     }
 
     const eld::region::RegionStore& maps_;
-    const eld::location::LocationStore& definitions_;
     eld::cache::Store nativeMaps_;
     eld::map::MapIndexData nativeIndex_;
-    RegionBuilder builder_;
+    eld::world::RegionLoader loader_;
     std::map<RegionId, std::shared_ptr<const CommittedRegion>> edited_;
 };
 

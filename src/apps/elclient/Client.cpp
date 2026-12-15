@@ -1,7 +1,7 @@
 #include "Client.h"
 #include "AuthoringStdio.h"
 
-#include "map/RegionProvider.h"
+#include "world/region/RegionLoader.h"
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 #include "SceneryEditor.h"
@@ -275,12 +275,12 @@ std::optional<float> playerSupportHeight(
             continue;
         }
         const eld::world::TileLocalPosition sampleLocal{sampleX - sampleTile.x, sampleY - sampleTile.y};
-        auto height = WorldScene::supportHeight(region->terrain, sampleTile, sampleLocal);
+        auto height = WorldScene::supportHeight(*region, sampleTile, sampleLocal);
         if (!height) {
             // Some walkable native terrain has no floor material.
             const eld::world::TerrainLayerPosition layer{sampleTile.x, sampleTile.y, sampleTile.plane};
-            if (region->terrain.contains(layer) && region->terrain.tile(layer).scenePlane == tile.plane) {
-                height = region->terrain.heightAt(layer, sampleLocal);
+            if (region->contains(layer) && region->tile(layer).scenePlane == tile.plane) {
+                height = region->heightAt(layer, sampleLocal);
             }
         }
         if (height && (!highest || *height > *highest)) {
@@ -328,12 +328,12 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           world_,
           assets_.regions,
           assets_.locations,
-          workspace && !online ? eld::runtime::map::SpawnSource{[this](std::uint16_t region) -> const auto& {
+          workspace && !online ? eld::world::SpawnSource{[this](std::uint16_t region) -> const auto& {
               return editor_ ? editor_->spawns(region) : assets_.regions.read(region).locations;
-          }} : eld::runtime::map::SpawnSource{},
-          workspace && !online ? eld::runtime::map::TerrainSource{[this](std::uint16_t region) -> const auto& {
+          }} : eld::world::SpawnSource{},
+          workspace && !online ? eld::world::TerrainSource{[this](std::uint16_t region) -> const auto& {
               return editor_ ? editor_->terrain(region) : assets_.regions.read(region);
-          }} : eld::runtime::map::TerrainSource{}
+          }} : eld::world::TerrainSource{}
       ),
       playerController_(
           player_,
@@ -451,9 +451,7 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
 
 
     sceneOrigin_ =
-        centerRegion
-            ->terrain
-            .origin();
+        centerRegion->origin();
 
 
     cameraController_.reset(
@@ -476,22 +474,23 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
             if (!id) {
                 throw std::logic_error("Copper binding has no native region");
             }
-            unloaded.emplace(eld::runtime::map::RegionProvider(assets_.regions, assets_.locations).load(*id));
+            unloaded.emplace(eld::world::RegionLoader(assets_.regions, assets_.locations).load(assets_.regions.read(*id)));
             copperRegion = &*unloaded;
         }
+        const auto locations = copperRegion->locations();
         for (const auto& site : CopperSites) {
             const auto matches = [&site](const auto& location) {
                 return location.id == site.readyLocation && location.tile == site.anchor &&
                     (location.shape == 10 || location.shape == 11);
             };
-            const auto placement = std::ranges::find_if(copperRegion->locations, matches);
-            if (placement == copperRegion->locations.end() ||
-                std::ranges::find_if(placement + 1, copperRegion->locations.end(), matches) !=
-                    copperRegion->locations.end()) {
+            const auto placement = std::ranges::find_if(locations, matches);
+            if (placement == locations.end() ||
+                std::ranges::find_if(placement + 1, locations.end(), matches) !=
+                    locations.end()) {
                 throw std::runtime_error(std::string("Expected one native placement for ") + site.key);
             }
             bindings.push_back({site.key,
-                {copperRegion->id, static_cast<std::size_t>(placement - copperRegion->locations.begin())},
+                {copperRegion->id, (*placement).ordinal},
                 site.anchor, site.readyLocation, site.depletedLocation});
         }
         piles = {
@@ -1482,7 +1481,7 @@ void Client::selectTerrainTile(
 
 
     auto& terrain =
-        owner->terrain;
+        *owner;
 
 
     const eld::world::TerrainLayerPosition
@@ -2090,7 +2089,7 @@ void Client::movePlayer(
 
 void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 {
-    const auto& terrain = world_.regionAt(spawn)->terrain;
+    const auto& terrain = *world_.regionAt(spawn);
     const auto localX = static_cast<std::size_t>(spawn.x - terrain.origin().x);
     const auto localY = static_cast<std::size_t>(spawn.y - terrain.origin().y);
     constexpr int sourcePlane = 0;

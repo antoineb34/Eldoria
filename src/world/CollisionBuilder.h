@@ -3,8 +3,7 @@
 #include <algorithm>
 
 #include "CollisionMap.h"
-#include "Location.h"
-#include "Terrain.h"
+#include "world/region/Region.h"
 
 namespace eld::world
 {
@@ -12,78 +11,21 @@ namespace eld::world
     class CollisionBuilder
     {
     public:
-        static CollisionMap build(
-            const Terrain& terrain,
-            const std::vector<Location>& locations
-        )
+        static CollisionMap build(const Region& region)
         {
-            CollisionMap collision(
-                terrain.origin(),
-                terrain.width(),
-                terrain.height(),
-                terrain.sourcePlaneCount()
-            );
-
-
-            // ------------------------------------------------
-            // Terrain clipping.
-            // ------------------------------------------------
-
-            for (
-                std::size_t sourcePlane = 0;
-                sourcePlane <
-                    terrain.sourcePlaneCount();
-                ++sourcePlane
-            ) {
-                for (
-                    std::size_t x = 0;
-                    x < terrain.width();
-                    ++x
-                ) {
-                    for (
-                        std::size_t y = 0;
-                        y < terrain.height();
-                        ++y
-                    ) {
-                        const auto position =
-                            terrain.layerPosition(
-                                sourcePlane,
-                                x,
-                                y
-                            );
-
-                        if (
-                            !terrain.contains(
-                                position
-                            )
-                        ) {
-                            continue;
-                        }
-
-
-                        const auto& tile =
-                            terrain.tile(
-                                position
-                            );
-
-
-                        if (!tile.flags.solid) {
-                            continue;
-                        }
-
-
+            const auto origin = region.origin();
+            CollisionMap collision(origin, region.width(), region.height(), Region::PlaneCount);
+            for (const auto& plane : region.planes()) {
+                for (const auto& tile : plane.terrain().tiles()) {
+                    if (tile.flags.solid) {
                         collision.blockTile({
-                            position.x,
-                            position.y,
-                            tile.scenePlane
+                            origin.x + tile.position.x, origin.y + tile.position.y, tile.scenePlane
                         });
                     }
+                    for (const auto& location : tile.locations) {
+                        addLocation(collision, location);
+                    }
                 }
-            }
-
-
-            for (const auto& location : locations) {
-                addLocation(collision, location);
             }
             return collision;
         }

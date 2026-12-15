@@ -134,13 +134,7 @@ TEST_CASE("The authored Oakwatch profile supports wielding, fighting, earning XP
     GameplayContent content;
     eld::elserver::addOakwatchMeleeContent(content);
     eld::world::World spatial;
-    constexpr auto width = eld::world::World::RegionSize;
-    spatial.insertRegion({
-        12850,
-        eld::world::Terrain({3200, 3200}, width, width, 1, std::vector<float>((width + 1) * (width + 1)),
-                            std::vector<eld::world::Tile>(width * width)),
-        {}
-    });
+    spatial.insertRegion(eld::world::Region(12850));
     const TilePosition standing{GoblinHome.x + 1, GoblinHome.y, GoblinHome.plane};
     GameWorld world(std::move(spatial), {standing}, 1, std::move(content), oneDamage());
     const auto player = world.join().value();

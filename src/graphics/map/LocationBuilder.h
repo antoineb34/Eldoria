@@ -11,7 +11,7 @@
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
 #include "render/scene/RenderScene.h"
-#include "world/Region.h"
+#include "world/region/Region.h"
 
 namespace eld::graphics {
 

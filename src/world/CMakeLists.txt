@@ -1,5 +1,8 @@
 add_library(eldoria_world STATIC
-    Terrain.cpp
+    location/LocationLoader.cpp
+    region/Region.cpp
+    region/RegionLoader.cpp
+    region/Terrain.cpp
     Pathfinder.cpp
     World.cpp
 )
@@ -11,11 +14,12 @@ add_library(
 
 # Expose src/ so consumers can write:
 #
-#   #include "world/Terrain.h"
-#   #include "world/Region.h"
+#   #include "world/region/Region.h"
 #
 target_include_directories(
     eldoria_world
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
+
+target_link_libraries(eldoria_world PUBLIC Eldoria::Assets)

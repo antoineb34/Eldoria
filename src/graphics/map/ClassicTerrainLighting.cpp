@@ -366,7 +366,7 @@ int adjustLightness(
 
 
 const eld::world::Tile* tileAt(
-    const eld::world::Terrain& terrain,
+    const eld::world::Region& terrain,
     std::size_t plane,
     int x,
     int y
@@ -374,7 +374,7 @@ const eld::world::Tile* tileAt(
 {
     if (
         plane >=
-            terrain.sourcePlaneCount() ||
+            eld::world::Region::PlaneCount ||
         x < 0 ||
         y < 0 ||
         x >=
@@ -404,7 +404,7 @@ const eld::world::Tile* tileAt(
 // Reconstruct the classic cache height integer from World's
 // scaled height.
 //
-// RegionBuilder uses:
+// RegionLoader uses:
 //
 //     worldHeight = cacheHeight * (-1 / 128)
 //
@@ -413,7 +413,7 @@ const eld::world::Tile* tileAt(
 //     cacheHeight = worldHeight * -128
 //
 std::optional<int> cacheHeightAtCorner(
-    const eld::world::Terrain& terrain,
+    const eld::world::Region& terrain,
     std::size_t plane,
     int x,
     int y
@@ -421,7 +421,7 @@ std::optional<int> cacheHeightAtCorner(
 {
     if (
         plane >=
-            terrain.sourcePlaneCount() ||
+            eld::world::Region::PlaneCount ||
         x < 0 ||
         y < 0 ||
         x >
@@ -518,7 +518,7 @@ std::optional<int> cacheHeightAtCorner(
 
 
 int vertexLight(
-    const eld::world::Terrain& terrain,
+    const eld::world::Region& terrain,
     std::size_t plane,
     int x,
     int y
@@ -697,7 +697,7 @@ eld::math::Vec4 rgbToVec4(
 
 
 ClassicTileLighting buildClassicTerrainLighting(
-    const eld::world::Terrain& terrain,
+    const eld::world::Region& terrain,
     const eld::world::TerrainLayerPosition& position,
     const eld::floor::FloorStore& floors
 )

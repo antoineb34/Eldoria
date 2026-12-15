@@ -67,7 +67,7 @@ public:
     Placement create(std::uint16_t definition, std::uint8_t shape, eld::world::TerrainLayerPosition anchor) const;
     static Placement at(Placement placement, eld::world::TerrainLayerPosition anchor);
     static eld::world::TerrainLayerPosition anchor(const Placement& placement);
-    eld::world::Location preview(const Placement& placement, const eld::world::Terrain& terrain) const;
+    eld::world::Location preview(const Placement& placement, const eld::world::Region& region) const;
 
     const PlacementGroup* groupFor(PlacementId id) const;
     PlacementGroup makeGroup(std::string name, eld::world::TerrainLayerPosition pivot,
@@ -110,9 +110,8 @@ private:
     void transact(const PlacementEdit& edit, const eld::world::World& world,
                   std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
 
-    SpawnSource spawnSource() const;
-    eld::world::Region buildRegion(std::uint16_t region, const SpawnSource& spawns,
-                                  const eld::world::Terrain* loadedTerrain = nullptr) const;
+    eld::world::SpawnSource spawnSource() const;
+    eld::world::Region buildRegion(std::uint16_t region, const eld::world::SpawnSource& spawns) const;
     void replay(const std::variant<PlacementEdit, TerrainEdit>& entry, bool reverse,
                 const eld::world::World& world, std::span<const eld::world::TilePosition> protectedTiles,
                 const Publish& publish);
@@ -128,7 +127,7 @@ private:
     EditGeneration generation_ = 0;
     std::size_t cursor_ = 0;
     std::uint64_t nextId_;
-    RegionBuilder builder_;
+    eld::world::RegionLoader loader_;
 };
 
 } // namespace eld::runtime::map

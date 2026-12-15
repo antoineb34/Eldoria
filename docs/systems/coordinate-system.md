@@ -66,16 +66,16 @@ positions in the adjacent half-open tile after crossing that boundary.
 Height is continuous. A bridge surface can be physically above the ground
 while sharing its effective movement plane. Retain the source layer when
 sampling terrain geometry and use the effective plane for occupancy, route
-queries and packets. `RegionBuilder` maps elevated source layers down one
+queries and packets. `RegionLoader` maps elevated source layers down one
 effective plane at bridge-flagged cells. [Position types](../../src/world/Position.h) ·
-[Terrain sampling](../../src/world/Terrain.cpp) ·
-[Bridge projection](../../src/map/RegionBuilder.cpp)
+[Terrain sampling](../../src/world/region/Terrain.cpp) ·
+[Bridge projection](../../src/world/region/RegionLoader.cpp)
 
 The current `Location.position` uses `WorldPosition` fields in the legacy
 order `(east,height,north)`. Keep that layout explicit at its boundary.
 Adopting `(east,north,height)` for that type requires migrating its
-producers and render consumers together. [Location](../../src/world/Location.h) ·
-[Placement producer](../../src/map/RegionBuilder.cpp) ·
+producers and render consumers together. [Location](../../src/world/location/Location.h) ·
+[Placement producer](../../src/world/location/LocationLoader.cpp) ·
 [Placement consumer](../../src/graphics/map/LocationBuilder.cpp)
 
 ### Region and cache conversions
@@ -93,12 +93,12 @@ producers and render consumers together. [Location](../../src/world/Location.h) 
   shape above the low two rotation bits. Neither decoder exchanges X and Y.
   [Terrain decoder](../../src/assets/map/TerrainDecoder.cpp) ·
   [Location decoder](../../src/assets/map/LocationSpawnDecoder.cpp)
-- Native terrain height is down-positive. `RegionBuilder` converts the
+- Native terrain height is down-positive. `RegionLoader` converts the
   decoded signed height to world height with `h = -rawHeight / 128`.
   Runtime corner samples are southwest, southeast, northeast, northwest.
   The shared east and north corner samples come from adjacent regions when
-  available. [Height conversion](../../src/map/RegionBuilder.cpp) ·
-  [Corner order](../../src/world/Terrain.cpp)
+  available. [Height conversion](../../src/world/region/RegionLoader.cpp) ·
+  [Corner order](../../src/world/region/Terrain.cpp)
 
 ## Destination to rendered player
 

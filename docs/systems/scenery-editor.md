@@ -105,7 +105,7 @@ shape, texture and lighting appear after commit.
   continue to belong to Gameplay. The API has no UI or Graphics dependency.
 - The approved coordinate guide applies throughout. X is east and Y is north
   on the half-open tile grid. The native source layer controls corner heights
-  and the effective plane controls collision. RegionBuilder resolves classic
+  and the effective plane controls collision. LocationLoader resolves classic
   placement turns and model height. The viewport updates terrain picks at
   most once per frame during a drag and refreshes only its candidate models
   and marker meshes when the snapped placement changes.

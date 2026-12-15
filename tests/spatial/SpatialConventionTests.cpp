@@ -17,15 +17,14 @@
 #include "map/TerrainDecoder.h"
 #include "map/TerrainPicker.h"
 #include "render/scene/Transform.h"
+#include "world/CollisionBuilder.h"
 
 namespace {
 
 using eld::client::FacingDirection;
 using eld::world::Region;
 using eld::world::RegionCoord;
-using eld::world::Terrain;
 using eld::world::TerrainOrigin;
-using eld::world::Tile;
 using eld::world::TilePosition;
 using eld::world::World;
 
@@ -47,21 +46,8 @@ constexpr std::array Directions{
     Direction{"north-west", -1, 1, FacingDirection::NorthWest},
 };
 
-void addFlatRegion(World& world, const RegionCoord& region, std::size_t planes = 1) {
-    constexpr auto size = World::RegionSize;
-    const TerrainOrigin origin{region.x * size, region.y * size};
-    std::vector<Tile> tiles(planes * size * size);
-    for (std::size_t plane = 0; plane < planes; ++plane) {
-        Tile tile;
-        tile.sourcePlane = tile.scenePlane = static_cast<std::uint8_t>(plane);
-        std::fill_n(tiles.begin() + plane * size * size, size * size, tile);
-    }
-    world.insertRegion(Region{
-        World::regionId(region).value(),
-        Terrain{origin, size, size, planes, std::vector<float>(planes * (size + 1) * (size + 1)),
-                std::move(tiles)},
-        {},
-    });
+void addFlatRegion(World& world, const RegionCoord& region) {
+    world.insertRegion(Region(World::regionId(region).value()));
 }
 
 TilePosition offset(TilePosition tile, const Direction& direction) {
@@ -145,7 +131,7 @@ TEST_CASE("Native wall turns block the matching world edges") {
                 .rotation = static_cast<eld::world::QuarterTurn>(rotation),
                 .solid = true,
             };
-            region.collision = eld::world::CollisionBuilder::build(region.terrain, {wall});
+            eld::world::CollisionBuilder::addLocation(region.collision, wall);
             const auto& blocked = Directions.at(wallDirections[shape][rotation]);
 
             CHECK_FALSE(world.canMove(center, offset(center, blocked)));
@@ -223,8 +209,8 @@ TEST_CASE("Offline walk destination follows the remaining route across a region 
 
 TEST_CASE("Player movement preserves the validated upper plane across a region seam") {
     World world;
-    addFlatRegion(world, {50, 50}, 2);
-    addFlatRegion(world, {51, 50}, 2);
+    addFlatRegion(world, {50, 50});
+    addFlatRegion(world, {51, 50});
     const TilePosition source{3263, 3232, 1};
     const TilePosition seam{3264, 3232, 1};
     const TilePosition goal{3265, 3232, 1};
@@ -258,7 +244,7 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
 
     World world;
     addFlatRegion(world, region);
-    const auto& terrain = world.region(*id)->terrain;
+    const auto& terrain = *world.region(*id);
     const eld::world::TerrainLayerPosition absolute{3207, 3277, 0};
     CHECK(terrain.layerPosition(0, 7, 13) == absolute);
     CHECK(terrain.contains(absolute));

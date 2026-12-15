@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "RegionBuilder.h"
+#include "world/region/RegionLoader.h"
 #include "world/World.h"
 
 namespace eld::runtime::map {
@@ -140,14 +140,14 @@ public:
 
     // Evaluates on the captured generation without modifying the workspace.
     virtual TerrainPreview preview(const TerrainStroke& stroke, const eld::world::World& world,
-                                   const SpawnSource& spawns,
+                                   const eld::world::SpawnSource& spawns,
                                    std::span<const eld::world::TilePosition> protectedTiles) const = 0;
 
     // The editor compares the candidate generation before calling. Validate all
     // before-values again. Stage all loaded replacements before invoking publish.
     // Commit the native overlay only after publish succeeds.
     virtual void apply(const TerrainEdit& edit, const eld::world::World& world,
-                       const SpawnSource& spawns, std::span<const eld::world::TilePosition> protectedTiles,
+                       const eld::world::SpawnSource& spawns, std::span<const eld::world::TilePosition> protectedTiles,
                        const Publish& publish) = 0;
 
     virtual NativeTerrainPayloads nativePayloads() const = 0;

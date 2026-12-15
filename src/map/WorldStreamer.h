@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "RegionProvider.h"
+#include "world/region/RegionLoader.h"
 #include "world/Position.h"
 #include "world/World.h"
 
@@ -42,8 +42,8 @@ namespace eld::runtime::map
             eld::world::World& world,
             const eld::region::RegionStore& maps,
             const eld::location::LocationStore& locations,
-            SpawnSource source = {},
-            TerrainSource terrainSource = {}
+            eld::world::SpawnSource source = {},
+            eld::world::TerrainSource terrainSource = {}
         );
 
 
@@ -56,8 +56,10 @@ namespace eld::runtime::map
         eld::world::World&
             world_;
 
-        RegionProvider
-            provider_;
+        const eld::region::RegionStore& maps_;
+        eld::world::RegionLoader loader_;
+        eld::world::SpawnSource source_;
+        eld::world::TerrainSource terrainSource_;
     };
 
 }

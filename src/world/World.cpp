@@ -428,46 +428,6 @@ namespace eld::world
     }
 
 
-    Terrain* World::terrainAt(
-        const TilePosition& tile
-    )
-    {
-        auto* owner =
-            regionAt(
-                tile
-            );
-
-
-        if (!owner) {
-            return nullptr;
-        }
-
-
-        return
-            &owner->terrain;
-    }
-
-
-    const Terrain* World::terrainAt(
-        const TilePosition& tile
-    ) const
-    {
-        const auto* owner =
-            regionAt(
-                tile
-            );
-
-
-        if (!owner) {
-            return nullptr;
-        }
-
-
-        return
-            &owner->terrain;
-    }
-
-
 bool World::canMove(
     const TilePosition& from,
     const TilePosition& to
