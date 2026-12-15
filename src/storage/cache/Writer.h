@@ -43,11 +43,6 @@ private:
         FileIdAllocationPolicy policy
     ) const;
 
-    IndexEntry readEntry(
-        const Index& index,
-        std::uint16_t fileId
-    ) const;
-
     void writeEntry(
         const Index& index,
         std::uint16_t fileId,

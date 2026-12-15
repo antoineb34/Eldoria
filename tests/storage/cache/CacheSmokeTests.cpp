@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -48,6 +49,18 @@ public:
 
     Store open() const {
         return Store(dataPath, {IndexId::Models, indexPath});
+    }
+
+    void writeIndex(std::initializer_list<IndexEntry> entries) const {
+        ByteWriter bytes;
+        for (const auto& entry : entries) {
+            bytes.writeU24(entry.size);
+            bytes.writeU24(entry.firstSector);
+        }
+        std::ofstream index(indexPath, std::ios::binary);
+        index.write(reinterpret_cast<const char*>(bytes.data().data()), bytes.size());
+        index.close();
+        REQUIRE(index.good());
     }
 
     void fillBeforeMaximumFileId() const {
@@ -94,6 +107,48 @@ TEST_CASE("Cache sector format has the expected size") {
     REQUIRE(eld::cache::Sector::HeaderSize == 8);
     REQUIRE(eld::cache::Sector::DataSize == 512);
     REQUIRE(eld::cache::Sector::TotalSize == 520);
+}
+
+TEST_CASE("Cache enumeration and lookup distinguish occupied slots from missing IDs") {
+    const CacheFixture fixture;
+    const auto store = fixture.open();
+    CHECK(store.list().empty());
+    CHECK(store.count() == 0);
+    CHECK_FALSE(store.find(0).has_value());
+    CHECK_FALSE(store.contains(MaximumFileId));
+    CHECK_THROWS_AS(store.get(0), std::out_of_range);
+
+    fixture.writeIndex({{}, {0x012345, 0x0abcde}, {}, {}, {1, 0xffffff}, {}});
+
+    const auto entries = store.list();
+    REQUIRE(entries.size() == 2);
+    CHECK(store.count() == 2);
+    CHECK(entries[0].fileId == 1);
+    CHECK(entries[0].indexEntry.size == 0x012345);
+    CHECK(entries[0].indexEntry.firstSector == 0x0abcde);
+    CHECK(entries[1].fileId == 4);
+    CHECK(entries[1].indexEntry.firstSector == 0xffffff);
+
+    const auto entry = store.find(4);
+    REQUIRE(entry.has_value());
+    CHECK(entry->fileId == 4);
+    CHECK(entry->indexEntry.size == 1);
+    CHECK(entry->indexEntry.firstSector == 0xffffff);
+    CHECK(store.contains(1));
+    CHECK_FALSE(store.find(0).has_value());
+    CHECK_FALSE(store.find(2).has_value());
+    CHECK_FALSE(store.find(5).has_value());
+    CHECK_FALSE(store.find(6).has_value());
+    CHECK_THROWS_AS(store.get(5), std::runtime_error);
+}
+
+TEST_CASE("An unreadable cache index is an error for lookup and enumeration") {
+    const CacheFixture fixture;
+    const auto store = fixture.open();
+    REQUIRE(fs::remove(fixture.indexPath));
+    CHECK_THROWS_AS(store.find(0), std::runtime_error);
+    CHECK_THROWS_AS(store.list(), std::runtime_error);
+    CHECK_THROWS_AS(store.count(), std::runtime_error);
 }
 
 TEST_CASE("Both cache allocation policies start at zero and write readable sectors") {
@@ -164,6 +219,11 @@ TEST_CASE("Both cache allocation policies can allocate the final ID and reject a
     CHECK(store.get(MaximumFileId).getBytes() == payload);
     CHECK(store.get(MaximumFileId - 1).getBytes() == OriginalPayload);
     CHECK(store.get(0).getBytes() == OriginalPayload);
+    const auto entries = store.list();
+    REQUIRE(entries.size() == std::size_t{MaximumFileId} + 1);
+    CHECK(entries.front().fileId == 0);
+    CHECK(entries.back().fileId == MaximumFileId);
+    CHECK(store.count() == entries.size());
     const auto fullIndex = readBytes(fixture.indexPath);
     const auto fullDataSize = fs::file_size(fixture.dataPath);
     REQUIRE(fullIndex.size() == originalIndex.size() + EntrySize);
@@ -194,21 +254,38 @@ TEST_CASE("Both cache allocation policies reject invalid index data before writi
     const auto policy = GENERATE(FileIdAllocationPolicy::Reuse, FileIdAllocationPolicy::Append);
     const CacheFixture fixture;
     auto store = fixture.open();
+    REQUIRE(store.create({OriginalPayload, CompressionType::None}) == 0);
+    const auto existingEntry = store.get(0).getEntry();
+    std::uint16_t badFileId = 0;
 
     SECTION("Partial index entry") {
-        fs::resize_file(fixture.indexPath, EntrySize - 1);
+        fs::resize_file(fixture.indexPath, 2 * EntrySize - 1);
+        badFileId = 1;
+        CHECK_THROWS_AS(store.find(0), std::runtime_error);
+        CHECK_THROWS_AS(store.find(MaximumFileId), std::runtime_error);
     }
     SECTION("Index exceeds the native ID range") {
         fs::resize_file(fixture.indexPath, (std::size_t{MaximumFileId} + 2) * EntrySize);
     }
-    SECTION("Occupied entry has no first sector") {
-        const char malformedEntry[] = {0, 0, 1, 0, 0, 0};
-        std::ofstream index(fixture.indexPath, std::ios::binary);
-        index.write(malformedEntry, sizeof(malformedEntry));
+    SECTION("An entry after a gap has a size but no first sector") {
+        fixture.writeIndex({existingEntry, {}, {1, 0}});
+        badFileId = 2;
+        CHECK_FALSE(store.find(1).has_value());
+    }
+    SECTION("An entry after a gap has a first sector but no size") {
+        fixture.writeIndex({existingEntry, {}, {0, 1}});
+        badFileId = 2;
+        CHECK_FALSE(store.find(1).has_value());
     }
 
     const auto originalIndex = readBytes(fixture.indexPath);
+    const auto originalData = readBytes(fixture.dataPath);
+    CHECK_THROWS_AS(store.find(badFileId), std::runtime_error);
+    CHECK_THROWS_AS(store.get(badFileId), std::runtime_error);
+    CHECK_THROWS_AS(store.list(), std::runtime_error);
+    CHECK_THROWS_AS(store.count(), std::runtime_error);
+    CHECK_THROWS_AS(store.update(badFileId, {OriginalPayload, CompressionType::None}), std::runtime_error);
     CHECK_THROWS_AS(store.create({OriginalPayload, CompressionType::None}, policy), std::runtime_error);
     CHECK(readBytes(fixture.indexPath) == originalIndex);
-    CHECK(fs::file_size(fixture.dataPath) == 0);
+    CHECK(readBytes(fixture.dataPath) == originalData);
 }

@@ -24,6 +24,8 @@ public:
         std::uint16_t fileId
     ) const;
 
+    // Returns nullopt for an empty slot or an ID past a valid index's end.
+    // Checks the index length and the requested record's structure.
     std::optional<FileEntry> find(
         std::uint16_t fileId
     ) const;

@@ -1,14 +1,14 @@
 #include "Writer.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
 
-#include "binary/ByteReader.h"
+#include "IndexReader.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
 
@@ -18,35 +18,6 @@ namespace {
 
 constexpr std::uint32_t MaximumU24 =
     0x00FFFFFFU;
-
-bool isEmptyEntry(
-    const IndexEntry& entry
-) {
-    return
-        entry.size == 0 &&
-        entry.firstSector == 0;
-}
-
-bool isValidEntry(
-    const IndexEntry& entry
-) {
-    return
-        entry.size != 0 &&
-        entry.firstSector != 0;
-}
-
-void validateEntry(
-    const IndexEntry& entry
-) {
-    if (
-        !isEmptyEntry(entry) &&
-        !isValidEntry(entry)
-    ) {
-        throw std::runtime_error(
-            "Cache index entry is malformed"
-        );
-    }
-}
 
 std::size_t calculateSectorCount(
     std::size_t byteCount
@@ -142,15 +113,7 @@ void Writer::updateFile(
     std::uint16_t fileId,
     FileData data
 ) const {
-    const IndexEntry currentEntry =
-        readEntry(
-            index,
-            fileId
-        );
-
-    validateEntry(currentEntry);
-
-    if (isEmptyEntry(currentEntry)) {
+    if (!IndexReader(index).find(fileId).has_value()) {
         throw std::out_of_range(
             "Cannot update a cache file that does not exist"
         );
@@ -252,235 +215,30 @@ std::uint16_t Writer::selectFileId(
     const Index& index,
     FileIdAllocationPolicy policy
 ) const {
-    std::ifstream stream(
-        index.path,
-        std::ios::binary |
-        std::ios::ate
-    );
+    IndexReader reader(index);
+    const std::size_t entryCount = reader.entryCount();
+    std::optional<std::uint16_t> firstAvailable;
 
-    if (!stream.is_open()) {
-        throw std::runtime_error(
-            "Failed to open cache index: " +
-            index.path.string()
-        );
-    }
-
-    const std::streamoff size =
-        stream.tellg();
-
-    if (size < 0) {
-        throw std::runtime_error(
-            "Failed to determine cache index size"
-        );
-    }
-
-    if (
-        size %
-        static_cast<std::streamoff>(
-            IndexEntry::TotalSize
-        ) != 0
-    ) {
-        throw std::runtime_error(
-            "Cache index has an invalid size: " +
-            index.path.string()
-        );
-    }
-
-    const std::uint64_t entryCount =
-        static_cast<std::uint64_t>(
-            size
-        ) /
-        IndexEntry::TotalSize;
-
-    if (
-        entryCount >
-        static_cast<std::uint64_t>(
-            std::numeric_limits<std::uint16_t>::max()
-        ) + 1
-    ) {
-        throw std::runtime_error(
-            "Cache index contains unsupported file IDs"
-        );
-    }
-
-    stream.seekg(
-        0,
-        std::ios::beg
-    );
-
-    for (
-        std::uint64_t fileId = 0;
-        fileId < entryCount;
-        ++fileId
-    ) {
-        std::array<
-            std::uint8_t,
-            IndexEntry::TotalSize
-        > entryBytes{};
-
-        stream.read(
-            reinterpret_cast<char*>(
-                entryBytes.data()
-            ),
-            static_cast<std::streamsize>(
-                entryBytes.size()
-            )
-        );
-
-        if (
-            stream.gcount() !=
-            static_cast<std::streamsize>(
-                entryBytes.size()
-            )
-        ) {
-            throw std::runtime_error(
-                "Failed to read cache index entry"
-            );
-        }
-
-        eld::binary::ByteReader reader(
-            std::span<const std::uint8_t>(
-                entryBytes.data(),
-                entryBytes.size()
-            )
-        );
-
-        const IndexEntry entry{
-            .size = reader.readU24(),
-            .firstSector = reader.readU24()
-        };
-
-        validateEntry(entry);
-
-        if (
-            policy == FileIdAllocationPolicy::Reuse &&
-            isEmptyEntry(entry)
-        ) {
-            return static_cast<std::uint16_t>(
-                fileId
-            );
+    // Both policies validate every record before choosing an ID.
+    for (std::size_t slot = 0; slot < entryCount; ++slot) {
+        const auto fileId = static_cast<std::uint16_t>(slot);
+        const auto entry = reader.find(fileId);
+        if (!entry.has_value() && !firstAvailable.has_value()) {
+            firstAvailable = fileId;
         }
     }
 
-    if (
-        entryCount >
-        std::numeric_limits<std::uint16_t>::max()
-    ) {
+    if (policy == FileIdAllocationPolicy::Reuse && firstAvailable.has_value()) {
+        return *firstAvailable;
+    }
+
+    if (entryCount > std::numeric_limits<std::uint16_t>::max()) {
         throw std::runtime_error(
-            "Cache index has no available file IDs"
+            "Cache index has no available file IDs: " + index.path.string()
         );
     }
 
-    return static_cast<std::uint16_t>(
-        entryCount
-    );
-}
-
-IndexEntry Writer::readEntry(
-    const Index& index,
-    std::uint16_t fileId
-) const {
-    std::ifstream stream(
-        index.path,
-        std::ios::binary |
-        std::ios::ate
-    );
-
-    if (!stream.is_open()) {
-        throw std::runtime_error(
-            "Failed to open cache index: " +
-            index.path.string()
-        );
-    }
-
-    const std::streamoff size =
-        stream.tellg();
-
-    if (size < 0) {
-        throw std::runtime_error(
-            "Failed to determine cache index size"
-        );
-    }
-
-    if (
-        size %
-        static_cast<std::streamoff>(
-            IndexEntry::TotalSize
-        ) != 0
-    ) {
-        throw std::runtime_error(
-            "Cache index has an invalid size: " +
-            index.path.string()
-        );
-    }
-
-    const std::size_t entryOffset =
-        static_cast<std::size_t>(
-            fileId
-        ) *
-        IndexEntry::TotalSize;
-
-    if (
-        entryOffset >=
-        static_cast<std::size_t>(
-            size
-        )
-    ) {
-        return IndexEntry{
-            .size = 0,
-            .firstSector = 0
-        };
-    }
-
-    stream.seekg(
-        static_cast<std::streamoff>(
-            entryOffset
-        ),
-        std::ios::beg
-    );
-
-    if (!stream) {
-        throw std::runtime_error(
-            "Failed to seek to cache index entry"
-        );
-    }
-
-    std::array<
-        std::uint8_t,
-        IndexEntry::TotalSize
-    > entryBytes{};
-
-    stream.read(
-        reinterpret_cast<char*>(
-            entryBytes.data()
-        ),
-        static_cast<std::streamsize>(
-            entryBytes.size()
-        )
-    );
-
-    if (
-        stream.gcount() !=
-        static_cast<std::streamsize>(
-            entryBytes.size()
-        )
-    ) {
-        throw std::runtime_error(
-            "Failed to read cache index entry"
-        );
-    }
-
-    eld::binary::ByteReader reader(
-        std::span<const std::uint8_t>(
-            entryBytes.data(),
-            entryBytes.size()
-        )
-    );
-
-    return IndexEntry{
-        .size = reader.readU24(),
-        .firstSector = reader.readU24()
-    };
+    return static_cast<std::uint16_t>(entryCount);
 }
 
 void Writer::writeEntry(

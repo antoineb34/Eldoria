@@ -1,9 +1,8 @@
 #include "Store.h"
 
-#include <fstream>
-#include <limits>
-#include <stdexcept>
 #include <utility>
+
+#include "IndexReader.h"
 
 namespace eld::cache {
 
@@ -45,80 +44,17 @@ std::optional<FileEntry> Store::find(
 }
 
 std::vector<FileEntry> Store::list() const {
-    std::ifstream stream(
-        index_.path,
-        std::ios::binary | std::ios::ate
-    );
-
-    if (!stream.is_open()) {
-        throw std::runtime_error(
-            "Failed to open cache index: " +
-            index_.path.string()
-        );
-    }
-
-    const std::streamoff size =
-        stream.tellg();
-
-    if (size < 0) {
-        throw std::runtime_error(
-            "Failed to determine cache index size"
-        );
-    }
-
-    if (
-        size %
-        static_cast<std::streamoff>(
-            IndexEntry::TotalSize
-        ) != 0
-    ) {
-        throw std::runtime_error(
-            "Cache index has an invalid size: " +
-            index_.path.string()
-        );
-    }
-
-    const std::uint64_t entryCount =
-        static_cast<std::uint64_t>(
-            size
-        ) /
-        IndexEntry::TotalSize;
-
-    if (
-        entryCount >
-        static_cast<std::uint64_t>(
-            std::numeric_limits<std::uint16_t>::max()
-        ) + 1
-    ) {
-        throw std::runtime_error(
-            "Cache index contains unsupported file IDs"
-        );
-    }
-
+    IndexReader reader(index_);
     std::vector<FileEntry> entries;
 
-    entries.reserve(
-        static_cast<std::size_t>(
-            entryCount
-        )
-    );
-
-    for (
-        std::uint64_t fileId = 0;
-        fileId < entryCount;
-        ++fileId
-    ) {
-        const std::optional<FileEntry> entry =
-            find(
-                static_cast<std::uint16_t>(
-                    fileId
-                )
-            );
-
+    for (std::size_t slot = 0; slot < reader.entryCount(); ++slot) {
+        const auto fileId = static_cast<std::uint16_t>(slot);
+        const auto entry = reader.find(fileId);
         if (entry.has_value()) {
-            entries.push_back(
-                *entry
-            );
+            entries.push_back(FileEntry{
+                .fileId = fileId,
+                .indexEntry = *entry
+            });
         }
     }
 
@@ -134,7 +70,16 @@ bool Store::contains(
 }
 
 std::size_t Store::count() const {
-    return list().size();
+    IndexReader reader(index_);
+    std::size_t occupiedCount = 0;
+
+    for (std::size_t slot = 0; slot < reader.entryCount(); ++slot) {
+        if (reader.find(static_cast<std::uint16_t>(slot)).has_value()) {
+            ++occupiedCount;
+        }
+    }
+
+    return occupiedCount;
 }
 
 std::uint16_t Store::create(
