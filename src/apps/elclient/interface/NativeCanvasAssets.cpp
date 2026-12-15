@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <charconv>
 
+#include "texture/TextureBuilder.h"
+
 namespace eld::client {
 namespace {
 
@@ -49,7 +51,7 @@ void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face) {
     }
     const auto width = static_cast<std::uint16_t>(Columns * (cellWidth + 1));
     const auto height = static_cast<std::uint16_t>(Columns * (cellHeight + 1));
-    eld::image::ImageData image{width, height, {}};
+    eld::image::RgbaImage image{width, height, {}};
     image.pixels.resize(static_cast<std::size_t>(width) * height);
     for (std::size_t index = 0; index < glyphs.size(); ++index) {
         const auto& glyph = glyphs[index];
@@ -99,7 +101,8 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
     if (found == spriteTextures_.end()) {
         Sprite sprite{};
         if (const auto resource = sprites_.find(group, frame)) {
-            sprite = {canvas.upload(resource->image), resource->image.width, resource->image.height};
+            const auto texture = eld::graphics::TextureBuilder{}.build(*resource->image, frame);
+            sprite = {canvas.upload(*texture), static_cast<int>(texture->width), static_cast<int>(texture->height)};
         }
         found = spriteTextures_.emplace(std::move(key), sprite).first;
     }
@@ -111,8 +114,8 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
 void NativeCanvasAssets::damageHitmark(CanvasRenderer& canvas, int x, int y, std::string_view amount) {
     constexpr std::string_view Group = "hitmarks.dat";
     constexpr std::uint16_t RedFrame = 1;
-    const auto& image = sprites_.data(Group, RedFrame);
-    sprite(canvas, Group, RedFrame, x - image.width / 2, y - image.height / 2);
+    const auto& image = sprites_.data(Group);
+    sprite(canvas, Group, RedFrame, x - image.canvasWidth / 2, y - image.canvasHeight / 2);
 
     constexpr auto Face = NativeFace::Small;
     text(canvas, Face, x - textWidth(Face, amount) / 2, y + 3 - lineHeight(Face), amount, 0xffffffff, true);

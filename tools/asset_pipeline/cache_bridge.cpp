@@ -7,6 +7,7 @@
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelStore.h"
 #include "assets/texture/TextureStore.h"
+#include "graphics/texture/TextureBuilder.h"
 #include "world/region/RegionLoader.h"
 #include "storage/archive/ArchiveReader.h"
 #include "storage/cache/Cache.h"
@@ -202,15 +203,13 @@ void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
 
 void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
     const eld::texture::TextureStore loader(cache);
-    const auto& image = loader.get(textureId);
+    const auto image = eld::graphics::TextureBuilder{}.build(loader.get(textureId));
     std::ofstream file(output, std::ios::binary);
-    for (const auto& pixel : image.pixels) {
-        file.put(pixel.red).put(pixel.green).put(pixel.blue).put(pixel.alpha);
-    }
+    file.write(reinterpret_cast<const char*>(image->rgba.data()), image->rgba.size());
     if (!file) {
         throw std::runtime_error("Could not write native texture readback");
     }
-    std::cout << image.width << ',' << image.height << '\n';
+    std::cout << image->width << ',' << image->height << '\n';
 }
 
 void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {

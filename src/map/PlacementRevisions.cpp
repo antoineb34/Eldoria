@@ -337,7 +337,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         throw std::runtime_error("Registration texture dependencies disagree with the native model");
     }
     for (const auto id : textureIds) {
-        if (oldTextures.contains(id) || textures.get(id).pixels.empty()) {
+        if (oldTextures.contains(id) || textures.get(id).frames.empty()) {
             throw std::runtime_error("Registration texture is empty or already occupied");
         }
     }

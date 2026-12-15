@@ -17,7 +17,7 @@ public:
 
     std::shared_ptr<const eld::render::Texture> get(std::uint16_t id);
     std::shared_ptr<const eld::render::Texture> find(std::uint16_t id);
-    std::shared_ptr<const eld::render::Texture> create(const eld::image::ImageData& data) const;
+    std::shared_ptr<const eld::render::Texture> create(const eld::texture::NativeImage& data) const;
 
 private:
     const eld::texture::TextureStore& store_;

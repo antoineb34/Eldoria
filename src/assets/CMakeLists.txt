@@ -22,7 +22,6 @@ add_library(eldoria_assets STATIC
     model/ModelDecoder.cpp
     model/ModelEncoder.cpp
     model/ModelStore.cpp
-    image/ImageDecoder.cpp
     title/TitleStore.cpp
     font/FontDecoder.cpp
     font/FontStore.cpp
@@ -56,8 +55,8 @@ add_library(eldoria_assets STATIC
     message/MessageStore.cpp
     message_animation/MessageAnimationDecoder.cpp
     message_animation/MessageAnimationStore.cpp
+    texture/ImageDecoder.cpp
     texture/TextureStore.cpp
-    sprite/SpriteAssembler.cpp
     sprite/SpriteStore.cpp
 )
 

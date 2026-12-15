@@ -1,3 +1,4 @@
+#include "texture/TextureBuilder.h"
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -59,12 +60,13 @@ TEST_CASE("Classic minimap derives separate cache openings and excludes transpar
     const auto height = ClassicMinimap::Height;
     const auto center = width * ClassicMinimap::CenterY + ClassicMinimap::CenterX;
     const auto compass = width * 16 + 16;
-    eld::image::ImageData frame{width, height,
-        std::vector<eld::image::RgbaPixel>(width * height, {64, 64, 64, 255})};
+    eld::image::RgbaImage frame{width, height,
+        std::vector<eld::image::Rgba>(width * height, {64, 64, 64, 255})};
     for (const int index : {center, center + width, compass, compass - 1, 0}) {
         frame.pixels[index].alpha = 0;
     }
-    const auto mask = ClassicMinimap::maskFromFrame(frame);
+    const auto texture = eld::render::Texture::create(width, height, {frame.bytes().begin(), frame.bytes().end()});
+    const auto mask = ClassicMinimap::maskFromFrame(*texture);
     CHECK(mask[center] == Aperture::Map);
     CHECK(mask[center + width] == Aperture::Map);
     CHECK(mask[compass] == Aperture::Compass);
@@ -83,7 +85,7 @@ TEST_CASE("Classic minimap hit tests the last presented cache aperture at drawab
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 128;
     eld::graphics::ClassicMinimapMap map{{3216, 3216}, {AtlasSize, AtlasSize,
-        std::vector<eld::image::RgbaPixel>(AtlasSize * AtlasSize, {40, 80, 20, 255})}, {}};
+        std::vector<eld::image::Rgba>(AtlasSize * AtlasSize, {40, 80, 20, 255})}, {}};
     // The tile immediately west of the player is missing.
     for (int y = 60; y < 64; ++y) {
         for (int x = 60; x < 64; ++x) {
@@ -126,20 +128,21 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
     }
     const eld::cache::Cache cache(path);
     const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
-    const auto& flag = sprites.data("mapmarker.dat", 0);
-    const auto red = std::ranges::find_if(flag.pixels, [](const auto& pixel) {
-        return pixel.alpha && pixel.red > 100 && pixel.red > pixel.green * 2 && pixel.red > pixel.blue * 2;
-    });
-    REQUIRE(red != flag.pixels.end());
-    const auto redOffset = red - flag.pixels.begin();
-    const auto dx = int(redOffset % flag.width) - flag.width / 2;
-    const auto dy = int(redOffset / flag.width) - flag.height / 2;
+    const auto flag = eld::graphics::TextureBuilder{}.build(sprites.data("mapmarker.dat"));
+    std::size_t redOffset = 0;
+    for (; redOffset < flag->rgba.size() / 4; ++redOffset) {
+        const auto pixel = eld::image::Rgba::fromBytes(&flag->rgba[redOffset * 4]);
+        if (pixel.alpha && pixel.red > 100 && pixel.red > pixel.green * 2 && pixel.red > pixel.blue * 2) break;
+    }
+    REQUIRE(redOffset < flag->rgba.size() / 4);
+    const int dx = int(redOffset % flag->width) - int(flag->width) / 2;
+    const int dy = int(redOffset / flag->width) - int(flag->height) / 2;
 
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 512;
-    constexpr eld::image::RgbaPixel Floor{40, 80, 20, 255};
+    constexpr eld::image::Rgba Floor{40, 80, 20, 255};
     eld::graphics::ClassicMinimapMap map{{3200, 3200}, {AtlasSize, AtlasSize,
-        std::vector<eld::image::RgbaPixel>(AtlasSize * AtlasSize, Floor)}, {}};
+        std::vector<eld::image::Rgba>(AtlasSize * AtlasSize, Floor)}, {}};
     const auto bounds = ClassicLayout{}.minimap;
     const TilePosition target{3265, 3238, 0};
     const auto pixel = [&](int x, int y) {

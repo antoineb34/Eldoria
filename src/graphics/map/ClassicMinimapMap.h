@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
 #include "world/Position.h"
 
 namespace eld::floor { class FloorStore; }
@@ -37,7 +37,7 @@ struct ClassicMinimapMap {
     // The origin is southwest and image rows run north to south.
     // Uncovered pixels have zero alpha. Icons stay separate so they can face up on screen.
     eld::world::TerrainOrigin origin;
-    eld::image::ImageData image;
+    eld::image::RgbaImage image;
     std::vector<ClassicMinimapIcon> icons;
 };
 

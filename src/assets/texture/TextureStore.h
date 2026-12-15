@@ -10,8 +10,8 @@
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
-#include "image/ImageData.h"
-#include "image/ImageDecoder.h"
+#include "texture/NativeImage.h"
+#include "texture/ImageDecoder.h"
 
 namespace eld::texture
 {
@@ -22,10 +22,10 @@ namespace eld::texture
         explicit TextureStore(
             const eld::cache::Cache &cache);
 
-        const eld::image::ImageData &get(
+        const NativeImage &get(
             std::uint16_t id) const;
 
-        const eld::image::ImageData *find(
+        const NativeImage *find(
             std::uint16_t id) const;
 
         std::vector<std::uint16_t> listIds() const;
@@ -48,19 +48,19 @@ namespace eld::texture
         static constexpr std::string_view
             TextureFileExtension = ".dat";
 
-        eld::image::ImageData load(
+        NativeImage load(
             std::uint16_t id) const;
 
         std::string fileName(
             std::uint16_t id) const;
 
         eld::archive::Archive archive_;
-        eld::image::ImageDecoder decoder_;
+        ImageDecoder decoder_;
         mutable std::mutex textureCacheMutex_;
 
         mutable std::unordered_map<
             std::uint16_t,
-            eld::image::ImageData>
+            NativeImage>
             textureCache_;
     };
 

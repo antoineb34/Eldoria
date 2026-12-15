@@ -23,7 +23,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
         return ViewportViewKind::Interface;
     }
 
-    if (state.activeTexture.has_value()) {
+    if (static_cast<bool>(state.activeTexture)) {
         return ViewportViewKind::Texture;
     }
 
@@ -122,7 +122,7 @@ renderTextureWorkspace(
 ) {
     textureViewPanel_.renderWorkspace(
         state,
-        state.activeTexture.has_value(),
+        static_cast<bool>(state.activeTexture),
         controlsPosition,
         controlsSize
     );

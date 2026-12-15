@@ -20,7 +20,8 @@
 #include "floor/FloorData.h"
 #include "font/FontData.h"
 #include "identity_kit/IdentityKitData.h"
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
+#include "render/texture/Texture.h"
 #include "interface/WidgetData.h"
 #include "item/ItemData.h"
 #include "location/LocationData.h"
@@ -110,10 +111,11 @@ struct CacheExplorerState {
 
   std::vector<PresentationRenderObject> presentationObjects;
 
-  std::optional<eld::image::ImageData> activeTexture;
+  std::shared_ptr<const eld::render::Texture> activeTexture;
 
   std::optional<eld::sprite::SpriteResource> activeSprite;
-  std::optional<eld::image::ImageData> activeImage;
+  std::shared_ptr<const eld::render::Texture> activeSpritePreview;
+  std::optional<eld::image::RgbaImage> activeImage;
   std::optional<eld::font::FontData> activeFont;
   std::optional<eld::floor::FloorData> activeFloor;
   std::optional<eld::identity_kit::IdentityKitData> activeIdentityKit;

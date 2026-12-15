@@ -7,27 +7,27 @@ namespace eld::elforge {
 
 namespace {
 
-eld::image::RgbaPixel makeColorPixel(std::uint32_t rgb) {
-  return eld::image::RgbaPixel{static_cast<std::uint8_t>((rgb >> 16) & 0xFF),
+eld::image::Rgba makeColorPixel(std::uint32_t rgb) {
+  return eld::image::Rgba{static_cast<std::uint8_t>((rgb >> 16) & 0xFF),
                                static_cast<std::uint8_t>((rgb >> 8) & 0xFF),
                                static_cast<std::uint8_t>(rgb & 0xFF), 255};
 }
 
 } // namespace
 
-eld::image::ImageData
+eld::image::RgbaImage
 FloorView::build(const eld::floor::FloorData &floor) const {
   constexpr std::uint16_t Size = 256;
 
-  eld::image::ImageData image;
+  eld::image::RgbaImage image;
 
   image.width = Size;
   image.height = Size;
   image.pixels.resize(static_cast<std::size_t>(Size) * Size);
 
-  const eld::image::RgbaPixel primary = makeColorPixel(floor.rgb.value_or(0));
+  const eld::image::Rgba primary = makeColorPixel(floor.rgb.value_or(0));
 
-  const eld::image::RgbaPixel secondary =
+  const eld::image::Rgba secondary =
       makeColorPixel(floor.secondaryRgb.value_or(floor.rgb.value_or(0)));
 
   for (std::size_t y = 0; y < Size; y++) {

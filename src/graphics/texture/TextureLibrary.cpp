@@ -23,7 +23,7 @@ std::shared_ptr<const eld::render::Texture> TextureLibrary::find(std::uint16_t i
     return store_.contains(id) ? get(id) : nullptr;
 }
 
-std::shared_ptr<const eld::render::Texture> TextureLibrary::create(const eld::image::ImageData& data) const {
+std::shared_ptr<const eld::render::Texture> TextureLibrary::create(const eld::texture::NativeImage& data) const {
     return builder_.build(data);
 }
 

@@ -21,7 +21,7 @@ TextureStore::TextureStore(
 }
 
 
-const eld::image::ImageData&
+const NativeImage&
 TextureStore::get(
     std::uint16_t id
 ) const {
@@ -43,7 +43,7 @@ TextureStore::get(
 }
 
 
-const eld::image::ImageData*
+const NativeImage*
 TextureStore::find(
     std::uint16_t id
 ) const {
@@ -107,7 +107,7 @@ std::string TextureStore::fileName(
 }
 
 
-eld::image::ImageData
+NativeImage
 TextureStore::load(
     std::uint16_t id
 ) const {

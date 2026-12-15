@@ -6,7 +6,8 @@
 #include <glad/gl.h>
 
 #include "ClassicLayout.h"
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
+#include "render/texture/Texture.h"
 
 namespace eld::client {
 
@@ -35,8 +36,9 @@ public:
     void clip(InterfaceRect bounds);
     void clearClip();
     void endFrame();
-    GLuint upload(const eld::image::ImageData& image);
-    void updatePixels(GLuint texture, const eld::image::ImageData& image);
+    GLuint upload(const eld::image::RgbaImage& image);
+    GLuint upload(const eld::render::Texture& texture);
+    void updatePixels(GLuint texture, const eld::image::RgbaImage& image);
 
 private:
     struct Vertex {
@@ -50,6 +52,7 @@ private:
         float alpha;
     };
 
+    GLuint upload(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba);
     void initialize();
     void flush();
 

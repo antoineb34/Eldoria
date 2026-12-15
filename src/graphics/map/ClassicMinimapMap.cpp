@@ -1,5 +1,7 @@
 #include "ClassicMinimapMap.h"
 
+#include "texture/TextureBuilder.h"
+
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -15,8 +17,8 @@
 namespace eld::graphics {
 namespace {
 
-using eld::image::ImageData;
-using eld::image::RgbaPixel;
+using eld::image::RgbaImage;
+using eld::image::Rgba;
 using eld::world::TileLocalPosition;
 
 constexpr int TilePixels = ClassicMinimapPixelsPerTile;
@@ -32,35 +34,39 @@ struct MapPixel {
 MapPixel tileCorner(const ClassicMinimapMap& map, int x, int y) {
     return {
         (x - map.origin.x) * TilePixels,
-        map.image.height - (y - map.origin.y + 1) * TilePixels,
+        static_cast<int>(map.image.height) - (y - map.origin.y + 1) * TilePixels,
     };
 }
 
-RgbaPixel& pixelAt(ImageData& image, int x, int y) {
+Rgba& pixelAt(RgbaImage& image, int x, int y) {
     return image.pixels[static_cast<std::size_t>(y) * image.width + x];
 }
 
-bool covered(const ImageData& image, int x, int y) {
-    return x >= 0 && x < image.width && y >= 0 && y < image.height
+bool covered(const RgbaImage& image, int x, int y) {
+    return x >= 0 && x < static_cast<int>(image.width) && y >= 0 && y < static_cast<int>(image.height)
         && image.pixels[static_cast<std::size_t>(y) * image.width + x].alpha != 0;
 }
 
-void paintSceneryPixel(ImageData& image, int x, int y, RgbaPixel colour) {
+void paintSceneryPixel(RgbaImage& image, int x, int y, Rgba colour) {
     if (covered(image, x, y)) {
         pixelAt(image, x, y) = colour;
     }
 }
 
-RgbaPixel meanTextureColour(const ImageData& texture) {
+Rgba meanTextureColour(const eld::texture::NativeImage& texture) {
     std::uint64_t red = 0;
     std::uint64_t green = 0;
     std::uint64_t blue = 0;
     std::uint64_t weight = 0;
-    for (const auto& pixel : texture.pixels) {
-        red += pixel.red * pixel.alpha;
-        green += pixel.green * pixel.alpha;
-        blue += pixel.blue * pixel.alpha;
-        weight += pixel.alpha;
+    for (const auto index : texture.frames.front().indices) {
+        if (index == 0) {
+            continue;
+        }
+        const auto rgb = texture.palette[index];
+        red += rgb >> 16;
+        green += (rgb >> 8) & 0xff;
+        blue += rgb & 0xff;
+        ++weight;
     }
     if (weight == 0) {
         return {};
@@ -73,7 +79,7 @@ RgbaPixel meanTextureColour(const ImageData& texture) {
     };
 }
 
-RgbaPixel floorColour(const eld::floor::FloorData& floor,
+Rgba floorColour(const eld::floor::FloorData& floor,
                       const eld::texture::TextureStore& textures) {
     constexpr std::uint32_t InvisibleFloor = 0xff00ff;
     if (floor.rgb == InvisibleFloor) {
@@ -104,7 +110,7 @@ public:
     FloorColours(const eld::floor::FloorStore& floors, const eld::texture::TextureStore& textures)
         : floors_(floors), textures_(textures), floorCount_(floors.count()) {}
 
-    RgbaPixel get(std::optional<eld::world::FloorId> floor) {
+    Rgba get(std::optional<eld::world::FloorId> floor) {
         if (!floor || *floor >= floorCount_) {
             return {};
         }
@@ -119,7 +125,7 @@ private:
     const eld::floor::FloorStore& floors_;
     const eld::texture::TextureStore& textures_;
     std::size_t floorCount_;
-    std::unordered_map<eld::world::FloorId, RgbaPixel> colours_;
+    std::unordered_map<eld::world::FloorId, Rgba> colours_;
 };
 
 using TileMask = std::uint16_t;
@@ -209,9 +215,9 @@ void paintTerrain(ClassicMinimapMap& map, const eld::world::Region& terrain,
     }
 }
 
-void paintWall(ImageData& image, MapPixel corner, const eld::world::Location& location) {
-    const auto colour = location.interactable ? RgbaPixel{238, 0, 0, 255}
-                                              : RgbaPixel{238, 238, 238, 255};
+void paintWall(RgbaImage& image, MapPixel corner, const eld::world::Location& location) {
+    const auto colour = location.interactable ? Rgba{238, 0, 0, 255}
+                                              : Rgba{238, 238, 238, 255};
     const int turn = eld::world::quarterTurns(location.rotation);
     const auto mark = [&](int dx, int dy) {
         paintSceneryPixel(image, corner.x + dx, corner.y + dy, colour);
@@ -247,16 +253,16 @@ void paintWall(ImageData& image, MapPixel corner, const eld::world::Location& lo
     }
 }
 
-void stampSceneSprite(ImageData& image, MapPixel corner, const eld::world::Location& location,
-                      const ImageData& sprite) {
+void stampSceneSprite(RgbaImage& image, MapPixel corner, const eld::world::Location& location,
+                      const eld::render::Texture& sprite) {
     const int footprintWidth = location.footprintWidth * TilePixels;
     const int footprintHeight = location.footprintLength * TilePixels;
-    const int left = corner.x + (footprintWidth - sprite.width) / 2;
+    const int left = corner.x + (footprintWidth - static_cast<int>(sprite.width)) / 2;
     const int footprintTop = corner.y + TilePixels - footprintHeight;
-    const int top = footprintTop + (footprintHeight - sprite.height) / 2;
-    for (int row = 0; row < sprite.height; ++row) {
-        for (int column = 0; column < sprite.width; ++column) {
-            const auto& pixel = sprite.pixels[static_cast<std::size_t>(row) * sprite.width + column];
+    const int top = footprintTop + (footprintHeight - static_cast<int>(sprite.height)) / 2;
+    for (int row = 0; row < static_cast<int>(sprite.height); ++row) {
+        for (int column = 0; column < static_cast<int>(sprite.width); ++column) {
+            const auto pixel = Rgba::fromBytes(&sprite.rgba[(static_cast<std::size_t>(row) * sprite.width + column) * 4]);
             if (pixel.alpha != 0) {
                 paintSceneryPixel(image, left + column, top + row, pixel);
             }
@@ -288,7 +294,7 @@ ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions
 
     const auto width = static_cast<std::uint16_t>((east - west) * TilePixels);
     const auto height = static_cast<std::uint16_t>((north - south) * TilePixels);
-    return {{west, south}, {width, height, std::vector<RgbaPixel>(width * height)}, {}};
+    return {{west, south}, {width, height, std::vector<Rgba>(width * height)}, {}};
 }
 
 } // namespace
@@ -330,7 +336,8 @@ ClassicMinimapMap buildClassicMinimapMap(
             }
             const auto corner = tileCorner(map, location.tile.x, location.tile.y);
             if (definition->mapSceneId && *definition->mapSceneId < sceneCount) {
-                stampSceneSprite(map.image, corner, location, sprites.data(SceneSprites, *definition->mapSceneId));
+                const auto sprite = TextureBuilder{}.build(sprites.data(SceneSprites), *definition->mapSceneId);
+                stampSceneSprite(map.image, corner, location, *sprite);
             } else {
                 paintWall(map.image, corner, location);
             }

@@ -1,313 +1,81 @@
 #include "sprite/SpriteStore.h"
 
-#include "archive/ArchiveReader.h"
-
-#include <string>
+#include <numeric>
 #include <utility>
 
-namespace eld::sprite {
+#include "archive/ArchiveReader.h"
 
+namespace eld::sprite {
 namespace {
 
-std::string fileKey(
-    std::uint16_t fileId
-) {
-    return "file-" +
-        std::to_string(fileId);
+std::vector<std::uint16_t> frameIds(std::size_t count) {
+    std::vector<std::uint16_t> ids(count);
+    std::iota(ids.begin(), ids.end(), 0);
+    return ids;
 }
 
 }
 
+SpriteStore::SpriteStore(const eld::cache::Cache& cache, SpriteArchive archive)
+    : archive_(eld::archive::ArchiveReader{}.read(cache.open(eld::cache::IndexId::Config),
+                                                 static_cast<std::uint16_t>(archive))) {}
 
-SpriteStore::SpriteStore(
-    const eld::cache::Cache& cache,
-    SpriteArchive archive
-)
-    : archive_(
-          eld::archive::ArchiveReader{}.read(
-              cache.open(Index),
-              static_cast<std::uint16_t>(archive)
-          )
-      ) {
-}
-
-
-const eld::archive::ArchiveFile&
-SpriteStore::indexFile() const {
-    return archive_.get("index.dat");
-}
-
-
-const eld::archive::ArchiveFile&
-SpriteStore::dataFile(
-    std::string_view groupName
-) const {
-    return archive_.get(groupName);
-}
-
-
-const eld::archive::ArchiveFile&
-SpriteStore::dataFile(
-    std::uint16_t fileId
-) const {
-    return archive_.get(fileId);
-}
-
-
-const eld::image::ImageData&
-SpriteStore::cachedData(
-    Key key,
-    const eld::archive::ArchiveFile& file
-) const {
-    const auto existing =
-        dataCache_.find(key);
-
-    if (existing != dataCache_.end()) {
-        return existing->second;
+const std::shared_ptr<const texture::NativeImage>& SpriteStore::image(const eld::archive::ArchiveFile& file) const {
+    if (const auto found = images_.find(file.id); found != images_.end()) {
+        return found->second;
     }
-
-    const std::uint16_t frameId =
-        key.second;
-
-    const auto inserted =
-        dataCache_.emplace(
-            std::move(key),
-            decoder_.decode(
-                file.payload,
-                indexFile().payload,
-                frameId
-            )
-        );
-
-    return inserted.first->second;
+    auto decoded = decoder_.decode(file.payload, archive_.get("index.dat").payload);
+    return images_.emplace(file.id, std::make_shared<const texture::NativeImage>(std::move(decoded))).first->second;
 }
 
-
-const eld::image::ImageData&
-SpriteStore::data(
-    std::string_view groupName,
-    std::uint16_t frameId
-) const {
-    return cachedData(
-        Key{
-            std::string(groupName),
-            frameId
-        },
-        dataFile(groupName)
-    );
+const texture::NativeImage& SpriteStore::data(std::string_view groupName) const {
+    return *image(archive_.get(groupName));
 }
 
-
-const eld::image::ImageData&
-SpriteStore::data(
-    std::uint16_t fileId,
-    std::uint16_t frameId
-) const {
-    return cachedData(
-        Key{
-            fileKey(fileId),
-            frameId
-        },
-        dataFile(fileId)
-    );
+const texture::NativeImage& SpriteStore::data(std::uint16_t fileId) const {
+    return *image(archive_.get(fileId));
 }
 
-
-const SpriteResource&
-SpriteStore::cachedResource(
-    Key key,
-    const eld::image::ImageData& dataValue
-) const {
-    const auto existing =
-        resourceCache_.find(key);
-
-    if (existing != resourceCache_.end()) {
-        return existing->second;
-    }
-
-    const std::string groupName =
-        key.first;
-
-    const std::uint16_t frameId =
-        key.second;
-
-    const auto inserted =
-        resourceCache_.emplace(
-            std::move(key),
-            assembler_.assemble(
-                groupName,
-                frameId,
-                dataValue
-            )
-        );
-
-    return inserted.first->second;
-}
-
-
-const SpriteResource&
-SpriteStore::resource(
-    std::string_view groupName,
-    std::uint16_t frameId
-) const {
-    const Key key{
-        std::string(groupName),
-        frameId
-    };
-
-    return cachedResource(
-        key,
-        data(groupName, frameId)
-    );
-}
-
-
-const SpriteResource&
-SpriteStore::resource(
-    std::uint16_t fileId,
-    std::uint16_t frameId
-) const {
-    const Key key{
-        fileKey(fileId),
-        frameId
-    };
-
-    return cachedResource(
-        key,
-        data(fileId, frameId)
-    );
-}
-
-
-std::optional<SpriteResource>
-SpriteStore::find(
-    std::string_view groupName,
-    std::uint16_t frameId
-) const {
+std::optional<SpriteResource> SpriteStore::find(std::string_view groupName, std::uint16_t frameId) const {
     if (!contains(groupName, frameId)) {
         return std::nullopt;
     }
-
-    return resource(groupName, frameId);
+    return SpriteResource{std::string(groupName), frameId, image(archive_.get(groupName))};
 }
 
-
-std::optional<SpriteResource>
-SpriteStore::find(
-    std::uint16_t fileId,
-    std::uint16_t frameId
-) const {
+std::optional<SpriteResource> SpriteStore::find(std::uint16_t fileId, std::uint16_t frameId) const {
     if (!contains(fileId, frameId)) {
         return std::nullopt;
     }
-
-    return resource(fileId, frameId);
+    return SpriteResource{"file-" + std::to_string(fileId), frameId, image(archive_.get(fileId))};
 }
 
-
-std::size_t SpriteStore::countFrames(
-    std::string_view groupName
-) const {
-    const eld::archive::ArchiveFile* data =
-        archive_.find(groupName);
-
-    const eld::archive::ArchiveFile* index =
-        archive_.find("index.dat");
-
-    if (data == nullptr || index == nullptr) {
-        return 0;
-    }
-
-    return decoder_.frameCount(
-        data->payload,
-        index->payload
-    );
+std::size_t SpriteStore::countFrames(const eld::archive::ArchiveFile* file) const {
+    return file && archive_.contains("index.dat") ? image(*file)->frames.size() : 0;
 }
 
-
-std::size_t SpriteStore::countFrames(
-    std::uint16_t fileId
-) const {
-    const eld::archive::ArchiveFile* data =
-        archive_.find(fileId);
-
-    const eld::archive::ArchiveFile* index =
-        archive_.find("index.dat");
-
-    if (data == nullptr || index == nullptr) {
-        return 0;
-    }
-
-    return decoder_.frameCount(
-        data->payload,
-        index->payload
-    );
+std::size_t SpriteStore::countFrames(std::string_view groupName) const {
+    return countFrames(archive_.find(groupName));
 }
 
-
-bool SpriteStore::contains(
-    std::string_view groupName,
-    std::uint16_t frameId
-) const {
-    return frameId <
-        countFrames(groupName);
+std::size_t SpriteStore::countFrames(std::uint16_t fileId) const {
+    return countFrames(archive_.find(fileId));
 }
 
-
-bool SpriteStore::contains(
-    std::uint16_t fileId,
-    std::uint16_t frameId
-) const {
-    return frameId <
-        countFrames(fileId);
+bool SpriteStore::contains(std::string_view groupName, std::uint16_t frameId) const {
+    return frameId < countFrames(groupName);
 }
 
-
-std::vector<std::uint16_t>
-SpriteStore::listFrameIds(
-    std::string_view groupName
-) const {
-    const std::size_t frameCount =
-        countFrames(groupName);
-
-    std::vector<std::uint16_t> ids;
-    ids.reserve(frameCount);
-
-    for (
-        std::size_t id = 0;
-        id < frameCount;
-        ++id
-    ) {
-        ids.push_back(
-            static_cast<std::uint16_t>(id)
-        );
-    }
-
-    return ids;
+bool SpriteStore::contains(std::uint16_t fileId, std::uint16_t frameId) const {
+    return frameId < countFrames(fileId);
 }
 
+std::vector<std::uint16_t> SpriteStore::listFrameIds(std::string_view groupName) const {
+    return frameIds(countFrames(groupName));
+}
 
-std::vector<std::uint16_t>
-SpriteStore::listFrameIds(
-    std::uint16_t fileId
-) const {
-    const std::size_t frameCount =
-        countFrames(fileId);
-
-    std::vector<std::uint16_t> ids;
-    ids.reserve(frameCount);
-
-    for (
-        std::size_t id = 0;
-        id < frameCount;
-        ++id
-    ) {
-        ids.push_back(
-            static_cast<std::uint16_t>(id)
-        );
-    }
-
-    return ids;
+std::vector<std::uint16_t> SpriteStore::listFrameIds(std::uint16_t fileId) const {
+    return frameIds(countFrames(fileId));
 }
 
 }

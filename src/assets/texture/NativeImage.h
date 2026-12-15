@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace eld::texture {
+
+enum class PixelOrder : std::uint8_t {
+    RowMajor = 0,
+    ColumnMajor = 1
+};
+
+struct NativeImageFrame {
+    std::uint8_t offsetX = 0;
+    std::uint8_t offsetY = 0;
+    std::uint16_t width = 0;
+    std::uint16_t height = 0;
+    PixelOrder order = PixelOrder::RowMajor;
+    // One palette index per frame pixel, in the stored order.
+    std::vector<std::uint8_t> indices;
+
+    bool operator==(const NativeImageFrame&) const = default;
+};
+
+struct NativeImage {
+    std::uint16_t canvasWidth = 0;
+    std::uint16_t canvasHeight = 0;
+    // Entry zero is the implicit transparent entry. Other entries are opaque RGB24.
+    std::vector<std::uint32_t> palette;
+    std::vector<NativeImageFrame> frames;
+
+    bool operator==(const NativeImage&) const = default;
+};
+
+}

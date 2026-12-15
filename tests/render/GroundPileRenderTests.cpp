@@ -1,3 +1,4 @@
+#include "texture/TextureBuilder.h"
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -211,8 +212,9 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     native.damageHitmark(canvas, X, Y, "4");
     canvas.endFrame();
 
-    const auto& red = sprites.data("hitmarks.dat", 1);
-    std::vector<eld::image::RgbaPixel> pixels(red.pixels.size());
+    const auto redTexture = eld::graphics::TextureBuilder{}.build(sprites.data("hitmarks.dat"), 1);
+    const auto& red = *redTexture;
+    std::vector<eld::image::Rgba> pixels(red.rgba.size() / 4);
     glReadPixels(X - red.width / 2, Height - (Y - red.height / 2 + red.height),
                  red.width, red.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     REQUIRE(glGetError() == GL_NO_ERROR);
@@ -220,7 +222,7 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     int whitePixels = 0;
     for (int y = 0; y < red.height; ++y) {
         for (int x = 0; x < red.width; ++x) {
-            const auto source = red.pixels[y * red.width + x];
+            const auto source = eld::image::Rgba::fromBytes(&red.rgba[(y * red.width + x) * 4]);
             const auto pixel = pixels[(red.height - 1 - y) * red.width + x];
             nativePixels += source.alpha == 255 && source.red > source.green && source.red > source.blue &&
                 pixel.red == source.red && pixel.green == source.green && pixel.blue == source.blue;
