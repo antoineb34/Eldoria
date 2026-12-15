@@ -90,6 +90,21 @@ TEST_CASE("ElForge map preview keeps plane visibility, decoration switching and 
     // Native preview baseline for this region at the two fixed camera angles.
     constexpr std::array firstInsetCounts{4, 10, 10, 0};
     constexpr std::array secondInsetCounts{5, 7, 6, 0};
+    constexpr std::array decorationDraws{18u, 30u, 28u, 0u};
+    const auto visibleDecorationDraws = [&] {
+        std::size_t draws = 0;
+        for (const auto &pair : view.cameraVariants) {
+            for (const auto index : {pair.insetObject, pair.outsetObject}) {
+                const auto &object = view.scene.objects.at(index);
+                if (object.visible) {
+                    for (const auto &mesh : object.model->meshes) {
+                        draws += mesh.sections.size();
+                    }
+                }
+            }
+        }
+        return draws;
+    };
     for (std::size_t plane = 0; plane < eld::world::Region::PlaneCount; ++plane) {
         eld::elforge::updateMapViewScene(view, plane, true, true, 0.75f, 0.62f, 82.0f, 512, 384);
         for (std::size_t level = 0; level < eld::world::Region::PlaneCount; ++level) {
@@ -106,15 +121,18 @@ TEST_CASE("ElForge map preview keeps plane visibility, decoration switching and 
             const bool outset = view.scene.objects.at(pair.outsetObject).visible;
             CHECK(static_cast<int>(inset) + static_cast<int>(outset) == (pair.scenePlane == plane ? 1 : 0));
             CHECK(view.region.location(pair.locationOrdinal).shape == 8);
+            CHECK(view.scene.objects.at(pair.insetObject).model == view.scene.objects.at(pair.outsetObject).model);
             firstInsetCount += inset;
         }
         CHECK(firstInsetCount == firstInsetCounts[plane]);
+        CHECK(visibleDecorationDraws() == decorationDraws[plane]);
 
         eld::elforge::updateMapViewScene(view, plane, true, true, 3.89159265f, 0.62f, 82.0f, 512, 384);
         const auto secondInsetCount = std::ranges::count_if(view.cameraVariants, [&](const auto &pair) {
             return view.scene.objects.at(pair.insetObject).visible;
         });
         CHECK(secondInsetCount == secondInsetCounts[plane]);
+        CHECK(visibleDecorationDraws() == decorationDraws[plane]);
     }
 
     constexpr std::size_t plane = 1;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -64,6 +65,26 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
     result.stats.locationParts = locations.objects.size();
     result.stats.locationVariants = locations.modelVariants;
 
+    const LocationBatchBuilder batchBuilder;
+    std::unordered_map<std::shared_ptr<const eld::render::Model>, std::shared_ptr<const eld::render::Model>>
+        decorationModels;
+    const auto groupDecoration = [&](eld::render::RenderObject& object, std::size_t ordinal) {
+        if (!object.model) {
+            return;
+        }
+        auto [cached, inserted] = decorationModels.try_emplace(object.model, object.model);
+        if (inserted) {
+            // Group sections in model space so each variant keeps its own transform and visibility.
+            // Blended models stay in their original draw order.
+            const PlacedLocation local{ordinal, {.model = object.model}};
+            auto grouped = batchBuilder.build(std::span(&local, 1), {.scope = LocationBatchScope::Region});
+            if (!grouped.batches.empty()) {
+                cached->second = eld::render::Model::create(std::move(grouped.batches.front().model));
+            }
+        }
+        object.model = cached->second;
+    };
+
     auto& scenery = result.scenery;
     for (auto& decoration : locations.cameraDependent) {
         const auto ordinal = decoration.locationIndex;
@@ -72,6 +93,8 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
         }
         const auto& location = region.location(ordinal);
         const auto anchor = locationRenderTransform(region, location).position + offset;
+        groupDecoration(decoration.inset, ordinal);
+        groupDecoration(decoration.outset, ordinal);
         decoration.inset.transform.position = decoration.inset.transform.position + offset;
         decoration.outset.transform.position = decoration.outset.transform.position + offset;
         if (decoration.inset.model) {
@@ -85,7 +108,7 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
     }
     result.stats.locationInstances = std::ranges::count(instances, true);
 
-    auto batches = LocationBatchBuilder{}.build(locations.objects, options.sceneryBatch);
+    auto batches = batchBuilder.build(locations.objects, options.sceneryBatch);
     const auto objectCount = batches.batches.size() + batches.passthroughObjects.size();
     scenery.objects.reserve(objectCount);
     scenery.placements.reserve(objectCount);
