@@ -178,3 +178,58 @@ TEST_CASE("Firemaking completes before an optional clipped west step", "[firemak
     CHECK(actorPiles.front().tile == Site);
     CHECK(actorPiles.front().stack == ItemStack{starter::Ashes, 1});
 }
+
+TEST_CASE("Firemaking retries ashes after pickup frees a ground pile slot", "[firemaking]")
+{
+    constexpr eld::world::TilePosition Site{9, 10, 0};
+    constexpr eld::world::TilePosition Neighbor{9, 11, 0};
+    GameplayContent content;
+    starter::addFiremaking(content, {Site});
+    content.startingItems.push_back({starter::OrdinaryLogs, 1});
+    content.firemaking->ignitionTicks = 1;
+    content.firemaking->lifetimeTicks = 2;
+    content.groundItems = {.privateTicks = 0, .lifetimeTicks = 20, .maxPiles = 1};
+    auto spatial = spatialWorld(content);
+    GameWorld world(std::move(spatial), {Site, Neighbor}, 2, std::move(content));
+    const auto lighter = world.join().value();
+    const auto collector = world.join().value();
+    const auto& lighterInventory = world.players().at(lighter).inventory;
+    const auto& collectorInventory = world.players().at(collector).inventory;
+
+    const auto setup = world.advanceTick({
+        {lighter, LightLogCommand{1, 0, 1, lighterInventory.revision()}},
+        {collector, DropCommand{1, 0, collectorInventory.revision(), 1}},
+    });
+    REQUIRE(reported(setup, lighter, 1, OutcomePhase::Receipt, OutcomeCode::Accepted));
+    REQUIRE(reported(setup, collector, 1, OutcomePhase::Receipt, OutcomeCode::Completed));
+    const auto initialPiles = world.visibleGroundItems(collector);
+    REQUIRE(initialPiles.size() == 1);
+    const auto blocker = initialPiles.front().id;
+
+    world.advanceTick();
+    REQUIRE(world.activeFires().size() == 1);
+    const auto expiryTick = world.activeFires().begin()->second.expiryTick;
+    while (world.tick() < expiryTick) {
+        world.advanceTick();
+    }
+    CHECK(world.activeFires().empty());
+    const auto blockedPiles = world.visibleGroundItems(collector);
+    REQUIRE(blockedPiles.size() == 1);
+    CHECK(blockedPiles.front().id == blocker);
+
+    const auto pickup = world.advanceTick({{collector, TakeCommand{2, blocker}}});
+    REQUIRE(reported(pickup, collector, 2, OutcomePhase::Terminal, OutcomeCode::Completed));
+    CHECK(world.visibleGroundItems(collector).empty());
+
+    world.advanceTick();
+    const auto ashes = world.visibleGroundItems(collector);
+    REQUIRE(ashes.size() == 1);
+    CHECK(ashes.front().tile == Site);
+    CHECK(ashes.front().stack == ItemStack{starter::Ashes, 1});
+    const auto ashPickup = world.advanceTick({{lighter, TakeCommand{2, ashes.front().id}}});
+    REQUIRE(reported(ashPickup, lighter, 2, OutcomePhase::Terminal, OutcomeCode::Completed));
+    CHECK(quantity(lighterInventory, starter::Ashes) == 1);
+
+    world.advanceTick();
+    CHECK(world.visibleGroundItems(collector).empty());
+}
