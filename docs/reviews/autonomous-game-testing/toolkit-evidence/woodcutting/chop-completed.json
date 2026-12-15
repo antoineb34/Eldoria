@@ -1,0 +1,38 @@
+[
+  {
+    "tick": 11,
+    "owner": 1,
+    "inventory_revision": 6,
+    "inventory": [[1, 1], [1265, 1], [590, 1], [1511, 1], [1511, 1], [5, 1], [1511, 1], null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+    "woodcutting_xp": 250,
+    "action": [0, 0, 0],
+    "players": [{"id": 1, "tile": [3234, 3230, 0]}, {"id": 2, "tile": [3230, 3230, 0]}],
+    "objects": [{"id": 1, "revision": 2, "definition": 1, "stage": 1, "tile": [3235, 3230, 0]}],
+    "ground_items": [],
+    "events": [{"action_sequence": 1, "outcome": 1}],
+    "equipment_revision": 0,
+    "equipment": [null, null, null, null, null, null, null, null, null, null, null],
+    "health": [10, 10],
+    "combat_xp": [0, 0, 0, 11540],
+    "npcs": [{"id": 1, "generation": 1, "definition": 1, "phase": 0, "health": [5, 5], "tile": [3228, 3235, 0]}],
+    "combat_events": []
+  },
+  {
+    "tick": 11,
+    "owner": 2,
+    "inventory_revision": 5,
+    "inventory": [[1, 1], [1265, 1], [590, 1], [1511, 1], [1511, 1], [5, 1], null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+    "woodcutting_xp": 0,
+    "action": [0, 0, 0],
+    "players": [{"id": 1, "tile": [3234, 3230, 0]}, {"id": 2, "tile": [3230, 3230, 0]}],
+    "objects": [{"id": 1, "revision": 2, "definition": 1, "stage": 1, "tile": [3235, 3230, 0]}],
+    "ground_items": [],
+    "events": [],
+    "equipment_revision": 0,
+    "equipment": [null, null, null, null, null, null, null, null, null, null, null],
+    "health": [10, 10],
+    "combat_xp": [0, 0, 0, 11540],
+    "npcs": [{"id": 1, "generation": 1, "definition": 1, "phase": 0, "health": [5, 5], "tile": [3228, 3235, 0]}],
+    "combat_events": []
+  }
+]

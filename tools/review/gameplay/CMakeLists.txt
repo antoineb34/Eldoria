@@ -1,0 +1,2 @@
+add_executable(eldoria_review_ticks ObserveTicks.cpp)
+target_link_libraries(eldoria_review_ticks PRIVATE Eldoria::Protocol)

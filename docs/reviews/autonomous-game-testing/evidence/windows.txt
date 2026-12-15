@@ -1,0 +1,8 @@
+Eldoria - Player A | Player 1 | 1 remote
+Window 2097204
+  Position: 20,40 (screen: 0)
+  Geometry: 765x503
+Eldoria - Player B | Player 2 | 1 remote
+Window 6291508
+  Position: 805,40 (screen: 0)
+  Geometry: 765x503
