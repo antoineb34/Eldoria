@@ -37,3 +37,35 @@ Game-authored concepts composed from or referring to resources:
 `content/definition/` contains only the shared definition-table format
 infrastructure. Individual game domains do not live under a generic
 `definition/` umbrella.
+
+## Indexed definition tables
+
+The location, item, and NPC loaders own their archive payloads and each builds
+a `DefinitionIndex` on first access to its table. A native data/index pair starts
+each file with the same big-endian 16-bit record count. The index then stores a
+16-bit length for each record in order. The data file holds those records end to
+end. `DefinitionIndex` validates the table and retains the record offsets. The
+loaders pass views of individual records to their domain decoders and cache
+the decoded results by ID.
+
+`DefinitionWriter` accepts a data/index pair and an encoded record. It returns
+the resulting file payloads and the affected ID. Appending adds the next ID and
+updates both counts. Replacing keeps the existing ID and updates its length.
+Each operation copies untouched records verbatim, so their opcodes and field
+encodings survive an edit. The domain codec validates the edited record. Archive
+publication is deferred until `ArchiveWriter` is available.
+
+## Native location records
+
+`LocationDecoder` reads one opcode record into `LocationData`.
+`LocationEncoder` emits the native representation of that data, omitting fields
+with their default values. The record's position in `loc.dat` and `loc.idx`
+supplies its definition ID. Model lists use either typed or untyped references
+throughout, actions occupy five fixed slots, and text ends with byte 10.
+Scale and translation fields use native integer units. Optional IDs reserve
+`0xffff` for absence.
+
+Morph tables store one to 256 indexed IDs and a separate optional fallback ID.
+The encoder uses opcode 92 when a fallback ID is present and opcode 77 otherwise.
+The encoder validates that a record fits the native field widths. Model and
+morph ID resolution belongs to the code managing the corresponding asset tables.

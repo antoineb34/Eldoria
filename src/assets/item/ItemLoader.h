@@ -9,6 +9,7 @@
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
+#include "content/definition/DefinitionIndex.h"
 #include "item/ItemData.h"
 #include "item/ItemDecoder.h"
 
@@ -31,6 +32,8 @@ public:
 private:
   ItemData loadData(std::uint16_t id) const;
 
+  const eld::definition::DefinitionIndex &definitionIndex() const;
+
   static constexpr auto Index = eld::cache::IndexId::Config;
 
   static constexpr std::uint16_t ArchiveId = 2;
@@ -42,6 +45,7 @@ private:
   eld::archive::Archive archive_;
   ItemDecoder decoder_;
 
+  mutable std::optional<eld::definition::DefinitionIndex> definitionIndex_;
   mutable std::unordered_map<std::uint16_t, ItemData> dataCache_;
 };
 

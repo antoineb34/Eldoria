@@ -26,22 +26,15 @@ void readMorphs(eld::binary::ByteReader &reader, LocationData &location,
 
   location.morphVarpId = readOptionalId(reader);
 
-  std::optional<std::uint16_t> fallback;
-
-  if (hasFallback) {
-    fallback = readOptionalId(reader);
-  }
+  location.morphFallbackId = hasFallback ? readOptionalId(reader) : std::nullopt;
 
   const auto count = reader.readU8();
 
-  location.morphIds.reserve(static_cast<std::size_t>(count) + 1 + hasFallback);
+  location.morphIds.clear();
+  location.morphIds.reserve(static_cast<std::size_t>(count) + 1);
 
   for (std::uint16_t index = 0; index <= count; ++index) {
     location.morphIds.push_back(readOptionalId(reader));
-  }
-
-  if (hasFallback) {
-    location.morphIds.push_back(fallback);
   }
 }
 

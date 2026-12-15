@@ -13,6 +13,7 @@ list(APPEND CMAKE_MODULE_PATH
     ${catch2_SOURCE_DIR}/extras
 )
 
+add_subdirectory(assets)
 add_subdirectory(runtime)
 add_subdirectory(binary)
 add_subdirectory(storage/archive)
