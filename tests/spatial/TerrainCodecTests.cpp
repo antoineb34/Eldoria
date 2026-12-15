@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 
 #include "map/TerrainDecoder.h"
@@ -9,6 +10,24 @@
 namespace {
 using namespace eld::map;
 constexpr std::uint16_t Region = 20560;
+}
+
+TEST_CASE("Terrain coordinates are checked before flattening in native plane X Y order")
+{
+    TerrainData terrain;
+    const auto& readOnly = terrain;
+    terrain.tile(0, 1, 2).height = -24;
+    terrain.tile(3, 63, 63).height = -40;
+
+    CHECK(readOnly.tile(0, 1, 2).height == -24);
+    CHECK(&readOnly.tile(0, 1, 2) == &terrain[64 + 2]);
+    CHECK(&readOnly.tile(3, 63, 63) == &terrain[RegionTileCount - 1]);
+    CHECK_THROWS_AS(terrain.tile(PlaneCount, 0, 0), std::out_of_range);
+    CHECK_THROWS_AS(terrain.tile(0, RegionSize, 0), std::out_of_range);
+    CHECK_THROWS_AS(terrain.tile(0, 0, RegionSize), std::out_of_range);
+    CHECK_THROWS_AS(readOnly.tile(PlaneCount, 0, 0), std::out_of_range);
+    CHECK_THROWS_AS(readOnly.tile(0, RegionSize, 0), std::out_of_range);
+    CHECK_THROWS_AS(readOnly.tile(0, 0, RegionSize), std::out_of_range);
 }
 
 TEST_CASE("Native terrain encoding keeps procedural terminators, aliases and unrelated tags byte-identical")
