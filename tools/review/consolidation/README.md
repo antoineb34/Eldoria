@@ -28,12 +28,11 @@ The pair command starts a fresh loopback server and waits for two clients titled
 
 ## Technical regressions
 
-The private fixtures directory provides the renderer CMake include and C++ fixtures in `renderer/`, the native caches and stock launcher inputs in `consolidation-milestone/`, the registration and cold readback inputs in `world005/`, and the source test logs for the 109-case gate in `baselines/`. Set `ELDORIA_REVIEW_FIXTURES` in each session. Use a separate local build directory per checkout.
+The renderer qualification tests build from the checkout's `tests/render/` directory with `BUILD_TESTING=ON`. The private fixture directory provides the native caches and stock launcher inputs in `consolidation-milestone/`, the registration and cold readback inputs in `world005/`, and the source test logs for the 109-case gate in `baselines/`. Set `ELDORIA_REVIEW_FIXTURES` in each session. Use a separate local build directory per checkout.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DELDORIA_CONSOLIDATION_REVIEW=ON \
-  -DCMAKE_PROJECT_Eldoria_INCLUDE="$ELDORIA_REVIEW_FIXTURES/renderer/offline-fixtures.cmake"
+  -DELDORIA_CONSOLIDATION_REVIEW=ON
 tools/dev-heavy.sh build build
 tools/review/consolidation/regressions.sh offline build
 ```
