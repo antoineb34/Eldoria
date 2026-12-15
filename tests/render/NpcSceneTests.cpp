@@ -352,9 +352,9 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     REQUIRE(fire.models.size() == 1);
     const auto meshId = fire.models.front().id;
     const auto staticMesh = modelLibrary.get(meshId);
-    CHECK_FALSE(frames.prepareModelSequence(FireLocation, 65535, meshes.get(meshId),
+    CHECK_FALSE(frames.prepareModelSequence(FireLocation, 65535, meshes.data(meshId),
                                             sequences, modelLibrary));
-    REQUIRE(frames.prepareModelSequence(FireLocation, FireLocationSequence, meshes.get(meshId),
+    REQUIRE(frames.prepareModelSequence(FireLocation, FireLocationSequence, meshes.data(meshId),
                                         sequences, modelLibrary));
     const auto sample = [&](std::uint32_t id, std::uint32_t start, std::uint32_t tick,
                             std::uint32_t withinTick) {

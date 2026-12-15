@@ -2626,10 +2626,6 @@ std::string workspaceIdentity(const CacheExplorerState &state,
     return withId("SPOT ANIMATION");
 
   case ViewportViewKind::Model:
-    if (state.activeModel.has_value()) {
-      return "MODEL " + std::to_string(state.activeModel->id);
-    }
-
     return withId("MODEL");
 
   case ViewportViewKind::Texture:

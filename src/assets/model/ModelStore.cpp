@@ -1,8 +1,6 @@
 #include "model/ModelStore.h"
 
 #include <exception>
-#include <iomanip>
-#include <iostream>
 #include <stdexcept>
 #include <string>
 
@@ -17,7 +15,7 @@ ModelStore::ModelStore(
 }
 
 
-const ModelData& ModelStore::get(
+const ModelData& ModelStore::data(
     std::uint16_t id
 ) const {
     const auto existing =
@@ -44,7 +42,7 @@ const ModelData* ModelStore::find(
         return nullptr;
     }
 
-    return &get(id);
+    return &data(id);
 }
 
 
@@ -87,58 +85,8 @@ ModelData ModelStore::load(
     const std::vector<std::uint8_t> bytes =
         file.getBytes();
 
-    // === MODEL FORMAT PROBE ===
-    if (
-        id == 0 ||
-        id == 1 ||
-        id == 2214 ||
-        id == 2215 ||
-        id == 4873
-    ) {
-        std::cout
-            << "\nmodel raw "
-            << id
-            << ": bytes="
-            << bytes.size()
-            << "\n  tail: ";
-
-        const std::size_t start =
-            bytes.size() > 32
-                ? bytes.size() - 32
-                : 0;
-
-        std::cout
-            << std::hex
-            << std::setfill('0');
-
-        for (
-            std::size_t i = start;
-            i < bytes.size();
-            ++i
-        ) {
-            std::cout
-                << std::setw(2)
-                << static_cast<unsigned>(
-                    bytes[i]
-                )
-                << ' ';
-        }
-
-        std::cout
-            << std::dec
-            << std::setfill(' ')
-            << "\n";
-    }
-
     try {
-        ModelData decoded =
-            decoder_.decode(
-                bytes
-            );
-
-        decoded.id = id;
-
-        return decoded;
+        return decoder_.decode(bytes);
     }
     catch (const std::exception& error) {
         throw std::runtime_error(

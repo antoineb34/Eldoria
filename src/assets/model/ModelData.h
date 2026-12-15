@@ -38,8 +38,6 @@ struct TextureMapping {
 };
 
 struct ModelData {
-    std::uint16_t id = 0;
-
     std::vector<Vertex> vertices;
     std::vector<Face> faces;
     std::vector<TextureMapping> textureMappings;

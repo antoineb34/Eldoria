@@ -304,7 +304,7 @@ namespace eld::client
         if (fire.animationId != FireLocationSequence || fire.models.size() != 1) {
             return;
         }
-        const auto& mesh = assets_.models.get(fire.models.front().id);
+        const auto& mesh = assets_.models.data(fire.models.front().id);
         try {
             woodcutting_.prepareModelSequence(FireLocation, FireLocationSequence, mesh,
                                               assets_.sequences, modelLibrary_);

@@ -237,7 +237,6 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
   }
 
   eld::model::ModelData combined;
-  combined.id = definition.id;
 
   const HiddenBobParts hidden = hiddenBodyParts(definition);
   const std::uint8_t genderOffset = gender == ItemViewGender::Male ? 0 : 7;

@@ -237,7 +237,7 @@ SceneLocationModelBuildResult SceneLocationModelBuilder::build(
         return std::nullopt;
       }
 
-      sourceMeshes.push_back(models.get(sourceId));
+      sourceMeshes.push_back(models.data(sourceId));
     }
 
     eld::model::ModelData mesh = sourceMeshes.size() == 1

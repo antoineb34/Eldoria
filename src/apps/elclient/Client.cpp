@@ -9,9 +9,7 @@
 #include "../StarterMining.h"
 #include "../StarterFiremaking.h"
 #include "model/InventoryModel.h"
-#include "DebugObjModelLoader.h"
 #include "network/ClientSession.h"
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include "graphics/animation/ModelAnimator.h"
@@ -162,37 +160,6 @@ buildPlayerMarkerModel()
 
 constexpr float PlayerModelScale =
     1.0f / 128.0f;
-
-
-// === CRYSTAL SWORD ATTACK STATE ===
-//
-// Temporary client-side test state.
-// Sequence 390 = scimitar slash.
-std::vector<float>
-    crystalSwordAttackGroundOffsets;
-
-bool crystalSwordAttackActive =
-    false;
-
-
-// === SWORD COMPARISON STATE ===
-//
-// Two complete player appearances:
-//
-//   crystal = generated mesh rigged from Dragon longsword 564
-//   dragon  = untouched cache model 564
-//
-// Y swaps them. T plays the same animation on whichever
-// appearance is currently selected.
-std::optional<eld::model::ModelData>
-    debugCrystalSwordAppearance;
-
-std::optional<eld::model::ModelData>
-    debugDragonSwordAppearance;
-
-bool debugUsingCrystalSword =
-    true;
-
 
 
 constexpr std::uint16_t InitialRegionId =
@@ -736,146 +703,6 @@ void Client::processEvents(
                 break;
 
 
-            // === Y: SWITCH TEST SWORD ===
-            case SDL_SCANCODE_Y:
-            {
-                if (
-                    !debugCrystalSwordAppearance.has_value() ||
-                    !debugDragonSwordAppearance.has_value()
-                ) {
-                    std::cout
-                        << "Sword comparison unavailable\n";
-
-                    break;
-                }
-
-
-                debugUsingCrystalSword =
-                    !debugUsingCrystalSword;
-
-
-                const auto& selectedAppearance =
-                    debugUsingCrystalSword
-                        ? *debugCrystalSwordAppearance
-                        : *debugDragonSwordAppearance;
-
-
-                // Rebuild idle/walk/run/attack frames using
-                // the newly selected complete appearance.
-                buildPlayerIdleAnimation(
-                    selectedAppearance
-                );
-
-
-                if (
-                    playerObjectIndex_.has_value() &&
-                    *playerObjectIndex_ <
-                        scene_.objects.size()
-                ) {
-                    scene_.objects[*playerObjectIndex_].model =
-                        playerAnimationModels_.empty()
-                            ? modelLibrary_.create(selectedAppearance)
-                            : playerAnimationModels_.front();
-
-
-                    if (
-                        !playerAnimationGroundOffsets_.empty()
-                    ) {
-                        playerGroundOffset_ =
-                            playerAnimationGroundOffsets_.front();
-                    }
-                    else {
-                        playerGroundOffset_ =
-                            playerGroundOffset(
-                                selectedAppearance
-                            );
-                    }
-
-
-                    syncPlayerRenderObject();
-                }
-
-
-                std::cout
-                    << "Sword = "
-                    << (
-                        debugUsingCrystalSword
-                            ? "MOONSTONE"
-                            : "NATIVE SCIMITAR"
-                    )
-                    << '\n';
-
-                break;
-            }
-
-
-            // === T: CRYSTAL SWORD ATTACK ===
-            case SDL_SCANCODE_T:
-            {
-                constexpr std::uint16_t
-                    attackSequenceId =
-                        390;
-
-                if (
-                    crystalSwordAttackModels_.empty() ||
-                    crystalSwordAttackGroundOffsets.empty() ||
-                    !assets_.sequences.contains(
-                        attackSequenceId
-                    )
-                ) {
-                    std::cout
-                        << "Crystal attack unavailable\n";
-
-                    break;
-                }
-
-
-                crystalSwordAttackActive =
-                    true;
-
-                playerAnimation_.setSequence(
-                    assets_.sequences.resource(
-                        attackSequenceId
-                    )
-                );
-
-                // Play exactly once.
-                playerAnimation_.setLooping(
-                    false
-                );
-
-                playerAnimation_.restart();
-                playerAnimation_.play();
-
-                playerAnimationMillisecondRemainder_ =
-                    0.0;
-
-
-                if (
-                    playerObjectIndex_.has_value() &&
-                    *playerObjectIndex_ <
-                        scene_.objects.size()
-                ) {
-                    scene_.objects[
-                        *playerObjectIndex_
-                    ].model =
-                        crystalSwordAttackModels_.front();
-
-                    playerGroundOffset_ =
-                        crystalSwordAttackGroundOffsets.front();
-
-                    syncPlayerRenderObject();
-                }
-
-
-                std::cout
-                    << "Crystal sword attack! "
-                    << "(sequence 390)\n";
-
-                break;
-            }
-
-
             default:
                 break;
             }
@@ -998,11 +825,6 @@ void Client::buildPlayerIdleAnimation(
     playerWalkAnimationGroundOffsets_.clear();
 
     playerRunAnimationModels_.clear();
-
-    // === CLEAR CRYSTAL ATTACK ===
-    crystalSwordAttackModels_.clear();
-    crystalSwordAttackGroundOffsets.clear();
-    crystalSwordAttackActive = false;
     playerRunAnimationGroundOffsets_.clear();
 
     playerAnimationMillisecondRemainder_ =
@@ -1144,19 +966,6 @@ void Client::buildPlayerIdleAnimation(
     );
 
 
-    // === BUILD CRYSTAL ATTACK ===
-    constexpr std::uint16_t
-        crystalSwordAttackSequenceId =
-            390;
-
-    buildSequence(
-        crystalSwordAttackSequenceId,
-        crystalSwordAttackModels_,
-        crystalSwordAttackGroundOffsets,
-        "crystal attack"
-    );
-
-
     playerWalking_ = false;
 
 
@@ -1259,23 +1068,19 @@ void Client::updatePlayerAnimation(
 
     const bool hasRunAnimation = !playerRunAnimationModels_.empty();
     const auto& models =
-        crystalSwordAttackActive
-            ? crystalSwordAttackModels_
-            : !playerWalking_
-                ? playerAnimationModels_
-                : hasRunAnimation
-                    ? playerRunAnimationModels_
-                    : playerWalkAnimationModels_;
+        !playerWalking_
+            ? playerAnimationModels_
+            : hasRunAnimation
+                ? playerRunAnimationModels_
+                : playerWalkAnimationModels_;
 
 
     const auto& groundOffsets =
-        crystalSwordAttackActive
-            ? crystalSwordAttackGroundOffsets
-            : !playerWalking_
-                ? playerAnimationGroundOffsets_
-                : hasRunAnimation
-                    ? playerRunAnimationGroundOffsets_
-                    : playerWalkAnimationGroundOffsets_;
+        !playerWalking_
+            ? playerAnimationGroundOffsets_
+            : hasRunAnimation
+                ? playerRunAnimationGroundOffsets_
+                : playerWalkAnimationGroundOffsets_;
 
 
     if (models.empty()) {
@@ -1286,7 +1091,6 @@ void Client::updatePlayerAnimation(
     // If sequence 824 is unavailable, running falls back
     // to the walk animation at double playback speed.
     const double animationSpeed =
-        !crystalSwordAttackActive &&
         playerWalking_ &&
         !hasRunAnimation
             ? 2.0
@@ -1320,30 +1124,6 @@ void Client::updatePlayerAnimation(
         playerAnimation_.update(
             milliseconds
         );
-
-
-    // === FINISH CRYSTAL ATTACK ===
-    if (
-        crystalSwordAttackActive &&
-        !playerAnimation_.isPlaying()
-    ) {
-        crystalSwordAttackActive =
-            false;
-
-        const bool walking =
-            playerController_.moving();
-
-        // Force setPlayerWalking() to refresh the sequence
-        // even when we were idle before attacking.
-        playerWalking_ =
-            !walking;
-
-        setPlayerWalking(
-            walking
-        );
-
-        return;
-    }
 
 
     if (!frameChanged) {
@@ -2111,7 +1891,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
     PlayerAppearanceBuilder
         appearanceBuilder;
 
-    auto appearance =
+    const auto appearance =
         appearanceBuilder.buildDefaultMale(
             assets_.identityKits,
             assets_.models
@@ -2125,278 +1905,6 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
     bool usingDebugMarker =
         false;
 
-
-    if (appearance.has_value() && !online_) {
-
-        // === SWORD COMPARISON SETUP ===
-        //
-        // Moonstone Scimitar experiment:
-        //
-        //   generated asset
-        //       vs
-        //   native worn scimitar model 490
-
-        try {
-            constexpr std::uint16_t
-                referenceSwordModelId =
-                    490;
-
-            const auto* referenceSword =
-                assets_.models.find(
-                    referenceSwordModelId
-                );
-
-            if (referenceSword == nullptr) {
-                std::cerr
-                    << "Scimitar comparison: model 490 "
-                    << "is missing\n";
-            }
-            else {
-                const eld::model::ModelData
-                    baseAppearance =
-                        *appearance;
-
-
-                // --------------------------------------------
-                // Native RuneScape scimitar
-                // --------------------------------------------
-
-                debugDragonSwordAppearance =
-                    baseAppearance;
-
-                eld::elclient::debug::appendModel(
-                    *debugDragonSwordAppearance,
-                    *referenceSword
-                );
-
-
-                // --------------------------------------------
-                // Generated Moonstone Scimitar
-                // --------------------------------------------
-
-                auto moonstoneScimitar =
-                    eld::elclient::debug::loadObj(
-                        "dataset/ml/"
-                        "generated_awakened_moonstone_scimitar/"
-                        "awakened_moonstone_scimitar.obj"
-                    );
-
-
-                // ============================================
-                // AWAKENED MOONSTONE FINAL WORN PLACEMENT
-                //
-                // Proven V3 placement grammar:
-                //
-                //   fit -> mirror Y profile
-                //       -> exact semantic grip
-                //       -> translate to native hand
-                //
-                // grip indices are generated from meta.json.
-                // ============================================
-
-                eld::elclient::debug::
-                    fitToWornReference(
-                        moonstoneScimitar,
-                        *referenceSword
-                    );
-
-
-                if (!moonstoneScimitar.vertices.empty()) {
-
-                    float minY =
-                        moonstoneScimitar.vertices.front().y;
-
-                    float maxY =
-                        minY;
-
-
-                    for (
-                        const auto& vertex :
-                        moonstoneScimitar.vertices
-                    ) {
-                        minY =
-                            std::min(
-                                minY,
-                                vertex.y
-                            );
-
-                        maxY =
-                            std::max(
-                                maxY,
-                                vertex.y
-                            );
-                    }
-
-
-                    const float centerY =
-                        (minY + maxY)
-                        * 0.5f;
-
-
-                    for (
-                        auto& vertex :
-                        moonstoneScimitar.vertices
-                    ) {
-                        vertex.y =
-                            centerY
-                            - (
-                                vertex.y
-                                - centerY
-                            );
-                    }
-
-
-                    constexpr std::size_t gripBegin =
-                        114;
-
-                    constexpr std::size_t gripEnd =
-                        146;
-
-
-                    if (
-                        moonstoneScimitar.vertices.size()
-                        >= gripEnd
-                    ) {
-                        float gripX = 0.0f;
-                        float gripY = 0.0f;
-                        float gripZ = 0.0f;
-
-
-                        for (
-                            std::size_t index =
-                                gripBegin;
-                            index < gripEnd;
-                            ++index
-                        ) {
-                            const auto& vertex =
-                                moonstoneScimitar.vertices[
-                                    index
-                                ];
-
-                            gripX += vertex.x;
-                            gripY += vertex.y;
-                            gripZ += vertex.z;
-                        }
-
-
-                        constexpr float gripCount =
-                            static_cast<float>(
-                                gripEnd
-                                - gripBegin
-                            );
-
-
-                        gripX /= gripCount;
-                        gripY /= gripCount;
-                        gripZ /= gripCount;
-
-
-                        constexpr float nativeGripX =
-                            -29.0f;
-
-                        constexpr float nativeGripY =
-                            -98.25f;
-
-                        constexpr float nativeGripZ =
-                            2.50f;
-
-
-                        const float dx =
-                            nativeGripX
-                            - gripX;
-
-                        const float dy =
-                            nativeGripY
-                            - gripY;
-
-                        const float dz =
-                            nativeGripZ
-                            - gripZ;
-
-
-                        for (
-                            auto& vertex :
-                            moonstoneScimitar.vertices
-                        ) {
-                            vertex.x += dx;
-                            vertex.y += dy;
-                            vertex.z += dz;
-                        }
-
-
-                        std::cout
-                            << "Awakened Moonstone profile Y = "
-                            << centerY
-                            << '\n'
-
-                            << "Awakened exact grip = "
-                            << gripX << ", "
-                            << gripY << ", "
-                            << gripZ << '\n'
-
-                            << "Awakened grip correction = "
-                            << dx << ", "
-                            << dy << ", "
-                            << dz << '\n'
-
-                            << "Awakened final grip = "
-                            << nativeGripX << ", "
-                            << nativeGripY << ", "
-                            << nativeGripZ << '\n';
-                    }
-                }
-
-
-                const auto generatedVertices =
-                    moonstoneScimitar.vertices.size();
-
-                const auto generatedFaces =
-                    moonstoneScimitar.faces.size();
-
-
-                debugCrystalSwordAppearance =
-                    baseAppearance;
-
-                eld::elclient::debug::appendModel(
-                    *debugCrystalSwordAppearance,
-                    moonstoneScimitar
-                );
-
-
-                // Start on our generated asset.
-                debugUsingCrystalSword =
-                    true;
-
-                *appearance =
-                    *debugCrystalSwordAppearance;
-
-
-                std::cout
-                    << "Moonstone Scimitar comparison ready\n"
-                    << "  Y = switch generated/native\n"
-                    << "  T = attack\n"
-                    << "  moonstone = "
-                    << generatedVertices
-                    << " vertices, "
-                    << generatedFaces
-                    << " faces\n"
-                    << "  native scimitar 490 = "
-                    << referenceSword->vertices.size()
-                    << " vertices, "
-                    << referenceSword->faces.size()
-                    << " faces\n";
-            }
-        }
-        catch (
-            const std::exception& error
-        ) {
-            std::cerr
-                << "Moonstone Scimitar setup failed: "
-                << error.what()
-                << '\n';
-        }
-
-    }
 
     if (appearance.has_value()) {
         playerGroundOffset_ =
