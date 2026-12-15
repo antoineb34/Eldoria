@@ -1,5 +1,7 @@
 #include "varp/VarpStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -10,7 +12,7 @@
 namespace eld::varp {
 
 VarpStore::VarpStore(const eld::cache::Cache &cache)
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
+    : archive_(eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId)) {}
 
 VarpData VarpStore::loadData(std::uint16_t id) const {
   const eld::archive::ArchiveFile &dataFile = archive_.get(DataFile);

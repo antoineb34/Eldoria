@@ -1,6 +1,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <future>
+#include <latch>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -16,11 +19,10 @@
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
-using eld::archive::Archive;
 using eld::archive::ArchiveFile;
 using eld::archive::ArchiveReader;
-using eld::archive::ArchiveParseError;
-using eld::archive::ArchiveParseErrorKind;
+using eld::archive::ArchiveReadError;
+using eld::archive::ArchiveReadErrorKind;
 using eld::binary::ByteWriter;
 
 const Bytes RawArchive{
@@ -38,17 +40,16 @@ Bytes wrapBody(const Bytes& storedBody, std::uint32_t decodedSize) {
     return writer.takeData();
 }
 
-void requireParseError(
+void requireReadError(
     const Bytes& bytes,
-    ArchiveParseErrorKind kind,
+    ArchiveReadErrorKind kind,
     std::string_view message
 ) {
-    REQUIRE_FALSE(ArchiveReader{}.parse(bytes).has_value());
     try {
-        ArchiveReader{}.parseOrThrow(bytes);
-        FAIL("Expected an archive parse error");
+        ArchiveReader{}.read(bytes);
+        FAIL("Expected an archive read error");
     }
-    catch (const ArchiveParseError& error) {
+    catch (const ArchiveReadError& error) {
         REQUIRE(error.kind() == kind);
         REQUIRE(std::string_view(error.what()).find(message) != std::string_view::npos);
     }
@@ -57,46 +58,46 @@ void requireParseError(
 }
 
 TEST_CASE("Archive reader distinguishes invalid headers, tables and stored sizes", "[archive]") {
-    requireParseError(Bytes(5), ArchiveParseErrorKind::Header, "header");
-    requireParseError(wrapBody({}, 0), ArchiveParseErrorKind::FileTable, "member count");
-    requireParseError(wrapBody({0, 1}, 2), ArchiveParseErrorKind::FileTable, "1 members");
-    requireParseError(wrapBody({0xff, 0xff}, 2), ArchiveParseErrorKind::FileTable, "65535");
-    requireParseError(
-        wrapBody({0, 0, 1}, 3), ArchiveParseErrorKind::PayloadSize, "unclaimed"
+    requireReadError(Bytes(5), ArchiveReadErrorKind::Header, "Truncated archive header");
+    requireReadError(wrapBody({}, 0), ArchiveReadErrorKind::FileTable, "member count");
+    requireReadError(wrapBody({0, 1}, 2), ArchiveReadErrorKind::FileTable, "1 members");
+    requireReadError(wrapBody({0xff, 0xff}, 2), ArchiveReadErrorKind::FileTable, "65535");
+    requireReadError(
+        wrapBody({0, 0, 1}, 3), ArchiveReadErrorKind::PayloadSize, "unclaimed"
     );
 
     auto truncated = RawArchive;
     truncated.pop_back();
-    requireParseError(truncated, ArchiveParseErrorKind::PayloadSize, "stored body");
+    requireReadError(truncated, ArchiveReadErrorKind::PayloadSize, "stored body");
     truncated[2]--;
     truncated[5]--;
-    requireParseError(truncated, ArchiveParseErrorKind::PayloadSize, "member 0");
+    requireReadError(truncated, ArchiveReadErrorKind::PayloadSize, "member 0");
 }
 
 TEST_CASE("Archive reader bounds Bzip2 decoding at each declared size", "[archive]") {
     const Bytes body(RawArchive.begin() + 6, RawArchive.end());
     const auto compressed = eld::binary::compress(body, eld::binary::CompressionType::Bzip2);
-    REQUIRE(ArchiveReader{}.parseOrThrow(wrapBody(compressed, body.size())).getPayload() == body);
+    REQUIRE(ArchiveReader{}.read(wrapBody(compressed, body.size())).payload() == body);
 
     auto truncated = compressed;
     truncated.pop_back();
-    requireParseError(
-        wrapBody(truncated, body.size()), ArchiveParseErrorKind::Decompression, "truncated"
+    requireReadError(
+        wrapBody(truncated, body.size()), ArchiveReadErrorKind::Decompression, "truncated"
     );
-    requireParseError(
-        wrapBody(compressed, body.size() + 1), ArchiveParseErrorKind::PayloadSize, "decoded"
+    requireReadError(
+        wrapBody(compressed, body.size() + 1), ArchiveReadErrorKind::PayloadSize, "decoded"
     );
-    requireParseError(
-        wrapBody(compressed, body.size() - 1), ArchiveParseErrorKind::PayloadSize, "expands"
+    requireReadError(
+        wrapBody(compressed, body.size() - 1), ArchiveReadErrorKind::PayloadSize, "expands"
     );
     auto padded = compressed;
     padded.push_back(0);
-    requireParseError(
-        wrapBody(padded, body.size()), ArchiveParseErrorKind::PayloadSize, "after the end"
+    requireReadError(
+        wrapBody(padded, body.size()), ArchiveReadErrorKind::PayloadSize, "after the end"
     );
     padded.erase(padded.begin(), padded.begin() + eld::binary::CompressionHeaderSize);
-    requireParseError(
-        wrapBody(padded, body.size()), ArchiveParseErrorKind::PayloadSize, "after the end"
+    requireReadError(
+        wrapBody(padded, body.size()), ArchiveReadErrorKind::PayloadSize, "after the end"
     );
 
     ByteWriter memberBody;
@@ -105,16 +106,16 @@ TEST_CASE("Archive reader bounds Bzip2 decoding at each declared size", "[archiv
     memberBody.writeU24(100);
     memberBody.writeU24(2);
     memberBody.writeBytes(Bytes{0x31, 0x41});
-    requireParseError(
+    requireReadError(
         wrapBody(memberBody.data(), memberBody.size()),
-        ArchiveParseErrorKind::Decompression, "member 0"
+        ArchiveReadErrorKind::Decompression, "member 0"
     );
 }
 
 TEST_CASE("Archive retains exact stored bytes when raw and compressed members share a body", "[archive]") {
     const Bytes payload(128, 0x81);
-    const auto stream = eld::binary::compress(payload, eld::binary::CompressionType::Bzip2);
-    const Bytes nativeStream(stream.begin() + 4, stream.end());
+    // Use full framing so preservation differs from re-encoding a native member.
+    const auto storedStream = eld::binary::compress(payload, eld::binary::CompressionType::Bzip2);
 
     ByteWriter body;
     body.writeU16(2);
@@ -123,16 +124,25 @@ TEST_CASE("Archive retains exact stored bytes when raw and compressed members sh
     body.writeU24(1);
     body.writeU32(2);
     body.writeU24(payload.size());
-    body.writeU24(nativeStream.size());
+    body.writeU24(storedStream.size());
     body.writeU8(9);
-    body.writeBytes(nativeStream);
+    body.writeBytes(storedStream);
 
-    const auto archive = ArchiveReader{}.parseOrThrow(wrapBody(body.data(), body.size()));
+    const auto archive = ArchiveReader{}.read(wrapBody(body.data(), body.size()));
     REQUIRE(archive.count() == 2);
     CHECK(archive.get(0).payload == Bytes{9});
     CHECK(archive.get(1).payload == payload);
-    CHECK(archive.getPayload() == body.data());
-    CHECK(archive.getSections().fileData.size == nativeStream.size() + 1);
+    CHECK(archive.payload() == body.data());
+    CHECK(archive.sections().fileData.size == storedStream.size() + 1);
+
+    eld::archive::ArchiveWriter writer(archive);
+    CHECK(writer.serializePreservingMembers(archive) == wrapBody(body.data(), body.size()));
+    writer.replace(0, {8, 7, 6});
+    const auto changed = ArchiveReader{}.read(writer.serializePreservingMembers(archive));
+    CHECK(changed.get(0).payload == Bytes{8, 7, 6});
+    CHECK(changed.get(1).payload == payload);
+    CHECK(changed.get(1).compressed());
+    CHECK(std::ranges::equal(std::span(changed.payload()).last(storedStream.size()), storedStream));
 }
 
 TEST_CASE("Archive reader and writer round-trip the supplied native config cache", "[archive][cache-fixture]") {
@@ -143,20 +153,21 @@ TEST_CASE("Archive reader and writer round-trip the supplied native config cache
 
     const eld::cache::Cache cache(cachePath);
     const auto store = cache.open(eld::cache::IndexId::Config);
-    CHECK(eld::archive::load(store, 1).contains("title.dat"));
-    CHECK(eld::archive::load(store, 2).contains("loc.dat"));
-    CHECK(eld::archive::load(store, 3).contains("data"));
-    CHECK(eld::archive::load(store, 4).contains("index.dat"));
-    CHECK(eld::archive::load(store, 5).contains("map_index"));
-    CHECK(eld::archive::load(store, 6).contains("index.dat"));
+    const ArchiveReader reader;
+    CHECK(reader.read(store, 1).contains("title.dat"));
+    CHECK(reader.read(store, 2).contains("loc.dat"));
+    CHECK(reader.read(store, 3).contains("data"));
+    CHECK(reader.read(store, 4).contains("index.dat"));
+    CHECK(reader.read(store, 5).contains("map_index"));
+    CHECK(reader.read(store, 6).contains("index.dat"));
 
     using eld::archive::ArchiveCompression;
     for (std::uint16_t id = 1; id <= 8; ++id) {
         CAPTURE(id);
-        const auto original = eld::archive::load(store, id);
+        const auto original = reader.read(store, id);
         REQUIRE(original.count() > 0);
         auto mode = ArchiveCompression::None;
-        if (original.getHeader().compressed()) {
+        if (original.header().compressed()) {
             mode = ArchiveCompression::WholeBzip2;
         }
         else if (std::any_of(original.list().begin(), original.list().end(), [](const ArchiveFile& file) {
@@ -166,10 +177,11 @@ TEST_CASE("Archive reader and writer round-trip the supplied native config cache
         }
 
         const eld::archive::ArchiveWriter writer(original);
-        const auto result = ArchiveReader{}.parseOrThrow(writer.serialize(mode));
+        const auto result = reader.read(writer.serialize(mode));
         REQUIRE(result.count() == original.count());
         for (const auto& expected : original.list()) {
-            const auto& actual = result.get(expected.id);
+            const auto& actual = result.list()[expected.id];
+            CHECK(actual.id == expected.id);
             CHECK(actual.nameHash == expected.nameHash);
             CHECK(actual.payload == expected.payload);
         }
@@ -177,9 +189,7 @@ TEST_CASE("Archive reader and writer round-trip the supplied native config cache
 }
 
 TEST_CASE("Archive preserves decoded body and member bytes across copies and moves", "[archive]") {
-    auto parsed = ArchiveReader{}.parse(RawArchive);
-    REQUIRE(parsed.has_value());
-    auto& original = *parsed;
+    auto original = ArchiveReader{}.read(RawArchive);
     auto copy = original;
     auto assigned = copy;
     assigned = original;
@@ -192,16 +202,23 @@ TEST_CASE("Archive preserves decoded body and member bytes across copies and mov
     REQUIRE(copy.get(0).payload.data() != bytes);
 
     const Bytes expectedBody(RawArchive.begin() + 6, RawArchive.end());
-    REQUIRE(moved.getPayload() == expectedBody);
-    REQUIRE(copy.getPayload() == expectedBody);
-    REQUIRE(assigned.getPayload() == expectedBody);
+    std::latch start(2);
+    auto concurrent = std::async(std::launch::async, [&] {
+        start.arrive_and_wait();
+        return &moved.payload();
+    });
+    start.arrive_and_wait();
+    const auto& body = moved.payload();
+    REQUIRE(concurrent.get() == &body);
+    REQUIRE(body == expectedBody);
+    REQUIRE(copy.payload() == expectedBody);
+    REQUIRE(assigned.payload() == expectedBody);
 
-    const auto& body = moved.getPayload();
     const auto* bodyBytes = body.data();
     assigned = std::move(moved);
     REQUIRE(&assigned.get(0) == &member);
-    REQUIRE(assigned.getPayload().data() == bodyBytes);
-    REQUIRE(&moved.getPayload() == &body);
+    REQUIRE(assigned.payload().data() == bodyBytes);
+    REQUIRE(&moved.payload() == &body);
 
     const ArchiveFile saved = assigned.get(0);
     assigned = std::move(copy);

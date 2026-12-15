@@ -6,6 +6,7 @@ add_executable(eldoria_archive_tests
 target_link_libraries(eldoria_archive_tests PRIVATE
     Eldoria::Storage
     Catch2::Catch2WithMain
+    Threads::Threads
 )
 
 include(Catch)

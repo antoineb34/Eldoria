@@ -15,11 +15,6 @@ namespace eld::cache {
 
 class Store {
 public:
-    Store(
-        std::filesystem::path dataPath,
-        Index index
-    );
-
     File get(
         std::uint16_t fileId
     ) const;

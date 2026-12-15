@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "archive/Archive.h"
+#include "archive/ArchiveReader.h"
 #include "binary/ByteReader.h"
 #include "cache/Cache.h"
 
@@ -74,7 +74,7 @@ const MapIndexEntry* MapIndexData::find(std::uint16_t id) const {
 }
 
 MapIndexData readMapIndex(const eld::cache::Cache& cache) {
-    const auto archive = eld::archive::load(cache.open(eld::cache::IndexId::Config), 5);
+    const auto archive = eld::archive::ArchiveReader{}.read(cache.open(eld::cache::IndexId::Config), 5);
     const auto& file = archive.get("map_index");
     try {
         return MapIndexDecoder{}.decode(file.payload);

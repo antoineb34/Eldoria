@@ -1,5 +1,7 @@
 #include "location/LocationStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -10,7 +12,7 @@ namespace eld::location {
 
 LocationStore::LocationStore(const eld::cache::Cache &cache)
     : LocationStore(std::make_shared<const eld::archive::Archive>(
-          eld::archive::load(cache.open(Index), ArchiveId))) {}
+          eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId))) {}
 
 LocationStore::LocationStore(std::shared_ptr<const eld::archive::Archive> archive)
     : archive_(std::move(archive)) {

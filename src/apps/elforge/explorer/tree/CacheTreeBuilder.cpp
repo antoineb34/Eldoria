@@ -956,17 +956,14 @@ std::optional<CacheTreeNode>
 makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
                 const eld::cache::Store &store,
                 const eld::cache::FileEntry &entry) {
-  const eld::cache::File cacheFile = store.get(entry.fileId);
-
-  eld::archive::ArchiveReader reader;
-
-  auto parsedArchive = reader.parse(cacheFile.getBytes());
-
-  if (!parsedArchive) {
+  std::shared_ptr<const eld::archive::Archive> archive;
+  try {
+    archive = std::make_shared<const eld::archive::Archive>(
+        eld::archive::ArchiveReader{}.read(store, entry.fileId));
+  } catch (const eld::archive::ArchiveReadError &) {
     return std::nullopt;
   }
 
-  const auto archive = std::make_shared<const eld::archive::Archive>(std::move(*parsedArchive));
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Archive;

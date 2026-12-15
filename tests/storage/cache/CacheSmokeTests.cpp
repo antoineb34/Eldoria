@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -11,11 +12,13 @@
 #include <random>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
 #include "cache/Sector.h"
 #include "cache/Store.h"
+#include "cache/Writer.h"
 
 namespace {
 
@@ -24,10 +27,29 @@ using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
 using eld::cache::Cache;
 using eld::cache::FileIdAllocationPolicy;
+using eld::cache::Index;
 using eld::cache::IndexEntry;
 using eld::cache::IndexId;
 using eld::cache::Sector;
 using eld::cache::Store;
+using eld::cache::Writer;
+
+static_assert(!std::is_default_constructible_v<Store>);
+static_assert(!std::is_constructible_v<Store, fs::path, Index>);
+static_assert(!std::is_constructible_v<Store, fs::path, Index, std::vector<Index>>);
+static_assert(!std::is_default_constructible_v<Writer>);
+static_assert(!std::is_constructible_v<Writer, std::vector<Index>>);
+static_assert(!std::is_copy_constructible_v<Writer>);
+static_assert(!std::is_move_constructible_v<Writer>);
+
+template<class T>
+concept PublicCacheWriter = requires(const T& writer, const fs::path& path, const Index& index) {
+    writer.createFile(path, index, {}, FileIdAllocationPolicy::Reuse);
+} || requires(const T& writer, const fs::path& path, const Index& index) {
+    writer.updateFile(path, index, 0, {});
+};
+
+static_assert(!PublicCacheWriter<Writer>);
 
 constexpr auto MaximumFileId = std::numeric_limits<std::uint16_t>::max();
 constexpr auto EntrySize = IndexEntry::TotalSize;
@@ -54,7 +76,7 @@ public:
     }
 
     Store open() const {
-        return Store(dataPath, {IndexId::Models, indexPath});
+        return cache().open(IndexId::Models);
     }
 
     Cache cache() const {
@@ -173,8 +195,8 @@ TEST_CASE("Both cache allocation policies start at zero and write readable secto
 
     REQUIRE(store.create({payload, CompressionType::None}, policy) == 0);
     REQUIRE(store.create({OriginalPayload, CompressionType::Gzip}, policy) == 1);
-    CHECK(store.get(0).getBytes() == payload);
-    CHECK(store.get(1).getBytes() == OriginalPayload);
+    CHECK(store.get(0).decodedBytes() == payload);
+    CHECK(store.get(1).decodedBytes() == OriginalPayload);
     CHECK(fs::file_size(fixture.indexPath) == 2 * EntrySize);
 }
 
@@ -190,9 +212,12 @@ TEST_CASE("Cache compression detection reads the prefix of a multisector payload
 
     const auto id = store.create({payload, type});
     const auto file = store.get(id);
-    REQUIRE(file.getEntry().size > Sector::DataSize);
-    CHECK(file.getCompressionType() == type);
-    CHECK(file.getBytes() == payload);
+    CHECK(file.id() == id);
+    REQUIRE(file.entry().size > Sector::DataSize);
+    CHECK(file.payload().count() == (file.entry().size + Sector::DataSize - 1) / Sector::DataSize);
+    CHECK(file.compression() == type);
+    CHECK(file.storedBytes() == eld::binary::compress(payload, type));
+    CHECK(file.decodedBytes() == payload);
 }
 
 TEST_CASE("An incomplete compression signature remains an uncompressed cache payload") {
@@ -203,8 +228,64 @@ TEST_CASE("An incomplete compression signature remains an uncompressed cache pay
         std::vector<std::uint8_t>{'B', 'Z', 'h'}
     );
     const auto file = store.get(store.create({payload, CompressionType::None}));
-    CHECK(file.getCompressionType() == CompressionType::None);
-    CHECK(file.getBytes() == payload);
+    CHECK(file.compression() == CompressionType::None);
+    CHECK(file.storedBytes() == payload);
+    CHECK(file.decodedBytes() == payload);
+}
+
+TEST_CASE("Cache reads reject malformed sector chains and headers") {
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const auto id = store.create({std::vector<std::uint8_t>(Sector::DataSize + 3, 23), CompressionType::None});
+    const auto first = store.get(id).entry().firstSector * Sector::TotalSize;
+    const auto last = first + Sector::TotalSize;
+    ByteWriter dat(readBytes(fixture.dataPath));
+    const char* expectedError = nullptr;
+
+    SECTION("The index declares more payload than the DAT contains") {
+        dat.resize(last + Sector::HeaderSize + 2);
+        expectedError = "Cache sector is incomplete";
+    }
+    SECTION("The chain ends before the indexed size") {
+        dat.setU24(first + 4, 0);
+        expectedError = "Cache sector chain ended before the complete file was read";
+    }
+    SECTION("The chain continues after the indexed size") {
+        dat.setU24(last + 4, 1);
+        expectedError = "Cache sector chain continues beyond the declared file size";
+    }
+    SECTION("The file ID is incorrect") {
+        dat.setU16(last, id + 1);
+        expectedError = "Cache sector contains an unexpected file ID";
+    }
+    SECTION("The chunk ID is incorrect") {
+        dat.setU16(last + 2, 0);
+        expectedError = "Cache sector contains an unexpected chunk ID";
+    }
+    SECTION("The index ID is incorrect") {
+        dat.setU8(last + Sector::HeaderSize - 1, static_cast<std::uint8_t>(IndexId::Midi) + 1);
+        expectedError = "Cache sector belongs to a different index";
+    }
+
+    std::ofstream output(fixture.dataPath, std::ios::binary | std::ios::trunc);
+    output.write(reinterpret_cast<const char*>(dat.data().data()), dat.size());
+    output.close();
+    REQUIRE(output.good());
+    REQUIRE(expectedError);
+    CHECK_THROWS_WITH(store.get(id), expectedError);
+}
+
+TEST_CASE("Cache rejects empty stored payloads before changing DAT or IDX") {
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const auto id = store.create({OriginalPayload, CompressionType::None});
+    const auto index = readBytes(fixture.indexPath);
+    const auto data = readBytes(fixture.dataPath);
+
+    CHECK_THROWS_AS(store.create({{}, CompressionType::None}), std::invalid_argument);
+    CHECK_THROWS_AS(store.update(id, {{}, CompressionType::None}), std::invalid_argument);
+    CHECK(readBytes(fixture.indexPath) == index);
+    CHECK(readBytes(fixture.dataPath) == data);
 }
 
 TEST_CASE("Cache allocation preserves existing files and respects internal and trailing gaps") {
@@ -225,7 +306,7 @@ TEST_CASE("Cache allocation preserves existing files and respects internal and t
         REQUIRE(index.size() == originalIndex.size() + EntrySize);
         index.resize(originalIndex.size());
         CHECK(index == originalIndex);
-        CHECK(store.get(5).getBytes() == payload);
+        CHECK(store.get(5).decodedBytes() == payload);
     }
 
     SECTION("Reuse changes only the first empty slot") {
@@ -234,16 +315,16 @@ TEST_CASE("Cache allocation preserves existing files and respects internal and t
         REQUIRE(index.size() == originalIndex.size());
         std::fill_n(index.begin() + EntrySize, EntrySize, 0);
         CHECK(index == originalIndex);
-        CHECK(store.get(1).getBytes() == payload);
+        CHECK(store.get(1).decodedBytes() == payload);
     }
 
     SECTION("Default creation reuses the first empty slot") {
         REQUIRE(store.create({payload, CompressionType::None}) == 1);
-        CHECK(store.get(1).getBytes() == payload);
+        CHECK(store.get(1).decodedBytes() == payload);
     }
 
-    CHECK(store.get(0).getBytes() == OriginalPayload);
-    CHECK(store.get(3).getBytes() == OriginalPayload);
+    CHECK(store.get(0).decodedBytes() == OriginalPayload);
+    CHECK(store.get(3).decodedBytes() == OriginalPayload);
     auto data = readBytes(fixture.dataPath);
     REQUIRE(data.size() > originalData.size());
     data.resize(originalData.size());
@@ -265,8 +346,8 @@ TEST_CASE("Cache updates replace the indexed chain and preserve existing sectors
 
     const std::vector<std::uint8_t> replacement(Sector::DataSize + 1, 73);
     store.update(target, {replacement, CompressionType::None});
-    CHECK(store.get(target).getBytes() == replacement);
-    CHECK(store.get(neighbor).getBytes() == OriginalPayload);
+    CHECK(store.get(target).decodedBytes() == replacement);
+    CHECK(store.get(neighbor).decodedBytes() == OriginalPayload);
 
     const auto index = readBytes(fixture.indexPath);
     REQUIRE(index.size() == originalIndex.size());
@@ -285,9 +366,9 @@ TEST_CASE("Both cache allocation policies can allocate the final ID and reject a
     const std::vector<std::uint8_t> payload{10, 20};
 
     REQUIRE(store.create({payload, CompressionType::None}, policy) == MaximumFileId);
-    CHECK(store.get(MaximumFileId).getBytes() == payload);
-    CHECK(store.get(MaximumFileId - 1).getBytes() == OriginalPayload);
-    CHECK(store.get(0).getBytes() == OriginalPayload);
+    CHECK(store.get(MaximumFileId).decodedBytes() == payload);
+    CHECK(store.get(MaximumFileId - 1).decodedBytes() == OriginalPayload);
+    CHECK(store.get(0).decodedBytes() == OriginalPayload);
     const auto entries = store.list();
     REQUIRE(entries.size() == std::size_t{MaximumFileId} + 1);
     CHECK(entries.front().fileId == 0);
@@ -314,7 +395,7 @@ TEST_CASE("Cache index at native capacity allows reuse of gaps but cannot append
     CHECK(readBytes(fixture.indexPath) == originalIndex);
     CHECK(fs::file_size(fixture.dataPath) == 0);
     REQUIRE(store.create({OriginalPayload, CompressionType::None}, FileIdAllocationPolicy::Reuse) == 0);
-    CHECK(store.get(0).getBytes() == OriginalPayload);
+    CHECK(store.get(0).decodedBytes() == OriginalPayload);
     CHECK_FALSE(store.contains(MaximumFileId));
     CHECK(fs::file_size(fixture.indexPath) == originalIndex.size());
 }
@@ -324,7 +405,7 @@ TEST_CASE("Both cache allocation policies reject invalid index data before writi
     const CacheFixture fixture;
     auto store = fixture.open();
     REQUIRE(store.create({OriginalPayload, CompressionType::None}) == 0);
-    const auto existingEntry = store.get(0).getEntry();
+    const auto existingEntry = store.get(0).entry();
     std::uint16_t badFileId = 0;
 
     SECTION("Partial index entry") {
@@ -373,14 +454,14 @@ TEST_CASE("A store extends its own valid short DAT tail", "[short-dat-tail]") {
     SECTION("Creation preserves the owner") {
         const auto added = store.create({OriginalPayload, CompressionType::None}, policy);
         CHECK(added == owner + 1);
-        CHECK(store.get(added).getEntry().firstSector == tailSector + 1);
-        CHECK(store.get(added).getBytes() == OriginalPayload);
-        CHECK(store.get(owner).getBytes() == payload);
+        CHECK(store.get(added).entry().firstSector == tailSector + 1);
+        CHECK(store.get(added).decodedBytes() == OriginalPayload);
+        CHECK(store.get(owner).decodedBytes() == payload);
     }
     SECTION("Replacing the owner preserves its original DAT bytes") {
         store.update(owner, {OriginalPayload, CompressionType::None});
-        CHECK(store.get(owner).getEntry().firstSector == tailSector + 1);
-        CHECK(store.get(owner).getBytes() == OriginalPayload);
+        CHECK(store.get(owner).entry().firstSector == tailSector + 1);
+        CHECK(store.get(owner).decodedBytes() == OriginalPayload);
     }
     const auto data = readBytes(fixture.dataPath);
     REQUIRE(data.size() == (tailSector + 2) * Sector::TotalSize);
@@ -403,14 +484,14 @@ TEST_CASE("A store extends a short DAT tail owned by another index", "[short-dat
     SECTION("Append allocates a new file ID") {
         const auto added = maps.create({replacement, CompressionType::None}, FileIdAllocationPolicy::Append);
         CHECK(added == map + 1);
-        CHECK(maps.get(added).getEntry().firstSector == tailSector + 1);
-        CHECK(maps.get(added).getBytes() == replacement);
-        CHECK(maps.get(map).getBytes() == OriginalPayload);
+        CHECK(maps.get(added).entry().firstSector == tailSector + 1);
+        CHECK(maps.get(added).decodedBytes() == replacement);
+        CHECK(maps.get(map).decodedBytes() == OriginalPayload);
     }
     SECTION("Replacement preserves the file ID") {
         maps.update(map, {replacement, CompressionType::None});
-        CHECK(maps.get(map).getEntry().firstSector == tailSector + 1);
-        CHECK(maps.get(map).getBytes() == replacement);
+        CHECK(maps.get(map).entry().firstSector == tailSector + 1);
+        CHECK(maps.get(map).decodedBytes() == replacement);
         CHECK(maps.count() == 1);
     }
 
@@ -418,7 +499,7 @@ TEST_CASE("A store extends a short DAT tail owned by another index", "[short-dat
     REQUIRE(data.size() == (tailSector + 2) * Sector::TotalSize);
     CHECK(std::ranges::equal(original, std::span(data).first(original.size())));
     CHECK(readBytes(fixture.indexPath) == ownerIndex);
-    CHECK(models.get(owner).getBytes() == payload);
+    CHECK(models.get(owner).decodedBytes() == payload);
 }
 
 TEST_CASE("Invalid short DAT tails reject writes without changing any cache bytes", "[short-dat-tail]") {

@@ -8,13 +8,6 @@ namespace eld::cache {
 
 Store::Store(
     std::filesystem::path dataPath,
-    Index index
-)
-    : Store(std::move(dataPath), std::move(index), {}) {
-}
-
-Store::Store(
-    std::filesystem::path dataPath,
     Index index,
     std::vector<Index> indexes
 )

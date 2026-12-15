@@ -4,10 +4,12 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "ArchiveFormat.h"
 #include "binary/ByteReader.h"
 #include "binary/Compression.h"
+#include "cache/Store.h"
 
 namespace eld::archive {
 namespace {
@@ -17,8 +19,8 @@ using eld::binary::ByteReader;
 
 void requireSize(std::size_t actual, std::size_t expected, const std::string& section) {
     if (actual != expected) {
-        throw ArchiveParseError(
-            ArchiveParseErrorKind::PayloadSize,
+        throw ArchiveReadError(
+            ArchiveReadErrorKind::PayloadSize,
             section + " size is " + std::to_string(actual) +
                 ", expected " + std::to_string(expected)
         );
@@ -40,10 +42,10 @@ Bytes decodeBzip2(
         );
     }
     catch (const std::length_error& error) {
-        throw ArchiveParseError(ArchiveParseErrorKind::PayloadSize, section + ": " + error.what());
+        throw ArchiveReadError(ArchiveReadErrorKind::PayloadSize, section + ": " + error.what());
     }
     catch (const std::runtime_error& error) {
-        throw ArchiveParseError(ArchiveParseErrorKind::Decompression, section + ": " + error.what());
+        throw ArchiveReadError(ArchiveReadErrorKind::Decompression, section + ": " + error.what());
     }
 
     requireSize(decoded.size(), expectedSize, section + " decoded");
@@ -68,8 +70,8 @@ std::vector<ArchiveFile> readFileTable(
         file.compressedSize = reader.readU24();
 
         if (file.compressedSize > data.end() - dataOffset) {
-            throw ArchiveParseError(
-                ArchiveParseErrorKind::PayloadSize,
+            throw ArchiveReadError(
+                ArchiveReadErrorKind::PayloadSize,
                 "Archive member " + std::to_string(id) + " declares " +
                     std::to_string(file.compressedSize) + " stored bytes with only " +
                     std::to_string(data.end() - dataOffset) + " remaining"
@@ -81,8 +83,8 @@ std::vector<ArchiveFile> readFileTable(
     }
 
     if (dataOffset != data.end()) {
-        throw ArchiveParseError(
-            ArchiveParseErrorKind::PayloadSize,
+        throw ArchiveReadError(
+            ArchiveReadErrorKind::PayloadSize,
             "Archive contains " + std::to_string(data.end() - dataOffset) +
                 " unclaimed member bytes"
         );
@@ -92,32 +94,21 @@ std::vector<ArchiveFile> readFileTable(
 
 }
 
-ArchiveParseError::ArchiveParseError(ArchiveParseErrorKind kind, const std::string& message)
+ArchiveReadError::ArchiveReadError(ArchiveReadErrorKind kind, const std::string& message)
     : std::runtime_error(message),
       kind_(kind) {
 }
 
-ArchiveParseErrorKind ArchiveParseError::kind() const noexcept {
+ArchiveReadErrorKind ArchiveReadError::kind() const noexcept {
     return kind_;
 }
 
-std::optional<Archive> ArchiveReader::parse(
-    const std::vector<std::uint8_t>& cacheFilePayload
+Archive ArchiveReader::read(
+    std::span<const std::uint8_t> bytes
 ) const {
-    try {
-        return parseOrThrow(cacheFilePayload);
-    }
-    catch (const ArchiveParseError&) {
-        return std::nullopt;
-    }
-}
-
-Archive ArchiveReader::parseOrThrow(
-    std::span<const std::uint8_t> cacheFilePayload
-) const {
-    ByteReader input(cacheFilePayload);
+    ByteReader input(bytes);
     if (!input.canRead(format::HeaderSize)) {
-        throw ArchiveParseError(ArchiveParseErrorKind::Header, "Truncated archive header");
+        throw ArchiveReadError(ArchiveReadErrorKind::Header, "Truncated archive header");
     }
 
     const ArchiveHeader header{input.readU24(), input.readU24()};
@@ -129,14 +120,14 @@ Archive ArchiveReader::parseOrThrow(
 
     ByteReader reader(body);
     if (!reader.canRead(format::FileCountSize)) {
-        throw ArchiveParseError(ArchiveParseErrorKind::FileTable, "Missing archive member count");
+        throw ArchiveReadError(ArchiveReadErrorKind::FileTable, "Missing archive member count");
     }
 
     const auto count = reader.readU16();
     const auto tableSize = static_cast<std::size_t>(count) * format::TableEntrySize;
     if (!reader.canRead(tableSize)) {
-        throw ArchiveParseError(
-            ArchiveParseErrorKind::FileTable,
+        throw ArchiveReadError(
+            ArchiveReadErrorKind::FileTable,
             "Archive table for " + std::to_string(count) + " members needs " +
                 std::to_string(tableSize) + " bytes, with only " +
                 std::to_string(reader.remaining()) + " available"
@@ -150,20 +141,50 @@ Archive ArchiveReader::parseOrThrow(
     };
     auto files = readFileTable(reader, count, sections.fileData);
     for (ArchiveFile& file : files) {
-        const auto bytes = reader.readSpan(file.data.size);
+        const auto memberBytes = reader.readSpan(file.data.size);
         if (file.compressed()) {
             file.payload = decodeBzip2(
-                bytes, file.uncompressedSize, "Archive member " + std::to_string(file.id)
+                memberBytes, file.uncompressedSize, "Archive member " + std::to_string(file.id)
             );
         }
         else {
-            file.payload.assign(bytes.begin(), bytes.end());
+            file.payload.assign(memberBytes.begin(), memberBytes.end());
         }
     }
 
     Archive archive(std::move(body), header, sections, std::move(files));
     archive.releaseDuplicatedPayload();
     return archive;
+}
+
+Archive ArchiveReader::read(
+    const eld::cache::Store& store,
+    std::uint16_t archiveId
+) const {
+    const auto file = store.get(archiveId);
+
+    try {
+        const auto bytes = file.storedBytes();
+        if (file.compression() != eld::binary::CompressionType::None) {
+            // A native size field can resemble an outer compression signature.
+            // Decode the wrapper only when the native stored size does not match.
+            ByteReader reader(bytes);
+            if (reader.canRead(format::HeaderSize)) {
+                reader.skip(3);
+                const auto storedSize = reader.readU24();
+                if (storedSize == reader.remaining()) {
+                    return read(bytes);
+                }
+            }
+            return read(file.decodedBytes());
+        }
+        return read(bytes);
+    }
+    catch (const ArchiveReadError& error) {
+        throw ArchiveReadError(
+            error.kind(), "Archive " + std::to_string(archiveId) + ": " + error.what()
+        );
+    }
 }
 
 }

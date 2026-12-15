@@ -9,11 +9,6 @@
 
 namespace eld::cache {
 
-enum class CompressionState : std::uint8_t {
-    Decompressed,
-    Compressed
-};
-
 struct FileEntry {
     std::uint16_t fileId;
     IndexEntry indexEntry;
@@ -33,19 +28,17 @@ public:
         eld::binary::CompressionType compressionType
     );
 
-    std::uint16_t getId() const;
+    std::uint16_t id() const;
 
-    const IndexEntry& getEntry() const;
+    const IndexEntry& entry() const;
 
-    const Payload& getPayload() const;
+    const Payload& payload() const;
 
     eld::binary::CompressionType
-    getCompressionType() const;
+    compression() const;
 
-    std::vector<std::uint8_t> getBytes(
-        CompressionState state =
-            CompressionState::Decompressed
-    ) const;
+    std::vector<std::uint8_t> storedBytes() const;
+    std::vector<std::uint8_t> decodedBytes() const;
 
 private:
     std::uint16_t id_;

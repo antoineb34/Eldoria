@@ -345,10 +345,10 @@ TEST_CASE("ModelEncoder payloads read back through the cache and ModelStore", "[
     const auto files = reopened.open(eld::cache::IndexId::Models);
     for (const auto id : {uncompressedId, compressedId}) {
         CAPTURE(id);
-        CHECK(files.get(id).getBytes() == payload);
+        CHECK(files.get(id).decodedBytes() == payload);
         checkModel(source, models.data(id));
     }
-    CHECK(files.get(compressedId).getCompressionType() == CompressionType::Gzip);
+    CHECK(files.get(compressedId).compression() == CompressionType::Gzip);
 }
 
 TEST_CASE("ModelEncoder round trips every native model in the cache fixture", "[model][cache-fixture]") {
@@ -364,7 +364,7 @@ TEST_CASE("ModelEncoder round trips every native model in the cache fixture", "[
     const ModelEncoder encoder;
     for (const auto& entry : entries) {
         CAPTURE(entry.fileId);
-        const auto source = decoder.decode(files.get(entry.fileId).getBytes());
+        const auto source = decoder.decode(files.get(entry.fileId).decodedBytes());
         const auto payload = encoder.encode(source);
         checkModel(source, decoder.decode(payload));
         REQUIRE(encoder.encode(source) == payload);

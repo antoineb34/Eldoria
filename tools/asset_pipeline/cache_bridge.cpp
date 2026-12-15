@@ -7,7 +7,7 @@
 #include "assets/model/ModelStore.h"
 #include "assets/texture/TextureStore.h"
 #include "world/region/RegionLoader.h"
-#include "storage/archive/Archive.h"
+#include "storage/archive/ArchiveReader.h"
 #include "storage/cache/Cache.h"
 
 #include <algorithm>
@@ -47,7 +47,7 @@ std::vector<std::uint8_t> readBytes(const fs::path& path) {
 }
 
 void extract(const eld::cache::Cache& cache, std::uint16_t archiveId, const fs::path& output) {
-    const auto archive = eld::archive::load(cache.open(IndexId::Config), archiveId);
+    const auto archive = eld::archive::ArchiveReader{}.read(cache.open(IndexId::Config), archiveId);
     for (const auto& file : archive.list()) {
         std::ofstream data(output / std::to_string(file.nameHash), std::ios::binary);
         data.write(reinterpret_cast<const char*>(file.payload.data()), file.payload.size());
@@ -162,7 +162,7 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
         // The native version trailer is outside the gzip stream. Keep on-demand metadata in sync.
         using eld::binary::ByteWriter;
         auto configs = cache.open(IndexId::Config);
-        auto update = eld::archive::load(configs, 5);
+        auto update = eld::archive::ArchiveReader{}.read(configs, 5);
         const auto& modelVersion = update.get("model_version");
         const auto& modelCrc = update.get("model_crc");
         const auto& modelIndex = update.get("model_index");
@@ -216,7 +216,7 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
 }
 
 void modelPayload(const eld::cache::Cache& cache, std::uint16_t modelId, const fs::path& output) {
-    const auto bytes = cache.open(IndexId::Models).get(modelId).getBytes();
+    const auto bytes = cache.open(IndexId::Models).get(modelId).decodedBytes();
     std::ofstream file(output, std::ios::binary);
     file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     if (!file) {

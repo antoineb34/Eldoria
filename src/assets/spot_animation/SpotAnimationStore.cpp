@@ -1,5 +1,7 @@
 #include "spot_animation/SpotAnimationStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -12,7 +14,7 @@ namespace eld::spot_animation {
 SpotAnimationStore::SpotAnimationStore(
     const eld::cache::Cache& cache
 )
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {
+    : archive_(eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId)) {
 }
 
 SpotAnimationStore::SpotAnimationStore(

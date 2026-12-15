@@ -43,7 +43,8 @@ main_file_cache.idx3
 main_file_cache.idx4
 ```
 
-It validates that those files exist and opens one index as a `Store`.
+It validates that those files exist. `Cache::open` opens one index as a
+`Store` and supplies the complete set of indexes that share the DAT.
 
 ### Store
 
@@ -66,8 +67,11 @@ A store provides the main file-level API:
 * `list`
 * `contains`
 * `count`
+* `slotCount`
 * `create`
 * `update`
+
+The store owns the reader and writer used by these operations.
 
 ### File
 
@@ -75,19 +79,19 @@ A store provides the main file-level API:
 
 It contains:
 
-* the file ID
-* the index entry
-* the compression type
-* the payload
+* the file ID from `id()`
+* the index entry from `entry()`
+* the detected compression type from `compression()`
+* the payload from `payload()`
 
-A file can return:
-
-* the bytes exactly as stored
-* the decompressed bytes
+`storedBytes()` returns the indexed bytes exactly as stored. `decodedBytes()`
+decodes the detected compression, and returns the same bytes when compression
+is `None`.
 
 ### Payload
 
-`Payload` owns the ordered sectors that make up a file.
+`Payload` owns the ordered sectors that make up a file. Use `sectors()` to
+access them and `count()` to get their number.
 
 ### Sector
 
@@ -177,8 +181,7 @@ The final DAT sector may end as soon as its last indexed payload byte is
 present. Before creating or replacing a file that extends a short DAT, the
 writer uses the final header to look up the owning IDX entry. It checks the
 entire chain and verifies that it ends in that sector and has no competing IDX
-claim to its sectors. A store opened by `Cache` can check all five indexes.
-A standalone store can only validate a tail owned by its own index.
+claim to its sectors. The check includes all five indexes sharing the DAT.
 
 After validation, the writer seeks to the next sector boundary and leaves the
 original DAT bytes intact. A tail validation failure occurs before either the
@@ -224,11 +227,9 @@ flush the DAT file
 write the IDX entry
 ```
 
-The writer reuses the first completely empty IDX entry.
-
-If none exists, it appends a new entry.
-
-Malformed entries are never reused.
+The writer validates the selected index before allocating. The default
+`Reuse` policy chooses the first completely empty slot, or appends if there
+are no gaps. `Append` chooses the slot after the last existing IDX slot.
 
 ---
 
@@ -293,17 +294,15 @@ Headerless RuneScape Bzip2 cannot be reliably detected from bytes alone and must
 
 ## Current Limitations
 
-The cache currently does not support:
+The cache supports one writer at a time. Callers serialize writes to the
+shared DAT and handle any staged higher-level publication outside Storage.
+Flushing the DAT stream before publishing one IDX entry establishes the write
+order for that file.
 
-* deletion
-* sector reuse
-* compaction
-* concurrent writes
-* write locking
-* full DAT/IDX transactions
-* automatic repair
-
-These are intentionally excluded until they can be designed safely.
+Cross-process file locking, multi-file DAT/IDX/archive transactions, and
+rollback across logical files require separate designs. The cache provides no
+fsync-level crash durability, deletion, sector reuse, orphan-sector recovery,
+or compaction.
 
 ---
 
@@ -336,7 +335,7 @@ The cache subsystem owns:
 * index entries
 * sector chains
 * stored file bytes
-* compression state
+* compression detection and decoding
 * file creation
 * file updates
 

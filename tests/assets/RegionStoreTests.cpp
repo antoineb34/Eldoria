@@ -12,7 +12,7 @@
 
 #include <zlib.h>
 
-#include "archive/Archive.h"
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveWriter.h"
 #include "binary/ByteReader.h"
@@ -32,7 +32,7 @@ using eld::archive::hashName;
 using eld::binary::ByteReader;
 using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
-using eld::cache::CompressionState;
+
 using eld::cache::IndexEntry;
 using eld::cache::IndexId;
 using eld::cache::Sector;
@@ -145,7 +145,7 @@ RegionData authoredRegion(std::uint16_t id = NewId) {
 }
 
 Archive mapArchive(const eld::cache::Cache& cache) {
-    return eld::archive::load(cache.open(IndexId::Config), MapArchiveId);
+    return eld::archive::ArchiveReader{}.read(cache.open(IndexId::Config), MapArchiveId);
 }
 
 void checkUnchangedMembers(const Archive& before, const Archive& after) {
@@ -156,8 +156,8 @@ void checkUnchangedMembers(const Archive& before, const Archive& after) {
         if (original.nameHash == hashName("anim_index")) {
             CHECK(saved.payload == original.payload);
             REQUIRE(saved.compressedSize == original.compressedSize);
-            const auto oldBytes = std::span(before.getPayload()).subspan(original.data.offset, original.data.size);
-            const auto newBytes = std::span(after.getPayload()).subspan(saved.data.offset, saved.data.size);
+            const auto oldBytes = std::span(before.payload()).subspan(original.data.offset, original.data.size);
+            const auto newBytes = std::span(after.payload()).subspan(saved.data.offset, saved.data.size);
             CHECK(std::ranges::equal(oldBytes, newBytes));
         }
     }
@@ -167,8 +167,8 @@ void checkFileMetadata(const eld::cache::Store& maps, const Archive& archive,
                        std::uint16_t id, std::uint16_t version) {
     CAPTURE(id);
     const auto file = maps.get(id);
-    CHECK(file.getCompressionType() == CompressionType::Gzip);
-    const auto stored = file.getBytes(CompressionState::Compressed);
+    CHECK(file.compression() == CompressionType::Gzip);
+    const auto stored = file.storedBytes();
     REQUIRE(stored.size() > 2);
     const auto gzip = std::span(stored).first(stored.size() - 2);
     CHECK(ByteReader(std::span(stored).last(2)).readU16() == version);
@@ -233,8 +233,8 @@ TEST_CASE("RegionStore keeps native file IDs and untouched bytes during updates"
     const auto archive = mapArchive(cache);
     const auto previous = fixture.snapshot();
     const auto maps = cache.open(IndexId::Maps);
-    const auto oldTerrain = maps.get(2).getBytes(CompressionState::Compressed);
-    const auto oldLocations = maps.get(3).getBytes(CompressionState::Compressed);
+    const auto oldTerrain = maps.get(2).storedBytes();
+    const auto oldLocations = maps.get(3).storedBytes();
 
     store.update(region);
 
@@ -249,9 +249,9 @@ TEST_CASE("RegionStore keeps native file IDs and untouched bytes during updates"
     REQUIRE(expectedTerrain.back() == 0);
     expectedTerrain.back() = 255;
     expectedTerrain.push_back(0);
-    CHECK(maps.get(0).getBytes() == expectedTerrain);
-    CHECK(maps.get(2).getBytes(CompressionState::Compressed) == oldTerrain);
-    CHECK(maps.get(3).getBytes(CompressionState::Compressed) == oldLocations);
+    CHECK(maps.get(0).decodedBytes() == expectedTerrain);
+    CHECK(maps.get(2).storedBytes() == oldTerrain);
+    CHECK(maps.get(3).storedBytes() == oldLocations);
     const auto saved = mapArchive(cache);
     CHECK(saved.get("map_index").payload == archive.get("map_index").payload);
     checkUnchangedMembers(archive, saved);
@@ -382,7 +382,7 @@ TEST_CASE("RegionStore extends a valid short DAT tail owned by another index", "
     auto models = cache.open(IndexId::Models);
     const Bytes payload{12, 31, 47};
     const auto modelId = models.create({payload, CompressionType::None});
-    const auto tail = models.get(modelId).getEntry().firstSector;
+    const auto tail = models.get(modelId).entry().firstSector;
     const auto dataPath = fixture.root / CacheFiles[0];
     fs::resize_file(dataPath, tail * Sector::TotalSize + Sector::HeaderSize + payload.size());
     const auto before = readBytes(dataPath);
@@ -393,8 +393,8 @@ TEST_CASE("RegionStore extends a valid short DAT tail owned by another index", "
     store.create(region);
 
     CHECK(RegionStore(cache).read(region.id) == region);
-    CHECK(cache.open(IndexId::Maps).get(4).getEntry().firstSector == tail + 1);
-    CHECK(models.get(modelId).getBytes() == payload);
+    CHECK(cache.open(IndexId::Maps).get(4).entry().firstSector == tail + 1);
+    CHECK(models.get(modelId).decodedBytes() == payload);
     CHECK(readBytes(fixture.root / CacheFiles[2]) == ownerIndex);
     CHECK(hasPrefix(readBytes(dataPath), before));
 }

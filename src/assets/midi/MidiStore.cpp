@@ -15,7 +15,7 @@ MidiData MidiStore::loadData(std::uint16_t id) const {
   const eld::cache::File cacheFile = store_.get(id);
 
   try {
-    MidiData midi = decoder_.decode(cacheFile.getBytes());
+    MidiData midi = decoder_.decode(cacheFile.decodedBytes());
 
     midi.id = id;
 

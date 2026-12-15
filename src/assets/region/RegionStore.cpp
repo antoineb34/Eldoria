@@ -12,7 +12,7 @@
 
 #include "RegionDecoder.h"
 #include "RegionEncoder.h"
-#include "archive/Archive.h"
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
@@ -113,7 +113,7 @@ Bytes encodeMapArchive(const Archive& original, MapMetadata metadata, std::optio
 RegionStore::RegionStore(const eld::cache::Cache& cache)
     : maps_(cache.open(eld::cache::IndexId::Maps)),
       config_(cache.open(eld::cache::IndexId::Config)),
-      index_(readIndex(eld::archive::load(config_, MapArchiveId))) {}
+      index_(readIndex(eld::archive::ArchiveReader{}.read(config_, MapArchiveId))) {}
 
 const RegionData& RegionStore::read(std::uint16_t id) const {
     if (const auto cached = regions_.find(id); cached != regions_.end()) {
@@ -124,8 +124,8 @@ const RegionData& RegionStore::read(std::uint16_t id) const {
         throw std::out_of_range("Map region does not exist: " + std::to_string(id));
     }
 
-    const auto terrain = maps_.get(entry->terrainFileId).getBytes();
-    const auto locations = maps_.get(entry->locationFileId).getBytes();
+    const auto terrain = maps_.get(entry->terrainFileId).decodedBytes();
+    const auto locations = maps_.get(entry->locationFileId).decodedBytes();
     return regions_.emplace(id, RegionDecoder{}.decode(id, terrain, locations)).first->second;
 }
 
@@ -147,7 +147,7 @@ std::size_t RegionStore::count() const {
 }
 
 void RegionStore::create(const RegionData& region) {
-    const auto archive = eld::archive::load(config_, MapArchiveId);
+    const auto archive = eld::archive::ArchiveReader{}.read(config_, MapArchiveId);
     const auto index = readIndex(archive);
     if (index.find(region.id)) {
         throw std::invalid_argument("Map region already exists: " + std::to_string(region.id));
@@ -186,7 +186,7 @@ void RegionStore::create(const RegionData& region) {
 }
 
 void RegionStore::update(const RegionData& region) {
-    const auto archive = eld::archive::load(config_, MapArchiveId);
+    const auto archive = eld::archive::ArchiveReader{}.read(config_, MapArchiveId);
     auto index = readIndex(archive);
     const auto* entry = index.find(region.id);
     if (!entry) {
@@ -201,7 +201,7 @@ void RegionStore::update(const RegionData& region) {
         throw std::runtime_error("Cannot update a region with shared map files: " + std::to_string(region.id));
     }
 
-    const auto original = maps_.get(terrainId).getBytes();
+    const auto original = maps_.get(terrainId).decodedBytes();
     // Validate both existing sector chains before replacing either one.
     maps_.get(locationId);
     const auto payloads = RegionEncoder{}.encode(original, region);

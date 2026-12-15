@@ -202,7 +202,7 @@ std::vector<std::uint8_t> readTerrainPayload(const eld::cache::Cache& cache, std
     const auto index = eld::map::readMapIndex(cache);
     const auto* entry = index.find(id);
     REQUIRE(entry);
-    return cache.open(eld::cache::IndexId::Maps).get(entry->terrainFileId).getBytes();
+    return cache.open(eld::cache::IndexId::Maps).get(entry->terrainFileId).decodedBytes();
 }
 
 int height(const RegionData& terrain, int x, int y, int sourcePlane = 0)
@@ -515,7 +515,7 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     const std::vector<std::uint8_t> ownerPayload{7, 17, 29};
     auto models = session.cache.open(eld::cache::IndexId::Models);
     const auto owner = models.create({ownerPayload, CompressionType::None});
-    const auto tailSector = models.get(owner).getEntry().firstSector;
+    const auto tailSector = models.get(owner).entry().firstSector;
     const auto baseData = session.fixture.directory / "base" / "main_file_cache.dat";
     const auto shortDataSize = tailSector * eld::cache::Sector::TotalSize +
         eld::cache::Sector::HeaderSize + ownerPayload.size() - missingTailByte;
@@ -569,7 +569,7 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     std::vector<std::uint8_t> publishedPrefix(originalData.size());
     REQUIRE(published.read(reinterpret_cast<char*>(publishedPrefix.data()), publishedPrefix.size()));
     CHECK(publishedPrefix == originalData);
-    CHECK(cache.open(eld::cache::IndexId::Models).get(owner).getBytes() == ownerPayload);
+    CHECK(cache.open(eld::cache::IndexId::Models).get(owner).decodedBytes() == ownerPayload);
     CHECK(fs::file_size(baseData) == shortDataSize);
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);

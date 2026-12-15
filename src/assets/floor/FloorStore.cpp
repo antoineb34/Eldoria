@@ -1,5 +1,7 @@
 #include "floor/FloorStore.h"
 
+#include "archive/ArchiveReader.h"
+
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -10,7 +12,7 @@
 namespace eld::floor {
 
 FloorStore::FloorStore(const eld::cache::Cache &cache)
-    : archive_(eld::archive::load(cache.open(Index), ArchiveId)) {}
+    : archive_(eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId)) {}
 
 FloorData FloorStore::loadData(std::uint16_t id) const {
   const eld::archive::ArchiveFile &dataFile = archive_.get(DataFile);
