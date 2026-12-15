@@ -67,7 +67,7 @@ empty members, and strips the `BZh1` prefix from its output.
 The existing producers can move to `ArchiveWriter` after the concurrent
 storage and binary changes have been reviewed.
 
-- `writeArchive` in [PlacementRevisions.cpp](../../src/runtime/map/PlacementRevisions.cpp)
+- `writeArchive` in [PlacementRevisions.cpp](../../src/map/PlacementRevisions.cpp)
   rewrites config archive 5. Construct the writer from the loaded archive,
   resolve `map_version` and `map_crc` to the existing member IDs, replace
   those payloads, then pass `serialize()` to `config.update(5, ...)`. Keep

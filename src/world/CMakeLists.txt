@@ -9,7 +9,7 @@ add_library(
     ALIAS eldoria_world
 )
 
-# Expose runtime/ so consumers can write:
+# Expose src/ so consumers can write:
 #
 #   #include "world/Terrain.h"
 #   #include "world/Region.h"

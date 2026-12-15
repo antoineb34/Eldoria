@@ -30,6 +30,9 @@ apps/
 
 ### Module ownership
 
+The audio, game, map, math, network, protocol, render, and world modules live
+directly under `src/`.
+
 | Module | Owns |
 |---|---|
 | `data` | Cache/archive access, source formats, decoded static assets |
@@ -37,8 +40,10 @@ apps/
 | `render` | Camera, scenes, rendering backends, pixels |
 | `audio` | Playback and runtime audio processing |
 | `world` | Shared spatial/world state |
+| `map` | Region loading, streaming, and map authoring in the current layout |
 | `game` | Reusable gameplay rules |
-| `network` | Client/server communication contracts |
+| `network` | Client/server transport |
+| `protocol` | Wire formats and packet codecs |
 | `math` | Shared mathematical primitives |
 | `platform` | SDL/OS/library integration |
 | `apps` | Application orchestration and presentation |

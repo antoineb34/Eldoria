@@ -63,7 +63,7 @@ inventory, skills, and feedback.
 ## Application wiring
 
 Headless callers use `eld::game::GameWorld::advanceTick` with an ordered
-batch of `PlayerCommand` values from [Command.h](../../src/runtime/game/Command.h).
+batch of `PlayerCommand` values from [Command.h](../../src/game/Command.h).
 Each outcome carries the player, sequence, phase, and code. Read the current
 logical tick with `tick()`, public object state with `objects()`, and a single
 recipient's piles with `visibleGroundItems(player)`. Select the public pose

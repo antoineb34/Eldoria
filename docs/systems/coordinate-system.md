@@ -13,8 +13,8 @@ negative Z. The legacy picker also admitted triangles crossing or lying inside
 the near plane and ranked them using the absolute value of the mean depth.
 That let an invalid, nearly zero-depth triangle win over the visible terrain.
 [Legacy picker](../../src/apps/elclient/Client.cpp) ·
-[Software projection](../../src/runtime/render/camera/Projection.cpp) ·
-[OpenGL camera](../../src/runtime/render/camera/LitWorldCamera.h)
+[Software projection](../../src/render/camera/Projection.cpp) ·
+[OpenGL camera](../../src/render/camera/LitWorldCamera.h)
 
 In the reproduced Oakwatch session, both the north and east clicks selected
 `(3260,3217,0)`. The winning triangle's signed camera depths were approximately
@@ -24,7 +24,7 @@ a distant southeast tile. At the same pixels, the existing OpenGL-aligned
 `TerrainPicker` selected `(3232,3233,0)` and `(3233,3232,0)`.
 The destination was already wrong before route search or packet encoding.
 [Ray picker](../../src/graphics/map/TerrainPicker.cpp) ·
-[Pathfinder](../../src/runtime/world/Pathfinder.cpp)
+[Pathfinder](../../src/world/Pathfinder.cpp)
 
 Both online and offline clicks now use the OpenGL ray picker. The
 client converts logical to drawable pixels once. The picker uses the
@@ -67,15 +67,15 @@ Height is continuous. A bridge surface can be physically above the ground
 while sharing its effective movement plane. Retain the source layer when
 sampling terrain geometry and use the effective plane for occupancy, route
 queries and packets. `RegionBuilder` maps elevated source layers down one
-effective plane at bridge-flagged cells. [Position types](../../src/runtime/world/Position.h) ·
-[Terrain sampling](../../src/runtime/world/Terrain.cpp) ·
-[Bridge projection](../../src/runtime/map/RegionBuilder.cpp)
+effective plane at bridge-flagged cells. [Position types](../../src/world/Position.h) ·
+[Terrain sampling](../../src/world/Terrain.cpp) ·
+[Bridge projection](../../src/map/RegionBuilder.cpp)
 
 The current `Location.position` uses `WorldPosition` fields in the legacy
 order `(east,height,north)`. Keep that layout explicit at its boundary.
 Adopting `(east,north,height)` for that type requires migrating its
-producers and render consumers together. [Location](../../src/runtime/world/Location.h) ·
-[Placement producer](../../src/runtime/map/RegionBuilder.cpp) ·
+producers and render consumers together. [Location](../../src/world/Location.h) ·
+[Placement producer](../../src/map/RegionBuilder.cpp) ·
 [Placement consumer](../../src/graphics/map/LocationBuilder.cpp)
 
 ### Region and cache conversions
@@ -84,7 +84,7 @@ producers and render consumers together. [Location](../../src/runtime/world/Loca
   are unsigned bytes. Region origin is `(64 * regionX, 64 * regionY)`.
   Absolute tile equals region origin plus local tile. The inverse is floor
   division by 64 followed by subtraction of the origin. Negative indices
-  can be calculated but have no native region ID. [Region helpers](../../src/runtime/world/World.cpp)
+  can be calculated but have no native region ID. [Region helpers](../../src/world/World.cpp)
 - Region 12850 is `(50,50)` with origin `(3200,3200)`. Oakwatch's arrival
   tile `(3232,3232)` is local `(32,32)`. Moving east from local X 63 advances
   to local X 0 in region `(51,50)`. North does the same along region Y.
@@ -97,8 +97,8 @@ producers and render consumers together. [Location](../../src/runtime/world/Loca
   decoded signed height to world height with `h = -rawHeight / 128`.
   Runtime corner samples are southwest, southeast, northeast, northwest.
   The shared east and north corner samples come from adjacent regions when
-  available. [Height conversion](../../src/runtime/map/RegionBuilder.cpp) ·
-  [Corner order](../../src/runtime/world/Terrain.cpp)
+  available. [Height conversion](../../src/map/RegionBuilder.cpp) ·
+  [Corner order](../../src/world/Terrain.cpp)
 
 ## Destination to rendered player
 
@@ -126,7 +126,7 @@ flowchart LR
    view depth. Keep that difference at the renderer boundary.
    [Client click boundary](../../src/apps/elclient/Client.cpp) ·
    [OpenGL ray](../../src/graphics/map/TerrainPicker.cpp) ·
-   [Software clip checks](../../src/runtime/render/backend/software/SoftwareMeshProjector.cpp)
+   [Software clip checks](../../src/render/backend/software/SoftwareMeshProjector.cpp)
 2. A ground click passes the absolute tile to `walkPlayerTo`. Clicks on
    interactable locations use the location selection path. Pathfinding and
    collision use absolute `TilePosition` values. Neighbor
@@ -135,16 +135,16 @@ flowchart LR
    NW `(-1,+1)`. A successful route is ordered from the first adjacent
    tile through the destination. It excludes its source. Edge flags apply
    on both sides of a crossing, including at region seams. Diagonal moves
-   also need the two cardinal approaches clear. [Route and order](../../src/runtime/world/Pathfinder.cpp) ·
-   [Edge flags](../../src/runtime/world/CollisionMap.h) ·
-   [Seam checks](../../src/runtime/world/World.cpp)
+   also need the two cardinal approaches clear. [Route and order](../../src/world/Pathfinder.cpp) ·
+   [Edge flags](../../src/world/CollisionMap.h) ·
+   [Seam checks](../../src/world/World.cpp)
 3. In protocol v3, a Walk request carries absolute unsigned X and Y, the
    effective plane, and signed `(dx,dy)` for each adjacent step. The server
    adds each delta on the same axes and validates collision. Its complete
    tick view returns absolute tile positions and explicit facing. Chop and
    Take send the rendered target's identity. The server computes the
    approach route in absolute tiles using the same collision queries.
-   [Wire format](../../src/runtime/protocol/README.md) ·
+   [Wire format](../../src/protocol/README.md) ·
    [Gameplay contracts](gameplay-contracts.md)
 4. Interpolate between tile centers in horizontal world units and recover
    the horizontal tile with floor. The movement controller preserves the
@@ -195,9 +195,9 @@ The decoded terrain source layer is only used for the map surface.
 | --- | --- |
 | Absolute world to ElClient scene | `(sx,sy,sz) = (x-originX, z, -(y-originY))`. Inverse `(x,y,z) = (sx+originX, originY-sz, sy)`. Keep the same origin when projecting and picking. The basis conversion is a rotation with determinant +1. |
 | Compass heading to facing | Heading is clockwise from north. For a direction vector, heading in radians is `atan2(dx,dy)` modulo a turn. Facing order is N, NE, E, SE, S, SW, W, NW. For ElClient's south-facing zero-yaw player mesh, scene yaw is `π - heading`, modulo a turn. Scene yaw rotates around `+Y` and maps `+Z` toward `+X` at `+π/2`. |
-| Native placement turns | The two-bit placement value counts classic quarter turns. A straight wall's turns 0, 1, 2, 3 block W, N, E, S. A diagonal wall blocks NW, NE, SE, SW. Turns 1 and 3 swap object footprint width and length. Resolve mesh-specific mirroring and shape offsets while constructing the variant. [Collision builder](../../src/runtime/world/CollisionBuilder.h) · [Variant rotation](../../src/graphics/map/LocationModelBuilder.cpp) |
+| Native placement turns | The two-bit placement value counts classic quarter turns. A straight wall's turns 0, 1, 2, 3 block W, N, E, S. A diagonal wall blocks NW, NE, SE, SW. Turns 1 and 3 swap object footprint width and length. Resolve mesh-specific mirroring and shape offsets while constructing the variant. [Collision builder](../../src/world/CollisionBuilder.h) · [Variant rotation](../../src/graphics/map/LocationModelBuilder.cpp) |
 | Native mesh to scene mesh | Source vertices are model-local cache units. The world-location path flips native Y in `ModelBuilder` and flips local Z with its instance scale, giving `(nativeX,-nativeY,-nativeZ)/128` before placement yaw and translation. A native quarter turn on the horizontal vertex pair is `(x,z) → (z,-x)`. Preserve winding through a reflection and transform or recompute normals at that boundary. [Mesh conversion](../../src/graphics/model/ModelBuilder.cpp) · [Location instance](../../src/graphics/map/LocationBuilder.cpp) |
-| ElForge map and model view | The classic map preview's region-local mesh uses `(128*localX,-nativeHeight,128*localY)` before its centering and scaling transform. Its tile and location overlays use that preview basis and the active viewport and plane. The model gizmo separately projects model-scene axes. An editor writing placements must convert selected region-local coordinates back to cache X/Y/source-plane explicitly. [Map mesh](../../src/runtime/render/map/SceneTerrainBuilder.cpp) · [Map overlay](../../src/apps/elforge/views/map/MapViewSurface.cpp) · [Model gizmo](../../src/apps/elforge/viewport/ViewportPanel.cpp) |
+| ElForge map and model view | The classic map preview's region-local mesh uses `(128*localX,-nativeHeight,128*localY)` before its centering and scaling transform. Its tile and location overlays use that preview basis and the active viewport and plane. The model gizmo separately projects model-scene axes. An editor writing placements must convert selected region-local coordinates back to cache X/Y/source-plane explicitly. [Map mesh](../../src/render/map/SceneTerrainBuilder.cpp) · [Map overlay](../../src/apps/elforge/views/map/MapViewSurface.cpp) · [Model gizmo](../../src/apps/elforge/viewport/ViewportPanel.cpp) |
 | Blender and OBJ | Use a declared asset basis, origin, unit scale and front axis. For a world-aligned Blender scene authored X east, Y north, Z up, a Y-up, negative-Z-forward OBJ uses `(x,z,-y)`. Experiment 002 exports that OBJ basis in `build_assets.py`. The debug OBJ reader feeds `(objX,-objY,objZ)` to source `ModelData`, while the Oakwatch `tools/stage_outpost.py` cache packer also negates OBJ Z because the location draw later negates native Z. These are separate import paths. Validate each with an asymmetric forward marker and winding checks. [OBJ reader](../../src/apps/elclient/DebugObjModelLoader.h) · [Asset pipeline](../procedural-weapon-pipeline.md) |
 
 ElForge's reviewed map workflow inspects terrain tiles and locations. The

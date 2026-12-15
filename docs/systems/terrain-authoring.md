@@ -7,7 +7,7 @@ the selected source layer and spatial dabs, controls generation and
 history, prepares render resources, and publishes the mixed cache
 revision. Brush evaluation uses no application or graphics API.
 
-[Shared types and factory](../../src/runtime/map/TerrainAuthoring.h)
+[Shared types and factory](../../src/map/TerrainAuthoring.h)
 · [Scenery workspace](scenery-editor.md)
 · [Coordinate conventions](coordinate-system.md)
 
@@ -59,8 +59,8 @@ payload set. TerrainAuthoring hands Editor uncompressed 317 bytes by
 region ID. The scene revision publisher owns native file IDs, gzip,
 version-list metadata, cold reopen, and atomic publication.
 
-[Runtime backend](../../src/runtime/map/TerrainAuthoring.cpp)
-· [Region building](../../src/runtime/map/RegionBuilder.cpp)
+[Runtime backend](../../src/map/TerrainAuthoring.cpp)
+· [Region building](../../src/map/RegionBuilder.cpp)
 · [Native map codecs](native-map-codecs.md#terrain)
 
 ## Verification

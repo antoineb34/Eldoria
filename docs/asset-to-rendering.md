@@ -20,7 +20,7 @@ graphics/
     source -> generic rendering translation
         |
         v
-runtime/render/
+render/
     generic runtime rendering
 ```
 
@@ -34,7 +34,7 @@ render ------/
 
 `graphics` is the bridge.
 
-`runtime/render` must not know about RuneScape cache formats or source IDs.
+`render` must not know about RuneScape cache formats or source IDs.
 
 ---
 
@@ -108,7 +108,7 @@ It is intentionally allowed to know both:
 
 ```text
 assets
-runtime/render
+render
 ```
 
 Example:
@@ -125,7 +125,7 @@ TextureResource
 
 If replacing RuneScape with a completely different source format would require
 changing something, that thing generally belongs in `assets` or `graphics`,
-not `runtime/render`.
+not `render`.
 
 ---
 
@@ -166,7 +166,7 @@ A Builder answers:
 Generic rendering resources live in:
 
 ```text
-src/runtime/render/
+src/render/
 ```
 
 Examples:
@@ -550,7 +550,7 @@ The store reads native assets by ID. The builder converts decoded geometry and
 materials into render data. The library keeps one shared model per native ID
 and builds independent models for modified source data. OpenGL tracks uploads
 with weak references and releases them after the last CPU owner goes away.
-[Runtime rendering](../src/runtime/render/README.md)
+[Runtime rendering](../src/render/README.md)
 
 ## 16. Client / Application Boundary
 

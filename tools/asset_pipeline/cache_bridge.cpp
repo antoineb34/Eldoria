@@ -5,7 +5,7 @@
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelStore.h"
 #include "assets/texture/TextureLoader.h"
-#include "runtime/map/RegionBuilder.h"
+#include "map/RegionBuilder.h"
 #include "storage/archive/Archive.h"
 #include "storage/cache/Cache.h"
 

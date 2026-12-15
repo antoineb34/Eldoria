@@ -37,8 +37,8 @@ viewport click. The approved 765×503 Eldoria frame supplies the map opening at
   the effective movement layer after bridge projection. `Region::locations`
   carries absolute placement tiles, shape, turn and rotated footprint. The
   location definitions already decode `mapSceneId` and `mapFunctionId`.
-  [World streaming](../../../src/runtime/map/WorldStreamer.h) ·
-  [Terrain tile](../../../src/runtime/world/Tile.h) ·
+  [World streaming](../../../src/map/WorldStreamer.h) ·
+  [Terrain tile](../../../src/world/Tile.h) ·
   [Location metadata](../../../src/assets/location/LocationData.h)
 - The integrated client at `f59f04f` includes the approved frame and uses
   `Client::dispatch` and `walkPlayerTo` for viewport movement. Offline, this

@@ -96,7 +96,7 @@ shape, texture and lighting appear after commit.
   the camera. ElClient routes authoring events and adapts results to overlays
   and its ImGui scenery panel. The picker and compositor dependencies can be
   reviewed without the gameplay or Woodcutting presentation integration.
-- `runtime/map/PlacementEditor` owns durable IDs, changed native spawn records,
+- `map/PlacementEditor` owns durable IDs, changed native spawn records,
   and reversible commands. Base IDs include the source region and raw ordinal.
   The revision fingerprint binds these IDs to particular native data.
   New IDs use a separate numeric range, and a move carries its ID across a

@@ -31,7 +31,7 @@ collision. Ready and depleted variants share the same static clipping for
 this milestone. Tests inject rolls and drive ticks directly.
 
 ElServer supplies the cadence, maps sessions to players, and serializes the
-read-only state. The [gameplay contracts](../../../docs/systems/gameplay-contracts.md)
+read-only state. The [gameplay contracts](../../docs/systems/gameplay-contracts.md)
 describe the integration planned for the woodcutting milestone.
 The v2 ElServer entry point loads the movement world and supplies walk
 commands. Headless callers currently supply the authored gameplay settings.
@@ -40,7 +40,7 @@ Game does not own static data loading, spatial world representation, packet lang
 
 The module depends on Eldoria::World for spatial queries.
 
-The [melee contracts](../../../docs/systems/melee-contracts.md) describe the
+The [melee contracts](../../docs/systems/melee-contracts.md) describe the
 first combat profile. Equipment has a separate revision from inventory.
 Weapon transfers check both revisions, stage any exchange in the bag, and
 publish the bag and equipment together. A completed transfer ends the
@@ -74,8 +74,8 @@ damage freezes the highest contributor as owner of the authored award.
 Disappearance commits the pile through the existing ground store. A full
 store postpones publication and respawn while preserving the saved loot.
 
-[Mining and Firemaking](../../../docs/systems/mining-firemaking.md) describe
-the opt-in skill profiles and the native Mining success curve. Mining shares
+Mining and Firemaking use opt-in skill profiles. Mining uses the native
+[success curve](GameWorld.cpp) and shares
 Woodcutting's resource registry and cardinal approach. Firemaking stages
 the log consumption and creates a temporary nonblocking fire on ignition.
 Burnout uses the ground store for public Ashes.

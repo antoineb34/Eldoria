@@ -27,7 +27,7 @@ Pipeline:
 
     Assets
       ↓
-    runtime/map/RegionBuilder
+    map/RegionBuilder
       ↓
     World
       ↓

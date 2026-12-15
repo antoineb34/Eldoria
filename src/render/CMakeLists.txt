@@ -22,7 +22,7 @@ add_library(eldoria_render STATIC
 add_library(Eldoria::Render ALIAS eldoria_render)
 
 target_include_directories(eldoria_render PUBLIC
-    ${PROJECT_SOURCE_DIR}/src/runtime
+    ${PROJECT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 

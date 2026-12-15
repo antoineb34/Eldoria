@@ -76,7 +76,7 @@ authoritative tile immediately while the older confirmed steps keep playing.
 
 The Interface and Graphics adapters receive those complete ticks from
 ElClient's SDL thread. The session resets local inventory and menus on
-disconnect. See the [wire format](../../src/runtime/protocol/README.md),
+disconnect. See the [wire format](../../src/protocol/README.md),
 [gameplay contracts](gameplay-contracts.md), and
 [coordinate system](coordinate-system.md).
 
