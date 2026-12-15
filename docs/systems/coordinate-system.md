@@ -146,9 +146,11 @@ flowchart LR
    approach route in absolute tiles using the same collision queries.
    [Wire format](../../src/runtime/protocol/README.md) ·
    [Gameplay contracts](gameplay-contracts.md)
-4. Interpolate between tile centers in horizontal world units, recover the
-   tile with floor, and sample terrain height from the source surface for
-   its effective plane. World north adds to tile Y and reduces scene Z.
+4. Interpolate between tile centers in horizontal world units and recover
+   the horizontal tile with floor. The movement controller preserves the
+   effective plane of the validated step throughout interpolation. Scene
+   placement samples terrain height separately. World north adds to tile Y
+   and reduces scene Z.
    Camera orbit changes the screen point for that move. The compass,
    collision flags and packet deltas retain their world meanings.
    [Movement interpolation](../../src/apps/elclient/PlayerController.cpp) ·

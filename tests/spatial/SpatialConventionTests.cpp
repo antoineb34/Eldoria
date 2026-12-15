@@ -1,10 +1,12 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <numbers>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "PacketDecoder.h"
@@ -45,13 +47,19 @@ constexpr std::array Directions{
     Direction{"north-west", -1, 1, FacingDirection::NorthWest},
 };
 
-void addFlatRegion(World& world, const RegionCoord& region) {
+void addFlatRegion(World& world, const RegionCoord& region, std::size_t planes = 1) {
     constexpr auto size = World::RegionSize;
     const TerrainOrigin origin{region.x * size, region.y * size};
+    std::vector<Tile> tiles(planes * size * size);
+    for (std::size_t plane = 0; plane < planes; ++plane) {
+        Tile tile;
+        tile.sourcePlane = tile.scenePlane = static_cast<std::uint8_t>(plane);
+        std::fill_n(tiles.begin() + plane * size * size, size * size, tile);
+    }
     world.insertRegion(Region{
         World::regionId(region).value(),
-        Terrain{origin, size, size, 1, std::vector<float>((size + 1) * (size + 1)),
-                std::vector<Tile>(size * size)},
+        Terrain{origin, size, size, planes, std::vector<float>(planes * (size + 1) * (size + 1)),
+                std::move(tiles)},
         {},
     });
 }
@@ -211,6 +219,32 @@ TEST_CASE("Offline walk destination follows the remaining route across a region 
         CHECK(player.tile == source);
     }
     CHECK_FALSE(controller.walkDestination());
+}
+
+TEST_CASE("Player movement preserves the validated upper plane across a region seam") {
+    World world;
+    addFlatRegion(world, {50, 50}, 2);
+    addFlatRegion(world, {51, 50}, 2);
+    const TilePosition source{3263, 3232, 1};
+    const TilePosition seam{3264, 3232, 1};
+    const TilePosition goal{3265, 3232, 1};
+    world.regionAt(seam)->collision.blockTile({seam.x, seam.y, 0});
+    REQUIRE(world.canMove(source, seam));
+
+    const eld::world::Pathfinder pathfinder;
+    eld::client::Player player{.tile = source};
+    eld::client::PlayerController controller(player, world, pathfinder);
+    REQUIRE(controller.walkTo(goal).path.status == eld::world::PathStatus::Success);
+    CHECK(controller.destinationTile() == seam);
+    REQUIRE(controller.update(0.075f).positionChanged);
+    CHECK(player.tile == source);
+    REQUIRE(controller.update(0.15f).positionChanged);
+    CHECK(player.tile == seam);
+    REQUIRE(controller.update(0.3f).stepCompleted);
+    REQUIRE(player.tile == seam);
+    REQUIRE(controller.continuePath());
+    REQUIRE(controller.update(0.3f).stepCompleted);
+    CHECK(player.tile == goal);
 }
 
 TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {

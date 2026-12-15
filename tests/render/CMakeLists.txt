@@ -12,6 +12,7 @@ add_executable(eldoria_ground_pile_render_tests
     NpcSceneTests.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/CanvasRenderer.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerAppearanceBuilder.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerWorkPose.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldScene.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldSceneNpc.cpp
 )
@@ -23,5 +24,6 @@ target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
     Eldoria::Graphics
     Eldoria::Host
     Eldoria::MapRuntime
+    Eldoria::Protocol
 )
 catch_discover_tests(eldoria_ground_pile_render_tests)

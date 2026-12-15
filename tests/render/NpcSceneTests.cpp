@@ -9,11 +9,13 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "PlayerAppearanceBuilder.h"
+#include "PlayerWorkPose.h"
 #include "WorldScene.h"
 #include "model/WoodcuttingPresentation.h"
 #include "../../src/apps/StarterFiremaking.h"
 #include "../../src/apps/StarterMining.h"
 #include "../../src/apps/OakwatchMelee.h"
+#include "../../src/apps/OakwatchWoodcutting.h"
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationLoader.h"
 #include "npc/NpcLoader.h"
@@ -387,6 +389,43 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     CHECK_FALSE(scene.objects[slot].visible);
 }
 
+TEST_CASE("Confirmed chopping reaches player presentation with or without a skilling view")
+{
+    using namespace eld::protocol;
+    using eld::app::oakwatch::BronzeAxe;
+    using eld::client::confirmedPlayerWorkPose;
+
+    const auto chopper = GENERATE(1u, 2u);
+    const auto other = chopper == 1 ? 2u : 1u;
+    GameplayTick tick;
+    tick.owner.playerId = 1;
+    tick.world.players = {{1, {3228, 3234, 0}, Facing::East}, {2, {3229, 3234, 0}, Facing::West}};
+    tick.actors.entries = {{1, ActorPoseKind::Idle, {}}, {2, ActorPoseKind::Idle, {}}};
+    tick.actors.entries[chopper - 1] = {chopper, ActorPoseKind::Chop, ChopPose{7, BronzeAxe, 102}};
+
+    const auto standalone = confirmedPlayerWorkPose(tick, chopper);
+    REQUIRE(standalone);
+    CHECK(standalone->actionSequence == 7);
+    CHECK(standalone->axeItem == BronzeAxe);
+    CHECK(standalone->startTick == 102);
+    CHECK(standalone->facing == (chopper == 1 ? FacingDirection::East : FacingDirection::West));
+
+    tick.skilling.emplace().ownerId = tick.owner.playerId;
+    if (GENERATE(false, true)) {
+        tick.skilling->poses.push_back({other, WorkKind::Mine, 11,
+            static_cast<std::uint32_t>(eld::app::starter::BronzePickaxe), 101});
+    }
+    const auto combined = confirmedPlayerWorkPose(tick, chopper);
+    REQUIRE(combined);
+    CHECK(combined->actionSequence == standalone->actionSequence);
+    CHECK(combined->axeItem == standalone->axeItem);
+    CHECK(combined->startTick == standalone->startTick);
+    CHECK(combined->facing == standalone->facing);
+
+    tick.actors.entries[chopper - 1] = {chopper, ActorPoseKind::Idle, {}};
+    CHECK_FALSE(confirmedPlayerWorkPose(tick, chopper));
+}
+
 TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on the server clock")
 {
     using namespace eld::app::starter;
@@ -415,7 +454,16 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const auto sequence = tool == BronzePickaxe ? BronzeMiningSequence : LightLogSequence;
     REQUIRE(frames.prepareSequence(item, items.data(item), sequence, *body, meshes, sequences, modelSystem));
 
-    const eld::graphics::ConfirmedChopPose pose{20, item, 100, FacingDirection::East};
+    using namespace eld::protocol;
+    GameplayTick tick;
+    tick.owner.playerId = 1;
+    tick.world.players = {{1, {3228, 3234, 0}, Facing::East}};
+    tick.actors.entries = {{1, ActorPoseKind::Idle, {}}};
+    tick.skilling.emplace().ownerId = 1;
+    const auto kind = tool == BronzePickaxe ? WorkKind::Mine : WorkKind::LightLog;
+    tick.skilling->poses = {{1, kind, 20, item, 100}};
+    const auto pose = eld::client::confirmedPlayerWorkPose(tick, 1);
+    REQUIRE(pose);
     const auto initial = frames.sample(pose, 100, 600);
     REQUIRE(initial);
     CHECK(initial->facing == FacingDirection::East);

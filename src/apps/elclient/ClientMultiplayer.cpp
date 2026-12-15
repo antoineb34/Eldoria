@@ -3,6 +3,7 @@
 #include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
+#include "PlayerWorkPose.h"
 
 #include <algorithm>
 #include <cmath>
@@ -324,46 +325,14 @@ namespace eld::client
         }
     }
 
-    std::optional<eld::graphics::ChopFrame> Client::chopFrame(std::uint32_t playerId) const
+    std::optional<eld::graphics::ChopFrame> Client::workFrame(std::uint32_t playerId) const
     {
         if (!confirmedGameplay_ || !joined_) {
             return std::nullopt;
         }
         const auto& tick = *confirmedGameplay_;
-        const auto player = std::ranges::find(tick.world.players, playerId,
-                                             &eld::protocol::PlayerState::playerId);
-        if (player == tick.world.players.end()) {
-            return std::nullopt;
-        }
-        const auto elapsed = elapsedGameplayTick();
-        const auto sample = [&](std::uint32_t action, std::uint32_t item, std::uint32_t startTick) {
-            return woodcutting_.sample(eld::graphics::ConfirmedChopPose{
-                action, item, startTick, static_cast<FacingDirection>(player->facing)},
-                tick.world.tick, joined_->tickMilliseconds, elapsed);
-        };
-        if (skillingEnabled() && tick.skilling) {
-            const auto owner = std::ranges::find(tick.world.players, joined_->selfId,
-                                                 &protocol::PlayerState::playerId);
-            if (owner == tick.world.players.end() || player->tile.plane != owner->tile.plane) {
-                return std::nullopt;
-            }
-            const auto work = std::ranges::find(tick.skilling->poses, playerId, &protocol::WorkPose::playerId);
-            if (work == tick.skilling->poses.end()) {
-                return std::nullopt;
-            }
-            using namespace app::starter;
-            const auto item = work->kind == protocol::WorkKind::Mine ? BronzePickaxe : Tinderbox;
-            if (work->toolItemId != static_cast<std::uint32_t>(item)) {
-                return std::nullopt;
-            }
-            return sample(work->actionSequence, work->toolItemId, work->poseStartTick);
-        }
-        const auto pose = std::ranges::find(tick.actors.entries, playerId, &protocol::ActorPose::playerId);
-        if (pose == tick.actors.entries.end() || !pose->chop) {
-            return std::nullopt;
-        }
-        const auto& chop = *pose->chop;
-        return sample(chop.actionSequence, chop.axeItemId, chop.startTick);
+        return woodcutting_.sample(confirmedPlayerWorkPose(tick, playerId), tick.world.tick,
+                                  joined_->tickMilliseconds, elapsedGameplayTick());
     }
 
     std::optional<eld::graphics::ChopFrame> Client::meleeFrame(std::uint32_t playerId, bool walking) const
@@ -617,7 +586,7 @@ namespace eld::client
                 continue;
             }
             if (!walking) {
-                if (const auto frame = chopFrame(id)) {
+                if (const auto frame = workFrame(id)) {
                     object.model = frame->model;
                     const Player pose{remote.to, {0.5f, 0.5f}, frame->facing};
                     object.visible = placePlayerObject(pose, frame->groundOffset, object);

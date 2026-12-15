@@ -52,10 +52,13 @@ shared edge. Pickup requires reaching the pile tile.
 
 Graphics uses the authored placement key to omit a managed location from its
 static batch and render the current stage. Picking returns the exact object
-reference or pile ID. Graphics resolves the chop pose using the axe item ID and
-presentation bindings. The simulation tick governs rewards and the client's
-animation clock governs playback. Interface uses the private state and outcome
-codes for inventory, skills, and feedback.
+reference or pile ID. ElClient selects work poses per actor from a complete
+server tick. The skilling view carries Mining and Firemaking poses on the
+recipient's plane, and `ActorPoses` carries Chop even when that view is present.
+Local and remote players use the same selection and sample the bound tool
+animation using the confirmed start tick and facing. The simulation tick
+governs rewards. Interface uses the private state and outcome codes for
+inventory, skills, and feedback.
 
 ## Application wiring
 

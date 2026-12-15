@@ -193,51 +193,10 @@ namespace eld::client
         }
 
 
-        const int destinationX =
-            player_.tile.x +
-            dx;
-
-        const int destinationY =
-            player_.tile.y +
-            dy;
-
-
-        const auto* destinationRegion =
-            world_.regionAt({
-                destinationX,
-                destinationY,
-                0
-            });
-
-
-        if (!destinationRegion) {
-            return false;
-        }
-
-
-        const eld::world::TerrainLayerPosition
-            terrainPosition{
-                destinationX,
-                destinationY,
-                0
-            };
-
-
-        if (
-            !destinationRegion
-                ->terrain
-                .contains(
-                    terrainPosition
-                )
-        ) {
-            return false;
-        }
-
-
         const eld::world::TilePosition
             destination{
-                destinationX,
-                destinationY,
+                player_.tile.x + dx,
+                player_.tile.y + dy,
                 player_.tile.plane
             };
 
@@ -252,14 +211,6 @@ namespace eld::client
         }
 
 
-        const auto& destinationTile =
-            destinationRegion
-                ->terrain
-                .tile(
-                    terrainPosition
-                );
-
-
         setFacing(
             dx,
             dy
@@ -270,11 +221,8 @@ namespace eld::client
             player_.tile;
 
 
-        destinationTile_ = {
-            destinationX,
-            destinationY,
-            destinationTile.scenePlane
-        };
+        destinationTile_ =
+            destination;
 
 
         elapsed_ =
@@ -438,62 +386,21 @@ namespace eld::client
             );
 
 
-        const auto* playerRegion =
-            world_.regionAt({
-                tileX,
-                tileY,
-                0
-            });
+        player_.tile = {
+            tileX,
+            tileY,
+            startTile_.plane
+        };
 
 
-        if (playerRegion) {
-            const eld::world::TerrainLayerPosition
-                terrainPosition{
-                    tileX,
-                    tileY,
-                    0
-                };
+        player_.local = {
+            worldX - static_cast<float>(tileX),
+            worldY - static_cast<float>(tileY)
+        };
 
 
-            if (
-                playerRegion
-                    ->terrain
-                    .contains(
-                        terrainPosition
-                    )
-            ) {
-                const auto& tile =
-                    playerRegion
-                        ->terrain
-                        .tile(
-                            terrainPosition
-                        );
-
-
-                player_.tile = {
-                    tileX,
-                    tileY,
-                    tile.scenePlane
-                };
-
-
-                player_.local = {
-                    worldX -
-                        static_cast<float>(
-                            tileX
-                        ),
-
-                    worldY -
-                        static_cast<float>(
-                            tileY
-                        )
-                };
-
-
-                result.positionChanged =
-                    true;
-            }
-        }
+        result.positionChanged =
+            true;
 
 
         if (progress < 1.0f) {
@@ -516,9 +423,6 @@ namespace eld::client
         elapsed_ =
             0.0f;
 
-
-        result.positionChanged =
-            true;
 
         result.stepCompleted =
             true;

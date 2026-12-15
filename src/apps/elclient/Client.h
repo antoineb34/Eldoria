@@ -136,7 +136,7 @@ private:
     void presentGameplayScene();
     std::optional<WorldTarget> pickGameplayTarget(
         const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
-    std::optional<eld::graphics::ChopFrame> chopFrame(std::uint32_t playerId) const;
+    std::optional<eld::graphics::ChopFrame> workFrame(std::uint32_t playerId) const;
     void correctLocalPlayer();
     void submitOnlineWalk(OnlineMovement::WalkIntent intent);
     bool dispatchOnlineWalk();

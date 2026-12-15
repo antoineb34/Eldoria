@@ -1353,9 +1353,9 @@ void Client::updatePlayerAnimation(
             scene_.objects[*playerObjectIndex_].visible = false;
             return;
         }
-        const auto chopping = !playerController_.moving() && onlineMovement_.position() == player_.tile
-            ? chopFrame(joined_->selfId) : std::nullopt;
-        const auto frame = chopping ? chopping : meleeFrame(joined_->selfId, playerController_.moving());
+        const auto working = !playerController_.moving() && onlineMovement_.position() == player_.tile
+            ? workFrame(joined_->selfId) : std::nullopt;
+        const auto frame = working ? working : meleeFrame(joined_->selfId, playerController_.moving());
         if (frame) {
             auto& object = scene_.objects[*playerObjectIndex_];
             Player pose = player_;
