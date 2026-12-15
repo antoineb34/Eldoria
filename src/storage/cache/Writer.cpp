@@ -144,10 +144,9 @@ std::vector<std::uint8_t> Writer::prepareBytes(
     FileData data
 ) const {
     std::vector<std::uint8_t> bytes =
-        eld::binary::compress(
-            data.bytes,
-            data.compressionType
-        );
+        data.compressionType == eld::binary::CompressionType::None
+            ? std::move(data.bytes)
+            : eld::binary::compress(data.bytes, data.compressionType);
 
     if (bytes.empty()) {
         throw std::invalid_argument(

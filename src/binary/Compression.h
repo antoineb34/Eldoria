@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -20,13 +21,15 @@ CompressionType getCompressionType(
 );
 
 std::vector<std::uint8_t> compress(
-    const std::vector<std::uint8_t>& bytes,
+    std::span<const std::uint8_t> bytes,
     CompressionType type
 );
 
+// Bounds the decoded byte count, including for uncompressed input.
 std::vector<std::uint8_t> decompress(
-    const std::vector<std::uint8_t>& bytes,
-    CompressionType type
+    std::span<const std::uint8_t> bytes,
+    CompressionType type,
+    std::size_t outputLimit = std::numeric_limits<std::size_t>::max()
 );
 
 }

@@ -85,8 +85,8 @@ std::vector<std::uint8_t> File::getBytes(
     }
 
     if (
-        state ==
-        CompressionState::Compressed
+        state == CompressionState::Compressed ||
+        compressionType_ == eld::binary::CompressionType::None
     ) {
         return storedBytes;
     }

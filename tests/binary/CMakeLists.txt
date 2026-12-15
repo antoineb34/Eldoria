@@ -1,5 +1,6 @@
 add_executable(eldoria_binary_tests
     ByteUtilitiesTests.cpp
+    CompressionTests.cpp
 )
 
 target_link_libraries(eldoria_binary_tests PRIVATE

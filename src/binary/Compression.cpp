@@ -1,10 +1,8 @@
 #include "Compression.h"
 
 #include <array>
-#include <cstddef>
-#include <limits>
+#include <memory>
 #include <stdexcept>
-#include <vector>
 
 #include <bzlib.h>
 #include <zlib.h>
@@ -12,6 +10,11 @@
 namespace eld::binary {
 
 namespace {
+
+constexpr std::size_t CompressionBufferSize = 4096;
+constexpr std::array<std::uint8_t, CompressionHeaderSize> LegacyBzip2Header{
+    'B', 'Z', 'h', '1'
+};
 
 bool hasGzipHeader(
     std::span<const std::uint8_t> bytes
@@ -34,359 +37,191 @@ bool hasBzip2Header(
         bytes[3] <= '9';
 }
 
-std::vector<std::uint8_t> compressGzip(
-    const std::vector<std::uint8_t>& bytes
+void appendDecodedBytes(
+    std::vector<std::uint8_t>& output,
+    std::span<const std::uint8_t> bytes,
+    std::size_t outputLimit
 ) {
-    if (
-        bytes.size() >
-        std::numeric_limits<uInt>::max()
-    ) {
-        throw std::runtime_error(
-            "Gzip input is too large"
-        );
+    if (bytes.size() > outputLimit - output.size()) {
+        throw std::length_error("Decompressed data exceeds the output limit");
+    }
+
+    output.insert(output.end(), bytes.begin(), bytes.end());
+}
+
+std::vector<std::uint8_t> compressGzip(
+    std::span<const std::uint8_t> bytes
+) {
+    if (bytes.size() > std::numeric_limits<uInt>::max()) {
+        throw std::runtime_error("Gzip input is too large");
     }
 
     z_stream stream{};
-
-    const int initializationResult =
-        deflateInit2(
-            &stream,
-            Z_DEFAULT_COMPRESSION,
-            Z_DEFLATED,
-            16 + MAX_WBITS,
-            8,
-            Z_DEFAULT_STRATEGY
-        );
-
-    if (initializationResult != Z_OK) {
-        throw std::runtime_error(
-            "Failed to initialize Gzip compression"
-        );
+    if (deflateInit2(
+        &stream,
+        Z_DEFAULT_COMPRESSION,
+        Z_DEFLATED,
+        16 + MAX_WBITS,
+        8,
+        Z_DEFAULT_STRATEGY
+    ) != Z_OK) {
+        throw std::runtime_error("Failed to initialize Gzip compression");
     }
+    const std::unique_ptr<z_stream, decltype(&deflateEnd)> cleanup(&stream, &deflateEnd);
 
-    stream.next_in =
-        const_cast<Bytef*>(
-            reinterpret_cast<const Bytef*>(
-                bytes.data()
-            )
-        );
-
-    stream.avail_in =
-        static_cast<uInt>(
-            bytes.size()
-        );
-
+    stream.next_in = const_cast<Bytef*>(bytes.data());
+    stream.avail_in = static_cast<uInt>(bytes.size());
     std::vector<std::uint8_t> output;
-    std::array<std::uint8_t, 4096> buffer{};
+    std::array<std::uint8_t, CompressionBufferSize> buffer;
 
-    int result = Z_OK;
+    for (;;) {
+        stream.next_out = buffer.data();
+        stream.avail_out = static_cast<uInt>(buffer.size());
 
-    while (result != Z_STREAM_END) {
-        stream.next_out =
-            buffer.data();
-
-        stream.avail_out =
-            static_cast<uInt>(
-                buffer.size()
-            );
-
-        result =
-            deflate(
-                &stream,
-                Z_FINISH
-            );
-
-        if (
-            result != Z_OK &&
-            result != Z_STREAM_END
-        ) {
-            deflateEnd(&stream);
-
-            throw std::runtime_error(
-                "Gzip compression failed"
-            );
+        const int result = deflate(&stream, Z_FINISH);
+        if (result != Z_OK && result != Z_STREAM_END) {
+            throw std::runtime_error("Gzip compression failed");
         }
 
-        const std::size_t written =
-            buffer.size() -
-            stream.avail_out;
-
-        output.insert(
-            output.end(),
-            buffer.begin(),
-            buffer.begin() +
-                static_cast<std::ptrdiff_t>(
-                    written
-                )
-        );
+        const auto written = buffer.size() - stream.avail_out;
+        output.insert(output.end(), buffer.data(), buffer.data() + written);
+        if (result == Z_STREAM_END) {
+            return output;
+        }
     }
-
-    deflateEnd(&stream);
-
-    return output;
 }
 
 std::vector<std::uint8_t> decompressGzip(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes,
+    std::size_t outputLimit
 ) {
-    if (
-        bytes.empty() ||
-        bytes.size() >
-            std::numeric_limits<uInt>::max()
-    ) {
-        throw std::runtime_error(
-            "Invalid Gzip input"
-        );
+    if (bytes.empty() || bytes.size() > std::numeric_limits<uInt>::max()) {
+        throw std::runtime_error("Invalid Gzip input size");
     }
 
     z_stream stream{};
-
-    stream.next_in =
-        const_cast<Bytef*>(
-            reinterpret_cast<const Bytef*>(
-                bytes.data()
-            )
-        );
-
-    stream.avail_in =
-        static_cast<uInt>(
-            bytes.size()
-        );
-
-    const int initializationResult =
-        inflateInit2(
-            &stream,
-            16 + MAX_WBITS
-        );
-
-    if (initializationResult != Z_OK) {
-        throw std::runtime_error(
-            "Failed to initialize Gzip decompression"
-        );
+    if (inflateInit2(&stream, 16 + MAX_WBITS) != Z_OK) {
+        throw std::runtime_error("Failed to initialize Gzip decompression");
     }
+    const std::unique_ptr<z_stream, decltype(&inflateEnd)> cleanup(&stream, &inflateEnd);
 
+    stream.next_in = const_cast<Bytef*>(bytes.data());
+    stream.avail_in = static_cast<uInt>(bytes.size());
     std::vector<std::uint8_t> output;
-    std::array<std::uint8_t, 4096> buffer{};
+    std::array<std::uint8_t, CompressionBufferSize> buffer;
 
-    int result = Z_OK;
+    for (;;) {
+        const auto available = stream.avail_in;
+        stream.next_out = buffer.data();
+        stream.avail_out = static_cast<uInt>(buffer.size());
 
-    while (result == Z_OK) {
-        stream.next_out =
-            buffer.data();
+        const int result = inflate(&stream, Z_NO_FLUSH);
+        if (result != Z_OK && result != Z_STREAM_END) {
+            throw std::runtime_error("Invalid or truncated Gzip stream");
+        }
 
-        stream.avail_out =
-            static_cast<uInt>(
-                buffer.size()
-            );
+        const auto written = buffer.size() - stream.avail_out;
+        appendDecodedBytes(output, std::span(buffer).first(written), outputLimit);
+        if (result == Z_STREAM_END) {
+            // Native Gzip cache files can carry a version trailer after the member.
+            return output;
+        }
 
-        result =
-            inflate(
-                &stream,
-                Z_NO_FLUSH
-            );
-
-        const std::size_t written =
-            buffer.size() -
-            stream.avail_out;
-
-        output.insert(
-            output.end(),
-            buffer.begin(),
-            buffer.begin() +
-                static_cast<std::ptrdiff_t>(
-                    written
-                )
-        );
+        if (stream.avail_in == available && written == 0) {
+            throw std::runtime_error("Gzip decompression made no progress");
+        }
     }
-
-    inflateEnd(&stream);
-
-    if (result != Z_STREAM_END) {
-        throw std::runtime_error(
-            "Gzip decompression failed"
-        );
-    }
-
-    return output;
 }
 
 std::vector<std::uint8_t> compressBzip2(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes
 ) {
-    if (
-        bytes.size() >
-        std::numeric_limits<unsigned int>::max()
-    ) {
-        throw std::runtime_error(
-            "Bzip2 input is too large"
-        );
+    constexpr std::size_t maximumSize = std::numeric_limits<unsigned int>::max();
+    if (bytes.size() > maximumSize) {
+        throw std::runtime_error("Bzip2 input is too large");
     }
 
-    const std::size_t estimatedSize =
-        bytes.size() +
-        bytes.size() / 100 +
-        601;
-
-    if (
-        estimatedSize >
-        std::numeric_limits<unsigned int>::max()
-    ) {
-        throw std::runtime_error(
-            "Bzip2 output would be too large"
-        );
+    const auto overhead = bytes.size() / 100 + 601;
+    if (overhead > maximumSize - bytes.size()) {
+        throw std::runtime_error("Bzip2 output would be too large");
     }
 
-    unsigned int outputSize =
-        static_cast<unsigned int>(
-            estimatedSize
-        );
+    auto outputSize = static_cast<unsigned int>(bytes.size() + overhead);
+    std::vector<std::uint8_t> output(outputSize);
+    char emptyInput = 0;
+    auto* input = bytes.empty()
+        ? &emptyInput
+        : const_cast<char*>(reinterpret_cast<const char*>(bytes.data()));
 
-    std::vector<std::uint8_t> output(
-        outputSize
+    const int result = BZ2_bzBuffToBuffCompress(
+        reinterpret_cast<char*>(output.data()),
+        &outputSize,
+        input,
+        static_cast<unsigned int>(bytes.size()),
+        1,
+        0,
+        30
     );
-
-    const int result =
-        BZ2_bzBuffToBuffCompress(
-            reinterpret_cast<char*>(
-                output.data()
-            ),
-            &outputSize,
-            const_cast<char*>(
-                reinterpret_cast<const char*>(
-                    bytes.data()
-                )
-            ),
-            static_cast<unsigned int>(
-                bytes.size()
-            ),
-            1,
-            0,
-            30
-        );
 
     if (result != BZ_OK) {
-        throw std::runtime_error(
-            "Bzip2 compression failed"
-        );
+        throw std::runtime_error("Bzip2 compression failed");
     }
 
-    output.resize(
-        outputSize
-    );
-
+    output.resize(outputSize);
     return output;
 }
 
 std::vector<std::uint8_t> decompressBzip2(
-    const std::vector<std::uint8_t>& bytes
+    std::span<const std::uint8_t> bytes,
+    std::size_t outputLimit
 ) {
-    if (bytes.empty()) {
-        throw std::runtime_error(
-            "Invalid Bzip2 input"
-        );
-    }
-
-    std::vector<std::uint8_t> input;
-
-    if (hasBzip2Header(bytes)) {
-        input = bytes;
-    }
-    else {
-        input.reserve(
-            bytes.size() + 4
-        );
-
-        input.push_back('B');
-        input.push_back('Z');
-        input.push_back('h');
-        input.push_back('1');
-
-        input.insert(
-            input.end(),
-            bytes.begin(),
-            bytes.end()
-        );
-    }
-
-    if (
-        input.size() >
-        std::numeric_limits<unsigned int>::max()
-    ) {
-        throw std::runtime_error(
-            "Bzip2 input is too large"
-        );
+    if (bytes.empty() || bytes.size() > std::numeric_limits<unsigned int>::max()) {
+        throw std::runtime_error("Invalid Bzip2 input size");
     }
 
     bz_stream stream{};
+    if (BZ2_bzDecompressInit(&stream, 0, 0) != BZ_OK) {
+        throw std::runtime_error("Failed to initialize Bzip2 decompression");
+    }
+    const std::unique_ptr<bz_stream, decltype(&BZ2_bzDecompressEnd)> cleanup(
+        &stream,
+        &BZ2_bzDecompressEnd
+    );
 
-    stream.next_in =
-        const_cast<char*>(
-            reinterpret_cast<const char*>(
-                input.data()
-            )
-        );
-
-    stream.avail_in =
-        static_cast<unsigned int>(
-            input.size()
-        );
-
-    const int initializationResult =
-        BZ2_bzDecompressInit(
-            &stream,
-            0,
-            0
-        );
-
-    if (initializationResult != BZ_OK) {
-        throw std::runtime_error(
-            "Failed to initialize Bzip2 decompression"
-        );
+    // Legacy archives omit the BZh1 header. Feed it and the body separately.
+    if (!hasBzip2Header(bytes)) {
+        stream.next_in = const_cast<char*>(reinterpret_cast<const char*>(LegacyBzip2Header.data()));
+        stream.avail_in = static_cast<unsigned int>(LegacyBzip2Header.size());
     }
 
     std::vector<std::uint8_t> output;
-    std::array<char, 4096> buffer{};
+    std::array<std::uint8_t, CompressionBufferSize> buffer;
+    for (;;) {
+        if (stream.avail_in == 0 && !bytes.empty()) {
+            stream.next_in = const_cast<char*>(reinterpret_cast<const char*>(bytes.data()));
+            stream.avail_in = static_cast<unsigned int>(bytes.size());
+            bytes = {};
+        }
 
-    int result = BZ_OK;
+        const auto available = stream.avail_in;
+        stream.next_out = reinterpret_cast<char*>(buffer.data());
+        stream.avail_out = static_cast<unsigned int>(buffer.size());
 
-    while (result == BZ_OK) {
-        stream.next_out =
-            buffer.data();
+        const int result = BZ2_bzDecompress(&stream);
+        if (result != BZ_OK && result != BZ_STREAM_END) {
+            throw std::runtime_error("Invalid Bzip2 stream");
+        }
 
-        stream.avail_out =
-            static_cast<unsigned int>(
-                buffer.size()
-            );
+        const auto written = buffer.size() - stream.avail_out;
+        appendDecodedBytes(output, std::span(buffer).first(written), outputLimit);
+        if (result == BZ_STREAM_END) {
+            return output;
+        }
 
-        result =
-            BZ2_bzDecompress(
-                &stream
-            );
-
-        const std::size_t written =
-            buffer.size() -
-            stream.avail_out;
-
-        output.insert(
-            output.end(),
-            reinterpret_cast<const std::uint8_t*>(
-                buffer.data()
-            ),
-            reinterpret_cast<const std::uint8_t*>(
-                buffer.data() + written
-            )
-        );
+        if (stream.avail_in == available && written == 0) {
+            throw std::runtime_error("Truncated Bzip2 stream or decompression made no progress");
+        }
     }
-
-    BZ2_bzDecompressEnd(&stream);
-
-    if (result != BZ_STREAM_END) {
-        throw std::runtime_error(
-            "Bzip2 decompression failed"
-        );
-    }
-
-    return output;
 }
 
 }
@@ -406,12 +241,12 @@ CompressionType getCompressionType(
 }
 
 std::vector<std::uint8_t> compress(
-    const std::vector<std::uint8_t>& bytes,
+    std::span<const std::uint8_t> bytes,
     CompressionType type
 ) {
     switch (type) {
         case CompressionType::None:
-            return bytes;
+            return {bytes.begin(), bytes.end()};
 
         case CompressionType::Gzip:
             return compressGzip(bytes);
@@ -420,29 +255,29 @@ std::vector<std::uint8_t> compress(
             return compressBzip2(bytes);
     }
 
-    throw std::invalid_argument(
-        "Unsupported compression type"
-    );
+    throw std::invalid_argument("Unsupported compression type");
 }
 
 std::vector<std::uint8_t> decompress(
-    const std::vector<std::uint8_t>& bytes,
-    CompressionType type
+    std::span<const std::uint8_t> bytes,
+    CompressionType type,
+    std::size_t outputLimit
 ) {
     switch (type) {
         case CompressionType::None:
-            return bytes;
+            if (bytes.size() > outputLimit) {
+                throw std::length_error("Uncompressed data exceeds the output limit");
+            }
+            return {bytes.begin(), bytes.end()};
 
         case CompressionType::Gzip:
-            return decompressGzip(bytes);
+            return decompressGzip(bytes, outputLimit);
 
         case CompressionType::Bzip2:
-            return decompressBzip2(bytes);
+            return decompressBzip2(bytes, outputLimit);
     }
 
-    throw std::invalid_argument(
-        "Unsupported compression type"
-    );
+    throw std::invalid_argument("Unsupported compression type");
 }
 
 }
