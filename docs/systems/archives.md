@@ -62,45 +62,19 @@ with the `BZh1` prefix removed.
 The writer uses the shared Bzip2 compressor for every section, including
 empty members, and strips the `BZh1` prefix from its output.
 
-## Deferred migrations
+## Production writers
 
-The existing producers can move to `ArchiveWriter` after the concurrent
-storage and binary changes have been reviewed.
+The placement revision publisher and the scenery bridge update the map and
+model metadata in archive 5 through ArchiveWriter. Both resolve the target
+members on the original archive and replace them by ID. The asset bridge
+also writes config archive 2 when it appends a location definition.
 
-- `writeArchive` in [PlacementRevisions.cpp](../../src/runtime/map/PlacementRevisions.cpp)
-  rewrites config archive 5. Construct the writer from the loaded archive,
-  resolve `map_version` and `map_crc` to the existing member IDs, replace
-  those payloads, then pass `serialize()` to `config.update(5, ...)`. Keep
-  the map CRC calculation, native version trailers, staging and readback in
-  the placement publisher.
-- `installScenery` in [cache_bridge.cpp](../../tools/asset_pipeline/cache_bridge.cpp)
-  also rewrites archive 5. Use the loaded archive to resolve `model_version`,
-  `model_crc`, and `model_index`, then replace those three IDs and update the
-  config store with the serialized bytes. Keep model ID allocation and
-  metadata preparation in the bridge.
-- `pack_archive` in [classic_cache.py](../../tools/asset_pipeline/classic_cache.py)
-  builds the config and texture blobs for
-  [pipeline.py](../../tools/asset_pipeline/pipeline.py) and
-  [registration.py](../../tools/asset_pipeline/registration.py). Extend the
-  bridge to take the source archive ID plus a manifest of replacements by
-  member ID and ordered additions with raw hashes. Have the bridge load the
-  source, apply the edit list with `ArchiveWriter` and emit the raw archive
-  bytes for the existing install stage. Change extraction and Python editing
-  to carry the original IDs and hashes in order. The current hash-named
-  extraction files overwrite duplicate hashes and the current packer sorts
-  by hash. Migrate both halves together so a collision survives readback.
-  Keep texture and location encoding in the existing Python pipeline.
-- The archive fixture helpers in
-  [PlacementEditorTests.cpp](../../tests/spatial/PlacementEditorTests.cpp)
-  and [TerrainAuthoringTests.cpp](../../tests/spatial/TerrainAuthoringTests.cpp)
-  can build ordered `ArchiveMember` lists with `hashName` and use
-  `ArchiveWriter::serialize()`. The archive parser tests use independent
-  golden bytes and deliberate corruption to verify the native format.
-
-The ElForge cache tree reads archive bytes through the generic cache file
-decoder. During integration, it can use `archive::load` so a native size
-field resembling outer compression magic gets the same handling as other
-archive readers.
+Python transfers converted texture members to the bridge in table order.
+The exchange directory contains decimal name hashes in members.txt and
+payload files named by zero-based member ID. Both extraction and repacking
+use the same sequence, so duplicate hashes keep distinct payload files.
+The legacy hash-named extract command remains available for independent
+readback fixtures and rejects duplicate hashes.
 
 ## Verification
 

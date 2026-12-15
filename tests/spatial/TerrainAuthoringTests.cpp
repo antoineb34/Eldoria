@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "archive/ArchiveHashes.h"
+#include "archive/ArchiveWriter.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
 #include "map/LocationSpawnEncoder.h"
@@ -41,21 +42,11 @@ constexpr TerrainLayerPosition BridgeBed{Seam + 5, Seam + 5, 0};
 std::vector<std::uint8_t> archive(
     std::initializer_list<std::pair<std::string_view, std::vector<std::uint8_t>>> files)
 {
-    ByteWriter table;
-    ByteWriter data;
-    table.writeU16(files.size());
+    eld::archive::ArchiveWriter writer;
     for (const auto& [name, bytes] : files) {
-        table.writeU32(eld::archive::hashName(name));
-        table.writeU24(bytes.size());
-        table.writeU24(bytes.size());
-        data.writeBytes(bytes);
+        writer.add({eld::archive::hashName(name), bytes});
     }
-    ByteWriter result;
-    result.writeU24(table.size() + data.size());
-    result.writeU24(table.size() + data.size());
-    result.writeBytes(table.data());
-    result.writeBytes(data.data());
-    return result.takeData();
+    return writer.serialize();
 }
 
 std::vector<std::uint8_t> nativeTerrain(std::uint16_t region)

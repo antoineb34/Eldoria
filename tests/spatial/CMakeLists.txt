@@ -31,5 +31,7 @@ if(ELDORIA_CONSOLIDATION_REVIEW)
     target_link_libraries(eldoria_review_cache_bridge PRIVATE Eldoria::MapRuntime ZLIB::ZLIB)
     add_test(NAME "Static scenery registration checks"
         COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
-            -s "${CMAKE_SOURCE_DIR}/tools/asset_pipeline/tests" -p test_registration.py)
+            -s "${CMAKE_SOURCE_DIR}/tools/asset_pipeline/tests" -p "test_*.py")
+    set_tests_properties("Static scenery registration checks" PROPERTIES
+        ENVIRONMENT "ELDORIA_SCENERY_BRIDGE=$<TARGET_FILE:eldoria_review_cache_bridge>")
 endif()

@@ -95,6 +95,47 @@ class RegistrationIntegrationTests(unittest.TestCase):
             return head, self.initial_fingerprints
         return head, cache.fingerprints(self.workspace / head / "cache")
 
+    def test_production_staging_preserves_archive_tables_and_definition_records(self):
+        path = self.make_asset("stage", "alderfall.scenery.cliff", "preview", "Fixture stage")
+        manifest = json.loads(path.read_text())
+        manifest["placement"] = {**manifest["scenery"], "region": 20816, "plane": 0,
+                                 "tile": [32, 30], "turn": 1}
+        manifest["target"]["cache_fingerprint"] = cache.fingerprint(self.initial_fingerprints)
+        path.write_text(json.dumps(manifest))
+
+        output = self.root / "stage-output"
+        result = subprocess.run([sys.executable, TOOLS / "pipeline.py", "stage",
+                                 "--manifest", path, "--bridge", self.bridge,
+                                 "--cache", self.baseline, "--output", output],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        staged = output / "cache"
+
+        source = cache.extract_archive(self.bridge, self.baseline, 2, self.root / "source-config")
+        config = cache.extract_archive(self.bridge, staged, 2, self.root / "staged-config")
+        self.assertEqual([key for key, _ in config], [key for key, _ in source])
+        edited = {cache.member_id(source, cache.name_hash(name)) for name in ("loc.dat", "loc.idx")}
+        for position, original in enumerate(source):
+            if position not in edited:
+                self.assertEqual(config[position], original)
+        old_records = registration.records(source)
+        new_records = registration.records(config)
+        self.assertEqual(new_records[:-1], old_records)
+
+        source_textures = cache.extract_archive(self.bridge, self.baseline, 6, self.root / "source-textures")
+        staged_textures = cache.extract_archive(self.bridge, staged, 6, self.root / "staged-textures")
+        self.assertEqual(len(staged_textures), len(source_textures) + 1)
+        index_id = cache.member_id(source_textures, cache.name_hash("index.dat"))
+        for position, original in enumerate(source_textures):
+            if position != index_id:
+                self.assertEqual(staged_textures[position], original)
+        self.assertEqual(staged_textures[index_id][0], source_textures[index_id][0])
+
+        _, old_spawns = cache.read_region(self.bridge, self.baseline, 20816)
+        _, new_spawns = cache.read_region(self.bridge, staged, 20816)
+        added = (len(old_records), 0, 32, 30, 10, 1)
+        self.assertEqual(new_spawns, sorted([*old_spawns, added], key=lambda row: row[:4]))
+
     def test_repeated_import_and_new_revision_keep_previous_allocations(self):
         key = "alderfall.scenery.cliff"
         old = self.make_asset("old", key, "one", "Fixture first cut")

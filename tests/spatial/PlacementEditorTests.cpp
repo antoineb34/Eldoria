@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "archive/ArchiveHashes.h"
+#include "archive/ArchiveWriter.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
 #include "map/LocationSpawnEncoder.h"
@@ -76,21 +77,11 @@ private:
     static std::vector<std::uint8_t> archive(
         std::initializer_list<std::pair<std::string_view, std::vector<std::uint8_t>>> files)
     {
-        ByteWriter table;
-        ByteWriter contents;
-        table.writeU16(files.size());
+        eld::archive::ArchiveWriter writer;
         for (const auto& [name, bytes] : files) {
-            table.writeU32(eld::archive::hashName(name));
-            table.writeU24(bytes.size());
-            table.writeU24(bytes.size());
-            contents.writeBytes(bytes);
+            writer.add({eld::archive::hashName(name), bytes});
         }
-        ByteWriter result;
-        result.writeU24(table.size() + contents.size());
-        result.writeU24(table.size() + contents.size());
-        result.writeBytes(table.data());
-        result.writeBytes(contents.data());
-        return result.takeData();
+        return writer.serialize();
     }
 };
 

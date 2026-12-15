@@ -43,8 +43,9 @@ infrastructure. Individual game domains do not live under a generic
 The location, item, and NPC loaders hold an immutable configuration archive.
 AssetManager and ElForge share one archive among the three loaders for a cache
 revision. Standalone loaders can still load their own archive from a Cache.
-Each loader keeps its own decoded data cache and builds a `DefinitionIndex` on first access to its table. A native data/index pair starts
-each file with the same big-endian 16-bit record count. The index then stores a
+Each loader keeps its own decoded data cache and builds a `DefinitionIndex`
+on first access to its table. A native data/index pair starts each file
+with the same big-endian 16-bit record count. The index then stores a
 16-bit length for each record in order. The data file holds those records end to
 end. `DefinitionIndex` validates the table and retains the record offsets. The
 loaders pass views of individual records to their domain decoders and cache
@@ -54,8 +55,9 @@ the decoded results by ID.
 the resulting file payloads and the affected ID. Appending adds the next ID and
 updates both counts. Replacing keeps the existing ID and updates its length.
 Each operation copies untouched records verbatim, so their opcodes and field
-encodings survive an edit. The domain codec validates the edited record. Archive
-publication is deferred until `ArchiveWriter` is available.
+encodings survive an edit. The domain codec validates the edited record.
+Scenery staging and registration write the updated config archive through
+`ArchiveWriter`.
 
 ## Native location records
 

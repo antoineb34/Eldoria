@@ -8,7 +8,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import add_textures, name_hash, write_spawns
+from classic_cache import add_textures, extract_archive_file, name_hash, write_archive, write_spawns
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -68,6 +68,14 @@ class AssetPipelineTests(unittest.TestCase):
         self.assertEqual(index[1:3], [(name_hash("0.dat"), b"old"),
                                      (name_hash("index.dat"), b"untouched duplicate")])
         self.assertEqual(index[3][0], name_hash("1.dat"))
+
+    @unittest.skipUnless(os.getenv("ELDORIA_SCENERY_BRIDGE"), "Supply the native bridge")
+    def test_archive_exchange_keeps_ordinals_and_duplicate_hashes(self):
+        bridge = os.environ["ELDORIA_SCENERY_BRIDGE"]
+        members = [(0xffffffff, b"unknown"), (7, b"first"), (7, b""), (2, b"last")]
+        native = self.root / "archive.bin"
+        write_archive(bridge, members, self.root / "members", native)
+        self.assertEqual(extract_archive_file(bridge, native, self.root / "decoded"), members)
 
     @unittest.skipUnless(os.getenv("ELDORIA_SCENERY_BRIDGE"), "Supply the native bridge")
     def test_packs_equal_tile_spawns_without_losing_order(self):

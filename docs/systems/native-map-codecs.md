@@ -28,6 +28,11 @@ terminates the stream. ID deltas greater than 32767 are unrepresentable
 by the encoder. The attribute byte contains a six-bit shape and a
 two-bit rotation.
 
+The editor encodes its ordered region placements during publication. The
+asset bridge stably sorts incoming placement rows by ID, plane, X and Y
+before calling the same encoder. The pipeline verifies the exact ordered
+sequence on native readback.
+
 ## Terrain
 
 `TerrainData::tile` checks the source plane and both local coordinates.
