@@ -1,5 +1,6 @@
 add_executable(eldoria_asset_tests
     LocationDefinitionTests.cpp
+    LocationEncoderTests.cpp
 )
 
 target_link_libraries(eldoria_asset_tests PRIVATE
