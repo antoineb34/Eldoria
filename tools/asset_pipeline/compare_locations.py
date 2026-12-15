@@ -23,7 +23,7 @@ def swap(args):
     changed = [replacement if spawn == source else spawn for spawn in original]
     with new_output(args.output.absolute()) as output:
         staged = output / "cache"
-        pad = cache.copy_cache(args.cache, staged)
+        cache.copy_cache(args.cache, staged)
         data = output / "location-stream.bin"
         cache.write_spawns(args.bridge, changed, output / "placements.txt", data)
         (output / "placements.txt").unlink()
@@ -50,7 +50,6 @@ def swap(args):
             "scope": "Static native location swap for independent content inspection",
             "baseline_cache_sha256": baseline_hashes,
             "staged_cache_sha256": cache.fingerprints(staged),
-            "copied_data_padding_bytes": pad,
             "region": args.region, "map_id": map_id, "tile": args.tile, "plane": args.plane,
             "ready_id": args.ready, "replacement_id": args.replacement,
             "ready": occupancy(args.cache, args.ready),

@@ -8,7 +8,8 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import add_textures, extract_archive_file, name_hash, write_archive, write_spawns
+from classic_cache import (CACHE_FILES, add_textures, copy_cache, extract_archive_file,
+                           name_hash, write_archive, write_spawns)
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -88,6 +89,17 @@ class AssetPipelineTests(unittest.TestCase):
             write_spawns(bridge, [(40000, 0, 1, 2, 10, 0)], source, output)
         with self.assertRaisesRegex(ValueError, "outside the classic map range"):
             write_spawns(bridge, [(1, 0, 64, 2, 10, 0)], source, output)
+
+    def test_cache_copy_preserves_short_data_file(self):
+        source = self.root / "source"
+        source.mkdir()
+        for name in CACHE_FILES:
+            (source / name).write_bytes(name.encode())
+        destination = self.root / "copy"
+        copy_cache(source, destination)
+        for name in CACHE_FILES:
+            self.assertEqual((destination / name).read_bytes(), (source / name).read_bytes())
+        self.assertTrue((destination / ".asset-pipeline-copy").is_file())
 
     def test_stage_publish_discards_a_failed_attempt(self):
         output = self.root / "target"

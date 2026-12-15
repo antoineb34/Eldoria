@@ -3,8 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
+#include <istream>
 #include <optional>
+#include <vector>
 
 #include "File.h"
 #include "Index.h"
@@ -27,6 +28,8 @@ public:
     ) const;
 
 private:
+    friend class Writer;
+
     Payload readPayload(
         const std::filesystem::path& dataPath,
         const Index& index,
@@ -34,8 +37,17 @@ private:
         const IndexEntry& entry
     ) const;
 
+    std::uint32_t readSectors(
+        std::istream& dataStream,
+        const Index& index,
+        std::uint16_t fileId,
+        const IndexEntry& entry,
+        std::vector<Sector>* sectors
+    ) const;
+
+    // A zero-byte request reads only the sector header.
     Sector readSector(
-        std::ifstream& dataStream,
+        std::istream& dataStream,
         std::uint32_t sectorId,
         std::size_t requiredDataBytes
     ) const;

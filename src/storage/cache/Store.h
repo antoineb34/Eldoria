@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -49,6 +50,14 @@ public:
     );
 
 private:
+    friend class Cache;
+
+    Store(
+        std::filesystem::path dataPath,
+        Index index,
+        std::shared_ptr<const std::vector<Index>> indexes
+    );
+
     std::filesystem::path dataPath_;
     Index index_;
 

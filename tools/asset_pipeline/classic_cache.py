@@ -149,11 +149,6 @@ def copy_cache(source, destination):
     for name in CACHE_FILES:
         shutil.copyfile(source / name, destination / name)
     (destination / ".asset-pipeline-copy").touch()
-    data = destination / CACHE_FILES[0]
-    pad = (-data.stat().st_size) % 520
-    with data.open("ab") as stream:
-        stream.write(bytes(pad))
-    return pad
 
 
 def verify_model_and_textures(bridge, cache, model_id, textures, meshes, images, scratch):

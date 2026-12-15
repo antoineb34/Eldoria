@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "IndexReader.h"
+#include "Reader.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
 
@@ -31,6 +34,12 @@ std::size_t calculateSectorCount(
         Sector::DataSize;
 }
 
+}
+
+Writer::Writer(
+    std::shared_ptr<const std::vector<Index>> indexes
+)
+    : indexes_(std::move(indexes)) {
 }
 
 std::uint16_t Writer::createFile(
@@ -103,6 +112,7 @@ void Writer::writeFile(
     const std::vector<std::uint32_t> sectorIds =
         allocateSectors(
             dataStream,
+            index,
             sectorCount
         );
 
@@ -288,6 +298,7 @@ void Writer::writeEntry(
 std::vector<std::uint32_t>
 Writer::allocateSectors(
     std::fstream& dataStream,
+    const Index& index,
     std::size_t sectorCount
 ) const {
     if (sectorCount == 0) {
@@ -312,27 +323,13 @@ Writer::allocateSectors(
         );
     }
 
-    if (
-        size %
-        static_cast<std::streamoff>(
-            Sector::TotalSize
-        ) != 0
-    ) {
-        throw std::runtime_error(
-            "Cache data file has an invalid size"
-        );
-    }
-
-    const std::uint64_t existingSectorCount =
-        static_cast<std::uint64_t>(
-            size
-        ) /
-        Sector::TotalSize;
-
+    const auto dataSize = static_cast<std::uint64_t>(size);
+    const std::uint64_t completeSectors = dataSize / Sector::TotalSize;
+    const bool hasPartialSector = dataSize % Sector::TotalSize != 0;
     const std::uint64_t firstSectorId =
         std::max<std::uint64_t>(
             1,
-            existingSectorCount
+            completeSectors + hasPartialSector
         );
 
     const std::uint64_t lastSectorId =
@@ -344,6 +341,22 @@ Writer::allocateSectors(
         throw std::runtime_error(
             "Cache data file has no remaining 24-bit sector IDs"
         );
+    }
+
+    if (hasPartialSector) {
+        try {
+            validatePartialSector(
+                dataStream,
+                index,
+                static_cast<std::uint32_t>(completeSectors)
+            );
+        }
+        catch (const std::exception& error) {
+            throw std::runtime_error(
+                "Cannot extend cache DAT after partial sector " +
+                std::to_string(completeSectors) + ": " + error.what()
+            );
+        }
     }
 
     std::vector<std::uint32_t> sectorIds;
@@ -366,6 +379,58 @@ Writer::allocateSectors(
     }
 
     return sectorIds;
+}
+
+void Writer::validatePartialSector(
+    std::istream& dataStream,
+    const Index& index,
+    std::uint32_t sectorId
+) const {
+    if (sectorId == 0) {
+        throw std::runtime_error("The reserved sector cannot be a partial payload sector");
+    }
+
+    const Reader reader;
+    // The header identifies the owning index and file even when bytes are missing.
+    const auto header = reader.readSector(dataStream, sectorId, 0).header;
+    const auto& owner = findSectorOwner(index, header.indexId);
+    const auto entry = reader.findEntry(owner, header.fileId);
+    if (!entry.has_value()) {
+        throw std::runtime_error(
+            "Missing cache file " + std::to_string(header.fileId) + " in " + owner.path.string()
+        );
+    }
+
+    // Check exactly the bytes declared by the IDX before seeking past the DAT end.
+    if (reader.readSectors(dataStream, owner, header.fileId, *entry, nullptr) != sectorId) {
+        throw std::runtime_error(
+            "Partial sector is not the end of its indexed cache file: " + owner.path.string()
+        );
+    }
+}
+
+const Index& Writer::findSectorOwner(
+    const Index& index,
+    IndexId ownerId
+) const {
+    if (ownerId == index.id) {
+        return index;
+    }
+
+    if (indexes_) {
+        const auto owner = std::find_if(
+            indexes_->begin(), indexes_->end(),
+            [ownerId](const Index& candidate) { return candidate.id == ownerId; }
+        );
+        if (owner != indexes_->end()) {
+            return *owner;
+        }
+    }
+
+    throw std::runtime_error(
+        "Owning cache index " + std::to_string(static_cast<unsigned int>(ownerId)) +
+        " is unavailable"
+    );
 }
 
 void Writer::writePayload(

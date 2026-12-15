@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <fstream>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -82,6 +83,18 @@ Payload Reader::readPayload(
         );
     }
 
+    std::vector<Sector> sectors;
+    readSectors(dataStream, index, fileId, entry, &sectors);
+    return Payload(std::move(sectors));
+}
+
+std::uint32_t Reader::readSectors(
+    std::istream& dataStream,
+    const Index& index,
+    std::uint16_t fileId,
+    const IndexEntry& entry,
+    std::vector<Sector>* sectors
+) const {
     const std::size_t expectedSectorCount =
         (
             static_cast<std::size_t>(
@@ -92,12 +105,11 @@ Payload Reader::readPayload(
         ) /
         Sector::DataSize;
 
-    std::vector<Sector> sectors;
+    if (sectors != nullptr) {
+        sectors->reserve(expectedSectorCount);
+    }
 
-    sectors.reserve(
-        expectedSectorCount
-    );
-
+    std::uint32_t lastSectorId = 0;
     std::uint32_t currentSectorId =
         entry.firstSector;
 
@@ -162,12 +174,13 @@ Payload Reader::readPayload(
             );
         }
 
+        lastSectorId = currentSectorId;
         currentSectorId =
             sector.header.nextSector;
 
-        sectors.push_back(
-            std::move(sector)
-        );
+        if (sectors != nullptr) {
+            sectors->push_back(std::move(sector));
+        }
     }
 
     if (currentSectorId != 0) {
@@ -176,37 +189,27 @@ Payload Reader::readPayload(
         );
     }
 
-    return Payload(
-        std::move(sectors)
-    );
+    return lastSectorId;
 }
 
 Sector Reader::readSector(
-    std::ifstream& dataStream,
+    std::istream& dataStream,
     std::uint32_t sectorId,
     std::size_t requiredDataBytes
 ) const {
-    if (
-        requiredDataBytes == 0 ||
-        requiredDataBytes > Sector::DataSize
-    ) {
+    if (requiredDataBytes > Sector::DataSize) {
         throw std::invalid_argument(
             "Invalid cache sector payload size"
         );
     }
 
-    const std::size_t sectorOffset =
-        static_cast<std::size_t>(
-            sectorId
-        ) *
-        Sector::TotalSize;
+    const std::streamoff sectorOffset =
+        std::streamoff{sectorId} * static_cast<std::streamoff>(Sector::TotalSize);
 
     dataStream.clear();
 
     dataStream.seekg(
-        static_cast<std::streamoff>(
-            sectorOffset
-        ),
+        sectorOffset,
         std::ios::beg
     );
 

@@ -166,7 +166,7 @@ def stage(args):
         scratch = Path(temp)
         plan, payloads, meshes, images = prepare(source, args.bridge, baseline, scratch)
         staged = result / "cache"
-        pad = cache.copy_cache(baseline, staged)
+        cache.copy_cache(baseline, staged)
         payload_dir = result / "native"
         payload_dir.mkdir()
         for name, payload in payloads.items():
@@ -189,7 +189,7 @@ def stage(args):
                 raise ValueError(f"Author source changed while staging: {name}")
         del plan["all_spawns"]
         plan.update({"native_readback": verification, "baseline_model_index_preserved": True,
-                     "copied_data_padding_bytes": pad, "staged_cache_sha256": cache.fingerprints(staged),
+                     "staged_cache_sha256": cache.fingerprints(staged),
                      "native_payload_sha256": {p.name: cache.digest(p) for p in sorted(payload_dir.iterdir())},
                      "verdict": "native staging passed", "visual_verification": "Run capture.py"})
         write_json(result / "technical-report.json", plan)
