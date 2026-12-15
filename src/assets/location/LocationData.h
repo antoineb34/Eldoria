@@ -65,7 +65,9 @@ struct LocationData {
 
   std::optional<std::uint16_t> morphVarbitId;
   std::optional<std::uint16_t> morphVarpId;
+  // Entries addressed by the selector value, in native order.
   std::vector<std::optional<std::uint16_t>> morphIds;
+  std::optional<std::uint16_t> morphFallbackId;
 };
 
 } // namespace eld::location
