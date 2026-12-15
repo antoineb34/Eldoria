@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "GameplayFixture.h"
 #include "../../src/apps/StarterFiremaking.h"
@@ -6,6 +7,44 @@
 using namespace eld::game;
 using namespace eld::game::test;
 namespace starter = eld::app::starter;
+
+TEST_CASE("Combined Firemaking permits clear ground at both starter areas", "[firemaking]")
+{
+    using eld::world::TilePosition;
+    constexpr TilePosition Oakwatch{8, 8, 0};
+    constexpr TilePosition Copper{72, 8, 0};
+    constexpr TilePosition Blocked{8, 9, 0};
+    GameplayContent content;
+    starter::addFiremaking(content, {});
+    content.startingItems.push_back({starter::OrdinaryLogs, 1});
+    auto spatial = spatialWorld(content);
+    spatial.regionAt(Blocked)->collision.blockTile(Blocked);
+    auto& settings = *content.firemaking;
+    starter::addFiremakingArea(settings, spatial, Copper);
+    starter::addFiremakingArea(settings, spatial, Oakwatch);
+    const auto allows = [&](const TilePosition& tile) {
+        return std::ranges::find(settings.allowedTiles, tile) != settings.allowedTiles.end();
+    };
+    CHECK_FALSE(allows(Blocked));
+    CHECK_FALSE(allows({Oakwatch.x, Oakwatch.y, 1}));
+    CHECK_FALSE(allows({40, 8, 0}));
+
+    const auto site = GENERATE_COPY(Oakwatch, Copper);
+    REQUIRE(allows(site));
+    GameWorld world(std::move(spatial), {site}, 1, std::move(content));
+    const auto actor = world.join().value();
+    const auto& player = world.players().at(actor);
+    const auto accepted = world.advanceTick({{actor, LightLogCommand{1, 0, 1, player.inventory.revision()}}});
+    REQUIRE(reported(accepted, actor, 1, OutcomePhase::Receipt, OutcomeCode::Accepted));
+    for (int tick = 0; tick < 4; ++tick) {
+        world.advanceTick();
+    }
+    REQUIRE(world.activeFires().size() == 1);
+    CHECK(world.activeFires().begin()->second.tile == site);
+    CHECK(player.position == TilePosition{site.x - 1, site.y, site.plane});
+    CHECK(player.skills.experience(Skill::Firemaking) == 400);
+    CHECK(quantity(player.inventory, starter::OrdinaryLogs) == 0);
+}
 
 TEST_CASE("Firemaking completes before an optional clipped west step", "[firemaking]")
 {

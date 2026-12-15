@@ -97,19 +97,11 @@ namespace eld::elserver
                 if (skilling) {
                     spawns = content.firemaking->allowedTiles;
                 }
-                // Keep the ordinary starter rules. Give the private preview a walkable firemaking area.
-                constexpr int PreviewPitRadius = 10;
-                const auto anchor = app::starter::CopperAnchor;
-                auto& ignitionSites = content.firemaking->allowedTiles;
-                ignitionSites.clear();
-                for (int y = -PreviewPitRadius; y <= PreviewPitRadius; ++y) {
-                    for (int x = -PreviewPitRadius; x <= PreviewPitRadius; ++x) {
-                        const world::TilePosition tile{anchor.x + x, anchor.y + y, anchor.plane};
-                        const auto* region = regions.regionAt(tile);
-                        if (region && !region->collision.blocked(tile)) {
-                            ignitionSites.push_back(tile);
-                        }
-                    }
+                auto& firemaking = *content.firemaking;
+                firemaking.allowedTiles.clear();
+                app::starter::addFiremakingArea(firemaking, regions, app::starter::CopperAnchor);
+                if (combined) {
+                    app::starter::addFiremakingArea(firemaking, regions, center);
                 }
                 content.startingItems.push_back({app::starter::OrdinaryLogs, 2});
             }

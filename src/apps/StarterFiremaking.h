@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "game/GameplayContent.h"
+#include "world/World.h"
 
 namespace eld::app::starter
 {
@@ -12,6 +13,21 @@ namespace eld::app::starter
     inline constexpr std::uint16_t FireLocation = 2732;
     inline constexpr std::uint16_t FireLocationSequence = 475;
     inline constexpr std::uint16_t LightLogSequence = 733;
+
+    inline void addFiremakingArea(game::FiremakingSettings& settings, const world::World& world,
+                                  const world::TilePosition& center)
+    {
+        constexpr int Radius = 10;
+        for (int y = -Radius; y <= Radius; ++y) {
+            for (int x = -Radius; x <= Radius; ++x) {
+                const world::TilePosition tile{center.x + x, center.y + y, center.plane};
+                const auto* region = world.regionAt(tile);
+                if (region && !region->collision.blocked(tile)) {
+                    settings.allowedTiles.push_back(tile);
+                }
+            }
+        }
+    }
 
     // Three walkable ground tiles just north of the southeast Varrock Copper rock.
     inline void addFiremaking(game::GameplayContent& content,

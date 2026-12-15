@@ -105,7 +105,7 @@ std::string_view outcomeText(GameplayOutcome outcome) {
     case GameplayOutcome::PickaxeLevelRequired: return "Your Mining level is too low for that pickaxe.";
     case GameplayOutcome::FiremakingLevelRequired: return "Your Firemaking level is too low.";
     case GameplayOutcome::InvalidFiremakingItems: return "You need a tinderbox and logs.";
-    case GameplayOutcome::FiremakingTileUnavailable: return "Use clear ground near the Copper pit.";
+    case GameplayOutcome::FiremakingTileUnavailable: return "Use clear ground in a Firemaking area.";
     case GameplayOutcome::FireCapacity: return "No more fires can be lit right now.";
     case GameplayOutcome::MiningAccepted: return "You begin mining the rock.";
     case GameplayOutcome::FiremakingAccepted: return "You attempt to light the logs.";
