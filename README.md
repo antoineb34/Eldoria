@@ -35,12 +35,13 @@ directly under `src/`.
 
 | Module | Owns |
 |---|---|
-| `data` | Cache/archive access, source formats, decoded static assets |
-| `graphics` | Source visual assets -> normalized graphics resources |
-| `render` | Camera, scenes, rendering backends, pixels |
+| `storage` | Native cache and archive read and publication APIs |
+| `assets` | Native asset Stores, codecs, and decoded data |
+| `graphics` | Builders and shared model and texture libraries |
+| `render` | Generic models, textures, scenes, cameras, and rendering backends |
 | `audio` | Playback and runtime audio processing |
-| `world` | Shared spatial/world state |
-| `map` | Region loading, streaming, and map authoring in the current layout |
+| `world` | Loaded regions, terrain, locations, and spatial rules |
+| `map` | Map authoring and revision publication |
 | `game` | Reusable gameplay rules |
 | `network` | Client/server transport |
 | `protocol` | Wire formats and packet codecs |
@@ -55,7 +56,9 @@ depend back on runnable apps.
 
 The production data layer handles the main 317 cache structures used by the
 game: cache storage, archives, definitions, models, animations, maps,
-interfaces, sprites/images/textures/fonts, and MIDI.
+interfaces, sprites/images/textures/fonts, and MIDI. Native floor authoring
+publishes through `FloorStore` and `ArchiveWriter`.
+[Asset-to-rendering architecture](docs/asset-to-rendering.md)
 
 Remaining legacy source-format work:
 

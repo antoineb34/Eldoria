@@ -941,7 +941,7 @@ bool dumpActiveAsset(
                 *state.activeFloor;
 
             out << "\n[Floor]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Name: " << value.name << "\n";
             if (value.rgb.has_value()) {
                 out << "Primary RGB: 0x"
@@ -957,6 +957,7 @@ bool dumpActiveAsset(
                     << std::hex << *value.secondaryRgb
                     << std::dec << "\n";
             }
+            out << "Overlay: " << (value.overlay ? "true" : "false") << "\n";
             out << "Occlude: "
                 << (value.occlude ? "true" : "false")
                 << "\n";

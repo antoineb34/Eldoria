@@ -24,18 +24,21 @@ void requireMemberSize(std::size_t size) {
     }
 }
 
-Bytes compressNativeBzip2(const Bytes& bytes, const std::string& section) {
+Bytes compressNativeBzip2(const Bytes& bytes, const std::string& section, bool allowFramed = false) {
     auto compressed = eld::binary::compress(bytes, CompressionType::Bzip2);
     if (compressed.size() < format::Bzip2Prefix.size() ||
         !std::equal(format::Bzip2Prefix.begin(), format::Bzip2Prefix.end(), compressed.begin())) {
         throw std::runtime_error(section + " did not produce a BZh1 stream");
     }
-    compressed.erase(compressed.begin(), compressed.begin() + format::Bzip2Prefix.size());
-    if (compressed.size() == bytes.size()) {
+    if (compressed.size() - format::Bzip2Prefix.size() == bytes.size()) {
+        if (allowFramed) {
+            return compressed;
+        }
         throw std::runtime_error(
             section + " Bzip2 size equals its raw size, which signals uncompressed data"
         );
     }
+    compressed.erase(compressed.begin(), compressed.begin() + format::Bzip2Prefix.size());
     return compressed;
 }
 
@@ -88,16 +91,20 @@ void ArchiveWriter::remove(std::size_t id) {
 }
 
 Bytes ArchiveWriter::serialize(ArchiveCompression compression) const {
-    return serializeArchive(compression, nullptr);
+    return serializeArchive(compression, nullptr, ArchiveReplacementCompression::None);
 }
 
-Bytes ArchiveWriter::serializePreservingMembers(const Archive& original) const {
+Bytes ArchiveWriter::serializePreservingMembers(
+    const Archive& original, ArchiveReplacementCompression replacements
+) const {
     const auto compression = original.header().compressed()
         ? ArchiveCompression::WholeBzip2 : ArchiveCompression::None;
-    return serializeArchive(compression, &original);
+    return serializeArchive(compression, &original, replacements);
 }
 
-Bytes ArchiveWriter::serializeArchive(ArchiveCompression compression, const Archive* original) const {
+Bytes ArchiveWriter::serializeArchive(
+    ArchiveCompression compression, const Archive* original, ArchiveReplacementCompression replacements
+) const {
     constexpr auto MaxStoredBodySize = format::MaxSize - format::HeaderSize;
     if (compression != ArchiveCompression::None &&
         compression != ArchiveCompression::WholeBzip2 &&
@@ -107,6 +114,7 @@ Bytes ArchiveWriter::serializeArchive(ArchiveCompression compression, const Arch
 
     const bool compressBody = compression == ArchiveCompression::WholeBzip2;
     const bool compressMembers = compression == ArchiveCompression::MemberBzip2;
+    const bool preserveReplacementCompression = replacements == ArchiveReplacementCompression::Preserve;
     const auto bodyLimit = compressBody ? format::MaxSize : MaxStoredBodySize;
 
     ByteWriter body;
@@ -124,14 +132,18 @@ Bytes ArchiveWriter::serializeArchive(ArchiveCompression compression, const Arch
             stored = compressed;
         } else if (original && id < original->count()) {
             const auto& previous = original->list()[id];
-            if (previous.compressed() && previous.nameHash == member.nameHash &&
-                previous.payload == member.payload) {
-                const auto originalBody = std::span(original->payload());
-                if (previous.data.offset > originalBody.size() ||
-                    previous.data.size > originalBody.size() - previous.data.offset) {
-                    throw std::invalid_argument("Original archive member lies outside the body");
+            if (previous.compressed() && previous.nameHash == member.nameHash) {
+                if (previous.payload == member.payload) {
+                    const auto originalBody = std::span(original->payload());
+                    if (previous.data.offset > originalBody.size() ||
+                        previous.data.size > originalBody.size() - previous.data.offset) {
+                        throw std::invalid_argument("Original archive member lies outside the body");
+                    }
+                    stored = originalBody.subspan(previous.data.offset, previous.data.size);
+                } else if (preserveReplacementCompression) {
+                    compressed = compressNativeBzip2(member.payload, "Archive member " + std::to_string(id), true);
+                    stored = compressed;
                 }
-                stored = originalBody.subspan(previous.data.offset, previous.data.size);
             }
         }
 
@@ -146,7 +158,9 @@ Bytes ArchiveWriter::serializeArchive(ArchiveCompression compression, const Arch
         body.writeBytes(stored);
     }
 
-    auto storedBody = compressBody ? compressNativeBzip2(body.data(), "Archive body") : body.takeData();
+    auto storedBody = compressBody
+        ? compressNativeBzip2(body.data(), "Archive body", preserveReplacementCompression)
+        : body.takeData();
     if (storedBody.size() > MaxStoredBodySize) {
         throw std::length_error("Stored archive exceeds the 24-bit cache file size limit");
     }

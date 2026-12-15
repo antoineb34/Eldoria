@@ -7,8 +7,9 @@ animation and sequence Stores, and the spot animation Store resolves models
 and sequences through their respective Stores.
 
 `ModelStore` provides `ModelData` and `RegionStore` provides `RegionData`.
-World Loaders and graphics Builders consume asset data at their own
-boundaries. Graphics owns `ModelLibrary` and its shared render models.
+World Loaders and Graphics Builders consume asset data at their own
+boundaries. Graphics owns `ModelLibrary` and `TextureLibrary` for shared
+immutable render models and textures.
 
 Assets are split by semantic role.
 
@@ -68,8 +69,10 @@ its definition after the originating Store is destroyed.
 the resulting file payloads and the affected ID. Appending adds the next ID and
 updates both counts. Replacing keeps the existing ID and updates its length.
 Each operation copies untouched records verbatim, so their opcodes and field
-encodings survive an edit. The domain codec validates the edited record. Archive
-publication is deferred until `ArchiveWriter` is available.
+encodings survive an edit. `FloorStore` combines the domain codec with
+`ArchiveWriter` to publish the two floor table members, verifies the candidate
+before writing, and cold-reads the published archive.
+[Floor authoring](../../docs/systems/floor-authoring.md)
 
 ## Native location records
 

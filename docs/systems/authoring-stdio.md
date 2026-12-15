@@ -4,7 +4,9 @@
 offline ElClient. It uses the same world, clipping, scene publication, edit
 history and native revision writer. Asset definitions still come from the
 opened native cache. Use the existing [asset pipeline](../../tools/asset_pipeline/README.md)
-to register approved assets before starting an authoring session.
+to register approved assets before starting an authoring session. To add or
+replace floor definitions in a staged cache, use the
+[native floor authoring commands](floor-authoring.md).
 
 ## Launch on the World 005 fixture
 

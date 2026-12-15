@@ -1,4 +1,5 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
+#include "assets/floor/FloorStore.h"
 #include "assets/location/LocationStore.h"
 #include "map/MapIndexData.h"
 #include "region/RegionStore.h"
@@ -14,6 +15,7 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -36,6 +38,77 @@ std::uint16_t id(std::string_view input) {
         throw std::invalid_argument("Expected a 16-bit unsigned ID");
     }
     return value;
+}
+
+std::optional<std::uint32_t> floorRgb(std::string_view input) {
+    if (input == "-") {
+        return std::nullopt;
+    }
+    std::uint32_t value{};
+    const auto [end, error] = std::from_chars(input.begin(), input.end(), value, 16);
+    if (input.size() != 6 || error != std::errc{} || end != input.end()) {
+        throw std::invalid_argument("Expected a six-digit floor RGB or '-'");
+    }
+    return value;
+}
+
+void inspectFloor(const eld::cache::Cache& cache, std::uint16_t floorId) {
+    const eld::floor::FloorStore floors(cache);
+    const auto& floor = floors.data(floorId);
+    const auto printRgb = [](std::optional<std::uint32_t> rgb) {
+        if (rgb) {
+            std::cout << std::hex << std::setw(6) << std::setfill('0') << *rgb << std::dec;
+        } else {
+            std::cout << '-';
+        }
+    };
+    std::cout << "id=" << floorId << " rgb=";
+    printRgb(floor.rgb);
+    std::cout << " texture=";
+    if (floor.textureId) {
+        std::cout << *floor.textureId;
+    } else {
+        std::cout << '-';
+    }
+    std::cout << " secondary-rgb=";
+    printRgb(floor.secondaryRgb);
+    std::cout << " overlay=" << floor.overlay << " occlude=" << floor.occlude
+              << " name=" << std::quoted(floor.name) << '\n';
+}
+
+std::uint16_t authorFloor(const eld::cache::Cache& cache, const fs::path& path,
+                          std::optional<std::uint16_t> floorId, char** fields) {
+    if (!fs::is_regular_file(path / ".asset-pipeline-copy")) {
+        throw std::runtime_error("Native writes require a marked staging copy");
+    }
+    eld::floor::FloorData data;
+    data.rgb = floorRgb(fields[0]);
+    const std::string_view texture = fields[1];
+    if (texture != "-") {
+        data.textureId = id(texture);
+        if (!eld::texture::TextureStore(cache).contains(*data.textureId)) {
+            throw std::invalid_argument("Floor texture does not exist in the native cache");
+        }
+    }
+    data.secondaryRgb = floorRgb(fields[2]);
+    const std::string_view layer = fields[3];
+    const std::string_view occlusion = fields[4];
+    if (layer != "overlay" && layer != "underlay") {
+        throw std::invalid_argument("Expected 'overlay' or 'underlay'");
+    }
+    if (occlusion != "occlude" && occlusion != "no-occlude") {
+        throw std::invalid_argument("Expected 'occlude' or 'no-occlude'");
+    }
+    data.overlay = layer == "overlay";
+    data.occlude = occlusion == "occlude";
+    data.name = fields[5];
+
+    eld::floor::FloorStore floors(cache);
+    if (floorId) {
+        floors.update(*floorId, data);
+        return *floorId;
+    }
+    return floors.create(data);
 }
 
 std::vector<std::uint8_t> readBytes(const fs::path& path) {
@@ -240,8 +313,18 @@ int main(int argc, char** argv) {
         const std::string_view command = argv[1];
         const fs::path cachePath = argv[2];
         eld::cache::Cache cache(cachePath);
+        if (command == "floor-create" && argc == 9) {
+            std::cout << authorFloor(cache, cachePath, std::nullopt, argv + 3) << '\n';
+            return 0;
+        }
+        if (command == "floor-update" && argc == 10) {
+            std::cout << authorFloor(cache, cachePath, id(argv[3]), argv + 4) << '\n';
+            return 0;
+        }
         const auto arg = id(argv[3]);
-        if (command == "region" && argc == 4) {
+        if (command == "floor" && argc == 4) {
+            inspectFloor(cache, arg);
+        } else if (command == "region" && argc == 4) {
             region(cache, arg);
         } else if (command == "placement" && argc == 5) {
             placement(cache, arg, id(argv[4]));

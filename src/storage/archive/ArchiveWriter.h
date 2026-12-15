@@ -19,6 +19,11 @@ enum class ArchiveCompression {
     MemberBzip2
 };
 
+enum class ArchiveReplacementCompression {
+    None,
+    Preserve
+};
+
 class ArchiveWriter {
 public:
     ArchiveWriter() = default;
@@ -35,12 +40,16 @@ public:
     ) const;
 
     // Keep the stored bytes of unchanged members at their original IDs.
-    std::vector<std::uint8_t> serializePreservingMembers(const Archive& original) const;
+    std::vector<std::uint8_t> serializePreservingMembers(
+        const Archive& original,
+        ArchiveReplacementCompression replacements = ArchiveReplacementCompression::None
+    ) const;
 
 private:
     std::vector<std::uint8_t> serializeArchive(
         ArchiveCompression compression,
-        const Archive* original
+        const Archive* original,
+        ArchiveReplacementCompression replacements
     ) const;
 
     std::vector<ArchiveMember> members_;

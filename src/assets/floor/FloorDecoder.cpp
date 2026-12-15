@@ -35,6 +35,7 @@ FloorData FloorDecoder::decode(std::span<const std::uint8_t> payload) const {
       break;
 
     case 3:
+      floor.overlay = true;
       break;
 
     case 5:

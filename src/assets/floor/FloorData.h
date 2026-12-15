@@ -7,14 +7,15 @@
 namespace eld::floor {
 
 struct FloorData {
-  std::uint16_t id = 0;
-
   std::optional<std::uint32_t> rgb;
-  std::optional<std::uint8_t> textureId;
+  std::optional<std::uint16_t> textureId;
   std::optional<std::uint32_t> secondaryRgb;
 
+  bool overlay = false;
   bool occlude = true;
   std::string name;
+
+  bool operator==(const FloorData &) const = default;
 };
 
 } // namespace eld::floor

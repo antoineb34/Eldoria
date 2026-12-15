@@ -83,6 +83,19 @@ regions and supplies `RenderObject`s for the application's `RenderScene`.
 Native placement ordinals and terrain source planes remain available for
 picking. [World region ownership](../src/world/README.md)
 
+## Floor definitions
+
+```text
+FloorStore <-> FloorEncoder/FloorDecoder <-> native definition archive
+```
+
+Definition table positions supply floor IDs. `FloorStore` uses
+`DefinitionIndex` for reads, appends new IDs, and retains IDs on update.
+`ArchiveWriter` preserves untouched records and members. The Store decodes
+the candidate before publication and cold-reads the published definition.
+The authoring bridge checks texture references against `TextureStore`.
+[Floor authoring](systems/floor-authoring.md)
+
 ## Application wiring
 
 ```cpp
