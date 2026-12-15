@@ -1,9 +1,12 @@
 # Developer worktrees
 
-Follow the [Git workflow](git-workflow.md#create-a-specialist-worktree) to
-create a specialist worktree from the approved `dev` baseline. Use the
-existing `development/integration` worktree to qualify a candidate, and keep a
-separate build directory in each checkout.
+Reuse your assigned worktree and create a fresh topic branch for each feature
+from the approved base specified in the task. Implementation agents push only
+their topic branches. Only the assigned Integration Agent may merge into and
+push the shared integration branch.
+
+Keep a separate build directory in each checkout. For branch commands and
+review steps, see the [Git workflow](git-workflow.md).
 
 ```bash
 git submodule update --init -- libs/imgui
