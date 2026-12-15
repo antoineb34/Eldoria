@@ -182,21 +182,14 @@ Archive load(
     const eld::cache::File file =
         store.get(archiveId);
 
-    ArchiveParser parser;
-
-    std::optional<Archive> archive =
-        parser.parse(
-            file.getBytes()
-        );
-
-    if (!archive.has_value()) {
-        throw std::runtime_error(
-            "Failed to parse archive " +
-            std::to_string(archiveId)
+    try {
+        return ArchiveParser{}.parseOrThrow(file.getBytes());
+    }
+    catch (const ArchiveParseError& error) {
+        throw ArchiveParseError(
+            error.kind(), "Archive " + std::to_string(archiveId) + ": " + error.what()
         );
     }
-
-    return std::move(*archive);
 }
 
 }

@@ -1,356 +1,203 @@
 #include "ArchiveParser.h"
 
 #include <cstddef>
-#include <cstdint>
-#include <exception>
-#include <stdexcept>
+#include <string>
 #include <utility>
 
+#include <bzlib.h>
+
+#include "ArchiveFormat.h"
 #include "binary/ByteReader.h"
-#include "binary/Compression.h"
 
 namespace eld::archive {
+namespace {
 
-std::optional<Archive> ArchiveParser::parse(
-    const std::vector<std::uint8_t>& cacheFilePayload
-) const {
-    if (!validatePayload(cacheFilePayload)) {
-        return std::nullopt;
-    }
+using Bytes = std::vector<std::uint8_t>;
+using eld::binary::ByteReader;
 
-    try {
-        const ArchiveHeader header =
-            readHeader(
-                cacheFilePayload
-            );
-
-        std::vector<std::uint8_t> payload =
-            decodePayload(
-                cacheFilePayload,
-                header
-            );
-
-        if (payload.size() < 2) {
-            return std::nullopt;
-        }
-
-        const std::uint16_t fileCount =
-            readFileCount(
-                payload
-            );
-
-        const ArchiveSections sections =
-            calculateSections(
-                fileCount,
-                payload.size()
-            );
-
-        if (
-            !validateSections(
-                sections,
-                payload.size()
-            )
-        ) {
-            return std::nullopt;
-        }
-
-        std::vector<ArchiveFile> files =
-            readFiles(
-                payload,
-                fileCount,
-                sections
-            );
-
-        Archive archive(
-            std::move(payload),
-            header,
-            sections,
-            std::move(files)
-        );
-        archive.releaseDuplicatedPayload();
-        return archive;
-    }
-    catch (const std::exception&) {
-        return std::nullopt;
-    }
-}
-
-bool ArchiveParser::validatePayload(
-    const std::vector<std::uint8_t>& cacheFilePayload
-) const {
-    constexpr std::size_t HeaderSize = 6;
-
-    return
-        cacheFilePayload.size() >=
-        HeaderSize;
-}
-
-ArchiveHeader ArchiveParser::readHeader(
-    const std::vector<std::uint8_t>& cacheFilePayload
-) const {
-    eld::binary::ByteReader reader(
-        cacheFilePayload
-    );
-
-    return ArchiveHeader{
-        .uncompressedSize = reader.readU24(),
-        .compressedSize = reader.readU24()
-    };
-}
-
-std::vector<std::uint8_t>
-ArchiveParser::decodePayload(
-    const std::vector<std::uint8_t>& cacheFilePayload,
-    const ArchiveHeader& header
-) const {
-    constexpr std::size_t HeaderSize = 6;
-
-    if (
-        header.compressedSize !=
-        cacheFilePayload.size() - HeaderSize
-    ) {
-        throw std::runtime_error(
-            "Archive payload size does not match its header"
+void requireSize(std::size_t actual, std::size_t expected, const std::string& section) {
+    if (actual != expected) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::PayloadSize,
+            section + " size is " + std::to_string(actual) +
+                ", expected " + std::to_string(expected)
         );
     }
+}
 
-    eld::binary::ByteReader reader(
-        cacheFilePayload
-    );
-
-    reader.setPosition(
-        HeaderSize
-    );
-
-    std::vector<std::uint8_t> payload =
-        reader.readBytes(
-            header.compressedSize
-        );
-
-    if (!header.compressed()) {
-        if (
-            payload.size() !=
-            header.uncompressedSize
-        ) {
-            throw std::runtime_error(
-                "Archive payload has an invalid size"
-            );
-        }
-
-        return payload;
+// The native output size bounds each decode. The shared binary API currently
+// offers no output bound and can stall when a stream runs out of input.
+Bytes decodeBzip2(
+    std::span<const std::uint8_t> stored,
+    std::uint32_t expectedSize,
+    const std::string& section
+) {
+    Bytes framed;
+    if (stored.size() < format::Bzip2Prefix.size() ||
+        stored[0] != 'B' || stored[1] != 'Z' || stored[2] != 'h' ||
+        stored[3] < '1' || stored[3] > '9') {
+        framed.reserve(format::Bzip2Prefix.size() + stored.size());
+        framed.insert(framed.end(), format::Bzip2Prefix.begin(), format::Bzip2Prefix.end());
+        framed.insert(framed.end(), stored.begin(), stored.end());
+        stored = framed;
     }
 
-    std::vector<std::uint8_t> decompressed =
-        eld::binary::decompress(
-            payload,
-            eld::binary::CompressionType::Bzip2
-        );
+    // One extra byte lets the decoder finish the stream and check the CRC
+    // when it produces exactly the declared number of bytes.
+    Bytes decoded(static_cast<std::size_t>(expectedSize) + 1);
+    bz_stream stream{};
+    stream.next_in = const_cast<char*>(reinterpret_cast<const char*>(stored.data()));
+    stream.avail_in = static_cast<unsigned int>(stored.size());
+    stream.next_out = reinterpret_cast<char*>(decoded.data());
+    stream.avail_out = static_cast<unsigned int>(decoded.size());
 
-    if (
-        decompressed.size() !=
-        header.uncompressedSize
-    ) {
-        throw std::runtime_error(
-            "Archive decompressed to an unexpected size"
+    if (BZ2_bzDecompressInit(&stream, 0, 0) != BZ_OK) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::Decompression,
+            section + " could not initialize Bzip2 decompression"
         );
     }
+    const int result = BZ2_bzDecompress(&stream);
+    BZ2_bzDecompressEnd(&stream);
 
-    return decompressed;
+    if (stream.avail_out == 0 && (result == BZ_OK || result == BZ_STREAM_END)) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::PayloadSize,
+            section + " expands beyond its declared size of " + std::to_string(expectedSize)
+        );
+    }
+    if (result != BZ_STREAM_END) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::Decompression,
+            section + " has an invalid or truncated Bzip2 stream"
+        );
+    }
+    if (stream.avail_in != 0) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::PayloadSize,
+            section + " has bytes after the end of its Bzip2 stream"
+        );
+    }
+    const auto actualSize = decoded.size() - stream.avail_out;
+    requireSize(actualSize, expectedSize, section + " decoded");
+    decoded.resize(actualSize);
+    return decoded;
 }
 
-std::uint16_t ArchiveParser::readFileCount(
-    const std::vector<std::uint8_t>& payload
-) const {
-    eld::binary::ByteReader reader(
-        payload
-    );
-
-    return reader.readU16();
-}
-
-ArchiveSections ArchiveParser::calculateSections(
-    std::uint16_t fileCount,
-    std::size_t payloadSize
-) const {
-    constexpr std::size_t FileCountSize = 2;
-    constexpr std::size_t FileTableEntrySize = 10;
-
-    ArchiveSections sections{};
-
-    sections.fileCount = ArchiveSection{
-        .offset = 0,
-        .size = FileCountSize
-    };
-
-    sections.fileTable = ArchiveSection{
-        .offset = sections.fileCount.end(),
-        .size =
-            static_cast<std::size_t>(
-                fileCount
-            ) *
-            FileTableEntrySize
-    };
-
-    sections.fileData = ArchiveSection{
-        .offset = sections.fileTable.end(),
-        .size =
-            sections.fileTable.end() <= payloadSize
-                ? payloadSize - sections.fileTable.end()
-                : 0
-    };
-
-    return sections;
-}
-
-bool ArchiveParser::validateSections(
-    const ArchiveSections& sections,
-    std::size_t payloadSize
-) const {
-    return
-        sections.fileCount.offset == 0 &&
-        sections.fileCount.size == 2 &&
-        sections.fileCount.end() <= payloadSize &&
-        sections.fileTable.offset ==
-            sections.fileCount.end() &&
-        sections.fileTable.end() <= payloadSize &&
-        sections.fileData.offset ==
-            sections.fileTable.end() &&
-        sections.fileData.end() == payloadSize;
-}
-
-std::vector<ArchiveFile> ArchiveParser::readFiles(
-    const std::vector<std::uint8_t>& payload,
-    std::uint16_t fileCount,
-    const ArchiveSections& sections
-) const {
-    constexpr std::size_t FileTableEntrySize = 10;
-
-    eld::binary::ByteReader reader(
-        payload
-    );
-
-    reader.setPosition(
-        sections.fileTable.offset
-    );
-
+std::vector<ArchiveFile> readFileTable(
+    ByteReader& reader,
+    std::uint16_t count,
+    const ArchiveSection& data
+) {
     std::vector<ArchiveFile> files;
+    files.reserve(count);
+    std::size_t dataOffset = data.offset;
 
-    files.reserve(
-        fileCount
-    );
-
-    std::size_t dataOffset =
-        sections.fileData.offset;
-
-    for (
-        std::uint16_t id = 0;
-        id < fileCount;
-        id++
-    ) {
-        const std::size_t tableOffset =
-            reader.position();
-
-        ArchiveFile file{};
-
+    for (std::uint16_t id = 0; id < count; ++id) {
+        ArchiveFile file;
         file.id = id;
+        file.tableEntry = {reader.position(), format::TableEntrySize};
         file.nameHash = reader.readU32();
         file.uncompressedSize = reader.readU24();
         file.compressedSize = reader.readU24();
 
-        file.tableEntry = ArchiveSection{
-            .offset = tableOffset,
-            .size = FileTableEntrySize
-        };
-
-        if (
-            dataOffset > payload.size() ||
-            file.compressedSize >
-                payload.size() - dataOffset
-        ) {
-            throw std::runtime_error(
-                "Archive file data lies outside the payload"
+        if (file.compressedSize > data.end() - dataOffset) {
+            throw ArchiveParseError(
+                ArchiveParseErrorKind::PayloadSize,
+                "Archive member " + std::to_string(id) + " declares " +
+                    std::to_string(file.compressedSize) + " stored bytes with only " +
+                    std::to_string(data.end() - dataOffset) + " remaining"
             );
         }
-
-        file.data = ArchiveSection{
-            .offset = dataOffset,
-            .size = file.compressedSize
-        };
-
-        file.payload =
-            readFilePayload(
-                payload,
-                file
-            );
-
-        dataOffset =
-            file.data.end();
-
-        files.push_back(
-            std::move(file)
-        );
+        file.data = {dataOffset, file.compressedSize};
+        dataOffset = file.data.end();
+        files.push_back(std::move(file));
     }
 
-    if (dataOffset != payload.size()) {
-        throw std::runtime_error(
-            "Archive contains unclaimed file data"
+    if (dataOffset != data.end()) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::PayloadSize,
+            "Archive contains " + std::to_string(data.end() - dataOffset) +
+                " unclaimed member bytes"
         );
     }
-
     return files;
 }
 
-std::vector<std::uint8_t>
-ArchiveParser::readFilePayload(
-    const std::vector<std::uint8_t>& payload,
-    const ArchiveFile& file
+}
+
+ArchiveParseError::ArchiveParseError(ArchiveParseErrorKind kind, const std::string& message)
+    : std::runtime_error(message),
+      kind_(kind) {
+}
+
+ArchiveParseErrorKind ArchiveParseError::kind() const noexcept {
+    return kind_;
+}
+
+std::optional<Archive> ArchiveParser::parse(
+    const std::vector<std::uint8_t>& cacheFilePayload
 ) const {
-    const auto begin =
-        payload.begin() +
-        static_cast<std::ptrdiff_t>(
-            file.data.offset
+    try {
+        return parseOrThrow(cacheFilePayload);
+    }
+    catch (const ArchiveParseError&) {
+        return std::nullopt;
+    }
+}
+
+Archive ArchiveParser::parseOrThrow(
+    std::span<const std::uint8_t> cacheFilePayload
+) const {
+    ByteReader input(cacheFilePayload);
+    if (!input.canRead(format::HeaderSize)) {
+        throw ArchiveParseError(ArchiveParseErrorKind::Header, "Truncated archive header");
+    }
+
+    const ArchiveHeader header{input.readU24(), input.readU24()};
+    requireSize(input.remaining(), header.compressedSize, "Archive stored body");
+    const auto storedBody = input.readSpan(header.compressedSize);
+    auto body = header.compressed()
+        ? decodeBzip2(storedBody, header.uncompressedSize, "Archive body")
+        : Bytes(storedBody.begin(), storedBody.end());
+
+    ByteReader reader(body);
+    if (!reader.canRead(format::FileCountSize)) {
+        throw ArchiveParseError(ArchiveParseErrorKind::FileTable, "Missing archive member count");
+    }
+
+    const auto count = reader.readU16();
+    const auto tableSize = static_cast<std::size_t>(count) * format::TableEntrySize;
+    if (!reader.canRead(tableSize)) {
+        throw ArchiveParseError(
+            ArchiveParseErrorKind::FileTable,
+            "Archive table for " + std::to_string(count) + " members needs " +
+                std::to_string(tableSize) + " bytes, with only " +
+                std::to_string(reader.remaining()) + " available"
         );
+    }
 
-    const auto end =
-        payload.begin() +
-        static_cast<std::ptrdiff_t>(
-            file.data.end()
-        );
-
-    std::vector<std::uint8_t> filePayload(
-        begin,
-        end
-    );
-
-    if (!file.compressed()) {
-        if (
-            filePayload.size() !=
-            file.uncompressedSize
-        ) {
-            throw std::runtime_error(
-                "Archive file has an invalid size"
+    const ArchiveSections sections{
+        .fileCount = {0, format::FileCountSize},
+        .fileTable = {reader.position(), tableSize},
+        .fileData = {reader.position() + tableSize, reader.remaining() - tableSize}
+    };
+    auto files = readFileTable(reader, count, sections.fileData);
+    for (ArchiveFile& file : files) {
+        const auto bytes = reader.readSpan(file.data.size);
+        if (file.compressed()) {
+            file.payload = decodeBzip2(
+                bytes, file.uncompressedSize, "Archive member " + std::to_string(file.id)
             );
         }
-
-        return filePayload;
+        else {
+            file.payload.assign(bytes.begin(), bytes.end());
+        }
     }
 
-    std::vector<std::uint8_t> decompressed =
-        eld::binary::decompress(
-            filePayload,
-            eld::binary::CompressionType::Bzip2
-        );
-
-    if (
-        decompressed.size() !=
-        file.uncompressedSize
-    ) {
-        throw std::runtime_error(
-            "Archive file decompressed to an unexpected size"
-        );
-    }
-
-    return decompressed;
+    Archive archive(std::move(body), header, sections, std::move(files));
+    archive.releaseDuplicatedPayload();
+    return archive;
 }
 
 }
