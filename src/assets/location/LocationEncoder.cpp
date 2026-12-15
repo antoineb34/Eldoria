@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -31,19 +30,18 @@ std::uint8_t checkedCount(std::size_t count, std::string_view field) {
 
 void writeText(ByteWriter &writer, std::uint8_t opcode, std::string_view value,
                std::string_view field) {
-  if (value.find('\n') != std::string_view::npos) {
-    throw std::invalid_argument("Location " + std::string(field) +
-                                " contains the native string terminator");
-  }
   if (value.size() > MaxRecordSize) {
     throw std::invalid_argument("Location " + std::string(field) +
                                 " exceeds the native record size");
   }
 
   writer.writeU8(opcode);
-  writer.writeBytes(std::span(
-      reinterpret_cast<const std::uint8_t *>(value.data()), value.size()));
-  writer.writeU8(10);
+  try {
+    writer.writeTerminatedString(value, '\n');
+  } catch (const std::invalid_argument&) {
+    throw std::invalid_argument("Location " + std::string(field) +
+                                " contains the native string terminator");
+  }
 }
 
 void writeFlag(ByteWriter &writer, std::uint8_t opcode, bool enabled) {

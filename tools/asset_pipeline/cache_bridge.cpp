@@ -1,4 +1,6 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
+#include "assets/content/definition/DefinitionWriter.h"
+#include "assets/location/LocationEncoder.h"
 #include "assets/location/LocationLoader.h"
 #include "assets/map/MapLoader.h"
 #include "assets/map/LocationSpawnDecoder.h"
@@ -7,6 +9,7 @@
 #include "assets/texture/TextureLoader.h"
 #include "runtime/map/RegionBuilder.h"
 #include "storage/archive/Archive.h"
+#include "storage/archive/ArchiveParser.h"
 #include "storage/archive/ArchiveWriter.h"
 #include "storage/cache/Cache.h"
 
@@ -21,6 +24,7 @@
 #include <string>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <zlib.h>
 
 #include "binary/ByteWriter.h"
@@ -100,6 +104,20 @@ void packArchive(const fs::path& input, const fs::path& output) {
         throw std::runtime_error("Could not read the complete archive manifest");
     }
     writeBytes(output, writer.serialize());
+}
+
+std::uint16_t appendLocation(const eld::cache::Cache& cache, const fs::path& output,
+                             const eld::location::LocationData& location) {
+    const auto config = eld::archive::load(cache.open(IndexId::Config), 2);
+    const auto& data = config.get("loc.dat");
+    const auto& index = config.get("loc.idx");
+    const auto record = eld::location::LocationEncoder{}.encode(location);
+    auto appended = eld::definition::DefinitionWriter{}.append(data.payload, index.payload, record);
+    eld::archive::ArchiveWriter writer(config);
+    writer.replace(data.id, std::move(appended.data));
+    writer.replace(index.id, std::move(appended.index));
+    writeBytes(output, writer.serialize());
+    return appended.id;
 }
 
 void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
@@ -268,6 +286,10 @@ int main(int argc, char** argv) {
             packArchive(argv[2], argv[3]);
             return 0;
         }
+        if (command == "extract-archive" && argc == 4) {
+            extract(eld::archive::ArchiveParser{}.parseOrThrow(readBytes(argv[2])), argv[3], true);
+            return 0;
+        }
         const fs::path cachePath = argv[2];
         eld::cache::Cache cache(cachePath);
         const auto arg = id(argv[3]);
@@ -275,6 +297,28 @@ int main(int argc, char** argv) {
             region(cache, arg);
         } else if (command == "placement" && argc == 5) {
             placement(cache, arg, id(argv[4]));
+        } else if (command == "append-location" && argc == 12) {
+            const std::string_view name = argv[5];
+            const auto width = number<std::uint8_t>(argv[6], "location width");
+            const auto depth = number<std::uint8_t>(argv[7], "location depth");
+            const auto solid = number<std::uint8_t>(argv[8], "location collision flag");
+            if (name.empty() || name.size() > 80 || std::ranges::any_of(name, [](char c) {
+                    return c < 32 || c > 126;
+                }) || width < 1 || width > 64 || depth < 1 || depth > 64 || solid > 1) {
+                throw std::invalid_argument("Invalid static location name, footprint or collision flag");
+            }
+            eld::location::LocationData location;
+            location.name = name;
+            location.models.push_back({arg, std::nullopt});
+            location.width = width;
+            location.length = depth;
+            location.solid = solid != 0;
+            location.impenetrable = location.solid;
+            location.interactionType = 0;
+            location.offsetX = number<std::int16_t>(argv[9], "native location X offset");
+            location.offsetY = number<std::int16_t>(argv[10], "native location Y offset");
+            location.offsetZ = number<std::int16_t>(argv[11], "native location Z offset");
+            std::cout << appendLocation(cache, argv[4], location) << '\n';
         } else if (command == "model" && argc == 4) {
             model(cache, arg);
         } else if (command == "model-payload" && argc == 5) {

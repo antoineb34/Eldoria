@@ -197,12 +197,15 @@ def register(args):
             raise ValueError("Acknowledge representation notices in the manifest: " + ", ".join(mesh.notices))
         model, statistics, expected = native_mesh(
             mesh, basis, texture_ids, losses["grid_faces"], losses["uv_texels"])
-        allocated, _ = cache.place_record(config, asset["label"], model_id, definition)
+        config_path = native / "config.bin"
+        allocated, _ = cache.append_location(args.bridge, baseline, model_id, config_path, asset["label"], definition)
         if allocated != location_id:
             raise ValueError("Location allocation changed during registration")
-        cache.write_archive(args.bridge, config, scratch / "edited-config", native / "config.bin")
         (native / "model.bin").write_bytes(model)
-        intended_locations = records(config)
+        intended_config = cache.extract_archive_file(args.bridge, config_path, scratch / "edited-config")
+        intended_locations = records(intended_config)
+        if len(intended_locations) != len(original_locations) + 1 or intended_locations[:-1] != original_locations:
+            raise ValueError("Native location append changed existing definition records")
         binding = {
             "key": asset["id"], "revision": asset["revision"], "label": asset["label"],
             "package_sha256": digest, "registry_sha256": approval,
@@ -227,7 +230,7 @@ def register(args):
             raise ValueError("Static registration changed an existing model index entry")
 
         decoded_config = cache.extract_archive(args.bridge, stage, 2, scratch / "readback-config")
-        if decoded_config != config:
+        if decoded_config != intended_config:
             raise ValueError("Static registration config archive differs on native readback")
         if textures and cache.extract_archive(args.bridge, stage, 6, scratch / "readback-textures") != texture_archive:
             raise ValueError("Static registration texture archive differs on native readback")

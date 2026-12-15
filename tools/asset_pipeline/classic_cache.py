@@ -122,26 +122,19 @@ def add_textures(files, inputs, threshold):
     return textures, images
 
 
-def place_record(files, name, model_id, placement):
-    data_key, index_key = name_hash("loc.dat"), name_hash("loc.idx")
-    data_id, index_id = member_id(files, data_key), member_id(files, index_key)
-    data, index = files[data_id][1], files[index_id][1]
-    count = int.from_bytes(data[:2], "big")
-    if (len(index) != 2 + count * 2 or index[:2] != data[:2] or
-            sum(size for (size,) in struct.iter_unpack(">H", index[2:])) != len(data) - 2):
-        raise ValueError("Native location archive counts disagree")
-    if count == 65535:
-        raise ValueError("Native location archive has no free definition ID")
+def append_location(bridge, source, model_id, output, name, placement):
     width, depth = placement["footprint"]
-    x, north, lift = placement["offset_tiles"]
-    native_offset = (round(x * 128), round(-lift * 128), round(north * 128))
-    offsets = b"".join(struct.pack(">Bh", opcode, offset) for opcode, offset in zip((70, 71, 72), native_offset))
-    flags = b"" if placement["solid"] else b"\x11\x12"
-    entry = b"".join((b"\x05\x01", u16(model_id), b"\x02", name.encode("ascii"), b"\n",
-                      bytes((14, width, 15, depth, 19, 0)), flags, offsets, b"\x00"))
-    files[data_id] = (data_key, u16(count + 1) + data[2:] + entry)
-    files[index_id] = (index_key, u16(count + 1) + index[2:] + u16(len(entry)))
-    return count, native_offset
+    east, north, up = placement["offset_tiles"]
+    native_offset = (round(east * 128), round(-up * 128), round(north * 128))
+    location_id = invoke(bridge, "append-location", source, model_id, output, name,
+                         width, depth, int(placement["solid"]), *native_offset)
+    return int(location_id), native_offset
+
+
+def extract_archive_file(bridge, source, directory):
+    directory.mkdir()
+    invoke(bridge, "extract-archive", source, directory)
+    return archive(directory)
 
 
 def read_region(bridge, source, region_id):

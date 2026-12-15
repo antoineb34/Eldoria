@@ -109,7 +109,6 @@ def prepare(path, bridge, baseline, work):
     if index_size % 6 or index_size // 6 >= 65536:
         raise ValueError("Model index cannot append another ID")
     model_id = index_size // 6
-    configs = cache.extract_archive(bridge, baseline, 2, work / "config")
     losses = target["allowed_losses"]
     if mesh.notices and not losses.get("accept_mesh_notices", False):
         raise ValueError("Acknowledge representation notices in the manifest: " + "; ".join(mesh.notices))
@@ -123,7 +122,8 @@ def prepare(path, bridge, baseline, work):
         payloads["textures.bin"] = textures.read_bytes()
     model_bytes, statistics, expected_mesh = native_mesh(
         mesh, manifest["coordinates"], texture_ids, losses["grid_faces"], losses["uv_texels"])
-    location_id, native_offset = cache.place_record(configs, asset["label"], model_id, placement)
+    config = work / "config.bin"
+    location_id, native_offset = cache.append_location(bridge, baseline, model_id, config, asset["label"], placement)
     added = (location_id, placement["plane"], *placement["tile"], 10, placement["turn"])
     source_checksums = {str(p.relative_to(path.parent)): cache.digest(p) for p in sorted(files)}
     plan = {"asset": asset, "target": target, "source_sha256": source_checksums,
@@ -131,8 +131,6 @@ def prepare(path, bridge, baseline, work):
             "model_id": model_id, "location_id": location_id, "map_id": map_id,
             "placement": placement, "offset_native_xyz": native_offset, "textures": texture_ids,
             "geometry": statistics, "source_spawn_count": len(spawns), "all_spawns": [*spawns, added]}
-    config = work / "config.bin"
-    cache.write_archive(bridge, configs, work / "edited-config", config)
     payloads.update({"config.bin": config.read_bytes(), "map.bin": cache.pack_spawns(plan["all_spawns"]),
                      "model.bin": model_bytes})
     return plan, payloads, expected_mesh, expected_images
