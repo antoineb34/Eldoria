@@ -1,17 +1,22 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
 #include "archive/ArchiveWriter.h"
 #include "model/ModelLibrary.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/texture/TextureManager.h"
+#include "render/backend/software/SoftwareTextureSampler.h"
+#include "texture/TextureStore.h"
 
 using namespace eld::render;
 
@@ -25,10 +30,6 @@ Model triangle() {
     mesh.sections.push_back({0, 3, 0});
     model.materials.emplace_back();
     return model;
-}
-
-TextureResource pixel() {
-    return {1, 1, {255, 255, 255, 255}};
 }
 
 }
@@ -66,9 +67,8 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     const auto id = nativeModels.create({std::vector<std::uint8_t>(18), CompressionType::None});
     const eld::model::ModelStore store(cache);
     const eld::texture::TextureStore textureStore(cache);
-    TextureManager textures;
-    eld::graphics::TextureSystem textureSystem(textureStore, textures);
-    eld::graphics::ModelLibrary library(store, textureSystem);
+    eld::graphics::TextureLibrary textureLibrary(textureStore);
+    eld::graphics::ModelLibrary library(store, textureLibrary);
 
     auto native = library.get(id);
     REQUIRE(native);
@@ -90,19 +90,68 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(library.get(id) == nativeLifetime.lock());
 }
 
-TEST_CASE("Recycled texture slots reject earlier generations") {
-    TextureManager textures;
-    const auto old = textures.create(pixel());
-    textures.destroy(old);
-    const auto replacement = textures.create(pixel());
+TEST_CASE("Texture libraries share live native textures and rebuild expired textures", "[texture]") {
+    const auto* path = std::getenv("ELDORIA_ASSET_TEST_CACHE");
+    if (!path) {
+        SKIP("Set ELDORIA_ASSET_TEST_CACHE to the native review cache");
+    }
+    const eld::texture::TextureStore store{eld::cache::Cache(path)};
+    eld::graphics::TextureLibrary library(store);
+    const auto ids = store.listIds();
+    REQUIRE(ids.size() >= 2);
+    const auto id = ids.front();
 
-    REQUIRE(replacement.index == old.index);
-    REQUIRE(replacement.generation != old.generation);
-    CHECK(textures.find(old) == nullptr);
-    CHECK_THROWS_AS(textures.get(old), std::out_of_range);
-    CHECK_THROWS_AS(textures.destroy(old), std::out_of_range);
-    CHECK(textures.isValid(replacement));
-    CHECK(textures.size() == 1);
+    std::array<std::future<std::shared_ptr<const Texture>>, 4> readers;
+    for (auto& reader : readers) {
+        reader = std::async(std::launch::async, [&library, id] { return library.get(id); });
+    }
+    RenderMaterial first{.texture = readers.front().get()};
+    REQUIRE(first.texture);
+    for (std::size_t i = 1; i < readers.size(); ++i) {
+        CHECK(readers[i].get() == first.texture);
+    }
+    CHECK(library.find(id) == first.texture);
+    CHECK(library.get(ids[1]) != first.texture);
+
+    const auto& source = store.get(id);
+    const auto transient = library.create(source);
+    REQUIRE(transient);
+    CHECK(transient != first.texture);
+    CHECK(transient != library.create(source));
+    CHECK(transient->width == source.width);
+    CHECK(transient->height == source.height);
+    CHECK(transient->rgba == first.texture->rgba);
+    const std::array firstPixel{source.pixels.front().red, source.pixels.front().green,
+                                source.pixels.front().blue, source.pixels.front().alpha};
+    CHECK(std::ranges::equal(firstPixel, std::span(transient->rgba).first(4)));
+
+    RenderMaterial second = first;
+    second.sampler.filter = TextureFilter::Linear;
+    second.sampler.addressU = TextureAddressMode::Clamp;
+    CHECK(first.sampler.filter == TextureFilter::Nearest);
+    CHECK(first.sampler.addressU == TextureAddressMode::Repeat);
+    CHECK(second.texture == first.texture);
+    const std::weak_ptr<const Texture> original = first.texture;
+    first.texture.reset();
+    CHECK_FALSE(original.expired());
+    CHECK(library.get(id) == second.texture);
+    second.texture.reset();
+    REQUIRE(original.expired());
+
+    const auto rebuilt = library.get(id);
+    REQUIRE(rebuilt);
+    CHECK((original.owner_before(rebuilt) || rebuilt.owner_before(original)));
+    CHECK(rebuilt->rgba == transient->rgba);
+}
+
+TEST_CASE("Texture publication rejects invalid dimensions and RGBA byte counts", "[texture]") {
+    CHECK_THROWS_AS(Texture::create(0, 1, {}), std::invalid_argument);
+    CHECK_THROWS_AS(Texture::create(1, 0, {}), std::invalid_argument);
+    CHECK_THROWS_AS(Texture::create(1, 1, {255, 255, 255}), std::invalid_argument);
+    CHECK_THROWS_AS(Texture::create(2, 1, {255, 255, 255, 255}), std::invalid_argument);
+    CHECK_THROWS_AS(Texture::create(1, 1, {0, 0, 0, 0, 0, 0, 0, 0}), std::invalid_argument);
+    constexpr auto maximum = std::numeric_limits<std::uint32_t>::max();
+    CHECK_THROWS_AS(Texture::create(maximum, maximum, {}), std::invalid_argument);
 }
 
 TEST_CASE("Each render object keeps its shared model alive") {
@@ -139,10 +188,6 @@ TEST_CASE("Malformed geometry fails before model publication") {
     model.meshes[0].vertices[0].position.x = std::numeric_limits<float>::infinity();
     CHECK_FALSE(Model::create(model)->bounds.has_value());
 
-    TextureManager textures;
-    CHECK_THROWS_AS(textures.create({0, 1, {}}), std::invalid_argument);
-    CHECK_THROWS_AS(textures.create({1, 1, {255, 255, 255}}), std::invalid_argument);
-    CHECK(textures.size() == 0);
 }
 
 TEST_CASE("Only referenced model variants survive publication of a scene") {
@@ -162,8 +207,7 @@ TEST_CASE("Only referenced model variants survive publication of a scene") {
 }
 
 TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
-    TextureManager textures;
-    const auto red = textures.create({1, 1, {255, 0, 0, 255}});
+    auto red = Texture::create(1, 1, {255, 0, 0, 255});
 
     auto model = triangle();
     auto& mesh = model.meshes.front();
@@ -179,7 +223,10 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
     scene.objects.push_back({Model::create(std::move(model)), {}});
     const SoftwareRenderer renderer;
     const ColorPixel transparent{0, 0, 0, 0};
-    const auto frame = renderer.render(scene, textures, transparent);
+    const std::weak_ptr<const Texture> lifetime = red;
+    red.reset();
+    REQUIRE_FALSE(lifetime.expired());
+    const auto frame = renderer.render(scene, transparent);
 
     REQUIRE(frame.color().width() == 32);
     REQUIRE(frame.color().height() == 32);
@@ -191,17 +238,37 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
     CHECK(center.alpha == 255);
     CHECK(frame.depth().at(16, 16) == Catch::Approx(2.75f));
 
-    textures.destroy(red);
-    const auto green = textures.create({1, 1, {0, 255, 0, 255}});
-    REQUIRE(green.index == red.index);
-    const auto untextured = renderer.render(scene, textures, transparent);
+    auto withoutTexture = *scene.objects.front().model;
+    withoutTexture.materials.front().texture.reset();
+    scene.objects.front().model = Model::create(std::move(withoutTexture));
+    CHECK(lifetime.expired());
+    const auto untextured = renderer.render(scene, transparent);
     const auto untexturedCenter = untextured.color().at(16, 16);
     CHECK(untexturedCenter.red >= 254);
     CHECK(untexturedCenter.green >= 254);
     CHECK(untexturedCenter.blue >= 254);
 
     scene.objects.front().model.reset();
-    const auto empty = renderer.render(scene, textures, transparent);
+    const auto empty = renderer.render(scene, transparent);
     CHECK(empty.color().at(16, 16).alpha == 0);
     CHECK(frame.color().at(16, 16).green == 0);
+}
+
+TEST_CASE("Software sampling uses texels, alpha and the material sampler", "[texture]") {
+    const auto texture = Texture::create(2, 2, {
+        0, 0, 0, 0,      80, 40, 20, 160,
+        0, 0, 0, 0,      80, 40, 20, 160,
+    });
+    const SoftwareTextureSampler sampler;
+    const auto repeat = sampler.sample(*texture, 1.25f, 0.25f, {});
+    CHECK(repeat.red == 0);
+    CHECK(repeat.alpha == 0);
+    const auto clamp = sampler.sample(*texture, 1.25f, 0.25f, {.addressU = TextureAddressMode::Clamp});
+    CHECK(clamp.red == 80);
+    CHECK(clamp.alpha == 160);
+    const auto linear = sampler.sample(*texture, 0.5f, 0.25f, {.filter = TextureFilter::Linear});
+    CHECK(linear.red == 40);
+    CHECK(linear.green == 20);
+    CHECK(linear.blue == 10);
+    CHECK(linear.alpha == 80);
 }

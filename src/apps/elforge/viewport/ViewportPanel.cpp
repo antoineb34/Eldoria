@@ -33,7 +33,6 @@
 
 #include "interface/WidgetStore.h"
 #include "model/ModelLibrary.h"
-#include "render/texture/TextureManager.h"
 #include "sprite/SpriteStore.h"
 
 #include "render/backend/software/SoftwareRenderer.h"
@@ -1911,8 +1910,7 @@ float interfaceVerticalFov(float focalLength) {
 void renderInterfaceModel(SDL_Renderer *renderer,
                           const InterfaceViewState &viewState,
                           const InterfaceViewNode &node, int x, int y,
-                          eld::graphics::ModelLibrary &modelLibrary,
-                          eld::render::TextureManager &textures) {
+                          eld::graphics::ModelLibrary &modelLibrary) {
   if (!node.model.has_value()) {
     return;
   }
@@ -1950,7 +1948,7 @@ void renderInterfaceModel(SDL_Renderer *renderer,
     const PixelSize size = widgetPixelSize(node.widget);
 
     const auto frame = eld::render::SoftwareRenderer{}.render(
-        scene, textures, {0, 0, 0, 0});
+        scene, {0, 0, 0, 0});
 
     drawSoftwarePixels(
         renderer, frame.color(),
@@ -2001,7 +1999,6 @@ void renderInterfaceNode(SDL_Renderer *renderer,
                          int parentY, const SDL_Rect &clip,
                          InterfaceSpriteCache &spriteCache,
                          eld::graphics::ModelLibrary &modelLibrary,
-                          eld::render::TextureManager &textures,
                          const InterfaceViewOptions &options) {
   if (node.widget.hidden && !options.showHiddenWidgets) {
     return;
@@ -2057,7 +2054,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 
   case 6:
     if (options.showModels) {
-      renderInterfaceModel(renderer, viewState, node, x, y, modelLibrary, textures);
+      renderInterfaceModel(renderer, viewState, node, x, y, modelLibrary);
     }
     break;
 
@@ -2100,7 +2097,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
     }
 
     renderInterfaceNode(renderer, viewState, child, x, y, childClip,
-                        spriteCache, modelLibrary, textures, options);
+                        spriteCache, modelLibrary, options);
 
     SDL_SetRenderClipRect(renderer, &childClip);
   }
@@ -2181,7 +2178,6 @@ void renderInterfaceView(SDL_Renderer *renderer,
                          const InterfaceViewState &viewState,
                          eld::sprite::SpriteStore &spriteStore,
                          eld::graphics::ModelLibrary &modelLibrary,
-                          eld::render::TextureManager &textures,
                          const InterfaceViewOptions &options) {
   const SDL_Rect viewportClip{state.viewportX, state.viewportY,
                               state.viewportWidth, state.viewportHeight};
@@ -2230,7 +2226,7 @@ void renderInterfaceView(SDL_Renderer *renderer,
   InterfaceSpriteCache spriteCache(renderer, spriteStore);
 
   renderInterfaceNode(renderer, viewState, viewState.root, originX, originY,
-                      viewportClip, spriteCache, modelLibrary, textures, options);
+                      viewportClip, spriteCache, modelLibrary, options);
 
   SDL_SetRenderClipRect(renderer, nullptr);
 
@@ -3034,14 +3030,13 @@ void ViewportPanel::render(
 
 void ViewportPanel::prepareViewport(
     SDL_Renderer *renderer,
-    CacheExplorerState &state,
-    eld::render::TextureManager &textures) {
+    CacheExplorerState &state) {
   if (!state.activeMap.has_value()) {
     mapViewSurface_.shutdown();
     return;
   }
 
-  if (!mapViewSurface_.prepare(renderer, state, textures)) {
+  if (!mapViewSurface_.prepare(renderer, state)) {
     state.mapViewError = mapViewSurface_.error();
   } else {
     state.mapViewError.clear();
@@ -3052,7 +3047,6 @@ void ViewportPanel::renderViewport(
     SDL_Renderer *renderer,
     CacheExplorerState &state,
     eld::graphics::ModelLibrary &modelLibrary,
-    eld::render::TextureManager &textures,
     const eld::interface::WidgetStore &interfaces,
     eld::sprite::SpriteStore &interfaceSprites) {
   viewportRenderer_ = renderer;
@@ -3120,7 +3114,7 @@ void ViewportPanel::renderViewport(
 
     if (viewState.has_value()) {
       renderInterfaceView(renderer, state, *viewState, interfaceSprites,
-                          modelLibrary, textures, workspaceRouter_.interfaceOptions());
+                          modelLibrary, workspaceRouter_.interfaceOptions());
     }
 
     return;
@@ -3186,7 +3180,7 @@ void ViewportPanel::renderViewport(
 
   if (modelOptions.showSolid) {
     const auto frame = eld::render::SoftwareRenderer{}.render(
-        scene, textures,
+        scene,
         {background[0], background[1], background[2], background[3]});
     drawSoftwarePixels(renderer, frame.color(), state.viewportX, state.viewportY);
   } else {

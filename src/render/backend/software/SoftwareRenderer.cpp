@@ -6,7 +6,6 @@ namespace eld::render {
 
 Framebuffer SoftwareRenderer::render(
     const RenderScene& scene,
-    const TextureManager& textures,
     ColorPixel clearColor
 ) const {
     Framebuffer framebuffer;
@@ -23,7 +22,7 @@ Framebuffer SoftwareRenderer::render(
         }
 
         if (const auto& model = object.model) {
-            drawModel(framebuffer, *model, object.transform, scene.camera, textures);
+            drawModel(framebuffer, *model, object.transform, scene.camera);
         }
     }
 
@@ -34,15 +33,13 @@ void SoftwareRenderer::drawModel(
     Framebuffer& framebuffer,
     const Model& model,
     const Transform& transform,
-    const Camera& camera,
-    const TextureManager& textures
+    const Camera& camera
 ) const {
     for (const auto& mesh : model.meshes) {
         const auto projected = projector_.project(mesh, transform, camera);
 
         for (const auto& section : mesh.sections) {
             const auto& material = model.materials[section.materialIndex];
-            const auto* texture = material.texture ? textures.find(*material.texture) : nullptr;
             const auto endIndex = static_cast<std::size_t>(section.firstIndex) + section.indexCount;
 
             for (std::size_t index = section.firstIndex; index < endIndex; index += 3) {
@@ -52,7 +49,6 @@ void SoftwareRenderer::drawModel(
                     projected.vertices[mesh.indices[index + 1]],
                     projected.vertices[mesh.indices[index + 2]],
                     material,
-                    texture,
                     section.depthBias
                 );
             }

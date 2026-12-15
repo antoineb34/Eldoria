@@ -11,7 +11,7 @@ namespace eld::graphics {
 
 class ModelLibrary {
 public:
-    ModelLibrary(const eld::model::ModelStore& store, TextureSystem& textures);
+    ModelLibrary(const eld::model::ModelStore& store, TextureLibrary& textures);
 
     // Native models are shared by ID for the lifetime of this library.
     std::shared_ptr<const eld::render::Model> get(std::uint16_t id);

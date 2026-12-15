@@ -1,16 +1,13 @@
 #pragma once
 
 #include "image/ImageData.h"
-#include "render/texture/TextureResource.h"
+#include "render/texture/Texture.h"
 
-namespace eld::graphics
-{
+namespace eld::graphics {
 
-class TextureBuilder
-{
+class TextureBuilder {
 public:
-    eld::render::TextureResource build(
-        const eld::image::ImageData& image) const;
+    std::shared_ptr<const eld::render::Texture> build(const eld::image::ImageData& image) const;
 };
 
 }

@@ -78,7 +78,6 @@ eld::math::Vec2 project(const Camera& cam, Vec3 point) {
 }
 
 TEST_CASE("Scene geometry wins by rendered depth across camera rotations and viewport sizes") {
-    TextureManager textures;
     const auto wall = Model::create(panel());
     auto cam = camera();
     ScenePicker picker;
@@ -99,21 +98,20 @@ TEST_CASE("Scene geometry wins by rendered depth across camera rotations and vie
             front.position = direction * 4;
             const RenderScene scene{cam, {{wall, behind}, {wall, front}}};
             const auto pixel = project(cam, front.position + Vec3{0, 2, 0});
-            const auto hit = picker.pick(scene, textures, pixel.x, pixel.y);
+            const auto hit = picker.pick(scene, pixel.x, pixel.y);
             REQUIRE(hit);
             CHECK(hit->objectIndex == 1);
             CHECK(hit->depth == Catch::Approx(4.0f));
-            CHECK_FALSE(picker.pick(scene, textures, -1, pixel.y));
+            CHECK_FALSE(picker.pick(scene, -1, pixel.y));
         }
     }
 }
 
 TEST_CASE("Scene picking respects visibility, missing models, clip depth, and alpha holes") {
-    TextureManager textures;
     const ScenePicker picker;
     const auto opaque = Model::create(panel());
     auto maskedPanel = panel(AlphaMode::Masked);
-    maskedPanel.materials.front().texture = textures.create({2, 1, {255,255,255,0, 255,255,255,255}});
+    maskedPanel.materials.front().texture = Texture::create(2, 1, {255,255,255,0, 255,255,255,255});
     const auto mask = Model::create(std::move(maskedPanel));
 
     RenderScene scene{camera(), {
@@ -125,18 +123,17 @@ TEST_CASE("Scene picking respects visibility, missing models, clip depth, and al
     }};
     const auto throughHole = project(scene.camera, {-0.1f, 0, -4});
     const auto solid = project(scene.camera, {0.1f, 0, -4});
-    const auto far = picker.pick(scene, textures, throughHole.x, throughHole.y);
+    const auto far = picker.pick(scene, throughHole.x, throughHole.y);
     REQUIRE(far);
     CHECK(far->objectIndex == 0);
-    const auto near = picker.pick(scene, textures, solid.x, solid.y);
+    const auto near = picker.pick(scene, solid.x, solid.y);
     REQUIRE(near);
     CHECK(near->objectIndex == 1);
     scene.camera.farPlane = 7.0f;
-    CHECK_FALSE(picker.pick(scene, textures, throughHole.x, throughHole.y));
+    CHECK_FALSE(picker.pick(scene, throughHole.x, throughHole.y));
 }
 
 TEST_CASE("Batched same-definition placements retain separate triangle ranges across a region seam") {
-    TextureManager textures;
     const auto model = Model::create(panel());
     const std::vector<PlacedLocation> west = {{5, {model, {{63.5f, -2, -4}}}}};
     const std::vector<PlacedLocation> east = {
@@ -161,7 +158,7 @@ TEST_CASE("Batched same-definition placements retain separate triangle ranges ac
     scene.camera.position = {64.5f, 0, 0};
     for (int i = 0; i < 3; ++i) {
         const auto pixel = project(scene.camera, {63.5f + i, 0, -4});
-        const auto hit = ScenePicker{}.pick(scene, textures, pixel.x, pixel.y);
+        const auto hit = ScenePicker{}.pick(scene, pixel.x, pixel.y);
         REQUIRE(hit);
         CHECK(hit->objectIndex == (i == 0 ? 0 : 1));
         if (i > 0) {

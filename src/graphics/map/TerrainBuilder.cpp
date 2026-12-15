@@ -20,8 +20,7 @@ namespace eld::graphics::terrain
             eld::math::Vec4>
             color;
 
-        std::optional<
-            eld::render::TextureHandle>
+        std::shared_ptr<const eld::render::Texture>
             texture;
         eld::render::MaterialSurface surface = eld::render::MaterialSurface::Default;
     };
@@ -39,7 +38,7 @@ namespace eld::graphics::terrain
     resolveAppearance(
         const eld::world::Tile &tile,
         const eld::floor::FloorStore &floors,
-        eld::graphics::TextureSystem &textures);
+        eld::graphics::TextureLibrary &textures);
 
 }
 
@@ -142,17 +141,16 @@ namespace eld::graphics::terrain
             }
         }
 
-        std::optional<
-            eld::render::TextureHandle>
+        std::shared_ptr<const eld::render::Texture>
         textureFor(
             const eld::floor::FloorData *floor,
-            eld::graphics::TextureSystem &textures)
+            eld::graphics::TextureLibrary &textures)
         {
             if (
                 floor == nullptr ||
                 !floor->textureId.has_value())
             {
-                return std::nullopt;
+                return nullptr;
             }
 
             return textures.get(
@@ -165,7 +163,7 @@ namespace eld::graphics::terrain
     resolveAppearance(
         const eld::world::Tile &tile,
         const eld::floor::FloorStore &floors,
-        eld::graphics::TextureSystem &textures)
+        eld::graphics::TextureLibrary &textures)
     {
         const auto *underlay =
             floorFor(
@@ -350,8 +348,7 @@ namespace eld::graphics::terrain
 
         std::uint32_t materialFor(
             eld::render::Model &model,
-            const std::optional<
-                eld::render::TextureHandle> &texture,
+            const std::shared_ptr<const eld::render::Texture> &texture,
             eld::render::MaterialSurface surface)
         {
             for (
@@ -522,7 +519,7 @@ namespace eld::graphics::terrain
             // Texture mapping.
             // ---------------------------------------------
 
-            if (surface.texture.has_value())
+            if (surface.texture)
             {
                 const auto heights =
                     terrain.cornerHeights(
@@ -660,7 +657,7 @@ namespace eld::graphics::terrain
             // ---------------------------------------------
 
             const bool textured =
-                surface.texture.has_value();
+                static_cast<bool>(surface.texture);
 
             va.color =
                 classicTerrainColor(
@@ -913,7 +910,7 @@ namespace eld::graphics
         const eld::world::Region &terrain,
         std::size_t scenePlane,
         const eld::floor::FloorStore &floors,
-        eld::graphics::TextureSystem &textures,
+        eld::graphics::TextureLibrary &textures,
         std::vector<int>* meshSourcePlanes) const
     {
         if (

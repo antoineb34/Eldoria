@@ -9,7 +9,7 @@
 #include "world/region/RegionLoader.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 #include "views/map/MapViewState.h"
 
 namespace eld::elforge {
@@ -21,7 +21,7 @@ public:
           const eld::location::LocationStore &locations,
           const eld::model::ModelStore &models,
           eld::graphics::ModelLibrary &modelLibrary,
-          eld::graphics::TextureSystem &textureSystem);
+          eld::graphics::TextureLibrary &textureLibrary);
 
   MapViewState build(const eld::map::MapIndexEntry &indexEntry) const;
 

@@ -9,7 +9,7 @@ add_library(eldoria_render STATIC
     backend/software/TriangleRasterizer.cpp
     camera/Projection.cpp
     scene/Transform.cpp
-    texture/TextureManager.cpp
+    texture/Texture.cpp
 
     backend/opengl/OpenGLRenderer.cpp
     backend/opengl/OpenGLShadows.cpp

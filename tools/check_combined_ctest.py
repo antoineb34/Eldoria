@@ -18,6 +18,8 @@ TIMING = re.compile(r"Total Test time \(real\) =\s+\d+(?:\.\d+)? sec")
 
 # These cases keep the historical coverage with assertions suited to shared models.
 CURRENT_TEST_NAMES = {
+    "Recycled texture slots reject earlier generations":
+        "Texture libraries share live native textures and rebuild expired textures",
     "Recycled model slots reject earlier generations":
         "The model library shares native IDs and publishes transient models independently",
     "A model owner retires only its own resources":

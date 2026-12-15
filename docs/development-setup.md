@@ -16,7 +16,8 @@ Install the compiler, CMake, Ninja, SDL3, OpenGL, compression libraries,
 OpenSSL, and Python dependencies listed in the [build requirements](../README.md#build).
 The ImGui commit comes from the checkout's submodule pin. The ordinary
 configure downloads pinned C++ dependencies. The commands below build and
-run the cache-independent tests.
+run the cache-independent tests. The renderer qualification uses Mesa's
+llvmpipe driver in an offscreen context.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -31,8 +32,9 @@ On the Eldoria host, the shared package is
 On another authorized host, set `ELDORIA_REVIEW_FIXTURES` to the location of
 the same package. The package contains the Oakwatch and Copper multiplayer
 cache, Alderfall Play revision `000011`, the Edit seed `000018`, a World 005
-editor readback fixture, pinned dependency sources, renderer fixtures, and
-regression records. The review launcher verifies manifests and creates a
+editor readback fixture, pinned dependency sources, and regression records.
+The renderer qualification tests build from the sources in
+`tests/render/`. The review launcher verifies manifests and creates a
 disposable Edit workspace. Keep authoring changes in the disposable workspace
 and keep personal logs under each checkout's `exports/` directory.
 
@@ -56,7 +58,6 @@ deps="$ELDORIA_REVIEW_FIXTURES/dependencies"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DELDORIA_CONSOLIDATION_REVIEW=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
   -DPython3_EXECUTABLE=/usr/bin/python3 \
-  -DCMAKE_PROJECT_Eldoria_INCLUDE="$ELDORIA_REVIEW_FIXTURES/renderer/offline-fixtures.cmake" \
   -DFETCHCONTENT_SOURCE_DIR_ASIO="$deps/asio-src" \
   -DFETCHCONTENT_SOURCE_DIR_GLAD="$deps/glad-src" \
   -DFETCHCONTENT_SOURCE_DIR_MIDIFILE="$deps/midifile-src" \

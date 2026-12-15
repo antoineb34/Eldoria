@@ -2,7 +2,7 @@
 
 namespace eld::graphics {
 
-ModelLibrary::ModelLibrary(const eld::model::ModelStore& store, TextureSystem& textures)
+ModelLibrary::ModelLibrary(const eld::model::ModelStore& store, TextureLibrary& textures)
     : store_(store), builder_(textures) {}
 
 std::shared_ptr<const eld::render::Model> ModelLibrary::get(std::uint16_t id) {

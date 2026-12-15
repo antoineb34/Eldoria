@@ -23,6 +23,7 @@ const eld::image::ImageData&
 TextureStore::get(
     std::uint16_t id
 ) const {
+    std::lock_guard lock(textureCacheMutex_);
     const auto existing =
         textureCache_.find(id);
 

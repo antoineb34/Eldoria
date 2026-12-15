@@ -19,7 +19,7 @@
 #include "render/model/Model.h"
 #include "render/scene/RenderScene.h"
 #include "render/scene/Transform.h"
-#include "render/texture/TextureManager.h"
+#include "render/texture/Texture.h"
 
 namespace eld::render::opengl {
 
@@ -76,7 +76,6 @@ public:
         std::uint64_t textureReleases = 0;
 
         std::uint64_t staleModels = 0;
-        std::uint64_t staleTextures = 0;
 
         std::size_t residentModels = 0;
         std::size_t residentTextures = 0;
@@ -85,11 +84,8 @@ public:
         std::size_t shadowMapBytes = 0;
     };
 
-    // The texture manager and the current OpenGL context must outlive the renderer.
-    OpenGLRenderer(
-        const TextureManager& textures,
-        Style style
-    );
+    // The current OpenGL context must outlive the renderer.
+    explicit OpenGLRenderer(Style style);
 
     ~OpenGLRenderer();
 
@@ -144,7 +140,6 @@ private:
     };
 
     struct GpuTexture {
-        TextureHandle handle;
         GLuint id = 0;
         std::size_t bytes = 0;
         GLsizei width = 0;
@@ -176,9 +171,7 @@ private:
 
     const GpuModel& ensureModel(const std::shared_ptr<const Model>& model);
 
-    GpuTexture& ensureTexture(
-        TextureHandle handle
-    );
+    GpuTexture& ensureTexture(const std::shared_ptr<const Texture>& resource);
 
     void collectRetiredResources();
 
@@ -186,21 +179,13 @@ private:
         GpuModel& model
     );
 
-    static std::uint64_t textureKey(
-        TextureHandle handle
-    );
-
-    const TextureManager& textures_;
     const Style style_;
     const SDL_GLContext context_;
 
     // Track uploads by shared ownership without extending the model lifetime.
     std::map<std::weak_ptr<const Model>, GpuModel, std::owner_less<>> modelCache_;
 
-    std::unordered_map<
-        std::uint64_t,
-        GpuTexture
-    > textureCache_;
+    std::map<std::weak_ptr<const Texture>, GpuTexture, std::owner_less<>> textureCache_;
 
     GLuint program_ = 0;
 
@@ -236,8 +221,7 @@ private:
 
     std::unordered_set<const Model*> frameModels_;
 
-    std::unordered_set<std::uint64_t>
-        frameTextures_;
+    std::unordered_set<const Texture*> frameTextures_;
 };
 
 }

@@ -5,16 +5,14 @@
 #include "image/ImageData.h"
 #include "item/ItemStore.h"
 #include "model/ModelStore.h"
-#include "render/texture/TextureManager.h"
-#include "texture/TextureSystem.h"
+#include "texture/TextureLibrary.h"
 
 namespace eld::client {
 
 class ItemIconRenderer {
 public:
     ItemIconRenderer(const eld::item::ItemStore& items, const eld::model::ModelStore& models,
-                     eld::graphics::TextureSystem& textureSystem,
-                     const eld::render::TextureManager& textures);
+                     eld::graphics::TextureLibrary& textures);
 
     std::uint16_t visualItem(std::uint16_t itemId, std::uint32_t quantity) const;
     eld::image::ImageData render(std::uint16_t visualId) const;
@@ -24,8 +22,7 @@ private:
 
     const eld::item::ItemStore& items_;
     const eld::model::ModelStore& models_;
-    eld::graphics::TextureSystem& textureSystem_;
-    const eld::render::TextureManager& textures_;
+    eld::graphics::TextureLibrary& textures_;
 };
 
 } // namespace eld::client

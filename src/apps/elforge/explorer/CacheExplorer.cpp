@@ -31,9 +31,8 @@ CacheExplorer::CacheExplorer()
       spotAnimationStore_(cache_), varpStore_(cache_), varbitStore_(cache_),
       parameterStore_(cache_), messageStore_(cache_),
       messageAnimationStore_(cache_), widgetStore_(cache_),
-      textureManager_(),
-      textureSystem_(textureStore_, textureManager_),
-      modelLibrary_(modelStore_, textureSystem_) {}
+      textureLibrary_(textureStore_),
+      modelLibrary_(modelStore_, textureLibrary_) {}
 
 void CacheExplorer::shutdown() {
   midiPlayer_.shutdown();
@@ -174,8 +173,7 @@ void CacheExplorer::update() {
 void CacheExplorer::prepareViewport(SDL_Renderer *renderer) {
   viewportPanel_.prepareViewport(
       renderer,
-      state_,
-      textureManager_);
+      state_);
 }
 
 void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
@@ -183,7 +181,6 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
       renderer,
       state_,
       modelLibrary_,
-      textureManager_,
       widgetStore_,
       mediaSpriteStore_);
 }

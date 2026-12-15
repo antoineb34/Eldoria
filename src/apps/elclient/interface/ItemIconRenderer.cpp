@@ -65,9 +65,8 @@ void drawShadow(eld::image::ImageData& image) {
 
 ItemIconRenderer::ItemIconRenderer(const eld::item::ItemStore& items,
                                    const eld::model::ModelStore& models,
-                                   eld::graphics::TextureSystem& textureSystem,
-                                   const eld::render::TextureManager& textures)
-    : items_(items), models_(models), textureSystem_(textureSystem), textures_(textures) {}
+                                   eld::graphics::TextureLibrary& textures)
+    : items_(items), models_(models), textures_(textures) {}
 
 std::uint16_t ItemIconRenderer::visualItem(std::uint16_t itemId, std::uint32_t quantity) const {
     const auto& item = items_.data(itemId);
@@ -112,7 +111,7 @@ eld::image::ImageData ItemIconRenderer::renderModel(
         modelHeight = std::max(modelHeight, -vertex.y);
     }
 
-    auto model = eld::graphics::ModelBuilder(textureSystem_).build(*source);
+    auto model = eld::graphics::ModelBuilder(textures_).build(*source);
     const float pitch = item.rotationX * AngleScale;
     const float yaw = item.rotationY * AngleScale;
     const float roll = item.rotationZ * AngleScale;
@@ -150,7 +149,7 @@ eld::image::ImageData ItemIconRenderer::renderModel(
     scene.camera.verticalFov = 2.0f * std::atan(IconSize / 1024.0f);
     scene.objects.push_back({.model = eld::render::Model::create(std::move(model))});
 
-    const auto frame = eld::render::SoftwareRenderer{}.render(scene, textures_, {0, 0, 0, 0});
+    const auto frame = eld::render::SoftwareRenderer{}.render(scene, {0, 0, 0, 0});
     eld::image::ImageData image{IconSize, IconSize, {}};
     image.pixels.reserve(IconSize * IconSize);
     for (std::size_t index = 0; index < IconSize * IconSize; ++index) {

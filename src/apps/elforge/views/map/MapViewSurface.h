@@ -7,7 +7,6 @@
 
 #include <SDL3/SDL.h>
 
-#include "render/texture/TextureManager.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 
 #include "views/map/MapViewState.h"
@@ -33,8 +32,7 @@ public:
 
     bool prepare(
         SDL_Renderer* renderer,
-        CacheExplorerState& state,
-        const eld::render::TextureManager& textures
+        CacheExplorerState& state
     );
 
     void draw(
@@ -47,8 +45,7 @@ public:
 private:
     bool ensureOpenGLContext(
         int width,
-        int height,
-        const eld::render::TextureManager& textures
+        int height
     );
 
     bool ensureOutputTexture(

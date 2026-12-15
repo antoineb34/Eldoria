@@ -120,10 +120,9 @@ std::uint32_t widgetColor(std::uint32_t rgb) {
 } // namespace
 
 ClassicInterface::ClassicInterface(const eld::asset::Assets& assets,
-                                   eld::graphics::TextureSystem& textures,
-                                   const eld::render::TextureManager& textureManager)
+                                   eld::graphics::TextureLibrary& textures)
     : assets_(assets), native_(assets.fonts, assets.sprites), minimap_(assets.sprites),
-      icons_(assets.items, assets.models, textures, textureManager),
+      icons_(assets.items, assets.models, textures),
       skills_(assets.widgets.resource(SkillsRoot)) {
     if (assets.widgets.contains(EquipmentRoot)) {
         equipment_ = &assets.widgets.resource(EquipmentRoot);
