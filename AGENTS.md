@@ -54,6 +54,20 @@ Use your exact assigned label. The labels are `[Gameplay Boy]`, `[Graphics Boy]`
 `[Networking Boy]`, `[Interface Boy]`, `[Assets Boy]`, `[World Boy]`,
 `[Editor Boy]`, `[Engineering Boy]`, `[Content Boy]`, or `[Janitor Boy]`.
 
+## Git workflow
+
+- Start each specialist branch `development/<agent>` from the latest approved
+  `dev`. Work, commit, build, and test in your own worktree.
+- Submit completed commits and verification results to Engineering Boy for
+  architectural review. Engineering Boy owns `development/integration` and
+  prepares the candidate for human approval. `dev` is the approved shared
+  baseline, and `main` holds stable releases.
+- Synchronize your worktree after each approved update to `dev`. Preserve
+  uncommitted work and obtain approval before discarding anyone's work or
+  rewriting another agent's history.
+- Follow the [Git workflow](docs/git-workflow.md) for the commands to create,
+  integrate, and synchronize worktrees.
+
 ## Verification
 
 - Build the affected CMake targets and run relevant tests. For visual changes,

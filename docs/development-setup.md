@@ -1,21 +1,19 @@
 # Developer worktrees
 
-Create a branch from the approved common baseline commit or tag and give it
-its own checkout and build directory. During private qualification, use the
-named integration candidate as the starting point.
+Follow the [Git workflow](git-workflow.md#create-a-specialist-worktree) to
+create a specialist worktree from the approved `dev` baseline. Use the
+existing `development/integration` worktree to qualify a candidate, and keep a
+separate build directory in each checkout.
 
 ```bash
-base=development/integration
-branch=work/example
-git worktree add -b "$branch" ../eldoria-example "$base"
-cd ../eldoria-example
 git submodule update --init -- libs/imgui
 ```
 
 Install the compiler, CMake, Ninja, SDL3, OpenGL, compression libraries,
 OpenSSL, and Python dependencies listed in the [build requirements](../README.md#build).
 The ImGui commit comes from the checkout's submodule pin. The ordinary
-configure downloads pinned C++ dependencies and runs cache-independent tests.
+configure downloads pinned C++ dependencies. The commands below build and
+run the cache-independent tests.
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
