@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "GameplayInterfaceAdapter.h"
 #include "OakwatchMelee.h"
@@ -196,6 +197,65 @@ TEST_CASE("Classic Use normalizes the confirmed tinderbox and log pair in either
     owner.skilling.reset();
     CHECK_FALSE(isCurrent(tinderbox, owner));
     CHECK_FALSE(isCurrent(*fromLogs, owner));
+}
+
+TEST_CASE("Classic Use menu supports dismissal and a fresh retry after the bag changes", "[classic-use]") {
+    using namespace eld::client;
+    ConfirmedPlayerView owner;
+    owner.skilling.emplace();
+    owner.inventoryRevision = 40;
+    owner.inventory[2] = InventoryStack{590, 1};
+    owner.inventory[5] = InventoryStack{1511, 1};
+
+    const ClassicLayout layout;
+    CanvasTransform transform;
+    const auto scale = GENERATE(1, 2);
+    if (scale == 1) {
+        transform.resize(765, 503, 765, 503);
+    } else {
+        transform.resize(1670, 1077, 1670, 1077);
+    }
+    const bool tinderboxFirst = GENERATE(true, false);
+    const std::uint8_t first = tinderboxFirst ? 2 : 5;
+    const std::uint8_t second = tinderboxFirst ? 5 : 2;
+    ContextMenu menu;
+    const auto openUse = [&] {
+        menu.open({600, 230}, layout.sidebar, 80,
+                  {{"Use", UseItemSelection{first, owner.inventoryRevision,
+                                           *owner.inventory[first]->cacheItemId}}});
+    };
+    const auto chooseUse = [&] {
+        const auto row = transform.drawable(menu.row(0));
+        return menu.click(transform, {float(row.x + 1), float(row.y + 1)}, true);
+    };
+
+    openUse();
+    const auto dismissed = menu.click(transform, {0, 0}, true);
+    REQUIRE(dismissed);
+    CHECK(std::holds_alternative<std::monostate>(*dismissed));
+    CHECK_FALSE(menu.visible());
+
+    openUse();
+    const auto picked = chooseUse();
+    REQUIRE(picked);
+    const auto* captured = std::get_if<UseItemSelection>(&*picked);
+    REQUIRE(captured);
+    CHECK(isCurrent(*captured, owner));
+
+    ++owner.inventoryRevision;
+    CHECK_FALSE(isCurrent(*captured, owner));
+    CHECK_FALSE(lightLogWith(*captured, second, owner));
+
+    openUse();
+    const auto retried = chooseUse();
+    REQUIRE(retried);
+    const auto* fresh = std::get_if<UseItemSelection>(&*retried);
+    REQUIRE(fresh);
+    const auto light = lightLogWith(*fresh, second, owner);
+    REQUIRE(light);
+    CHECK(light->tinderboxSlot == 2);
+    CHECK(light->logSlot == 5);
+    CHECK(light->inventoryRevision == 41);
 }
 
 TEST_CASE("Classic Mine keeps a captured Copper rock revision and refuses a stale or depleted pick") {

@@ -10,6 +10,7 @@ catch_discover_tests(eldoria_render_resource_tests)
 add_executable(eldoria_ground_pile_render_tests
     GroundPileRenderTests.cpp
     NpcSceneTests.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerAppearanceBuilder.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldScene.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldSceneNpc.cpp
 )

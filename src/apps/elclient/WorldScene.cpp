@@ -193,7 +193,7 @@ namespace eld::client
     {
         trees_.clear();
         piles_.clear();
-        fireSlots_.clear();
+        fires_.clear();
         npcs_.clear();
         npcAppearances_.clear();
         pileOwners_.clear();
@@ -475,7 +475,7 @@ namespace eld::client
 
         auto& rendered =
             it->second;
-        freeObjectSlots_.reserve(freeObjectSlots_.size() + rendered.objectSlots.size() + trees_.size() + piles_.size() + npcs_.size());
+        freeObjectSlots_.reserve(freeObjectSlots_.size() + rendered.objectSlots.size() + trees_.size() + piles_.size() + fires_.size() + npcs_.size());
         for (const auto slot : rendered.objectSlots) {
             releaseObject(slot, scene);
         }
@@ -488,6 +488,7 @@ namespace eld::client
         };
         std::erase_if(trees_, retireRegionObject);
         std::erase_if(piles_, retireRegionObject);
+        std::erase_if(fires_, retireRegionObject);
         std::erase_if(npcs_, [&](const auto& entry) {
             const auto npcRegion = eld::world::World::regionCoordAt(entry.second.confirmed.tile);
             if (eld::world::World::regionId(npcRegion) != regionId) {
@@ -618,8 +619,8 @@ namespace eld::client
                                   eld::render::RenderScene& scene)
     {
         if (plane == effectivePlane_) {
-            if (const auto slot = fireSlots_.find(id); slot != fireSlots_.end()) {
-                scene.objects.at(slot->second).model = model;
+            if (const auto slot = fires_.find(id); slot != fires_.end()) {
+                scene.objects.at(slot->second.slot).model = model;
             }
         }
     }
@@ -653,18 +654,19 @@ namespace eld::client
             };
             constexpr float scale = 1.0f / 128.0f;
             object.transform.scale = {scale, scale, -scale};
-            if (const auto slot = fireSlots_.find(fire.id); slot != fireSlots_.end()) {
-                scene.objects.at(slot->second) = object;
+            if (const auto slot = fires_.find(fire.id); slot != fires_.end()) {
+                scene.objects.at(slot->second.slot) = object;
+                slot->second.region = region->id;
             } else {
-                fireSlots_.emplace(fire.id, placeObject(object, scene));
+                fires_.emplace(fire.id, LiveFire{region->id, placeObject(object, scene)});
             }
             visible.insert(fire.id);
         }
-        std::erase_if(fireSlots_, [&](const auto& entry) {
+        std::erase_if(fires_, [&](const auto& entry) {
             if (visible.contains(entry.first)) {
                 return false;
             }
-            releaseObject(entry.second, scene);
+            releaseObject(entry.second.slot, scene);
             return true;
         });
     }

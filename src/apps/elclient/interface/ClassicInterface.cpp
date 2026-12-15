@@ -743,6 +743,12 @@ void ClassicInterface::drawMessages(CanvasRenderer& canvas) {
         }
     }
     canvas.clearClip();
+    if (tab_ == Tab::Inventory && selectedUse_ && isCurrent(*selectedUse_, player_)) {
+        canvas.clip({chat.x, chat.y + 78, chat.width - 17, chat.height - 78});
+        native_.text(canvas, NativeFace::Plain, chat.x + 4, chat.y + 80,
+                     "Click the other item to use the tinderbox with the logs.", Black);
+        canvas.clearClip();
+    }
 }
 
 void ClassicInterface::drawChrome(CanvasRenderer& canvas) {

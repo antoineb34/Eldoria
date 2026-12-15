@@ -211,6 +211,12 @@ namespace eld::client
             std::uint32_t itemId;
         };
 
+        struct LiveFire
+        {
+            std::uint16_t region;
+            std::size_t slot;
+        };
+
         struct NpcFrame
         {
             eld::render::ModelHandle model;
@@ -333,7 +339,7 @@ namespace eld::client
         eld::render::OwnedModels pileOwners_;
         std::map<std::uint16_t, eld::render::ModelHandle> pileModels_;
         std::map<std::uint32_t, LivePile> piles_;
-        std::map<std::uint32_t, std::size_t> fireSlots_;
+        std::map<std::uint32_t, LiveFire> fires_;
         std::map<std::uint16_t, std::optional<NpcAppearance>> npcAppearances_;
         std::map<std::uint32_t, LiveNpc> npcs_;
     };

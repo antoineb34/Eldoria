@@ -5,8 +5,13 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "PlayerAppearanceBuilder.h"
 #include "WorldScene.h"
+#include "model/WoodcuttingPresentation.h"
+#include "../../src/apps/StarterFiremaking.h"
+#include "../../src/apps/StarterMining.h"
 #include "../../src/apps/OakwatchMelee.h"
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationLoader.h"
@@ -27,11 +32,11 @@ using eld::world::TilePosition;
 constexpr eld::world::TerrainOrigin Origin{3200, 3200};
 constexpr TilePosition Home{3228, 3234, 0};
 
-eld::world::World flatWorld()
+eld::world::World flatWorld(std::uint16_t underlay = 0)
 {
     constexpr std::size_t Size = eld::world::World::RegionSize;
     eld::world::Tile tile;
-    tile.surface.underlay = 0;
+    tile.surface.underlay = underlay;
     eld::world::World world;
     world.insertRegion({
         eld::world::World::regionId({50, 50}).value(),
@@ -201,4 +206,172 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     view.clearNpcs(scene);
     CHECK_FALSE(scene.objects[slot].visible);
     CHECK(models.size() == sceneryResources);
+}
+
+TEST_CASE("Native fire sampling follows its confirmed lifetime and effective plane")
+{
+    using eld::app::starter::FireLocation;
+    using eld::app::starter::FireLocationSequence;
+    using eld::client::VisibleFire;
+
+    const auto* cachePath = std::getenv("ELDORIA_NPC_TEST_CACHE");
+    if (!cachePath) {
+        SKIP("Set ELDORIA_NPC_TEST_CACHE to the native cache");
+    }
+
+    const eld::cache::Cache cache(cachePath);
+    const eld::floor::FloorLoader floors(cache);
+    const eld::location::LocationLoader locations(cache);
+    const eld::texture::TextureLoader textures(cache);
+    const eld::animation::AnimationLoader animations(cache);
+    const eld::animation::AnimationFrameTable animationFrames(animations);
+    const eld::sequence::SequenceLoader sequences(cache, animationFrames);
+    eld::model::ModelLoader meshes(cache);
+    eld::render::ModelManager models;
+    eld::render::TextureManager renderTextures;
+    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
+    eld::graphics::ModelSystem modelSystem(meshes, textureSystem, models);
+    eld::graphics::WoodcuttingPresentation frames(models);
+    const auto& fire = locations.data(FireLocation);
+    REQUIRE(fire.animationId == FireLocationSequence);
+    REQUIRE(fire.models.size() == 1);
+    const auto meshId = fire.models.front().id;
+    const auto staticMesh = modelSystem.get(meshId);
+    CHECK_FALSE(frames.prepareModelSequence(FireLocation, 65535, meshes.get(meshId),
+                                            sequences, modelSystem));
+    REQUIRE(frames.prepareModelSequence(FireLocation, FireLocationSequence, meshes.get(meshId),
+                                        sequences, modelSystem));
+    const auto sample = [&](std::uint32_t id, std::uint32_t start, std::uint32_t tick,
+                            std::uint32_t withinTick) {
+        return frames.sample(eld::graphics::ConfirmedChopPose{
+            id, FireLocation, start, FacingDirection::South}, tick, 600, withinTick).value().model;
+    };
+
+    auto world = flatWorld(1);
+    constexpr eld::world::TerrainOrigin RenderOrigin{3202, 3203};
+    eld::render::RenderScene scene;
+    WorldScene continuous(floors, locations, meshes, textureSystem, modelSystem, models);
+    continuous.buildLoadedRegions(world, RenderOrigin, scene);
+    const auto slot = scene.objects.size();
+    const std::array burning{VisibleFire{50, Home}};
+    const auto present = [&](std::span<const VisibleFire> fires) {
+        continuous.presentFires(fires, FireLocation, world, RenderOrigin, scene);
+    };
+
+    present(burning);
+    REQUIRE(scene.objects.size() == slot + 1);
+    REQUIRE(scene.objects[slot].visible);
+    CHECK(scene.objects[slot].model == staticMesh);
+    CHECK(scene.objects[slot].transform.position.x == Catch::Approx(26.5f));
+    CHECK(scene.objects[slot].transform.position.z == Catch::Approx(-31.5f));
+    CHECK(scene.objects[slot].transform.position.y == Catch::Approx(0.0f));
+
+    const auto first = sample(50, 214, 214, 0);
+    const auto later = sample(50, 214, 215, 360);
+    REQUIRE(first != later);
+    const auto& firstMeshes = models.get(first).meshes;
+    const auto& laterMeshes = models.get(later).meshes;
+    REQUIRE(firstMeshes.size() == laterMeshes.size());
+    bool deformed = false;
+    for (std::size_t i = 0; i < firstMeshes.size(); ++i) {
+        const auto& before = firstMeshes[i].vertices;
+        const auto& after = laterMeshes[i].vertices;
+        REQUIRE(before.size() == after.size());
+        for (std::size_t vertex = 0; vertex < before.size(); ++vertex) {
+            const auto a = before[vertex].position;
+            const auto b = after[vertex].position;
+            deformed |= a.x != b.x || a.y != b.y || a.z != b.z;
+        }
+    }
+    CHECK(deformed);
+    CHECK(sample(50, 214, 214, 360) == later);
+    continuous.setFireFrame(50, 0, first, scene);
+    present(burning);
+    continuous.setFireFrame(50, 0, later, scene);
+    REQUIRE(scene.objects.size() == slot + 1);
+    CHECK(scene.objects[slot].model == later);
+
+    eld::render::RenderScene lateScene;
+    WorldScene late(floors, locations, meshes, textureSystem, modelSystem, models);
+    late.buildLoadedRegions(world, RenderOrigin, lateScene);
+    const auto lateSlot = lateScene.objects.size();
+    late.presentFires(burning, FireLocation, world, RenderOrigin, lateScene);
+    late.setFireFrame(50, 0, sample(50, 214, 215, 360), lateScene);
+    REQUIRE(lateScene.objects.size() == lateSlot + 1);
+    CHECK(lateScene.objects[lateSlot].model == scene.objects[slot].model);
+
+    continuous.setFireFrame(50, 1, first, scene);
+    CHECK(scene.objects[slot].model == later);
+    auto otherPlane = Home;
+    otherPlane.plane = 1;
+    const std::array wrongPlane{VisibleFire{50, otherPlane}};
+    present(wrongPlane);
+    CHECK_FALSE(scene.objects[slot].visible);
+
+    present(burning);
+    REQUIRE(scene.objects[slot].visible);
+    present({});
+    CHECK_FALSE(scene.objects[slot].visible);
+    continuous.setFireFrame(50, 0, later, scene);
+    CHECK_FALSE(scene.objects[slot].visible);
+
+    const std::array reignited{VisibleFire{51, Home}};
+    present(reignited);
+    continuous.setFireFrame(50, 0, later, scene);
+    CHECK(scene.objects[slot].model == staticMesh);
+    continuous.setFireFrame(51, 0, sample(51, 316, 316, 0), scene);
+    REQUIRE(scene.objects.size() == slot + 1);
+    CHECK(scene.objects[slot].model == first);
+
+    const eld::runtime::map::WorldStreamingResult unloading{
+        .unloaded = {eld::world::World::regionId({50, 50}).value()},
+    };
+    continuous.applyStreaming(world, unloading, RenderOrigin, scene, 0);
+    CHECK_FALSE(scene.objects[slot].visible);
+}
+
+TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on the server clock")
+{
+    using namespace eld::app::starter;
+    const auto* cachePath = std::getenv("ELDORIA_NPC_TEST_CACHE");
+    if (!cachePath) {
+        SKIP("Set ELDORIA_NPC_TEST_CACHE to the native cache");
+    }
+
+    const eld::cache::Cache cache(cachePath);
+    const eld::identity_kit::IdentityKitLoader kits(cache);
+    const eld::item::ItemLoader items(cache);
+    const eld::texture::TextureLoader textures(cache);
+    const eld::animation::AnimationLoader animations(cache);
+    const eld::animation::AnimationFrameTable animationFrames(animations);
+    const eld::sequence::SequenceLoader sequences(cache, animationFrames);
+    eld::model::ModelLoader meshes(cache);
+    eld::render::ModelManager models;
+    eld::render::TextureManager renderTextures;
+    eld::graphics::TextureSystem textureSystem(textures, renderTextures);
+    eld::graphics::ModelSystem modelSystem(meshes, textureSystem, models);
+    eld::graphics::WoodcuttingPresentation frames(models);
+    const auto body = eld::client::PlayerAppearanceBuilder{}.buildDefaultMale(kits, meshes);
+    REQUIRE(body);
+    const auto tool = GENERATE(BronzePickaxe, Tinderbox);
+    const auto item = static_cast<std::uint16_t>(tool);
+    const auto sequence = tool == BronzePickaxe ? BronzeMiningSequence : LightLogSequence;
+    REQUIRE(frames.prepareSequence(item, items.data(item), sequence, *body, meshes, sequences, modelSystem));
+
+    const eld::graphics::ConfirmedChopPose pose{20, item, 100, FacingDirection::East};
+    const auto initial = frames.sample(pose, 100, 600);
+    REQUIRE(initial);
+    CHECK(initial->facing == FacingDirection::East);
+    eld::render::AnimationPlayer timeline;
+    timeline.setSequence(sequences.resource(sequence));
+    CHECK_FALSE(models.get(initial->model).meshes.empty());
+    const auto following = frames.sample(pose, 100, 600, timeline.currentFrameDurationMilliseconds());
+    REQUIRE(following);
+    CHECK(following->model != initial->model);
+
+    const auto continued = frames.sample(pose, 101, 600, 100);
+    auto late = pose;
+    REQUIRE(continued);
+    CHECK(frames.sample(late, 101, 600, 100)->model == continued->model);
+    CHECK_FALSE(frames.sample(std::nullopt, 102, 600));
 }
