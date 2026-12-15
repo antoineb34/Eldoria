@@ -1,5 +1,6 @@
 #include "GameplayStatePackets.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -130,6 +131,67 @@ namespace eld::protocol
                 object.width == 0 || object.length == 0 || object.stage > ObjectStage::Depleted) {
                 throw std::runtime_error("VisibleObjects contains an invalid object");
             }
+        }
+
+        constexpr std::size_t SkillingHeaderBytes = 24;
+        constexpr std::size_t RockHeaderBytes = 25;
+        constexpr std::size_t WorkPoseBytes = 17;
+        constexpr std::size_t FireStateBytes = 21;
+
+        void validateSkillingView(std::uint32_t tick, const SkillingView& view)
+        {
+            validateTick(tick);
+            if (view.ownerId == 0 || view.miningLevel == 0 || view.miningLevel > 99 ||
+                view.firemakingLevel == 0 || view.firemakingLevel > 99) {
+                throw std::runtime_error("SkillingState has invalid owner state");
+            }
+            std::size_t bytes = SkillingHeaderBytes;
+            const auto addBytes = [&bytes](std::size_t size) {
+                if (size > MaxPacketPayload - bytes) {
+                    throw std::length_error("SkillingState exceeds its frame budget");
+                }
+                bytes += size;
+            };
+            std::uint32_t previous = 0;
+            for (const auto& rock : view.rocks) {
+                if (rock.ref.id <= previous || rock.definitionId == 0 ||
+                    rock.width == 0 || rock.length == 0 || rock.stage > ObjectStage::Depleted ||
+                    rock.anchor.plane > 3 || rock.placementKey.empty() ||
+                    rock.placementKey.size() > MaxPlacementKeyBytes ||
+                    rock.placementKey.find('\0') != std::string::npos) {
+                    throw std::runtime_error("SkillingState contains an invalid rock");
+                }
+                addBytes(RockHeaderBytes + rock.placementKey.size());
+                previous = rock.ref.id;
+            }
+            previous = 0;
+            for (const auto& pose : view.poses) {
+                if (pose.playerId <= previous || pose.kind > WorkKind::LightLog ||
+                    pose.actionSequence == 0 || pose.toolItemId == 0 ||
+                    pose.poseStartTick == 0 || pose.poseStartTick > tick) {
+                    throw std::runtime_error("SkillingState contains an invalid work pose");
+                }
+                addBytes(WorkPoseBytes);
+                previous = pose.playerId;
+            }
+            previous = 0;
+            for (const auto& fire : view.fires) {
+                if (fire.id <= previous || fire.tile.plane > 3 ||
+                    fire.startTick == 0 || fire.startTick > tick || fire.expiryTick <= tick) {
+                    throw std::runtime_error("SkillingState contains an invalid fire");
+                }
+                addBytes(FireStateBytes);
+                previous = fire.id;
+            }
+        }
+
+        std::uint16_t readSkillingCount(ByteReader& reader, std::size_t minimumEntryBytes)
+        {
+            const auto count = reader.readU16();
+            if (count > reader.remaining() / minimumEntryBytes) {
+                throw std::runtime_error("SkillingState count does not fit payload");
+            }
+            return count;
         }
 
         void validatePile(const GroundItemState& pile, std::uint32_t previousId)
@@ -321,6 +383,88 @@ namespace eld::protocol
         }
         requireEnd(reader);
         return result;
+    }
+
+    std::vector<std::uint8_t> encodeSkillingView(std::uint32_t tick, const SkillingView& view)
+    {
+        validateSkillingView(tick, view);
+        ByteWriter writer;
+        writer.writeU32(tick);
+        writer.writeU32(view.ownerId);
+        writer.writeU32(view.miningExperience);
+        writer.writeU8(view.miningLevel);
+        writer.writeU32(view.firemakingExperience);
+        writer.writeU8(view.firemakingLevel);
+        writer.writeU16(static_cast<std::uint16_t>(view.rocks.size()));
+        for (const auto& rock : view.rocks) {
+            writer.writeU32(rock.ref.id);
+            writer.writeU64(rock.ref.revision);
+            writer.writeU32(rock.definitionId);
+            writeTile(writer, rock.anchor);
+            writer.writeU8(rock.width);
+            writer.writeU8(rock.length);
+            writer.writeU8(static_cast<std::uint8_t>(rock.stage));
+            writer.writeU8(static_cast<std::uint8_t>(rock.placementKey.size()));
+            writer.writeBytes(std::span(
+                reinterpret_cast<const std::uint8_t*>(rock.placementKey.data()), rock.placementKey.size()));
+        }
+        writer.writeU16(static_cast<std::uint16_t>(view.poses.size()));
+        for (const auto& pose : view.poses) {
+            writer.writeU32(pose.playerId);
+            writer.writeU8(static_cast<std::uint8_t>(pose.kind));
+            writer.writeU32(pose.actionSequence);
+            writer.writeU32(pose.toolItemId);
+            writer.writeU32(pose.poseStartTick);
+        }
+        writer.writeU16(static_cast<std::uint16_t>(view.fires.size()));
+        for (const auto& fire : view.fires) {
+            writer.writeU32(fire.id);
+            writeTile(writer, fire.tile);
+            writer.writeU32(fire.startTick);
+            writer.writeU64(fire.expiryTick);
+        }
+        return framePacket(static_cast<std::uint8_t>(ServerOpcode::SkillingState), writer.data());
+    }
+
+    std::pair<std::uint32_t, SkillingView> decodeSkillingView(const Packet& packet)
+    {
+        auto reader = stateReader(packet, ServerOpcode::SkillingState, SkillingHeaderBytes);
+        const auto tick = reader.readU32();
+        SkillingView view;
+        view.ownerId = reader.readU32();
+        view.miningExperience = reader.readU32();
+        view.miningLevel = reader.readU8();
+        view.firemakingExperience = reader.readU32();
+        view.firemakingLevel = reader.readU8();
+        const auto rocks = readSkillingCount(reader, RockHeaderBytes + 1);
+        for (std::uint16_t i = 0; i < rocks; ++i) {
+            RockState rock;
+            rock.ref = {reader.readU32(), reader.readU64()};
+            rock.definitionId = reader.readU32();
+            rock.anchor = readTile(reader);
+            rock.width = reader.readU8();
+            rock.length = reader.readU8();
+            rock.stage = static_cast<ObjectStage>(reader.readU8());
+            const auto size = reader.readU8();
+            if (size == 0 || size > MaxPlacementKeyBytes) {
+                throw std::runtime_error("SkillingState has an invalid placement key length");
+            }
+            const auto key = reader.readSpan(size);
+            rock.placementKey.assign(key.begin(), key.end());
+            view.rocks.push_back(std::move(rock));
+        }
+        const auto poses = readSkillingCount(reader, WorkPoseBytes);
+        for (std::uint16_t i = 0; i < poses; ++i) {
+            view.poses.push_back({reader.readU32(), static_cast<WorkKind>(reader.readU8()),
+                reader.readU32(), reader.readU32(), reader.readU32()});
+        }
+        const auto fires = readSkillingCount(reader, FireStateBytes);
+        for (std::uint16_t i = 0; i < fires; ++i) {
+            view.fires.push_back({reader.readU32(), readTile(reader), reader.readU32(), reader.readU64()});
+        }
+        requireEnd(reader);
+        validateSkillingView(tick, view);
+        return {tick, std::move(view)};
     }
 
     std::vector<std::uint8_t> encode(const TickComplete& state)

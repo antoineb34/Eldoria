@@ -8,7 +8,7 @@ namespace eld::game
 {
     // Experience is stored in tenths of an XP.
     using Experience = std::uint32_t;
-    enum class Skill : std::uint8_t { Woodcutting, Attack, Strength, Defence, Hitpoints, Count };
+    enum class Skill : std::uint8_t { Woodcutting, Attack, Strength, Defence, Hitpoints, Mining, Firemaking, Count };
 
     class SkillBook
     {

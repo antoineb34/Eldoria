@@ -33,8 +33,12 @@ public:
                           bool running, const SelectWorld& selectWorld);
     const ClassicLayout& layout() const { return layout_; }
     bool menuVisible() const { return menu_.visible(); }
-    void closeMenu() { menu_.close(); }
+    void closeMenu() { menu_.close(); selectedUse_.reset(); }
     void apply(const ConfirmedGameplayUpdate& update);
+    bool canSubmit(const MineIntent& mine) const {
+        return player_ && player_->skilling && isCurrent(mine, copperRocks_);
+    }
+    bool canSubmit(const LightLogIntent& light) const { return isCurrent(light, player_); }
     void reset();
     void message(std::string text);
 
@@ -43,6 +47,8 @@ public:
                    const eld::graphics::ClassicMinimapMap* map,
                    std::optional<ClassicMinimapProjection> projection,
                    std::optional<eld::world::TilePosition> walkingDestination);
+    void drawSkillingPreview(CanvasRenderer& canvas, const CanvasTransform& transform,
+                             InterfacePoint pointer, const SelectWorld& selectWorld);
     void drawMenu(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer);
     void drawCross(CanvasRenderer& canvas, int x, int y, std::uint16_t frame);
     void drawHitsplats(CanvasRenderer& canvas, const CanvasTransform& transform,
@@ -87,6 +93,8 @@ private:
     Tab tab_ = Tab::Inventory;
     ContextMenu menu_;
     std::optional<ConfirmedPlayerView> player_;
+    std::vector<RockTarget> copperRocks_;
+    std::optional<UseItemSelection> selectedUse_;
     std::optional<std::uint32_t> lastTick_;
     DamageHitsplats hitsplats_;
     std::deque<std::string> messages_;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "CombatEvent.h"
+#include "Fire.h"
 #include "GameplayContent.h"
 #include "GroundItem.h"
 #include "Player.h"
@@ -32,6 +33,7 @@ namespace eld::game
         const std::map<PlayerId, Player>& players() const noexcept { return players_; }
         const std::map<WorldObjectId, WorldObject>& objects() const noexcept { return objects_; }
         const std::map<NpcId, Npc>& npcs() const noexcept { return npcs_; }
+        const std::map<FireId, ActiveFire>& activeFires() const noexcept { return activeFires_; }
         std::span<const CombatEvent> combatEvents() const noexcept { return combatEvents_; }
         std::vector<GroundItemView> visibleGroundItems(PlayerId viewer) const;
 
@@ -43,6 +45,12 @@ namespace eld::game
             const ChopRate* rate = nullptr;
         };
 
+        struct MineEligibility
+        {
+            OutcomeCode code;
+            const RockDefinition* rock = nullptr;
+        };
+
         using Outcomes = std::vector<CommandOutcome>;
 
         void processCommands(std::vector<PlayerCommand>& commands, Outcomes& outcomes);
@@ -51,6 +59,8 @@ namespace eld::game
         OutcomeCode startAttack(PlayerId id, Player& player, const AttackNpcCommand& command, Outcomes& outcomes);
         OutcomeCode startWalk(Player& player, WalkCommand& command);
         OutcomeCode startChop(PlayerId id, Player& player, const ChopCommand& command, Outcomes& outcomes);
+        OutcomeCode startMine(PlayerId id, Player& player, const MineCommand& command, Outcomes& outcomes);
+        OutcomeCode startLightLog(PlayerId id, Player& player, const LightLogCommand& command, Outcomes& outcomes);
         OutcomeCode drop(PlayerId id, Player& player, const DropCommand& command, Outcomes& outcomes);
         OutcomeCode startTake(PlayerId id, Player& player, const TakeCommand& command, Outcomes& outcomes);
         OutcomeCode cancel(PlayerId id, Player& player, const CancelCommand& command, Outcomes& outcomes);
@@ -60,8 +70,13 @@ namespace eld::game
         void advanceMovement(Outcomes& outcomes);
         void advanceInteractions(Outcomes& outcomes);
         void advanceChop(PlayerId id, Player& player, Outcomes& outcomes);
+        void advanceMine(PlayerId id, Player& player, Outcomes& outcomes);
+        void advanceLightLog(PlayerId id, Player& player, Outcomes& outcomes);
         void advanceTake(PlayerId id, Player& player, Outcomes& outcomes);
-        void restoreTrees();
+        void restoreResources();
+        void registerObject(ObjectPlacement placement, std::variant<TreeId, RockId> definition);
+        void depleteResource(PlayerId id, Player& player, WorldObject& object, std::uint64_t deadline,
+                             Outcomes& outcomes);
         void preparePlayerRespawn();
         void advancePlayerLifecycle();
         void defeatPlayer(PlayerRef ref, Player& player, Outcomes& outcomes);
@@ -85,18 +100,24 @@ namespace eld::game
         MeleeSwing rollSwing(ActorRef attacker, ActorRef target, ItemId weapon, std::uint32_t attackRoll,
                              std::uint32_t defenceRoll, std::uint16_t maxHit, const Health& health);
         void commitSwing(MeleeSwing swing, Health& target);
+        void advanceFireLifecycle();
         void expireGroundItems(Outcomes& outcomes);
         ChopEligibility canChop(const Player& player, ObjectRef target) const;
+        MineEligibility canMine(const Player& player, ObjectRef target) const;
+        OutcomeCode canLightLog(const Player& player, const world::TilePosition& tile,
+                                const LightLogAction& action) const;
         OutcomeCode canTake(PlayerId id, const Player& player, const GroundItem* groundItem) const;
         const GroundItem* findGroundItem(GroundItemId id) const;
-        bool placeGroundItem(ItemStack stack, const world::TilePosition& tile, PlayerId owner);
-        std::optional<Approach> planTreeApproach(const Player& player, const WorldObject& object) const;
+        bool placeGroundItem(ItemStack stack, const world::TilePosition& tile,
+                             std::optional<PlayerId> owner = std::nullopt);
+        std::optional<Approach> planObjectApproach(const Player& player, const WorldObject& object) const;
         std::optional<world::PathResult> findApproachPath(
             const world::TilePosition& source, const world::TilePosition& destination,
             std::optional<world::PathBounds> bounds = std::nullopt) const;
-        std::optional<world::TilePosition> reachableTreeEdge(
+        std::optional<world::TilePosition> reachableObjectEdge(
             const world::TilePosition& standing, const WorldObject& object) const;
         bool walkable(const world::TilePosition& tile) const;
+        bool rollSkillingSuccess(std::uint8_t level, std::uint16_t low, std::uint16_t high);
         std::uint32_t roll(std::uint32_t upperExclusive);
 
         eld::world::World world_;
@@ -112,10 +133,13 @@ namespace eld::game
         std::uint64_t nextInteractionOrder_ = 0;
         std::uint64_t nextSwingSerial_ = 1;
         std::uint32_t nextGroundItemId_ = 1;
+        std::uint32_t nextFireId_ = 1;
         std::map<PlayerId, Player> players_;
         std::map<WorldObjectId, WorldObject> objects_;
         std::map<NpcId, Npc> npcs_;
         std::vector<CombatEvent> combatEvents_;
         std::map<GroundItemId, GroundItem> groundItems_;
+        std::map<FireId, ActiveFire> activeFires_;
+        std::map<FireId, world::TilePosition> pendingAshes_;
     };
 }

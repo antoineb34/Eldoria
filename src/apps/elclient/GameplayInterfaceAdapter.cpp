@@ -2,6 +2,8 @@
 
 #include "../OakwatchMelee.h"
 #include "../OakwatchWoodcutting.h"
+#include "../StarterMining.h"
+#include "../StarterFiremaking.h"
 
 #include <algorithm>
 
@@ -46,6 +48,13 @@ namespace eld::client
                 case Wire::WeaponRequired: return Ui::WeaponRequired;
                 case Wire::ActorDead: return Ui::ActorDead;
                 case Wire::InterruptedByCombat: return Ui::InterruptedByCombat;
+                case Wire::MiningLevelRequired: return Ui::MiningLevelRequired;
+                case Wire::PickaxeRequired: return Ui::PickaxeRequired;
+                case Wire::PickaxeLevelRequired: return Ui::PickaxeLevelRequired;
+                case Wire::FiremakingLevelRequired: return Ui::FiremakingLevelRequired;
+                case Wire::InvalidFiremakingItems: return Ui::InvalidFiremakingItems;
+                case Wire::FiremakingTileUnavailable: return Ui::FiremakingTileUnavailable;
+                case Wire::FireCapacity: return Ui::FireCapacity;
             }
             throw std::logic_error("Unknown gameplay presentation outcome");
         }
@@ -56,8 +65,16 @@ namespace eld::client
         return compatibilityId == app::oakwatch::melee::CompatibilityId;
     }
 
-    std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee)
+    std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee, bool skilling)
     {
+        if (skilling) {
+            using namespace app::starter;
+            for (auto item : {BronzePickaxe, CopperOre, Tinderbox, OrdinaryLogs, Ashes}) {
+                if (itemId == static_cast<std::uint32_t>(item)) {
+                    return static_cast<std::uint16_t>(item);
+                }
+            }
+        }
         if (melee) {
             switch (itemId) {
                 case app::oakwatch::melee::BronzeSword: return app::oakwatch::melee::NativeBronzeSword;
@@ -65,6 +82,42 @@ namespace eld::client
             }
         }
         return app::oakwatch::nativeItem(itemId);
+    }
+
+    std::optional<RockTarget> copperRockTarget(const protocol::RockState& state)
+    {
+        using namespace app::starter;
+        if (state.definitionId != static_cast<std::uint32_t>(CopperRock) ||
+            state.placementKey != CopperPlacementKey ||
+            state.anchor.x != CopperAnchor.x || state.anchor.y != CopperAnchor.y ||
+            state.anchor.plane != CopperAnchor.plane || state.width != 1 || state.length != 1) {
+            return std::nullopt;
+        }
+        const bool ready = state.stage == protocol::ObjectStage::Ready;
+        return RockTarget{{state.ref.id, state.ref.revision},
+                          ready ? CopperReadyLocation : CopperDepletedLocation, ready};
+    }
+
+    std::optional<RockTarget> pickConfirmedRock(const protocol::SkillingView& view, ObjectRef picked)
+    {
+        const auto rock = std::ranges::find_if(view.rocks, [picked](const auto& item) {
+            return item.ref.id == picked.id && item.ref.revision == picked.revision;
+        });
+        return rock == view.rocks.end() ? std::nullopt : copperRockTarget(*rock);
+    }
+
+    void SkillingRequests::sent(std::uint32_t sequence, const GameplayIntent& intent)
+    {
+        Request request;
+        request.hasTerminal = std::holds_alternative<ChopIntent>(intent) ||
+            std::holds_alternative<TakeIntent>(intent) || std::holds_alternative<AttackIntent>(intent) ||
+            isSkillingIntent(intent);
+        if (std::holds_alternative<MineIntent>(intent)) {
+            request.acceptedFeedback = GameplayOutcome::MiningAccepted;
+        } else if (std::holds_alternative<LightLogIntent>(intent)) {
+            request.acceptedFeedback = GameplayOutcome::FiremakingAccepted;
+        }
+        requests.emplace(sequence, request);
     }
 
     std::optional<std::uint16_t> nativeNpc(std::uint32_t definitionId)
@@ -94,18 +147,34 @@ namespace eld::client
                               static_cast<std::uint8_t>(protocol::EquipmentSlot::Weapon));
                 return protocol::UnequipRequest{0, static_cast<protocol::EquipmentSlot>(input.slot),
                                                input.inventoryRevision, input.equipmentRevision};
-            } else {
-                static_assert(std::is_same_v<Input, AttackIntent>);
+            } else if constexpr (std::is_same_v<Input, AttackIntent>) {
                 return protocol::AttackNpcRequest{0, {input.npc.id, input.npc.generation}};
+            } else if constexpr (std::is_same_v<Input, MineIntent>) {
+                return protocol::MineRequest{0, {input.rock.id, input.rock.revision}};
+            } else {
+                static_assert(std::is_same_v<Input, LightLogIntent>);
+                return protocol::LightLogRequest{0, input.tinderboxSlot, input.logSlot, input.inventoryRevision};
             }
         }, intent);
     }
 
     ConfirmedGameplayUpdate toGameplayUpdate(
         const protocol::GameplayTick& tick,
-        bool melee)
+        bool melee, SkillingRequests* skilling)
     {
         ConfirmedGameplayUpdate update;
+        const auto* skills = skilling && tick.skilling && tick.skilling->ownerId == tick.owner.playerId
+            ? &*tick.skilling : nullptr;
+        if (skills) {
+            update.player.skilling = ConfirmedSkillingView{
+                {skills->miningLevel, skills->miningExperience},
+                {skills->firemakingLevel, skills->firemakingExperience}};
+            for (const auto& state : skills->rocks) {
+                if (const auto rock = copperRockTarget(state)) {
+                    update.copperRocks.push_back(*rock);
+                }
+            }
+        }
         update.tick = tick.owner.tick;
         update.player.inventoryRevision = tick.owner.inventoryRevision;
         update.player.woodcuttingXpTenths = tick.owner.woodcuttingExperience;
@@ -117,13 +186,49 @@ namespace eld::client
         for (std::size_t index = 0; index < protocol::InventorySlots; ++index) {
             if (const auto& slot = tick.owner.inventory[index]) {
                 update.player.inventory[index] = InventoryStack{
-                    nativeGameplayItem(slot->itemId, melee), slot->quantity,
+                    nativeGameplayItem(slot->itemId, melee, skills != nullptr), slot->quantity,
                     melee && tick.combat && slot->itemId == app::oakwatch::melee::BronzeSword};
             }
         }
-        for (const auto& event : tick.events) {
-            update.outcomes.push_back(std::visit(
-                [](const auto& outcome) { return toInterface(outcome.outcome); }, event));
+        const bool consumeSkillingEvents = skills && tick.owner.tick > skilling->lastTick;
+        if (consumeSkillingEvents) {
+            skilling->lastTick = tick.owner.tick;
+        }
+        if (!skilling || consumeSkillingEvents) {
+            for (const auto& event : tick.events) {
+                auto outcome = std::visit([](const auto& value) { return toInterface(value.outcome); }, event);
+                if (skills) {
+                    if (const auto* receipt = std::get_if<protocol::CommandReceipt>(&event)) {
+                        const auto request = skilling->requests.find(receipt->sequence);
+                        if (request == skilling->requests.end() || request->second.accepted) {
+                            continue;
+                        }
+                        if (receipt->outcome == protocol::OutcomeCode::Accepted && request->second.hasTerminal) {
+                            request->second.accepted = true;
+                            if (request->second.acceptedFeedback) {
+                                skilling->active = receipt->sequence;
+                                outcome = *request->second.acceptedFeedback;
+                            }
+                        } else {
+                            skilling->requests.erase(request);
+                        }
+                    } else {
+                        const auto& terminal = std::get<protocol::ActionOutcome>(event);
+                        const auto request = skilling->requests.find(terminal.actionSequence);
+                        if (request == skilling->requests.end() || !request->second.accepted) {
+                            continue;
+                        }
+                        skilling->requests.erase(request);
+                        if (skilling->active == terminal.actionSequence) {
+                            skilling->active.reset();
+                        }
+                    }
+                }
+                update.outcomes.push_back(outcome);
+            }
+        }
+        if (skills && !update.player.activeInteraction) {
+            update.player.activeInteraction = skilling->active;
         }
         if (!melee || !tick.combat) {
             return update;

@@ -1,7 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "GameplayInterfaceAdapter.h"
 #include "OakwatchMelee.h"
+#include "Opcodes.h"
+#include "PacketDecoder.h"
 #include "interface/ClassicLayout.h"
 #include "interface/ContextMenu.h"
 
@@ -91,9 +94,9 @@ TEST_CASE("Drop intent uses the captured slot revision and the exact confirmed a
     state.inventoryRevision = 13;
     state.inventory[27] = InventoryStack{1511, 1};
     CHECK_FALSE(isCurrent(original, state));
-    CHECK_FALSE(isCurrent({27, 13, 2}, state));
-    CHECK_FALSE(isCurrent({28, 13, 1}, state));
-    CHECK_FALSE(isCurrent({27, 13, 0}, state));
+    CHECK_FALSE(isCurrent(DropIntent{27, 13, 2}, state));
+    CHECK_FALSE(isCurrent(DropIntent{28, 13, 1}, state));
+    CHECK_FALSE(isCurrent(DropIntent{27, 13, 0}, state));
     CHECK_FALSE(isCurrent(original, std::nullopt));
 }
 
@@ -158,4 +161,280 @@ TEST_CASE("Confirmed melee state drives equipment, skill and combat presentation
           protocol::UnequipRequest{0, protocol::EquipmentSlot::Weapon, inventoryRevision, equipmentRevision + 1});
     confirmed.player.inventoryRevision++;
     CHECK_FALSE(isCurrentEquipment(remove, confirmed.player));
+}
+
+TEST_CASE("Classic Use normalizes the confirmed tinderbox and log pair in either order") {
+    using namespace eld::client;
+    ConfirmedPlayerView owner;
+    owner.skilling.emplace();
+    owner.inventoryRevision = 0x1'0000'0001;
+    owner.inventory[3] = InventoryStack{590, 1};
+    owner.inventory[18] = InventoryStack{1511, 2};
+    const UseItemSelection tinderbox{3, owner.inventoryRevision, 590};
+    const UseItemSelection logs{18, owner.inventoryRevision, 1511};
+    const auto fromTinderbox = lightLogWith(tinderbox, 18, owner);
+    const auto fromLogs = lightLogWith(logs, 3, owner);
+    REQUIRE(fromTinderbox);
+    REQUIRE(fromLogs);
+    for (const auto& light : {*fromTinderbox, *fromLogs}) {
+        CHECK(light.tinderboxSlot == 3);
+        CHECK(light.logSlot == 18);
+        CHECK(light.inventoryRevision == owner.inventoryRevision);
+        CHECK(isCurrent(light, owner));
+    }
+    CHECK_FALSE(lightLogWith(logs, 18, owner));
+    CHECK_FALSE(lightLogWith(logs, 28, owner));
+    auto changed = owner;
+    ++changed.inventoryRevision;
+    CHECK_FALSE(isCurrent(tinderbox, changed));
+    CHECK_FALSE(lightLogWith(tinderbox, 18, changed));
+    CHECK_FALSE(isCurrent(*fromLogs, changed));
+    changed = owner;
+    changed.inventory[18] = InventoryStack{1511, 0};
+    CHECK_FALSE(isCurrent(*fromTinderbox, changed));
+    changed.inventory[18] = InventoryStack{590, 1};
+    CHECK_FALSE(isCurrent(*fromTinderbox, changed));
+    owner.skilling.reset();
+    CHECK_FALSE(isCurrent(tinderbox, owner));
+    CHECK_FALSE(isCurrent(*fromLogs, owner));
+}
+
+TEST_CASE("Classic Use menu supports dismissal and a fresh retry after the bag changes", "[classic-use]") {
+    using namespace eld::client;
+    ConfirmedPlayerView owner;
+    owner.skilling.emplace();
+    owner.inventoryRevision = 40;
+    owner.inventory[2] = InventoryStack{590, 1};
+    owner.inventory[5] = InventoryStack{1511, 1};
+
+    const ClassicLayout layout;
+    CanvasTransform transform;
+    const auto scale = GENERATE(1, 2);
+    if (scale == 1) {
+        transform.resize(765, 503, 765, 503);
+    } else {
+        transform.resize(1670, 1077, 1670, 1077);
+    }
+    const bool tinderboxFirst = GENERATE(true, false);
+    const std::uint8_t first = tinderboxFirst ? 2 : 5;
+    const std::uint8_t second = tinderboxFirst ? 5 : 2;
+    ContextMenu menu;
+    const auto openUse = [&] {
+        menu.open({600, 230}, layout.sidebar, 80,
+                  {{"Use", UseItemSelection{first, owner.inventoryRevision,
+                                           *owner.inventory[first]->cacheItemId}}});
+    };
+    const auto chooseUse = [&] {
+        const auto row = transform.drawable(menu.row(0));
+        return menu.click(transform, {float(row.x + 1), float(row.y + 1)}, true);
+    };
+
+    openUse();
+    const auto dismissed = menu.click(transform, {0, 0}, true);
+    REQUIRE(dismissed);
+    CHECK(std::holds_alternative<std::monostate>(*dismissed));
+    CHECK_FALSE(menu.visible());
+
+    openUse();
+    const auto picked = chooseUse();
+    REQUIRE(picked);
+    const auto* captured = std::get_if<UseItemSelection>(&*picked);
+    REQUIRE(captured);
+    CHECK(isCurrent(*captured, owner));
+
+    ++owner.inventoryRevision;
+    CHECK_FALSE(isCurrent(*captured, owner));
+    CHECK_FALSE(lightLogWith(*captured, second, owner));
+
+    openUse();
+    const auto retried = chooseUse();
+    REQUIRE(retried);
+    const auto* fresh = std::get_if<UseItemSelection>(&*retried);
+    REQUIRE(fresh);
+    const auto light = lightLogWith(*fresh, second, owner);
+    REQUIRE(light);
+    CHECK(light->tinderboxSlot == 2);
+    CHECK(light->logSlot == 5);
+    CHECK(light->inventoryRevision == 41);
+}
+
+TEST_CASE("Classic Mine keeps a captured Copper rock revision and refuses a stale or depleted pick") {
+    using namespace eld::client;
+    constexpr std::uint64_t revision = 0x1'0000'0002;
+    const RockTarget ready{{5, revision}, 2090, true};
+    std::vector<RockTarget> rocks{ready};
+    const auto mine = mineIntent(ready, rocks);
+    REQUIRE(mine);
+    CHECK(mine->rock.id == 5);
+    CHECK(mine->rock.revision == revision);
+    rocks[0] = RockTarget{{5, revision + 1}, 450, false};
+    CHECK_FALSE(isCurrent(*mine, rocks));
+    CHECK_FALSE(mineIntent(rocks[0], rocks));
+    rocks[0] = RockTarget{{5, revision + 2}, 2090, true};
+    CHECK_FALSE(isCurrent(*mine, rocks));
+    CHECK_FALSE(mineIntent(ready, rocks));
+    CHECK(mineIntent(rocks[0], rocks).has_value());
+    CHECK_FALSE(isCurrent(*mine, {}));
+}
+
+TEST_CASE("Confirmed skilling rejection leaves the replacement action and owner XP intact") {
+    using namespace eld::client;
+    std::optional<std::uint32_t> tick;
+    std::optional<ConfirmedPlayerView> player;
+    std::vector<RockTarget> rocks;
+
+    ConfirmedGameplayUpdate first{};
+    first.tick = 20;
+    first.player.activeInteraction = 11;
+    first.player.skilling = ConfirmedSkillingView{{1, 175}, {1, 400}};
+    REQUIRE(acceptGameplayState(first, tick, player, rocks));
+
+    auto replacement = first;
+    replacement.tick = 21;
+    replacement.player.activeInteraction = 12;
+    replacement.outcomes = {GameplayOutcome::Replaced};
+    REQUIRE(acceptGameplayState(replacement, tick, player, rocks));
+
+    auto rejection = replacement;
+    rejection.tick = 22;
+    rejection.outcomes = {GameplayOutcome::StaleInventory, GameplayOutcome::TargetUnavailable};
+    REQUIRE(acceptGameplayState(rejection, tick, player, rocks));
+    REQUIRE(player);
+    REQUIRE(player->skilling);
+    CHECK(player->activeInteraction == 12);
+    CHECK(player->skilling->mining.xpTenths == 175);
+    CHECK(player->skilling->firemaking.xpTenths == 400);
+    CHECK_FALSE(acceptGameplayState(rejection, tick, player, rocks));
+    CHECK_FALSE(acceptGameplayState(first, tick, player, rocks));
+    CHECK(player->activeInteraction == 12);
+}
+
+TEST_CASE("Stock skilling requests retain the exact picked and selected revisions") {
+    using namespace eld::client;
+    namespace wire = eld::protocol;
+    wire::SkillingView view;
+    constexpr std::uint64_t revision = 0x1'2345'6789;
+    view.rocks.push_back({{9, revision}, 1, {3286, 3361, 0}, 1, 1,
+                          wire::ObjectStage::Ready, CopperPlacementKey});
+    CHECK_FALSE(pickConfirmedRock(view, {9, revision - 1}));
+    const auto picked = pickConfirmedRock(view, {9, revision});
+    REQUIRE(picked);
+    const auto mine = mineIntent(*picked, {*picked});
+    REQUIRE(mine);
+    CHECK(std::get<wire::MineRequest>(toGameplayRequest(*mine)) == wire::MineRequest{0, {9, revision}});
+    ++view.rocks.front().ref.revision;
+    view.rocks.front().stage = wire::ObjectStage::Depleted;
+    const auto depleted = pickConfirmedRock(view, {9, revision + 1});
+    REQUIRE(depleted);
+    CHECK_FALSE(mineIntent(*depleted, {*depleted}));
+    CHECK_FALSE(isCurrent(*mine, {*depleted}));
+
+    ConfirmedPlayerView owner;
+    owner.skilling.emplace();
+    owner.inventoryRevision = 0x2'0000'0001;
+    owner.inventory[2] = InventoryStack{590, 1};
+    owner.inventory[5] = InventoryStack{1511, 1};
+    for (const auto& light : {lightLogWith({2, owner.inventoryRevision, 590}, 5, owner),
+                              lightLogWith({5, owner.inventoryRevision, 1511}, 2, owner)}) {
+        REQUIRE(light);
+        CHECK(std::get<wire::LightLogRequest>(toGameplayRequest(*light)) ==
+              wire::LightLogRequest{0, 2, 5, owner.inventoryRevision});
+        auto changed = owner;
+        ++changed.inventoryRevision;
+        CHECK_FALSE(isCurrent(*light, changed));
+    }
+}
+
+namespace {
+    eld::protocol::GameplayTick skillingTick(std::uint32_t tick, std::uint32_t owner) {
+        eld::protocol::GameplayTick result;
+        result.world.tick = result.owner.tick = result.actors.tick = tick;
+        result.world.players = {{1, {3286, 3363, 0}}, {2, {3286, 3362, 0}}};
+        result.actors.entries = {{1}, {2}};
+        result.owner.playerId = owner;
+        result.skilling.emplace().ownerId = owner;
+        return result;
+    }
+
+    eld::protocol::GameplayTick completedTick(eld::protocol::GameplayTickDecoder& decoder,
+                                              const eld::protocol::GameplayTick& input) {
+        namespace wire = eld::protocol;
+        wire::PacketDecoder packets;
+        packets.append(wire::encodeGameplayTick(input));
+        while (const auto packet = packets.next()) {
+            auto tick = decoder.accept(*packet);
+            if (packet->opcode == static_cast<std::uint8_t>(wire::ServerOpcode::TickComplete)) {
+                REQUIRE(tick);
+                CHECK_FALSE(packets.hasPendingBytes());
+                return *tick;
+            }
+            CHECK_FALSE(tick);
+        }
+        FAIL("Missing TickComplete");
+        return {};
+    }
+}
+
+TEST_CASE("Stock skilling complete ticks separate owner XP and correlate replaced actions") {
+    using namespace eld::client;
+    namespace wire = eld::protocol;
+    wire::GameplayTickDecoder aDecoder(true), bDecoder(true);
+    SkillingRequests a, b;
+    a.sent(11, MineIntent{{9, 0x1'0000'0001}});
+    a.sent(12, LightLogIntent{2, 5, 4});
+    auto tickA = skillingTick(20, 1);
+    tickA.events = {wire::CommandReceipt{20, 11, wire::OutcomeCode::Accepted}};
+    auto update = toGameplayUpdate(completedTick(aDecoder, tickA), false, &a);
+    CHECK(update.player.activeInteraction == 11);
+    CHECK(update.outcomes == std::vector{GameplayOutcome::MiningAccepted});
+
+    tickA = skillingTick(21, 1);
+    tickA.events = {wire::CommandReceipt{21, 12, wire::OutcomeCode::Accepted},
+                    wire::ActionOutcome{21, 11, wire::OutcomeCode::StaleTarget},
+                    wire::ActionOutcome{21, 99, wire::OutcomeCode::InventoryFull}};
+    tickA.skilling->miningExperience = 175;
+    tickA.skilling->firemakingExperience = 400;
+    const auto joinedTick = completedTick(aDecoder, tickA);
+    update = toGameplayUpdate(joinedTick, false, &a);
+    CHECK(update.player.activeInteraction == 12);
+    CHECK(update.outcomes == std::vector{GameplayOutcome::FiremakingAccepted, GameplayOutcome::StaleTarget});
+    REQUIRE(update.player.skilling);
+    CHECK(update.player.skilling->mining.xpTenths == 175);
+    CHECK(update.player.skilling->firemaking.xpTenths == 400);
+    CHECK(toGameplayUpdate(joinedTick, false, &a).outcomes.empty());
+
+    const auto partner = toGameplayUpdate(completedTick(bDecoder, skillingTick(21, 2)), false, &b);
+    REQUIRE(partner.player.skilling);
+    CHECK(partner.player.skilling->mining.xpTenths == 0);
+    CHECK(partner.player.skilling->firemaking.xpTenths == 0);
+    CHECK(partner.outcomes.empty());
+    auto wrongOwner = skillingTick(22, 2);
+    wrongOwner.skilling->ownerId = 1;
+    CHECK_FALSE(toGameplayUpdate(wrongOwner, false, &b).player.skilling);
+
+    tickA = skillingTick(22, 1);
+    tickA.events = {wire::ActionOutcome{22, 12, wire::OutcomeCode::StaleInventory}};
+    update = toGameplayUpdate(completedTick(aDecoder, tickA), false, &a);
+    CHECK_FALSE(update.player.activeInteraction);
+    CHECK(update.outcomes == std::vector{GameplayOutcome::StaleInventory});
+}
+
+TEST_CASE("Legacy complete ticks project Oakwatch actions without skilling controls") {
+    using namespace eld::client;
+    namespace wire = eld::protocol;
+    wire::GameplayTickDecoder decoder;
+    auto tick = skillingTick(20, 1);
+    tick.skilling.reset();
+    tick.owner.woodcuttingExperience = 250;
+    tick.owner.inventory[0] = wire::ItemStackState{4, 1};
+    tick.owner.action = {wire::ActionKind::Chop, wire::ActionPhase::Working, 2};
+    tick.events = {wire::CommandReceipt{20, 2, wire::OutcomeCode::Accepted}};
+    const auto update = toGameplayUpdate(completedTick(decoder, tick), false);
+    CHECK_FALSE(update.player.skilling);
+    CHECK(update.copperRocks.empty());
+    CHECK(update.player.activeInteraction == 2);
+    CHECK(update.player.woodcuttingXpTenths == 250);
+    REQUIRE(update.player.inventory[0]);
+    CHECK(update.player.inventory[0]->cacheItemId == 1511);
+    CHECK(update.outcomes == std::vector{GameplayOutcome::Accepted});
 }

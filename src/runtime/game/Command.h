@@ -28,6 +28,20 @@ namespace eld::game
         ObjectRef target;
     };
 
+    struct MineCommand
+    {
+        CommandSequence sequence = 0;
+        ObjectRef target;
+    };
+
+    struct LightLogCommand
+    {
+        CommandSequence sequence = 0;
+        std::size_t tinderboxSlot = 0;
+        std::size_t logSlot = 0;
+        std::uint64_t inventoryRevision = 0;
+    };
+
     struct CancelCommand
     {
         CommandSequence sequence = 0;
@@ -74,7 +88,7 @@ namespace eld::game
     {
         PlayerId player = 0;
         std::variant<WalkCommand, ChopCommand, DropCommand, TakeCommand, CancelCommand,
-                     EquipCommand, UnequipCommand, AttackNpcCommand> intent;
+                     EquipCommand, UnequipCommand, AttackNpcCommand, MineCommand, LightLogCommand> intent;
     };
 
     enum class OutcomeCode
@@ -84,7 +98,8 @@ namespace eld::game
         TreeLevelRequired, AxeRequired, AxeLevelRequired, InventoryFull, StaleInventory,
         InvalidSlot, InvalidQuantity, GroundCapacity, Cancelled, Replaced,
         StaleEquipment, NotEquippable, EquipmentLevelRequired, WeaponRequired, ActorDead,
-        InterruptedByCombat
+        InterruptedByCombat, MiningLevelRequired, PickaxeRequired, PickaxeLevelRequired,
+        FiremakingLevelRequired, InvalidFiremakingItems, FiremakingTileUnavailable, FireCapacity
     };
 
     enum class OutcomePhase { Receipt, Terminal };

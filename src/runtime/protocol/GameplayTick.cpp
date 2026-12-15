@@ -18,6 +18,31 @@ namespace eld::protocol
                                     &PlayerState::playerId) != tick.world.players.end();
         }
 
+        void validateSkillingRecipient(const GameplayTick& tick)
+        {
+            if (!tick.skilling) {
+                return;
+            }
+            const auto owner = std::ranges::find(tick.world.players, tick.owner.playerId, &PlayerState::playerId);
+            const auto& view = *tick.skilling;
+            if (view.ownerId != tick.owner.playerId || owner == tick.world.players.end()) {
+                throw std::runtime_error("SkillingState owner does not match the tick recipient");
+            }
+            for (const auto& pose : view.poses) {
+                const auto actor = std::ranges::find(tick.world.players, pose.playerId, &PlayerState::playerId);
+                if (actor == tick.world.players.end() || actor->tile.plane != owner->tile.plane) {
+                    throw std::runtime_error("SkillingState pose is outside the recipient plane or roster");
+                }
+            }
+            if (std::ranges::any_of(view.rocks, [&](const auto& rock) {
+                    return rock.anchor.plane != owner->tile.plane;
+                }) || std::ranges::any_of(view.fires, [&](const auto& fire) {
+                    return fire.tile.plane != owner->tile.plane;
+                })) {
+                throw std::runtime_error("SkillingState visibility is outside the recipient plane");
+            }
+        }
+
         bool actorIdsMatch(const GameplayTick& tick)
         {
             return std::ranges::equal(tick.world.players, tick.actors.entries,
@@ -133,6 +158,7 @@ namespace eld::protocol
         }
 
         validateCombatView(tick);
+        validateSkillingRecipient(tick);
         validateSwingOrder(tick.combatEvents, 0);
 
         std::vector<std::uint8_t> bytes;
@@ -147,6 +173,9 @@ namespace eld::protocol
         };
         emit(encode(tick.world));
         emit(encode(tick.owner));
+        if (tick.skilling) {
+            emit(encodeSkillingView(tickNumber, *tick.skilling));
+        }
         emit(encode(tick.actors));
         encodePages<VisibleObjects>(tickNumber, std::span(tick.objects), emit);
         encodePages<VisibleGroundItems>(tickNumber, std::span(tick.groundItems), emit);
@@ -179,6 +208,7 @@ namespace eld::protocol
         return earlier.events.empty() && later.events.empty() &&
             earlier.combatEvents.empty() && later.combatEvents.empty() &&
             earlier.combat == later.combat &&
+            earlier.skilling == later.skilling &&
             earlier.world.players == later.world.players &&
             earlier.world.lastWalkSequence == later.world.lastWalkSequence &&
             earlier.world.walkOutcome == later.world.walkOutcome &&
@@ -238,8 +268,16 @@ namespace eld::protocol
                 if (!ownerIsInRoster(current_)) {
                     throw std::runtime_error("OwnerState player is absent from WorldSnapshot");
                 }
+                next_ = skilling_ ? Next::Skilling : Next::Actors;
+                break;
+            case Next::Skilling: {
+                auto [tick, view] = decodeSkillingView(packet);
+                requireTick(tick);
+                current_.skilling = std::move(view);
+                validateSkillingRecipient(current_);
                 next_ = Next::Actors;
                 break;
+            }
             case Next::Actors:
                 current_.actors = decodeActorPoses(packet);
                 requireTick(current_.actors.tick);

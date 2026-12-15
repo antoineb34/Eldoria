@@ -19,6 +19,12 @@ namespace eld::game
         return match == trees.end() ? nullptr : &*match;
     }
 
+    const RockDefinition* GameplayContent::findRock(RockId id) const noexcept
+    {
+        const auto match = std::ranges::find(rocks, id, &RockDefinition::id);
+        return match == rocks.end() ? nullptr : &*match;
+    }
+
     const EquipmentDefinition* GameplayContent::findEquipment(ItemId id) const noexcept
     {
         const auto match = std::ranges::find(equipment, id, &EquipmentDefinition::item);
@@ -47,6 +53,17 @@ namespace eld::game
             if (item.id == ItemId{} || item.stackLimit == 0 || !itemIds.insert(item.id).second) {
                 throw std::invalid_argument("Invalid or duplicate gameplay item " +
                     std::to_string(static_cast<std::uint32_t>(item.id)));
+            }
+        }
+        if (firemaking) {
+            const auto& settings = *firemaking;
+            if (!findItem(settings.tinderbox) || !findItem(settings.logs) || !findItem(settings.ashes) ||
+                settings.tinderbox == settings.logs || settings.tinderbox == settings.ashes ||
+                settings.logs == settings.ashes || settings.requiredLevel == 0 ||
+                settings.requiredLevel > SkillBook::MaximumLevel || settings.ignitionTicks == 0 ||
+                settings.lifetimeTicks == 0 || settings.maxFires == 0 || groundItems.maxPiles == 0 ||
+                settings.allowedTiles.empty()) {
+                throw std::invalid_argument("Invalid Firemaking settings");
             }
         }
         std::set<ItemId> equipmentIds;
@@ -118,6 +135,30 @@ namespace eld::game
             if (spawn.placementKey.empty() || !placements.insert(spawn.placementKey).second ||
                 !treeIds.contains(spawn.tree) || spawn.width <= 0 || spawn.length <= 0) {
                 throw std::invalid_argument("Invalid or duplicate tree placement " + spawn.placementKey);
+            }
+        }
+        if (pickaxe) {
+            const auto* item = findItem(pickaxe->item);
+            if (!item || item->stackLimit != 1 || pickaxe->requiredLevel == 0 ||
+                pickaxe->requiredLevel > SkillBook::MaximumLevel || pickaxe->attemptTicks == 0) {
+                throw std::invalid_argument("Invalid mining pickaxe definition");
+            }
+        }
+        std::set<RockId> rockIds;
+        for (const auto& rock : rocks) {
+            const auto* product = findItem(rock.product.item);
+            if (!pickaxe || rock.id == RockId{} || !rockIds.insert(rock.id).second ||
+                !product || !Inventory{}.canAdd(*product, rock.product.quantity) ||
+                rock.requiredLevel == 0 || rock.requiredLevel > SkillBook::MaximumLevel ||
+                rock.respawnTicks == 0 || rock.high < rock.low) {
+                throw std::invalid_argument("Invalid mining rock definition " +
+                    std::to_string(static_cast<std::uint32_t>(rock.id)));
+            }
+        }
+        for (const auto& spawn : rockSpawns) {
+            if (spawn.placementKey.empty() || !placements.insert(spawn.placementKey).second ||
+                !rockIds.contains(spawn.rock) || spawn.width <= 0 || spawn.length <= 0) {
+                throw std::invalid_argument("Invalid or duplicate rock placement " + spawn.placementKey);
             }
         }
     }

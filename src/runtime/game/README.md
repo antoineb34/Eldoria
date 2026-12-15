@@ -1,10 +1,11 @@
 # game
 
 Eldoria::Game owns the authoritative simulation and reusable gameplay rules.
-GameWorld owns the tick, players, interactive trees, and ground piles and uses the shared
-World for spatial data. The caller supplies the ordered PlayerCommand batch
-to advanceTick. The tick restores due trees and expires old piles, applies
-commands, moves each player by at most one step, then resolves arrivals and due actions. The
+GameWorld owns ticks, players, NPCs, interactive resources, fires and
+ground piles. It uses the shared World for spatial data. The caller supplies
+an ordered PlayerCommand batch to advanceTick. Each tick restores resources,
+expires piles and fires, advances actor lifecycle, applies commands and
+moves actors. Combat resolves before gathering, ignition or pickup. The
 caller receives typed receipts and terminal outcomes from that tick.
 
 A player owns its inventory, skill book, and foreground interaction. An
@@ -66,11 +67,17 @@ the respawn delay. A player returns to a walkable tile outside all NPC
 leashes with full HP, equipped items, inventory, and skills intact.
 Respawn advances the life generation and publishes a life change so
 client movement and poses can reset. Positive incoming damage interrupts
-a pending pickup or a chop before work resolves for that tick.
+pending pickup, gathering or ignition before work resolves for that tick.
 
 NPC contribution is ordered by each player's first damaging hit. Lethal
 damage freezes the highest contributor as owner of the authored award.
 Disappearance commits the pile through the existing ground store. A full
 store postpones publication and respawn while preserving the saved loot.
+
+[Mining and Firemaking](../../../docs/systems/mining-firemaking.md) describe
+the opt-in skill profiles and the native Mining success curve. Mining shares
+Woodcutting's resource registry and cardinal approach. Firemaking stages
+the log consumption and creates a temporary nonblocking fire on ignition.
+Burnout uses the ground store for public Ashes.
 
 Authority rule: ElServer executes gameplay authoritatively online. ElClient may only use limited game logic for prediction or UI presentation when explicitly planned.

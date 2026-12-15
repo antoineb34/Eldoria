@@ -31,6 +31,23 @@ namespace eld::game
         std::uint64_t nextAttemptTick = 0;
     };
 
+    struct MiningAction
+    {
+        ItemId pickaxe{};
+        std::uint32_t poseStartTick = 0;
+        std::uint64_t nextAttemptTick = 0;
+    };
+
+    struct LightLogAction
+    {
+        ItemId tinderbox{};
+        std::size_t tinderboxSlot = 0;
+        std::size_t logSlot = 0;
+        std::uint64_t inventoryRevision = 0;
+        std::uint32_t poseStartTick = 0;
+        std::uint64_t ignitionTick = 0;
+    };
+
     struct MeleeAction
     {
         Approach approach;
@@ -38,14 +55,14 @@ namespace eld::game
         bool inRange = false;
     };
 
-    using InteractionTarget = std::variant<ObjectRef, GroundItemId, NpcRef>;
+    using InteractionTarget = std::variant<ObjectRef, GroundItemId, NpcRef, world::TilePosition>;
 
     struct Interaction
     {
         CommandSequence sequence = 0;
         std::uint64_t order = 0;
         InteractionTarget target;
-        std::variant<Approach, WoodcuttingAction, MeleeAction> action;
+        std::variant<Approach, WoodcuttingAction, MeleeAction, MiningAction, LightLogAction> action;
     };
 
     struct Player

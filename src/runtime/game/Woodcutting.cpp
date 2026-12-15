@@ -1,7 +1,6 @@
 #include "GameWorld.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <utility>
 
 namespace eld::game
@@ -20,7 +19,7 @@ namespace eld::game
             return eligibility.code;
         }
 
-        auto approach = planTreeApproach(player, objects_.at(command.target.id));
+        auto approach = planObjectApproach(player, objects_.at(command.target.id));
         if (!approach) {
             return OutcomeCode::NoRoute;
         }
@@ -35,13 +34,14 @@ namespace eld::game
         if (object == objects_.end() || object->second.ref != target) {
             return {OutcomeCode::StaleTarget};
         }
-        if (!object->second.ready()) {
+        const auto* definition = std::get_if<TreeId>(&object->second.definition);
+        if (!definition || !object->second.ready()) {
             return {OutcomeCode::TargetUnavailable};
         }
         if (player.position.plane != object->second.placement.anchor.plane) {
             return {OutcomeCode::WrongPlane};
         }
-        const auto& tree = *content_.findTree(object->second.placement.tree);
+        const auto& tree = *content_.findTree(*definition);
         const auto level = player.skills.woodcuttingLevel();
         if (level < tree.requiredLevel) {
             return {OutcomeCode::TreeLevelRequired};
@@ -74,67 +74,6 @@ namespace eld::game
         return {OutcomeCode::Accepted, &tree, rate};
     }
 
-    std::optional<world::TilePosition> GameWorld::reachableTreeEdge(
-        const world::TilePosition& standing, const WorldObject& object) const
-    {
-        const auto& placement = object.placement;
-        const auto& anchor = placement.anchor;
-        if (standing.plane != anchor.plane || !walkable(standing)) {
-            return std::nullopt;
-        }
-        const world::TilePosition edge{
-            std::clamp(standing.x, anchor.x, anchor.x + placement.width - 1),
-            std::clamp(standing.y, anchor.y, anchor.y + placement.length - 1),
-            anchor.plane};
-        const int dx = edge.x - standing.x;
-        const int dy = edge.y - standing.y;
-        if (std::abs(dx) + std::abs(dy) != 1 ||
-            world_.regionAt(standing)->collision.blocksOwnEdge(standing, dx, dy) ||
-            world_.regionAt(edge)->collision.blocksOwnEdge(edge, -dx, -dy)) {
-            return std::nullopt;
-        }
-        return edge;
-    }
-
-    std::optional<Approach> GameWorld::planTreeApproach(const Player& player, const WorldObject& object) const
-    {
-        if (reachableTreeEdge(player.position, object)) {
-            return Approach{};
-        }
-
-        std::optional<world::PathResult> best;
-        const auto consider = [&](world::TilePosition candidate) {
-            if (!reachableTreeEdge(candidate, object)) {
-                return;
-            }
-            auto path = findApproachPath(player.position, candidate);
-            if (path && (!best || path->steps < best->steps ||
-                         (path->steps == best->steps && path->turns < best->turns))) {
-                best = std::move(path);
-            }
-        };
-
-        const auto& placement = object.placement;
-        const auto& anchor = placement.anchor;
-        for (int dx = 0; dx < placement.width; ++dx) {
-            consider({anchor.x + dx, anchor.y + placement.length, anchor.plane});
-        }
-        for (int dy = 0; dy < placement.length; ++dy) {
-            consider({anchor.x + placement.width, anchor.y + dy, anchor.plane});
-        }
-        for (int dx = 0; dx < placement.width; ++dx) {
-            consider({anchor.x + dx, anchor.y - 1, anchor.plane});
-        }
-        for (int dy = 0; dy < placement.length; ++dy) {
-            consider({anchor.x - 1, anchor.y + dy, anchor.plane});
-        }
-
-        if (best) {
-            return Approach{std::move(best->tiles)};
-        }
-        return std::nullopt;
-    }
-
     void GameWorld::advanceChop(PlayerId id, Player& player, Outcomes& outcomes)
     {
         auto& interaction = *player.interaction;
@@ -150,7 +89,7 @@ namespace eld::game
             approach && approach->stepsTaken < approach->route.size()) {
             return;
         }
-        const auto edge = reachableTreeEdge(player.position, object);
+        const auto edge = reachableObjectEdge(player.position, object);
         if (!edge) {
             finishInteraction(id, player, OutcomeCode::InterruptedRoute, outcomes);
             return;
@@ -170,12 +109,7 @@ namespace eld::game
             return;
         }
 
-        const auto level = player.skills.woodcuttingLevel();
-        constexpr auto maxLevel = SkillBook::MaximumLevel;
-        const auto interpolated = (rate->low * (maxLevel - level) +
-            rate->high * (level - 1) + (maxLevel - 1) / 2) / (maxLevel - 1);
-        constexpr std::uint32_t rollRange = 256;
-        if (roll(rollRange) >= std::min(rollRange, static_cast<std::uint32_t>(interpolated + 1))) {
+        if (!rollSkillingSuccess(player.skills.woodcuttingLevel(), rate->low, rate->high)) {
             action.nextAttemptTick = std::uint64_t{tick_} + tree->attemptTicks;
             return;
         }
@@ -191,19 +125,6 @@ namespace eld::game
         // All fallible checks and draws are complete. Publish the reward and
         // the replacement stage together at the end of this tick.
         player.skills.addWoodcuttingExperience(tree->experience);
-        object.respawnTick = respawn;
-        ++object.ref.revision;
-        finishInteraction(id, player, OutcomeCode::Completed, outcomes);
-        finishTargetInteractions(target, outcomes);
-    }
-
-    void GameWorld::restoreTrees()
-    {
-        for (auto& [id, object] : objects_) {
-            if (!object.ready() && object.respawnTick <= tick_) {
-                object.respawnTick = 0;
-                ++object.ref.revision;
-            }
-        }
+        depleteResource(id, player, object, respawn, outcomes);
     }
 }

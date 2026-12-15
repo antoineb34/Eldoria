@@ -1,6 +1,9 @@
 #include "app/ElServerApp.h"
 
 #include "../../OakwatchWoodcutting.h"
+#include "../../StarterMining.h"
+#include "../../StarterFiremaking.h"
+#include "InteractionPackets.h"
 
 #include <csignal>
 #include <iostream>
@@ -44,11 +47,11 @@ namespace eld::elserver
         }
     }
 
-    int ElServerApp::run(std::uint16_t port, bool demo, bool melee)
+    int ElServerApp::run(std::uint16_t port, bool demo, bool melee, bool skilling)
     {
         try {
             constexpr std::size_t MilestonePlayerLimit = 8;
-            const eld::world::TilePosition center{3232, 3232, 0};
+            const auto center = skilling ? app::starter::CopperApproach : world::TilePosition{3232, 3232, 0};
             eld::asset::AssetManager assets;
             const eld::runtime::map::RegionProvider provider(assets.maps, assets.locations);
             eld::world::World regions;
@@ -73,13 +76,36 @@ namespace eld::elserver
             if (demo) {
                 prepareMultiplayerDemo(regions, spawns);
             }
-            auto content = oakwatchContent(regions);
+            game::GameplayContent content;
+            if (skilling) {
+                app::starter::addMining(content);
+                app::starter::addFiremaking(content);
+                spawns = content.firemaking->allowedTiles;
+                // Keep the ordinary starter rules. Give the private preview a walkable firemaking area.
+                constexpr int PreviewPitRadius = 10;
+                const auto anchor = app::starter::CopperAnchor;
+                auto& ignitionSites = content.firemaking->allowedTiles;
+                ignitionSites.clear();
+                for (int y = -PreviewPitRadius; y <= PreviewPitRadius; ++y) {
+                    for (int x = -PreviewPitRadius; x <= PreviewPitRadius; ++x) {
+                        const world::TilePosition tile{anchor.x + x, anchor.y + y, anchor.plane};
+                        const auto* region = regions.regionAt(tile);
+                        if (region && !region->collision.blocked(tile)) {
+                            ignitionSites.push_back(tile);
+                        }
+                    }
+                }
+                content.startingItems.push_back({app::starter::OrdinaryLogs, 2});
+            } else {
+                content = oakwatchContent(regions);
+            }
             if (melee) {
                 addOakwatchMeleeContent(content);
             }
             game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit, std::move(content));
             asio::io_context io;
             ServerRunLoop loop(io, world, ServerRunLoop::DefaultTickInterval,
+                               skilling ? protocol::SkillingDraftContentId :
                                melee ? app::oakwatch::melee::CompatibilityId : app::oakwatch::CompatibilityId);
             eld::network::TcpServer server(io, {asio::ip::address_v4::loopback(), port},
                 [&loop](auto transport) { loop.addConnection(std::move(transport)); });

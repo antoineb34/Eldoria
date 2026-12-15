@@ -96,9 +96,30 @@ namespace eld::protocol
         bool operator==(const AttackNpcRequest&) const = default;
     };
 
+    // Disposable profile for the v4 skilling transport integration.
+    inline constexpr std::uint32_t SkillingDraftContentId = 0x534b4c01;
+
+    struct MineRequest
+    {
+        std::uint32_t sequence = 0;
+        ObjectRef target;
+
+        bool operator==(const MineRequest&) const = default;
+    };
+
+    struct LightLogRequest
+    {
+        std::uint32_t sequence = 0;
+        std::uint8_t tinderboxSlot = 0;
+        std::uint8_t logSlot = 0;
+        std::uint64_t inventoryRevision = 0;
+
+        bool operator==(const LightLogRequest&) const = default;
+    };
+
     using GameplayRequest = std::variant<
         WalkRequest, ChopRequest, TakeRequest, DropRequest, CancelActionRequest,
-        EquipRequest, UnequipRequest, AttackNpcRequest>;
+        EquipRequest, UnequipRequest, AttackNpcRequest, MineRequest, LightLogRequest>;
 
     enum class OutcomeCode : std::uint8_t
     {
@@ -129,7 +150,14 @@ namespace eld::protocol
         EquipmentLevelRequired = 24,
         WeaponRequired = 25,
         ActorDead = 26,
-        InterruptedByCombat = 27
+        InterruptedByCombat = 27,
+        MiningLevelRequired = 28,
+        PickaxeRequired = 29,
+        PickaxeLevelRequired = 30,
+        FiremakingLevelRequired = 31,
+        InvalidFiremakingItems = 32,
+        FiremakingTileUnavailable = 33,
+        FireCapacity = 34
     };
 
     struct CommandReceipt
@@ -164,6 +192,8 @@ namespace eld::protocol
     std::vector<std::uint8_t> encode(const EquipRequest& packet);
     std::vector<std::uint8_t> encode(const UnequipRequest& packet);
     std::vector<std::uint8_t> encode(const AttackNpcRequest& packet);
+    std::vector<std::uint8_t> encode(const MineRequest& packet);
+    std::vector<std::uint8_t> encode(const LightLogRequest& packet);
     std::vector<std::uint8_t> encode(const CommandReceipt& packet);
     std::vector<std::uint8_t> encode(const ActionOutcome& packet);
     std::vector<std::uint8_t> encode(const GameplayRequest& request);

@@ -16,6 +16,7 @@ int main(int argc, char** argv)
     bool allowOffline = true;
     bool offline = false;
     bool melee = false;
+    bool skilling = false;
     std::string title = "Eldoria";
     std::filesystem::path cache = "cache";
     std::filesystem::path editorWorkspace;
@@ -34,6 +35,8 @@ int main(int argc, char** argv)
                 return 1;
             }
             allowOffline = false;
+        } else if (arg == "--skilling-draft") {
+            skilling = true;
         } else if (arg == "--melee") {
             melee = true;
         } else if (arg == "--title" && index + 1 < argc) {
@@ -57,7 +60,7 @@ int main(int argc, char** argv)
             }
             spawn = location;
         } else {
-            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR] [--melee]\n"
+            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR] [--melee | --skilling-draft]\n"
                          "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n";
             return 1;
         }
@@ -68,14 +71,18 @@ int main(int argc, char** argv)
         std::cerr << "ElClient: the editor workspace and custom spawn require explicit --offline mode\n";
         return 1;
     }
-    eld::client::ClientSession server(
+    if (skilling && (offline || melee)) {
+        std::cerr << "ElClient: --skilling-draft requires its own online profile\n";
+        return 1;
+    }
+    eld::client::ClientSession server(skilling ? eld::protocol::SkillingDraftContentId :
         melee ? eld::app::oakwatch::melee::CompatibilityId : eld::app::oakwatch::CompatibilityId);
     if (!offline) {
         try {
             server.connect("127.0.0.1", port);
         } catch (const std::exception& error) {
             std::cerr << "network | connection failed | " << error.what() << '\n';
-            if (!allowOffline) {
+            if (!allowOffline || skilling) {
                 return 1;
             }
             server.stop();

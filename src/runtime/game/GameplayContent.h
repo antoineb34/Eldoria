@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "Equipment.h"
@@ -39,6 +40,37 @@ namespace eld::game
         std::vector<ChopRate> rates;
     };
 
+    struct PickaxeDefinition
+    {
+        ItemId item{};
+        std::uint8_t requiredLevel = 1;
+        std::uint32_t attemptTicks = 0;
+    };
+
+    struct RockDefinition
+    {
+        RockId id{};
+        ItemStack product;
+        Experience experience = 0;
+        std::uint8_t requiredLevel = 1;
+        std::uint32_t respawnTicks = 0;
+        std::uint16_t low = 0;
+        std::uint16_t high = 0;
+    };
+
+    struct FiremakingSettings
+    {
+        ItemId tinderbox{};
+        ItemId logs{};
+        ItemId ashes{};
+        std::uint8_t requiredLevel = 1;
+        Experience experience = 0;
+        std::uint32_t ignitionTicks = 0;
+        std::uint32_t lifetimeTicks = 0;
+        std::size_t maxFires = 0;
+        std::vector<world::TilePosition> allowedTiles;
+    };
+
     struct GroundItemSettings
     {
         std::uint32_t privateTicks = 100;
@@ -66,11 +98,16 @@ namespace eld::game
         std::vector<NpcDefinition> npcDefinitions;
         std::vector<NpcSpawn> npcSpawns;
         PlayerDeathSettings playerDeath;
+        std::optional<PickaxeDefinition> pickaxe;
+        std::vector<RockDefinition> rocks;
+        std::vector<RockSpawn> rockSpawns;
+        std::optional<FiremakingSettings> firemaking;
 
         const ItemDefinition* findItem(ItemId id) const noexcept;
         const EquipmentDefinition* findEquipment(ItemId id) const noexcept;
         const NpcDefinition* findNpc(NpcDefinitionId id) const noexcept;
         const TreeDefinition* findTree(TreeId id) const noexcept;
+        const RockDefinition* findRock(RockId id) const noexcept;
         void validate() const;
     };
 }

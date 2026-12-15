@@ -1,7 +1,13 @@
+#include <algorithm>
 #include <stdexcept>
+#include <tuple>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../src/apps/StarterFiremaking.h"
+#include "../../src/apps/StarterMining.h"
+#include "../runtime/GameplayFixture.h"
+#include "app/GameplayGateway.h"
 #include "GameplayTick.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
@@ -185,4 +191,181 @@ TEST_CASE("An incomplete combat tick cannot publish a partial melee result")
                 break;
         }
     }
+}
+
+TEST_CASE("Skilling draft snapshot is mandatory only for its negotiated profile", "[skilling-transport]")
+{
+    auto tick = fixture();
+    GameplayTickDecoder draft(true);
+    CHECK_THROWS(decodeTick(draft, tick));
+
+    auto& skill = tick.skilling.emplace();
+    skill.ownerId = 1;
+    skill.miningExperience = 175;
+    skill.firemakingExperience = 400;
+    skill.rocks.push_back({{3, 0x100000001ULL}, 1, {3230, 3230, 0},
+        1, 1, ObjectStage::Depleted, "copper"});
+    skill.poses.push_back({2, WorkKind::Mine, 4, 1265, 9});
+    skill.fires.push_back({7, {3231, 3232, 0}, 8, 0x100000004ULL});
+
+    GameplayTickDecoder legacy;
+    CHECK_THROWS(decodeTick(legacy, tick));
+    GameplayTickDecoder matching(true);
+    const auto result = decodeTick(matching, tick);
+    REQUIRE(result);
+    CHECK(result->skilling == tick.skilling);
+    auto changed = tick;
+    changed.skilling->firemakingExperience += 400;
+    CHECK_FALSE(sameGameplayState(tick, changed));
+
+    auto frame = unpack(encodeSkillingView(10, skill));
+    frame.payload.pop_back();
+    CHECK_THROWS(decodeSkillingView(frame));
+    skill.fires.front().tile.plane = 1;
+    CHECK_THROWS(encodeGameplayTick(tick));
+    skill.fires.front().tile.plane = 0;
+    skill.ownerId = 2;
+    CHECK_THROWS(encodeGameplayTick(tick));
+}
+
+TEST_CASE("Skilling paired complete ticks publish one Copper and fire lifecycle and award Ashes once",
+          "[skilling-offline]")
+{
+    namespace game = eld::game;
+    namespace starter = eld::app::starter;
+    using eld::elserver::ReceivedCommand;
+    const eld::world::TilePosition rockTile{8, 8, 0};
+    const eld::world::TilePosition fireTile{9, 9, 0};
+    game::GameplayContent content;
+    starter::addMining(content);
+    starter::addFiremaking(content, {fireTile});
+    content.startingItems.push_back({starter::OrdinaryLogs, 2});
+    content.rockSpawns.front().anchor = rockTile;
+    auto spatial = game::test::spatialWorld(content);
+    spatial.regionAt(rockTile)->collision.blockTile(rockTile);
+    game::GameWorld world(std::move(spatial), {{8, 7, 0}, {9, 8, 0}}, 2,
+        std::move(content), [](std::uint32_t) { return 0u; });
+    const auto actor = world.join().value();
+    const auto observer = world.join().value();
+    GameplayTickDecoder actorDecoder(true);
+    GameplayTickDecoder observerDecoder(true);
+
+    const auto step = [&](std::vector<ReceivedCommand> commands = {}) {
+        const auto events = eld::elserver::advanceGameplayTick(world, commands);
+        auto first = decodeTick(actorDecoder,
+            eld::elserver::makeGameplayView(world, actor, events, SkillingDraftContentId));
+        auto second = decodeTick(observerDecoder,
+            eld::elserver::makeGameplayView(world, observer, events, SkillingDraftContentId));
+        REQUIRE(first);
+        REQUIRE(second);
+        REQUIRE(first->skilling);
+        REQUIRE(second->skilling);
+        CHECK(first->skilling->ownerId == actor);
+        CHECK(second->skilling->ownerId == observer);
+        CHECK(first->owner.playerId == actor);
+        CHECK(second->owner.playerId == observer);
+        return std::pair{std::move(*first), std::move(*second)};
+    };
+
+    const auto [initialActor, initialObserver] = step();
+    REQUIRE(initialActor.skilling->rocks.size() == 1);
+    const auto rock = initialActor.skilling->rocks.front();
+    CHECK(initialActor.skilling->rocks == initialObserver.skilling->rocks);
+    CHECK(rock.stage == ObjectStage::Ready);
+    CHECK(rock.placementKey == "varrock-southeast-copper");
+    auto [first, second] = step({{actor, GameplayRequest{MineRequest{1, rock.ref}}}});
+    const auto miningTick = world.tick();
+    CHECK(first.events == std::vector<GameplayEvent>{CommandReceipt{miningTick, 1, OutcomeCode::Accepted}});
+    CHECK(second.events.empty());
+    while (world.tick() < miningTick + 8) {
+        std::tie(first, second) = step();
+    }
+    auto depleted = rock;
+    ++depleted.ref.revision;
+    depleted.stage = ObjectStage::Depleted;
+    CHECK(first.skilling->rocks == std::vector<RockState>{depleted});
+    CHECK(second.skilling->rocks == first.skilling->rocks);
+    CHECK(first.skilling->miningExperience == 175);
+    CHECK(second.skilling->miningExperience == 0);
+    auto rewardedBag = initialActor.owner.inventory;
+    REQUIRE_FALSE(rewardedBag[4]);
+    rewardedBag[4] = ItemStackState{static_cast<std::uint32_t>(starter::CopperOre), 1};
+    CHECK(first.owner.inventory == rewardedBag);
+    CHECK(first.owner.inventoryRevision == initialActor.owner.inventoryRevision + 1);
+    CHECK(second.owner.inventory == initialObserver.owner.inventory);
+    CHECK(second.owner.inventoryRevision == initialObserver.owner.inventoryRevision);
+    while (world.tick() < miningTick + 12) {
+        std::tie(first, second) = step();
+    }
+    auto ready = rock;
+    ready.ref.revision += 2;
+    CHECK(first.skilling->rocks == std::vector<RockState>{ready});
+    CHECK(second.skilling->rocks == first.skilling->rocks);
+
+    std::tie(first, second) = step({
+        {actor, GameplayRequest{WalkRequest{2, {8, 7, 0}, {{1, 0}, {0, 1}, {0, 1}}}}},
+        {observer, GameplayRequest{WalkRequest{1, {9, 8, 0}, {{0, 1}}}}}
+    });
+    std::tie(first, second) = step();
+    std::tie(first, second) = step();
+    const auto atSite = [](const auto& state) { return state.tile == Tile{9, 9, 0}; };
+    REQUIRE(std::ranges::all_of(first.world.players, atSite));
+    const auto bagRevision = first.owner.inventoryRevision;
+    std::tie(first, second) = step({{actor, GameplayRequest{LightLogRequest{3, 1, 2, bagRevision}}}});
+    const auto ignitionTick = world.tick() + 4;
+    CHECK(first.events == std::vector<GameplayEvent>{CommandReceipt{world.tick(), 3, OutcomeCode::Accepted}});
+    CHECK(second.events.empty());
+    while (world.tick() < ignitionTick) {
+        std::tie(first, second) = step();
+    }
+    REQUIRE(first.skilling->fires.size() == 1);
+    const auto fire = first.skilling->fires.front();
+    CHECK(fire.tile == Tile{9, 9, 0});
+    CHECK(fire.startTick == ignitionTick);
+    REQUIRE(fire.expiryTick == ignitionTick + 100);
+    CHECK(first.skilling->firemakingExperience == 400);
+    CHECK(second.skilling->firemakingExperience == 0);
+    rewardedBag[2].reset();
+    CHECK(first.owner.inventory == rewardedBag);
+    CHECK(first.owner.inventoryRevision == bagRevision + 1);
+    CHECK(second.owner.inventory == initialObserver.owner.inventory);
+    while (world.tick() < fire.expiryTick) {
+        CHECK(first.skilling->fires == std::vector<FireState>{fire});
+        CHECK(second.skilling->fires == first.skilling->fires);
+        CHECK(first.groundItems.empty());
+        CHECK(second.groundItems.empty());
+        std::tie(first, second) = step();
+    }
+    CHECK(first.skilling->fires.empty());
+    CHECK(second.skilling->fires.empty());
+    REQUIRE(first.groundItems.size() == 1);
+    CHECK(second.groundItems == first.groundItems);
+    const auto ash = first.groundItems.front();
+    CHECK(ash.tile == fire.tile);
+    CHECK(ash.stack == ItemStackState{static_cast<std::uint32_t>(starter::Ashes), 1});
+
+    std::tie(first, second) = step({
+        {observer, GameplayRequest{TakeRequest{2, ash.groundItemId}}},
+        {actor, GameplayRequest{TakeRequest{4, ash.groundItemId}}}
+    });
+    const auto pickupTick = world.tick();
+    CHECK(first.events == std::vector<GameplayEvent>{
+        CommandReceipt{pickupTick, 4, OutcomeCode::Accepted},
+        ActionOutcome{pickupTick, 4, OutcomeCode::TargetUnavailable}});
+    CHECK(second.events == std::vector<GameplayEvent>{
+        CommandReceipt{pickupTick, 2, OutcomeCode::Accepted},
+        ActionOutcome{pickupTick, 2, OutcomeCode::Completed}});
+    CHECK(first.groundItems.empty());
+    CHECK(second.groundItems.empty());
+    CHECK(first.owner.inventory == rewardedBag);
+    CHECK(first.owner.inventoryRevision == bagRevision + 1);
+    auto observerBag = initialObserver.owner.inventory;
+    REQUIRE_FALSE(observerBag[4]);
+    observerBag[4] = ash.stack;
+    CHECK(second.owner.inventory == observerBag);
+    CHECK(second.owner.inventoryRevision == initialObserver.owner.inventoryRevision + 1);
+    CHECK(first.skilling->miningExperience == 175);
+    CHECK(first.skilling->firemakingExperience == 400);
+    CHECK(second.skilling->miningExperience == 0);
+    CHECK(second.skilling->firemakingExperience == 0);
 }

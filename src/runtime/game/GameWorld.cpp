@@ -30,24 +30,10 @@ namespace eld::game
         }
 
         for (const auto& spawn : content_.treeSpawns) {
-            if (spawn.width > world::World::RegionSize || spawn.length > world::World::RegionSize ||
-                !world_.regionAt(spawn.anchor)) {
-                throw std::invalid_argument("Invalid footprint for tree placement " + spawn.placementKey);
-            }
-            for (int dx = 0; dx < spawn.width; ++dx) {
-                for (int dy = 0; dy < spawn.length; ++dy) {
-                    const world::TilePosition tile{spawn.anchor.x + dx, spawn.anchor.y + dy, spawn.anchor.plane};
-                    const auto* region = world_.regionAt(tile);
-                    if (!region || !region->collision.contains(tile) || !region->collision.blocked(tile)) {
-                        throw std::invalid_argument("Tree footprint must be clipped for " + spawn.placementKey);
-                    }
-                }
-            }
-            if (objects_.size() == std::numeric_limits<std::uint32_t>::max()) {
-                throw std::invalid_argument("World object ID limit exceeded");
-            }
-            const auto id = static_cast<WorldObjectId>(objects_.size() + 1);
-            objects_.emplace(id, WorldObject{{id, 1}, spawn});
+            registerObject({spawn.placementKey, spawn.anchor, spawn.width, spawn.length}, spawn.tree);
+        }
+        for (const auto& spawn : content_.rockSpawns) {
+            registerObject({spawn.placementKey, spawn.anchor, spawn.width, spawn.length}, spawn.rock);
         }
 
         spawnNpcs();
@@ -105,8 +91,9 @@ namespace eld::game
         combatEvents_.reserve(3 * (players_.size() + npcs_.size()));
 
         ++tick_;
-        restoreTrees();
+        restoreResources();
         expireGroundItems(outcomes);
+        advanceFireLifecycle();
         advanceNpcLifecycle();
         advancePlayerLifecycle();
         processCommands(commands, outcomes);
@@ -146,6 +133,10 @@ namespace eld::game
                         return startWalk(state, intent);
                     } else if constexpr (std::is_same_v<Intent, ChopCommand>) {
                         return startChop(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, MineCommand>) {
+                        return startMine(id, state, intent, outcomes);
+                    } else if constexpr (std::is_same_v<Intent, LightLogCommand>) {
+                        return startLightLog(id, state, intent, outcomes);
                     } else if constexpr (std::is_same_v<Intent, DropCommand>) {
                         return drop(id, state, intent, outcomes);
                     } else if constexpr (std::is_same_v<Intent, TakeCommand>) {
@@ -278,13 +269,123 @@ namespace eld::game
         for (const auto id : ordered) {
             auto& player = players_.at(id);
             if (player.interaction) {
-                if (std::holds_alternative<ObjectRef>(player.interaction->target)) {
-                    advanceChop(id, player, outcomes);
+                if (const auto* ref = std::get_if<ObjectRef>(&player.interaction->target)) {
+                    if (std::holds_alternative<TreeId>(objects_.at(ref->id).definition)) {
+                        advanceChop(id, player, outcomes);
+                    } else {
+                        advanceMine(id, player, outcomes);
+                    }
                 } else if (std::holds_alternative<GroundItemId>(player.interaction->target)) {
                     advanceTake(id, player, outcomes);
+                } else if (std::holds_alternative<LightLogAction>(player.interaction->action)) {
+                    advanceLightLog(id, player, outcomes);
                 }
             }
         }
+    }
+
+    void GameWorld::registerObject(ObjectPlacement placement, std::variant<TreeId, RockId> definition)
+    {
+        if (placement.width > world::World::RegionSize || placement.length > world::World::RegionSize ||
+            !world_.regionAt(placement.anchor)) {
+            throw std::invalid_argument("Invalid footprint for resource placement " + placement.placementKey);
+        }
+        for (int dx = 0; dx < placement.width; ++dx) {
+            for (int dy = 0; dy < placement.length; ++dy) {
+                const world::TilePosition tile{placement.anchor.x + dx, placement.anchor.y + dy,
+                                               placement.anchor.plane};
+                const auto* region = world_.regionAt(tile);
+                if (!region || !region->collision.contains(tile) || !region->collision.blocked(tile)) {
+                    throw std::invalid_argument("Resource footprint must be clipped for " + placement.placementKey);
+                }
+            }
+        }
+        if (objects_.size() == std::numeric_limits<std::uint32_t>::max()) {
+            throw std::invalid_argument("World object ID limit exceeded");
+        }
+        const auto id = static_cast<WorldObjectId>(objects_.size() + 1);
+        objects_.emplace(id, WorldObject{{id, 1}, std::move(placement), definition});
+    }
+
+    void GameWorld::depleteResource(PlayerId id, Player& player, WorldObject& object,
+                                    std::uint64_t deadline, Outcomes& outcomes)
+    {
+        const auto depleted = object.ref;
+        object.respawnTick = deadline;
+        ++object.ref.revision;
+        finishInteraction(id, player, OutcomeCode::Completed, outcomes);
+        finishTargetInteractions(depleted, outcomes);
+    }
+
+    void GameWorld::restoreResources()
+    {
+        for (auto& [id, object] : objects_) {
+            if (!object.ready() && object.respawnTick <= tick_) {
+                object.respawnTick = 0;
+                ++object.ref.revision;
+            }
+        }
+    }
+
+    std::optional<world::TilePosition> GameWorld::reachableObjectEdge(
+        const world::TilePosition& standing, const WorldObject& object) const
+    {
+        const auto& placement = object.placement;
+        const auto& anchor = placement.anchor;
+        if (standing.plane != anchor.plane || !walkable(standing)) {
+            return std::nullopt;
+        }
+        const world::TilePosition edge{
+            std::clamp(standing.x, anchor.x, anchor.x + placement.width - 1),
+            std::clamp(standing.y, anchor.y, anchor.y + placement.length - 1),
+            anchor.plane};
+        const int dx = edge.x - standing.x;
+        const int dy = edge.y - standing.y;
+        if (std::abs(dx) + std::abs(dy) != 1 ||
+            world_.regionAt(standing)->collision.blocksOwnEdge(standing, dx, dy) ||
+            world_.regionAt(edge)->collision.blocksOwnEdge(edge, -dx, -dy)) {
+            return std::nullopt;
+        }
+        return edge;
+    }
+
+    std::optional<Approach> GameWorld::planObjectApproach(const Player& player, const WorldObject& object) const
+    {
+        if (reachableObjectEdge(player.position, object)) {
+            return Approach{};
+        }
+
+        std::optional<world::PathResult> best;
+        const auto consider = [&](world::TilePosition candidate) {
+            if (!reachableObjectEdge(candidate, object)) {
+                return;
+            }
+            auto path = findApproachPath(player.position, candidate);
+            if (path && (!best || path->steps < best->steps ||
+                         (path->steps == best->steps && path->turns < best->turns))) {
+                best = std::move(path);
+            }
+        };
+
+        const auto& placement = object.placement;
+        const auto& anchor = placement.anchor;
+        for (int dx = 0; dx < placement.width; ++dx) {
+            consider({anchor.x + dx, anchor.y + placement.length, anchor.plane});
+        }
+        for (int dy = 0; dy < placement.length; ++dy) {
+            consider({anchor.x + placement.width, anchor.y + dy, anchor.plane});
+        }
+        for (int dx = 0; dx < placement.width; ++dx) {
+            consider({anchor.x + dx, anchor.y - 1, anchor.plane});
+        }
+        for (int dy = 0; dy < placement.length; ++dy) {
+            consider({anchor.x - 1, anchor.y + dy, anchor.plane});
+        }
+
+        if (best) {
+            return Approach{std::move(best->tiles)};
+        }
+        return std::nullopt;
     }
 
     bool GameWorld::walkable(const world::TilePosition& tile) const
@@ -307,6 +408,16 @@ namespace eld::game
             return path;
         }
         return std::nullopt;
+    }
+
+    bool GameWorld::rollSkillingSuccess(std::uint8_t level, std::uint16_t low, std::uint16_t high)
+    {
+        constexpr auto levelSpan = SkillBook::MaximumLevel - 1;
+        const auto interpolated = (low * (SkillBook::MaximumLevel - level) +
+            high * (level - 1) + levelSpan / 2) / levelSpan;
+        constexpr std::uint32_t rollRange = 256;
+        const auto threshold = std::min(rollRange, static_cast<std::uint32_t>(interpolated + 1));
+        return roll(rollRange) < threshold;
     }
 
     std::uint32_t GameWorld::roll(std::uint32_t upperExclusive)

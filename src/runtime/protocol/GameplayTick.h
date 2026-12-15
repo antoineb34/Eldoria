@@ -29,6 +29,7 @@ namespace eld::protocol
         std::vector<GameplayEvent> events;
         std::optional<CombatView> combat;
         std::vector<CombatEvent> combatEvents;
+        std::optional<SkillingView> skilling;
     };
 
     // A complete bundle carries one recipient's view. Queue only after all frames encode.
@@ -38,12 +39,13 @@ namespace eld::protocol
     class GameplayTickDecoder
     {
     public:
+        explicit GameplayTickDecoder(bool skilling = false) : skilling_(skilling) {}
         std::optional<GameplayTick> accept(const Packet& packet);
 
     private:
         enum class Next
         {
-            World, Owner, Actors, Objects, Ground, CombatOwner, CombatPlayers, Npcs,
+            World, Owner, Skilling, Actors, Objects, Ground, CombatOwner, CombatPlayers, Npcs,
             Events, CombatEvents, Complete
         };
 
@@ -51,6 +53,7 @@ namespace eld::protocol
         void requireTick(std::uint32_t tick) const;
         bool acceptPage(std::uint32_t tick, std::uint16_t index, std::uint16_t count);
 
+        bool skilling_;
         GameplayTick current_;
         Next next_ = Next::World;
         std::uint32_t lastTick_ = 0;

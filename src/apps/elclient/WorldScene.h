@@ -79,6 +79,12 @@ namespace eld::client
         std::uint32_t itemId;
     };
 
+    struct VisibleFire
+    {
+        std::uint32_t id;
+        eld::world::TilePosition tile;
+    };
+
     struct GroundItemSceneBinding
     {
         std::uint32_t itemId;
@@ -156,6 +162,11 @@ namespace eld::client
         void setTreeBindings(std::vector<TreeSceneBinding> bindings);
         void setGroundItemBindings(std::span<const GroundItemSceneBinding> bindings);
         // Apply the complete tree and recipient-visible pile view after region streaming.
+        void setFireFrame(std::uint32_t id, int plane, eld::render::ModelHandle model,
+                          eld::render::RenderScene& scene);
+        void presentFires(std::span<const VisibleFire> fires, std::uint16_t definitionId,
+                          const eld::world::World& world, const eld::world::TerrainOrigin& origin,
+                          eld::render::RenderScene& scene);
         void presentConfirmed(
             std::span<const ConfirmedTree> trees, std::span<const VisibleGroundPile> piles,
             const eld::item::ItemLoader& items, const eld::world::World& world,
@@ -225,6 +236,12 @@ namespace eld::client
             std::size_t slot;
             std::uint16_t modelVariant;
             std::uint32_t itemId;
+        };
+
+        struct LiveFire
+        {
+            std::uint16_t region;
+            std::size_t slot;
         };
 
         struct NpcFrame
@@ -361,6 +378,7 @@ namespace eld::client
         eld::render::OwnedModels pileOwners_;
         std::map<std::uint16_t, eld::render::ModelHandle> pileModels_;
         std::map<std::uint32_t, LivePile> piles_;
+        std::map<std::uint32_t, LiveFire> fires_;
         std::map<std::uint16_t, std::optional<NpcAppearance>> npcAppearances_;
         std::map<std::uint32_t, LiveNpc> npcs_;
     };

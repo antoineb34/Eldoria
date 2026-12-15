@@ -16,12 +16,13 @@ constexpr std::uint16_t SkillsRoot = 3917;
 constexpr std::uint16_t EquipmentRoot = 1644;
 constexpr std::uint16_t EquipmentGrid = 1688;
 constexpr int SlotSize = 32;
+constexpr InterfaceRect PreviewCopperButton{12, 12, 103, 21};
 
 // Equipment uses the gameplay slot order with holes in the native 3x5 widget.
 constexpr std::array<std::uint8_t, static_cast<std::size_t>(EquipmentSlot::Count)> EquipmentSlots{
     0, 1, 2, 3, 4, 5, 7, 9, 10, 12, 13
 };
-enum CacheSkill { Attack = 0, Defence = 1, Strength = 2, Hitpoints = 3, Woodcutting = 8 };
+enum CacheSkill { Attack = 0, Defence = 1, Strength = 2, Hitpoints = 3, Woodcutting = 8, Firemaking = 11, Mining = 14 };
 struct SkillHover {
     CacheSkill skill;
     std::uint16_t root;
@@ -99,6 +100,15 @@ std::string_view outcomeText(GameplayOutcome outcome) {
     case GameplayOutcome::WeaponRequired: return "You need a weapon to attack.";
     case GameplayOutcome::ActorDead: return "You can't do that while defeated.";
     case GameplayOutcome::InterruptedByCombat: return "Combat interrupted your action.";
+    case GameplayOutcome::MiningLevelRequired: return "Your Mining level is too low.";
+    case GameplayOutcome::PickaxeRequired: return "You need a pickaxe to mine this rock.";
+    case GameplayOutcome::PickaxeLevelRequired: return "Your Mining level is too low for that pickaxe.";
+    case GameplayOutcome::FiremakingLevelRequired: return "Your Firemaking level is too low.";
+    case GameplayOutcome::InvalidFiremakingItems: return "You need a tinderbox and logs.";
+    case GameplayOutcome::FiremakingTileUnavailable: return "Use clear ground near the Copper pit.";
+    case GameplayOutcome::FireCapacity: return "No more fires can be lit right now.";
+    case GameplayOutcome::MiningAccepted: return "You begin mining the rock.";
+    case GameplayOutcome::FiremakingAccepted: return "You attempt to light the logs.";
     }
     return {};
 }
@@ -172,12 +182,10 @@ void ClassicInterface::message(std::string text) {
 }
 
 void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
-    if (lastTick_ && update.tick <= *lastTick_) {
+    const auto previous = player_;
+    if (!acceptGameplayState(update, lastTick_, player_, copperRocks_)) {
         return;
     }
-    const auto previous = player_;
-    lastTick_ = update.tick;
-    player_ = update.player;
     hitsplats_.add(update.damage, DamageHitsplats::Clock::now());
     if (tab_ == Tab::Equipment && !equipmentAvailable()) {
         tab_ = Tab::Inventory;
@@ -196,6 +204,18 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
     }
     for (const auto& feedback : update.combatFeedback) {
         showCombatFeedback(feedback);
+    }
+    const auto skillChange = [this](std::string name, ConfirmedSkillView oldSkill, ConfirmedSkillView newSkill) {
+        if (newSkill.xpTenths > oldSkill.xpTenths) {
+            message("You gain " + xpText(newSkill.xpTenths - oldSkill.xpTenths) + " " + name + " XP.");
+        }
+        if (newSkill.level > oldSkill.level) {
+            message("Your " + name + " level is now " + std::to_string(newSkill.level) + ".");
+        }
+    };
+    if (previous && previous->skilling && player_->skilling) {
+        skillChange("Mining", previous->skilling->mining, player_->skilling->mining);
+        skillChange("Firemaking", previous->skilling->firemaking, player_->skilling->firemaking);
     }
     if (!previous || !previous->combat || !player_->combat) {
         return;
@@ -216,14 +236,6 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
             message("You remove the " + displayItem(*oldWeapon).name + ".");
         }
     }
-    const auto skillChange = [this](std::string name, ConfirmedSkillView oldSkill, ConfirmedSkillView newSkill) {
-        if (newSkill.xpTenths > oldSkill.xpTenths) {
-            message("You gain " + xpText(newSkill.xpTenths - oldSkill.xpTenths) + " " + name + " XP.");
-        }
-        if (newSkill.level > oldSkill.level) {
-            message("Your " + name + " level is now " + std::to_string(newSkill.level) + ".");
-        }
-    };
     skillChange("Attack", before.attack, after.attack);
     skillChange("Strength", before.strength, after.strength);
     skillChange("Defence", before.defence, after.defence);
@@ -253,6 +265,7 @@ void ClassicInterface::reset() {
     closeMenu();
     invalidateMinimap();
     player_.reset();
+    copperRocks_.clear();
     lastTick_.reset();
     hitsplats_ = {};
     if (tab_ == Tab::Equipment) {
@@ -263,6 +276,16 @@ void ClassicInterface::reset() {
 InterfaceAction ClassicInterface::click(const CanvasTransform& transform, InterfacePoint point,
                                          bool primary, bool running, const SelectWorld& selectWorld) {
     if (auto consumed = menu_.click(transform, point, primary)) {
+        if (const auto* use = std::get_if<UseItemSelection>(&*consumed)) {
+            if (isCurrent(*use, player_)) {
+                selectedUse_ = *use;
+            } else {
+                selectedUse_.reset();
+                message("Your inventory has changed.");
+            }
+            return {};
+        }
+        selectedUse_.reset();
         if (const auto* intent = std::get_if<GameplayIntent>(&*consumed)) {
             if (const auto* drop = std::get_if<DropIntent>(intent); drop && !isCurrent(*drop, player_)) {
                 message("Your inventory has changed.");
@@ -276,6 +299,9 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
             }
         }
         return std::move(*consumed);
+    }
+    if (tab_ != Tab::Inventory || !transform.drawable(layout_.sidebar).contains(point)) {
+        selectedUse_.reset();
     }
     if (primary && transform.drawable(layout_.inventoryTab).contains(point)) {
         tab_ = Tab::Inventory;
@@ -309,6 +335,23 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
         return {};
     }
 
+    if (player_ && player_->skilling && !copperRocks_.empty() &&
+        transform.drawable(PreviewCopperButton).contains(point)) {
+        const auto& rock = copperRocks_.front();
+        WorldSelection selection;
+        selection.target = rock;
+        auto entries = worldEntries(selection, running);
+        if (primary) {
+            if (const auto mine = mineIntent(rock, copperRocks_)) {
+                return GameplayIntent{*mine};
+            }
+            message("Wait for the Copper rock to replenish.");
+        } else {
+            appendCancel(entries);
+            openMenu(transform.drawableToCanvas(point), layout_.world, std::move(entries));
+        }
+        return {};
+    }
     if (const auto pixel = transform.viewportPixel(layout_.world, point)) {
         auto entries = worldEntries(selectWorld(*pixel), running);
         if (primary) {
@@ -333,15 +376,27 @@ InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transfor
     if (!player_) {
         return {};
     }
+    const auto selected = std::exchange(selectedUse_, std::nullopt);
+    if (selected && primary && !isCurrent(*selected, player_)) {
+        message("Your inventory has changed.");
+        return {};
+    }
     for (std::size_t index = 0; index < slots_.size(); ++index) {
         if (!transform.drawable(slots_[index]).contains(point)) {
             continue;
+        }
+        const auto slot = static_cast<std::uint8_t>(index);
+        if (selected && primary) {
+            if (const auto light = lightLogWith(*selected, slot, *player_)) {
+                return GameplayIntent{*light};
+            }
+            message("Use a tinderbox with logs.");
+            return {};
         }
         const auto& stack = player_->inventory[index];
         if (!stack || stack->quantity == 0) {
             break;
         }
-        const auto slot = static_cast<std::uint8_t>(index);
         std::optional<EquipIntent> equip;
         if (player_->combat && stack->canWield) {
             equip = EquipIntent{slot, player_->inventoryRevision, player_->combat->equipmentRevision};
@@ -358,6 +413,10 @@ InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transfor
         const std::string name = known ? displayItem(*id).name : "item";
         if (equip) {
             entries.push_back({"Wield", GameplayIntent{*equip}, name, ItemNameColor});
+        }
+        if (player_->skilling && isFiremakingItem(id)) {
+            entries.push_back({"Use", UseItemSelection{slot, player_->inventoryRevision, *id},
+                               name, ItemNameColor});
         }
         entries.push_back({"Drop", GameplayIntent{DropIntent{slot, player_->inventoryRevision, stack->quantity}},
                            name, ItemNameColor});
@@ -412,6 +471,17 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
                 if (target.canChop) {
                     entries.push_back({"Chop down", GameplayIntent{ChopIntent{target.object}},
                                        name, LocationNameColor});
+                }
+                description = MenuEntry{"Examine", ExamineSelection{
+                    examine(name, location ? location->description : std::string_view{})},
+                    name, LocationNameColor};
+            } else if constexpr (std::is_same_v<Target, RockTarget>) {
+                const auto location = assets_.locations.find(target.cacheDefinitionId);
+                const std::string name = location ? location->name : "Copper rock";
+                if (player_ && player_->skilling) {
+                    if (const auto mine = mineIntent(target, copperRocks_)) {
+                        entries.push_back({"Mine", GameplayIntent{*mine}, name, LocationNameColor});
+                    }
                 }
                 description = MenuEntry{"Examine", ExamineSelection{
                     examine(name, location ? location->description : std::string_view{})},
@@ -503,6 +573,10 @@ void ClassicInterface::drawInventory(CanvasRenderer& canvas) {
         const auto& stack = player_->inventory[index];
         if (stack && stack->quantity != 0) {
             drawItem(canvas, slots_[index], *stack);
+            if (selectedUse_ && selectedUse_->slot == index && isCurrent(*selectedUse_, player_)) {
+                const auto& bounds = slots_[index];
+                canvas.fill({bounds.x, bounds.y + bounds.height - 1, bounds.width, 1}, Yellow);
+            }
         }
     }
 }
@@ -539,6 +613,14 @@ std::optional<ConfirmedSkillView> ClassicInterface::skill(int cacheSkill) const 
     }
     if (cacheSkill == Woodcutting) {
         return ConfirmedSkillView{player_->woodcuttingLevel, player_->woodcuttingXpTenths};
+    }
+    if (player_->skilling) {
+        if (cacheSkill == Mining) {
+            return player_->skilling->mining;
+        }
+        if (cacheSkill == Firemaking) {
+            return player_->skilling->firemaking;
+        }
     }
     if (!player_->combat) {
         return std::nullopt;
@@ -663,6 +745,12 @@ void ClassicInterface::drawMessages(CanvasRenderer& canvas) {
         }
     }
     canvas.clearClip();
+    if (tab_ == Tab::Inventory && selectedUse_ && isCurrent(*selectedUse_, player_)) {
+        canvas.clip({chat.x, chat.y + 78, chat.width - 17, chat.height - 78});
+        native_.text(canvas, NativeFace::Plain, chat.x + 4, chat.y + 80,
+                     "Click the other item to use the tinderbox with the logs.", Black);
+        canvas.clearClip();
+    }
 }
 
 void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
@@ -755,6 +843,42 @@ void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& 
     }
     canvas.clearClip();
     drawMessages(canvas);
+}
+
+void ClassicInterface::drawSkillingPreview(CanvasRenderer& canvas, const CanvasTransform& transform,
+                                            InterfacePoint pointer, const SelectWorld& selectWorld) {
+    if (!player_ || !player_->skilling || copperRocks_.empty()) {
+        return;
+    }
+    const auto& box = PreviewCopperButton;
+    const auto ready = copperRocks_.front().ready;
+    canvas.fill(box, BrassEdge);
+    canvas.fill({box.x + 1, box.y + 1, box.width - 2, box.height - 2}, DarkStone);
+    native_.text(canvas, NativeFace::Bold, box.x + 8, box.y + 4,
+                 ready ? "Mine Copper" : "Copper depleted", ready ? TextColor : RailTint);
+
+    if (menu_.visible() || transform.drawable(box).contains(pointer)) {
+        return;
+    }
+    const auto pixel = transform.viewportPixel(layout_.world, pointer);
+    if (!pixel) {
+        return;
+    }
+    const auto selection = selectWorld(*pixel);
+    const auto* rock = selection.target ? std::get_if<RockTarget>(&*selection.target) : nullptr;
+    if (!rock) {
+        return;
+    }
+
+    const bool canMine = mineIntent(*rock, copperRocks_).has_value();
+    if (rock->ready && !canMine) {
+        return;
+    }
+    canvas.clip(layout_.world);
+    native_.text(canvas, NativeFace::Bold, box.x + box.width + 8, box.y + 4,
+                 canMine ? "Mine Copper rock" : "Copper rock depleted",
+                 canMine ? Yellow : RailTint, true);
+    canvas.clearClip();
 }
 
 void ClassicInterface::drawMenu(CanvasRenderer& canvas, const CanvasTransform& transform,

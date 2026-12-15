@@ -13,3 +13,10 @@ target_link_libraries(eldoria_gameplay_network_tests PRIVATE
 )
 include(Catch)
 catch_discover_tests(eldoria_gameplay_network_tests)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME "Skilling paired relay socket-free checks"
+        COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tools/review/skilling-preview/test_paired_replay.py")
+endif()
