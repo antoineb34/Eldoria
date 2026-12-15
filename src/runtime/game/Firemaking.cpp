@@ -101,6 +101,7 @@ namespace eld::game
         player.skills.addExperience(Skill::Firemaking, settings.experience);
         finishInteraction(id, player, OutcomeCode::Completed, outcomes);
         finishTargetInteractions(tile, outcomes);
+        tryStepPlayer(player, {tile.x - 1, tile.y, tile.plane});
     }
 
     void GameWorld::advanceFireLifecycle()

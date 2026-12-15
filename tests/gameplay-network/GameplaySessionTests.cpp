@@ -1094,7 +1094,7 @@ TEST_CASE("Skilling draft TCP same-tile ignition and delayed Ashes award once", 
     REQUIRE(first.groundItems.size() == 1);
     CHECK(first.groundItems == second.groundItems);
     const auto blocker = first.groundItems.front();
-    CHECK(blocker.tile == siteTile);
+    CHECK(blocker.tile == Tile{8, 10, 0});
     CHECK(blocker.stack == ItemStackState{static_cast<std::uint32_t>(starter::Tinderbox), 1});
 
     while (world.tick() < dropped + 3) {

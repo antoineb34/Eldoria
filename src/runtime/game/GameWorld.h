@@ -68,6 +68,7 @@ namespace eld::game
         void finishInteraction(PlayerId id, Player& player, OutcomeCode code, Outcomes& outcomes);
         void finishTargetInteractions(InteractionTarget target, Outcomes& outcomes);
         void advanceMovement(Outcomes& outcomes);
+        bool tryStepPlayer(Player& player, const world::TilePosition& destination);
         void advanceInteractions(Outcomes& outcomes);
         void advanceChop(PlayerId id, Player& player, Outcomes& outcomes);
         void advanceMine(PlayerId id, Player& player, Outcomes& outcomes);

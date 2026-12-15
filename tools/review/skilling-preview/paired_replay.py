@@ -332,10 +332,15 @@ async def run(port, timeout):
                 expiry == start_tick + 100, "Wrong authoritative fire site or timing")
         require((0x0A, sequence, COMPLETED) in lit[0].events and not lit[1].events,
                 "Missing private ignition completion")
+        actor = lit[0].owner
+        west = (site[0] - 1, site[1], site[2])
+        require(lit[0].players[actor] in (site, west) and
+                lit[1].players[actor] == lit[0].players[actor],
+                "Peers disagree on the actor's ignition position or west step")
         check_rewards(accepted, lit, 0, {LOG: -1}, (0, 400))
         report_pair("ignition", lit)
 
-        print("Client 2: walk to the fire tile now. Capture both views while the fire is active. "
+        print("Both clients: walk to the fire tile if you are off it. Capture both views while the fire is active. "
               "Both operators should be ready to Take the same Ashes as soon as the pile appears.",
               flush=True)
         expiry_pair = await match("both peers receive the expiry tick", expiry - 1, lambda _: True)

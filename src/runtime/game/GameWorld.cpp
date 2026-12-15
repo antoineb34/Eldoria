@@ -240,7 +240,7 @@ namespace eld::game
                 continue;
             }
             const auto& next = route[stepsTaken];
-            if (!world_.canMove(player.position, next)) {
+            if (!tryStepPlayer(player, next)) {
                 if (approach) {
                     finishInteraction(id, player, OutcomeCode::InterruptedRoute, outcomes);
                 } else {
@@ -250,10 +250,18 @@ namespace eld::game
                 continue;
             }
 
-            player.facing = world::facingForStep(next.x - player.position.x, next.y - player.position.y);
-            player.position = next;
             ++stepsTaken;
         }
+    }
+
+    bool GameWorld::tryStepPlayer(Player& player, const world::TilePosition& destination)
+    {
+        if (!world_.canMove(player.position, destination)) {
+            return false;
+        }
+        player.facing = world::facingForStep(destination.x - player.position.x, destination.y - player.position.y);
+        player.position = destination;
+        return true;
     }
 
     void GameWorld::advanceInteractions(Outcomes& outcomes)

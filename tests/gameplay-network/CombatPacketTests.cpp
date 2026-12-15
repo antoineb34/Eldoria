@@ -323,6 +323,14 @@ TEST_CASE("Skilling paired complete ticks publish one Copper and fire lifecycle 
     REQUIRE(first.skilling->fires.size() == 1);
     const auto fire = first.skilling->fires.front();
     CHECK(fire.tile == Tile{9, 9, 0});
+    for (const auto* view : {&first, &second}) {
+        const auto actorState = std::ranges::find(view->world.players, actor, &PlayerState::playerId);
+        const auto observerState = std::ranges::find(view->world.players, observer, &PlayerState::playerId);
+        REQUIRE(actorState != view->world.players.end());
+        REQUIRE(observerState != view->world.players.end());
+        CHECK(actorState->tile == Tile{8, 9, 0});
+        CHECK(observerState->tile == fire.tile);
+    }
     CHECK(fire.startTick == ignitionTick);
     REQUIRE(fire.expiryTick == ignitionTick + 100);
     CHECK(first.skilling->firemakingExperience == 400);
