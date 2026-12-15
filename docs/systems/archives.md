@@ -90,7 +90,7 @@ storage and binary changes have been reviewed.
   config store with the serialized bytes. Keep model ID allocation and
   metadata preparation in the bridge.
 - `pack_archive` in [classic_cache.py](../../tools/asset_pipeline/classic_cache.py)
-  builds the config and texture blobs for
+  builds the remaining location config blob for
   [pipeline.py](../../tools/asset_pipeline/pipeline.py) and
   [registration.py](../../tools/asset_pipeline/registration.py). Extend the
   bridge to take the source archive ID plus a manifest of replacements by
@@ -100,7 +100,8 @@ storage and binary changes have been reviewed.
   to carry the original IDs and hashes in order. The current hash-named
   extraction files overwrite duplicate hashes and the current packer sorts
   by hash. Migrate both halves together so a collision survives readback.
-  Keep texture and location encoding in the existing Python pipeline.
+  Texture publication already uses the C++ TextureStore.
+  [Native texture authoring](native-texture-authoring.md)
 - The archive fixture helpers in
   [PlacementEditorTests.cpp](../../tests/spatial/PlacementEditorTests.cpp)
   and [TerrainAuthoringTests.cpp](../../tests/spatial/TerrainAuthoringTests.cpp)
