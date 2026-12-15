@@ -3,6 +3,7 @@
 #include <array>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include <bzlib.h>
 #include <zlib.h>
@@ -43,10 +44,21 @@ void appendDecodedBytes(
     std::size_t outputLimit
 ) {
     if (bytes.size() > outputLimit - output.size()) {
-        throw std::length_error("Decompressed data exceeds the output limit");
+        throw std::length_error(
+            "Compressed stream expands beyond its output limit of " + std::to_string(outputLimit)
+        );
     }
 
     output.insert(output.end(), bytes.begin(), bytes.end());
+}
+
+void validateTrailingData(
+    TrailingDataPolicy policy,
+    bool hasTrailingData
+) {
+    if (policy == TrailingDataPolicy::Reject && hasTrailingData) {
+        throw std::length_error("Compressed input has bytes after the end of its stream");
+    }
 }
 
 std::vector<std::uint8_t> compressGzip(
@@ -93,7 +105,8 @@ std::vector<std::uint8_t> compressGzip(
 
 std::vector<std::uint8_t> decompressGzip(
     std::span<const std::uint8_t> bytes,
-    std::size_t outputLimit
+    std::size_t outputLimit,
+    TrailingDataPolicy trailingData
 ) {
     if (bytes.empty() || bytes.size() > std::numeric_limits<uInt>::max()) {
         throw std::runtime_error("Invalid Gzip input size");
@@ -124,6 +137,7 @@ std::vector<std::uint8_t> decompressGzip(
         appendDecodedBytes(output, std::span(buffer).first(written), outputLimit);
         if (result == Z_STREAM_END) {
             // Native Gzip cache files can carry a version trailer after the member.
+            validateTrailingData(trailingData, stream.avail_in != 0);
             return output;
         }
 
@@ -173,7 +187,8 @@ std::vector<std::uint8_t> compressBzip2(
 
 std::vector<std::uint8_t> decompressBzip2(
     std::span<const std::uint8_t> bytes,
-    std::size_t outputLimit
+    std::size_t outputLimit,
+    TrailingDataPolicy trailingData
 ) {
     if (bytes.empty() || bytes.size() > std::numeric_limits<unsigned int>::max()) {
         throw std::runtime_error("Invalid Bzip2 input size");
@@ -215,11 +230,12 @@ std::vector<std::uint8_t> decompressBzip2(
         const auto written = buffer.size() - stream.avail_out;
         appendDecodedBytes(output, std::span(buffer).first(written), outputLimit);
         if (result == BZ_STREAM_END) {
+            validateTrailingData(trailingData, stream.avail_in != 0 || !bytes.empty());
             return output;
         }
 
         if (stream.avail_in == available && written == 0) {
-            throw std::runtime_error("Truncated Bzip2 stream or decompression made no progress");
+            throw std::runtime_error("Invalid or truncated Bzip2 stream: decompression made no progress");
         }
     }
 }
@@ -261,7 +277,8 @@ std::vector<std::uint8_t> compress(
 std::vector<std::uint8_t> decompress(
     std::span<const std::uint8_t> bytes,
     CompressionType type,
-    std::size_t outputLimit
+    std::size_t outputLimit,
+    TrailingDataPolicy trailingData
 ) {
     switch (type) {
         case CompressionType::None:
@@ -271,10 +288,10 @@ std::vector<std::uint8_t> decompress(
             return {bytes.begin(), bytes.end()};
 
         case CompressionType::Gzip:
-            return decompressGzip(bytes, outputLimit);
+            return decompressGzip(bytes, outputLimit, trailingData);
 
         case CompressionType::Bzip2:
-            return decompressBzip2(bytes, outputLimit);
+            return decompressBzip2(bytes, outputLimit, trailingData);
     }
 
     throw std::invalid_argument("Unsupported compression type");

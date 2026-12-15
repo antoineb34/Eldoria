@@ -1,0 +1,41 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace eld::archive {
+
+class Archive;
+
+struct ArchiveMember {
+    std::uint32_t nameHash;
+    std::vector<std::uint8_t> payload;
+};
+
+enum class ArchiveCompression {
+    None,
+    WholeBzip2,
+    MemberBzip2
+};
+
+class ArchiveWriter {
+public:
+    ArchiveWriter() = default;
+    explicit ArchiveWriter(std::vector<ArchiveMember> members);
+    explicit ArchiveWriter(const Archive& archive);
+
+    // IDs are positions in the native file table. Duplicate hashes are allowed.
+    std::uint16_t add(ArchiveMember member);
+    void replace(std::size_t id, std::vector<std::uint8_t> payload);
+    void remove(std::size_t id);
+
+    std::vector<std::uint8_t> serialize(
+        ArchiveCompression compression = ArchiveCompression::None
+    ) const;
+
+private:
+    std::vector<ArchiveMember> members_;
+};
+
+}

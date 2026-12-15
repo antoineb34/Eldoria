@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string_view>
 #include <vector>
 
@@ -38,6 +39,11 @@ public:
         std::vector<ArchiveFile> files
     );
 
+    Archive(const Archive& other);
+    Archive& operator=(const Archive& other);
+    Archive(Archive&& other) noexcept;
+    Archive& operator=(Archive&& other) noexcept;
+
     const std::vector<std::uint8_t>& getPayload() const;
 
     const ArchiveHeader& getHeader() const;
@@ -73,7 +79,13 @@ public:
     std::size_t count() const;
 
 private:
-    std::vector<std::uint8_t> payload_;
+    friend class ArchiveParser;
+
+    void releaseDuplicatedPayload();
+
+    mutable std::mutex payloadMutex_;
+    mutable std::vector<std::uint8_t> payload_;
+    mutable bool payloadComplete_ = true;
 
     ArchiveHeader header_;
     ArchiveSections sections_;
