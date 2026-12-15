@@ -1,4 +1,8 @@
 #include <array>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
 #include <limits>
 #include <span>
 #include <string_view>
@@ -10,6 +14,10 @@
 #include "image/PngReader.h"
 #include "image/ImageCompiler.h"
 #include "texture/TextureBuilder.h"
+#include "archive/ArchiveReader.h"
+#include "texture/ImageDecoder.h"
+#include "texture/ImageEncoder.h"
+#include "texture/TextureStore.h"
 
 namespace {
 
@@ -145,4 +153,122 @@ TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacit
     CHECK_THROWS_AS(compiler.compile({1, 1, {{}}}, {static_cast<eld::image::PalettePolicy>(1)}),
                     std::invalid_argument);
     CHECK(compiler.compile({65535, 1, std::vector<Rgba>(65535)}).frames.front().width == 65535);
+}
+
+TEST_CASE("Native image codec preserves layouts, offsets, transparent zero and multiple frames",
+          "[native-image][codec]") {
+    using namespace eld::texture;
+    NativeImage image{6, 5, {0, 0x102030, 0, 0xffffff},
+                      {{1, 2, 3, 2, PixelOrder::RowMajor, {1, 2, 0, 3, 0, 1}},
+                       {0, 1, 2, 3, PixelOrder::ColumnMajor, {0, 1, 2, 3, 2, 1}}}};
+    const auto payload = ImageEncoder{}.encode(image);
+    const auto decoded = ImageDecoder{}.decode(payload.data, payload.index);
+    CHECK(decoded == image);
+    CHECK(ImageEncoder{}.encode(decoded) == payload);
+    CHECK(ImageEncoder{}.encode(image) == payload);
+    CHECK(payload.data == std::vector<std::uint8_t>{0, 0, 1, 2, 0, 3, 0, 1, 0, 1, 2, 3, 2, 1});
+    const auto runtime = eld::graphics::TextureBuilder{}.build(decoded, 1);
+    CHECK(Rgba::fromBytes(&runtime->rgba[(3 * 6) * 4]) == Rgba{0, 0, 0, 255});
+    CHECK(Rgba::fromBytes(&runtime->rgba[(1 * 6 + 1) * 4]) == Rgba{255, 255, 255, 255});
+    CHECK(Rgba::fromBytes(&runtime->rgba[(1 * 6) * 4]) == Rgba{});
+
+    image.palette.resize(255, 0xa1b2c3);
+    image.frames[0].indices[0] = 254;
+    const auto largest = ImageEncoder{}.encode(image);
+    CHECK(ImageDecoder{}.decode(largest.data, largest.index) == image);
+    CHECK(largest.index[4] == 255);
+}
+
+TEST_CASE("Native image codecs reject malformed records and unrepresentable fields", "[native-image][codec]") {
+    using namespace eld::texture;
+    const ImageEncoder encoder;
+    const ImageDecoder decoder;
+    const NativeImage valid{1, 1, {0, 0xffffff}, {{0, 0, 1, 1, PixelOrder::RowMajor, {1}}}};
+    auto invalid = valid;
+    invalid.canvasWidth = 0;
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.palette[0] = 1;
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.palette[1] = 0x1000000;
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.palette.resize(256);
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.frames.clear();
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.frames.front().order = static_cast<PixelOrder>(2);
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.frames.front().offsetY = 1;
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.frames.front().indices.front() = 2;
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = valid;
+    invalid.frames.front().indices.clear();
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+    invalid = {4096, 4096, {0}, {{0, 0, 4096, 4096, PixelOrder::RowMajor,
+                                 std::vector<std::uint8_t>(4096 * 4096)}}};
+    CHECK_THROWS_AS(encoder.encode(invalid), std::invalid_argument);
+
+    auto payload = encoder.encode(valid);
+    payload.data.push_back(1);
+    CHECK_THROWS(decoder.decode(payload.data, payload.index));
+    payload.data.resize(2);
+    CHECK_THROWS(decoder.decode(payload.data, payload.index));
+    payload = encoder.encode(valid);
+    payload.data.back() = 2;
+    CHECK_THROWS(decoder.decode(payload.data, payload.index));
+    payload = encoder.encode(valid);
+    payload.index.pop_back();
+    CHECK_THROWS(decoder.decode(payload.data, payload.index));
+    payload = encoder.encode(valid);
+    payload.data[0] = 0xff;
+    CHECK_THROWS(decoder.decode(payload.data, payload.index));
+}
+
+TEST_CASE("Every fixture texture round trips with exact native record bytes", "[native-image][codec][native-fixtures]") {
+    namespace fs = std::filesystem;
+    using namespace eld::texture;
+    std::vector<fs::path> caches;
+    if (const auto* fixtures = std::getenv("ELDORIA_REVIEW_FIXTURES")) {
+        for (const auto& entry : fs::recursive_directory_iterator(fixtures)) {
+            if (entry.is_regular_file() && entry.path().filename() == "main_file_cache.idx0") {
+                caches.push_back(entry.path().parent_path());
+            }
+        }
+        REQUIRE(caches.size() == 33);
+    } else if (const auto* cache = std::getenv("ELDORIA_ASSET_TEST_CACHE")) {
+        caches.emplace_back(cache);
+    } else {
+        SKIP("Set ELDORIA_REVIEW_FIXTURES to the native fixtures directory");
+    }
+    const ImageDecoder decoder;
+    const ImageEncoder encoder;
+    std::size_t total = 0;
+    for (const auto& path : caches) {
+        const eld::cache::Cache cache(path);
+        const TextureStore store(cache);
+        const auto archive = eld::archive::ArchiveReader{}.read(cache.open(eld::cache::IndexId::Config), 6);
+        const auto& nativeIndex = archive.get("index.dat").payload;
+        for (const auto id : store.listIds()) {
+            CAPTURE(path, id);
+            const auto& nativeData = archive.get(std::to_string(id) + ".dat").payload;
+            const auto& image = store.get(id);
+            const auto encoded = encoder.encode(image);
+            CHECK(decoder.decode(encoded.data, encoded.index) == image);
+            CHECK(encoder.encode(decoder.decode(encoded.data, encoded.index)) == encoded);
+            CHECK(std::ranges::equal(std::span(nativeData).subspan(2), std::span(encoded.data).subspan(2)));
+            const auto offset = (std::size_t{nativeData[0]} << 8) | nativeData[1];
+            REQUIRE(offset + encoded.index.size() <= nativeIndex.size());
+            CHECK(std::ranges::equal(std::span(nativeIndex).subspan(offset, encoded.index.size()), encoded.index));
+            ++total;
+        }
+    }
+    if (caches.size() == 33) CHECK(total == 2161);
+    std::cout << "Native image records with exact pixel and metadata bytes: " << total << '\n';
 }

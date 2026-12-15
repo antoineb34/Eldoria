@@ -56,6 +56,7 @@ add_library(eldoria_assets STATIC
     message_animation/MessageAnimationDecoder.cpp
     message_animation/MessageAnimationStore.cpp
     texture/ImageDecoder.cpp
+    texture/ImageEncoder.cpp
     texture/TextureStore.cpp
     sprite/SpriteStore.cpp
 )
