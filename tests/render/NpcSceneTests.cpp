@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <utility>
@@ -16,6 +17,7 @@
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationLoader.h"
 #include "npc/NpcLoader.h"
+#include "map/RegionProvider.h"
 #include "render/animation/AnimationPlayer.h"
 #include "sequence/SequenceLoader.h"
 
@@ -220,6 +222,47 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     view.clearNpcs(scene);
     CHECK_FALSE(scene.objects[slot].visible);
     CHECK(models.size() == sceneryResources);
+}
+
+TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placements")
+{
+    using namespace eld::app::starter;
+    const auto* cachePath = std::getenv("ELDORIA_NPC_TEST_CACHE");
+    if (!cachePath) {
+        SKIP("Set ELDORIA_NPC_TEST_CACHE to the native cache");
+    }
+    const eld::cache::Cache cache(cachePath);
+    const eld::map::MapLoader maps(cache);
+    const eld::location::LocationLoader locations(cache);
+    const auto region = eld::runtime::map::RegionProvider(maps, locations).load(13108);
+    const auto nativeCopper = [](const auto& location) {
+        return (location.id == 2090 || location.id == 2091) && location.tile.plane == 0 &&
+            (location.shape == 10 || location.shape == 11);
+    };
+    REQUIRE(std::ranges::count_if(region.locations, nativeCopper) == CopperSites.size());
+    for (const auto& site : CopperSites) {
+        CHECK(std::ranges::count_if(region.locations, [&site, &nativeCopper](const auto& location) {
+            return nativeCopper(location) && location.tile == site.anchor && location.id == site.readyLocation;
+        }) == 1);
+        CHECK(locations.contains(site.depletedLocation));
+        CHECK(region.collision.blocked(site.anchor));
+        const std::array approaches{
+            TilePosition{site.anchor.x - 1, site.anchor.y, site.anchor.plane},
+            TilePosition{site.anchor.x + 1, site.anchor.y, site.anchor.plane},
+            TilePosition{site.anchor.x, site.anchor.y - 1, site.anchor.plane},
+            TilePosition{site.anchor.x, site.anchor.y + 1, site.anchor.plane},
+        };
+        CHECK(std::ranges::any_of(approaches, [&region](const auto& tile) {
+            return region.collision.contains(tile) && !region.collision.blocked(tile);
+        }));
+    }
+    const TilePosition boulder{3277, 3366, 0};
+    CHECK(std::ranges::count_if(region.locations, [&boulder](const auto& location) {
+        return location.id == 445 && location.tile == boulder;
+    }) == 1);
+    CHECK_FALSE(std::ranges::any_of(CopperSites, [&boulder](const auto& site) {
+        return site.anchor == boulder;
+    }));
 }
 
 TEST_CASE("Native fire sampling follows its confirmed lifetime and effective plane")

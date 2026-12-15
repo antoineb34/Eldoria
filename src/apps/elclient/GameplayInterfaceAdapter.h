@@ -13,7 +13,6 @@ namespace eld::client
     // The negotiated content profile binds semantic IDs to this client's cache.
     bool hasMeleeContent(std::uint32_t compatibilityId);
     std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee, bool skilling = false);
-    inline constexpr auto CopperPlacementKey = "varrock-southeast-copper";
     std::optional<RockTarget> copperRockTarget(const protocol::RockState& state);
     std::optional<RockTarget> pickConfirmedRock(const protocol::SkillingView& view, ObjectRef picked);
 

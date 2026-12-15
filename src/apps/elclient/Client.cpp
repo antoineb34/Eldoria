@@ -551,21 +551,23 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
 
     if (skillingEnabled()) {
         using namespace eld::app::starter;
-        const auto placement = std::ranges::find_if(centerRegion->locations, [](const auto& location) {
-            return location.id == CopperReadyLocation && location.tile == CopperAnchor &&
-                (location.shape == 10 || location.shape == 11);
-        });
-        if (placement == centerRegion->locations.end() ||
-            std::ranges::find_if(placement + 1, centerRegion->locations.end(), [](const auto& location) {
-                return location.id == CopperReadyLocation && location.tile == CopperAnchor &&
+        std::vector<TreeSceneBinding> bindings;
+        for (const auto& site : CopperSites) {
+            const auto matches = [&site](const auto& location) {
+                return location.id == site.readyLocation && location.tile == site.anchor &&
                     (location.shape == 10 || location.shape == 11);
-            }) != centerRegion->locations.end()) {
-            throw std::runtime_error("Expected one authored Copper rock at (3286,3361,0)");
+            };
+            const auto placement = std::ranges::find_if(centerRegion->locations, matches);
+            if (placement == centerRegion->locations.end() ||
+                std::ranges::find_if(placement + 1, centerRegion->locations.end(), matches) !=
+                    centerRegion->locations.end()) {
+                throw std::runtime_error(std::string("Expected one native placement for ") + site.key);
+            }
+            bindings.push_back({site.key,
+                {centerRegion->id, static_cast<std::size_t>(placement - centerRegion->locations.begin())},
+                site.anchor, site.readyLocation, site.depletedLocation});
         }
-        // Use the existing paired native placement presenter and occlusion-aware scene picker.
-        worldScene_.setTreeBindings({{CopperPlacementKey,
-            {centerRegion->id, static_cast<std::size_t>(placement - centerRegion->locations.begin())},
-            CopperAnchor, CopperReadyLocation, CopperDepletedLocation}});
+        worldScene_.setTreeBindings(std::move(bindings));
         worldScene_.setGroundItemBindings(std::array{
             GroundItemSceneBinding{static_cast<std::uint32_t>(OrdinaryLogs), 1511},
             GroundItemSceneBinding{static_cast<std::uint32_t>(Ashes), 592},

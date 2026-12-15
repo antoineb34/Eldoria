@@ -3,6 +3,7 @@
 
 #include "GameplayInterfaceAdapter.h"
 #include "OakwatchMelee.h"
+#include "StarterMining.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
 #include "interface/ClassicLayout.h"
@@ -277,6 +278,50 @@ TEST_CASE("Classic Mine keeps a captured Copper rock revision and refuses a stal
     CHECK_FALSE(isCurrent(*mine, {}));
 }
 
+TEST_CASE("Copper coverage accepts only keyed native sites and rejects depleted picks")
+{
+    using namespace eld::app::starter;
+    using namespace eld::client;
+    namespace wire = eld::protocol;
+    eld::game::GameplayContent content;
+    addMining(content);
+    REQUIRE(content.rockSpawns.size() == 9);
+    CHECK(content.rockSpawns.front().anchor == CopperAnchor);
+    CHECK(content.pickaxe->item == BronzePickaxe);
+
+    wire::SkillingView view;
+    for (std::size_t index = 0; index < CopperSites.size(); ++index) {
+        const auto& site = CopperSites[index];
+        const auto& spawn = content.rockSpawns[index];
+        CHECK(spawn.placementKey == site.key);
+        CHECK(spawn.anchor == site.anchor);
+        const auto id = static_cast<std::uint32_t>(index + 1);
+        view.rocks.push_back({{id, 1}, static_cast<std::uint32_t>(spawn.rock),
+            {static_cast<std::uint16_t>(spawn.anchor.x), static_cast<std::uint16_t>(spawn.anchor.y), 0},
+            1, 1, wire::ObjectStage::Ready, spawn.placementKey});
+        const auto ready = pickConfirmedRock(view, {id, 1});
+        REQUIRE(ready);
+        CHECK(ready->cacheDefinitionId == site.readyLocation);
+        REQUIRE(mineIntent(*ready, {*ready}));
+
+        view.rocks.back().stage = wire::ObjectStage::Depleted;
+        view.rocks.back().ref.revision = 2;
+        CHECK_FALSE(pickConfirmedRock(view, {id, 1}));
+        const auto depleted = pickConfirmedRock(view, {id, 2});
+        REQUIRE(depleted);
+        CHECK(depleted->cacheDefinitionId == site.depletedLocation);
+        CHECK_FALSE(mineIntent(*depleted, {*depleted}));
+    }
+
+    // Even a real key cannot authorize a visually similar native boulder.
+    auto decorative = view.rocks.front();
+    decorative.anchor = {3277, 3366, 0};
+    CHECK_FALSE(copperRockTarget(decorative));
+    decorative.anchor = view.rocks.front().anchor;
+    decorative.placementKey = "unregistered-copper";
+    CHECK_FALSE(copperRockTarget(decorative));
+}
+
 TEST_CASE("Confirmed skilling rejection leaves the replacement action and owner XP intact") {
     using namespace eld::client;
     std::optional<std::uint32_t> tick;
@@ -315,7 +360,7 @@ TEST_CASE("Stock skilling requests retain the exact picked and selected revision
     wire::SkillingView view;
     constexpr std::uint64_t revision = 0x1'2345'6789;
     view.rocks.push_back({{9, revision}, 1, {3286, 3361, 0}, 1, 1,
-                          wire::ObjectStage::Ready, CopperPlacementKey});
+                          wire::ObjectStage::Ready, eld::app::starter::CopperPlacementKey});
     CHECK_FALSE(pickConfirmedRock(view, {9, revision - 1}));
     const auto picked = pickConfirmedRock(view, {9, revision});
     REQUIRE(picked);

@@ -88,14 +88,19 @@ namespace eld::client
     {
         using namespace app::starter;
         if (state.definitionId != static_cast<std::uint32_t>(CopperRock) ||
-            state.placementKey != CopperPlacementKey ||
-            state.anchor.x != CopperAnchor.x || state.anchor.y != CopperAnchor.y ||
-            state.anchor.plane != CopperAnchor.plane || state.width != 1 || state.length != 1) {
+            state.width != 1 || state.length != 1) {
+            return std::nullopt;
+        }
+        const auto site = std::ranges::find_if(CopperSites, [&state](const CopperSite& candidate) {
+            return state.placementKey == candidate.key && state.anchor.x == candidate.anchor.x &&
+                state.anchor.y == candidate.anchor.y && state.anchor.plane == candidate.anchor.plane;
+        });
+        if (site == CopperSites.end()) {
             return std::nullopt;
         }
         const bool ready = state.stage == protocol::ObjectStage::Ready;
         return RockTarget{{state.ref.id, state.ref.revision},
-                          ready ? CopperReadyLocation : CopperDepletedLocation, ready};
+                          ready ? site->readyLocation : site->depletedLocation, ready};
     }
 
     std::optional<RockTarget> pickConfirmedRock(const protocol::SkillingView& view, ObjectRef picked)

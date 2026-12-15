@@ -240,6 +240,8 @@ TEST_CASE("Skilling paired complete ticks publish one Copper and fire lifecycle 
     starter::addMining(content);
     starter::addFiremaking(content, {fireTile});
     content.startingItems.push_back({starter::OrdinaryLogs, 2});
+    // This synthetic world only contains the reference rock.
+    content.rockSpawns.resize(1);
     content.rockSpawns.front().anchor = rockTile;
     auto spatial = game::test::spatialWorld(content);
     spatial.regionAt(rockTile)->collision.blockTile(rockTile);

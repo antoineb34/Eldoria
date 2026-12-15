@@ -722,6 +722,8 @@ TEST_CASE("Skilling draft TCP Copper race rejects replay and stale rock identity
     auto content = skillGame::test::basicContent();
     starter::addMining(content);
     const eld::world::TilePosition rockTile{8, 8, 0};
+    // This synthetic world only contains the reference rock.
+    content.rockSpawns.resize(1);
     content.rockSpawns.front().anchor = rockTile;
     content.treeSpawns.front().anchor = {12, 12, 0};
     auto spatial = skillGame::test::spatialWorld(content);
