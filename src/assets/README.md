@@ -48,6 +48,13 @@ end. `DefinitionIndex` validates the table and retains the record offsets. The
 loaders pass views of individual records to their domain decoders and cache
 the decoded results by ID.
 
+`DefinitionWriter` accepts a data/index pair and an encoded record. It returns
+the resulting file payloads and the affected ID. Appending adds the next ID and
+updates both counts. Replacing keeps the existing ID and updates its length.
+Each operation copies untouched records verbatim, so their opcodes and field
+encodings survive an edit. The domain codec validates the edited record. Archive
+publication is deferred until `ArchiveWriter` is available.
+
 ## Native location records
 
 `LocationDecoder` reads one opcode record into `LocationData`.
