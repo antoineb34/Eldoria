@@ -7,7 +7,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import add_textures, name_hash, pack_spawns
+from classic_cache import CACHE_FILES, add_textures, copy_cache, name_hash, pack_spawns
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -82,6 +82,20 @@ class AssetPipelineTests(unittest.TestCase):
             with new_output(output):
                 self.fail("Existing output should not be overwritten")
         self.assertTrue((output / "complete").is_file())
+
+    def test_copy_preserves_short_dat(self):
+        source = self.root / "baseline"
+        source.mkdir()
+        # Reserved sector, then config file 0 with three bytes in its final sector.
+        dat = bytes(520) + b"\x00\x00\x00\x00\x00\x00\x00\x01abc"
+        records = (dat, b"\x00\x00\x03\x00\x00\x01", b"", b"", b"", b"")
+        for name, data in zip(CACHE_FILES, records):
+            (source / name).write_bytes(data)
+
+        staged = self.root / "staged"
+        copy_cache(source, staged)
+        self.assertTrue((staged / ".asset-pipeline-copy").is_file())
+        self.assertEqual(tuple((staged / name).read_bytes() for name in CACHE_FILES), records)
 
 
 if __name__ == "__main__":

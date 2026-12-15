@@ -9,9 +9,11 @@
 #include <iterator>
 #include <limits>
 #include <random>
+#include <span>
 #include <stdexcept>
 
 #include "binary/ByteWriter.h"
+#include "cache/Cache.h"
 #include "cache/Sector.h"
 #include "cache/Store.h"
 
@@ -20,6 +22,7 @@ namespace {
 namespace fs = std::filesystem;
 using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
+using eld::cache::Cache;
 using eld::cache::FileIdAllocationPolicy;
 using eld::cache::IndexEntry;
 using eld::cache::IndexId;
@@ -38,9 +41,11 @@ public:
         REQUIRE(created != nullptr);
         root = created;
         dataPath = root / "main_file_cache.dat";
-        indexPath = root / "main_file_cache.idx1";
+        indexPath = indexPathFor(IndexId::Models);
         REQUIRE(std::ofstream(dataPath, std::ios::binary).is_open());
-        REQUIRE(std::ofstream(indexPath, std::ios::binary).is_open());
+        for (const auto id : {IndexId::Config, IndexId::Models, IndexId::Animations, IndexId::Midi, IndexId::Maps}) {
+            REQUIRE(std::ofstream(indexPathFor(id), std::ios::binary).is_open());
+        }
     }
 
     ~CacheFixture() {
@@ -52,13 +57,21 @@ public:
         return Store(dataPath, {IndexId::Models, indexPath});
     }
 
-    void writeIndex(std::initializer_list<IndexEntry> entries) const {
+    Cache cache() const {
+        return Cache(root);
+    }
+
+    fs::path indexPathFor(IndexId id) const {
+        return root / ("main_file_cache.idx" + std::to_string(static_cast<unsigned int>(id)));
+    }
+
+    void writeIndex(std::initializer_list<IndexEntry> entries, IndexId id = IndexId::Models) const {
         ByteWriter bytes;
         for (const auto& entry : entries) {
             bytes.writeU24(entry.size);
             bytes.writeU24(entry.firstSector);
         }
-        std::ofstream index(indexPath, std::ios::binary);
+        std::ofstream index(indexPathFor(id), std::ios::binary);
         index.write(reinterpret_cast<const char*>(bytes.data().data()), bytes.size());
         index.close();
         REQUIRE(index.good());
@@ -344,4 +357,141 @@ TEST_CASE("Both cache allocation policies reject invalid index data before writi
     CHECK_THROWS_AS(store.create({OriginalPayload, CompressionType::None}, policy), std::runtime_error);
     CHECK(readBytes(fixture.indexPath) == originalIndex);
     CHECK(readBytes(fixture.dataPath) == originalData);
+}
+
+TEST_CASE("A store extends its own valid short DAT tail", "[short-dat-tail]") {
+    const auto policy = GENERATE(FileIdAllocationPolicy::Reuse, FileIdAllocationPolicy::Append);
+    const auto extraBytes = GENERATE(0, 11);
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const std::vector<std::uint8_t> payload(Sector::DataSize + 3, 71);
+    const auto owner = store.create({payload, CompressionType::None});
+    constexpr auto tailSector = 2;
+    fs::resize_file(fixture.dataPath, tailSector * Sector::TotalSize + Sector::HeaderSize + 3 + extraBytes);
+    const auto original = readBytes(fixture.dataPath);
+
+    SECTION("Creation preserves the owner") {
+        const auto added = store.create({OriginalPayload, CompressionType::None}, policy);
+        CHECK(added == owner + 1);
+        CHECK(store.get(added).getEntry().firstSector == tailSector + 1);
+        CHECK(store.get(added).getBytes() == OriginalPayload);
+        CHECK(store.get(owner).getBytes() == payload);
+    }
+    SECTION("Replacing the owner preserves its original DAT bytes") {
+        store.update(owner, {OriginalPayload, CompressionType::None});
+        CHECK(store.get(owner).getEntry().firstSector == tailSector + 1);
+        CHECK(store.get(owner).getBytes() == OriginalPayload);
+    }
+    const auto data = readBytes(fixture.dataPath);
+    REQUIRE(data.size() == (tailSector + 2) * Sector::TotalSize);
+    CHECK(std::ranges::equal(original, std::span(data).first(original.size())));
+}
+
+TEST_CASE("A store extends a short DAT tail owned by another index", "[short-dat-tail]") {
+    const CacheFixture fixture;
+    auto maps = fixture.cache().open(IndexId::Maps);
+    auto models = fixture.cache().open(IndexId::Models);
+    const auto map = maps.create({OriginalPayload, CompressionType::None});
+    const std::vector<std::uint8_t> payload(Sector::DataSize + 3, 82);
+    const auto owner = models.create({payload, CompressionType::None});
+    constexpr auto tailSector = 3;
+    fs::resize_file(fixture.dataPath, tailSector * Sector::TotalSize + Sector::HeaderSize + 3);
+    const auto original = readBytes(fixture.dataPath);
+    const auto ownerIndex = readBytes(fixture.indexPath);
+    const std::vector<std::uint8_t> replacement{17, 23};
+
+    SECTION("Append allocates a new file ID") {
+        const auto added = maps.create({replacement, CompressionType::None}, FileIdAllocationPolicy::Append);
+        CHECK(added == map + 1);
+        CHECK(maps.get(added).getEntry().firstSector == tailSector + 1);
+        CHECK(maps.get(added).getBytes() == replacement);
+        CHECK(maps.get(map).getBytes() == OriginalPayload);
+    }
+    SECTION("Replacement preserves the file ID") {
+        maps.update(map, {replacement, CompressionType::None});
+        CHECK(maps.get(map).getEntry().firstSector == tailSector + 1);
+        CHECK(maps.get(map).getBytes() == replacement);
+        CHECK(maps.count() == 1);
+    }
+
+    const auto data = readBytes(fixture.dataPath);
+    REQUIRE(data.size() == (tailSector + 2) * Sector::TotalSize);
+    CHECK(std::ranges::equal(original, std::span(data).first(original.size())));
+    CHECK(readBytes(fixture.indexPath) == ownerIndex);
+    CHECK(models.get(owner).getBytes() == payload);
+}
+
+TEST_CASE("Invalid short DAT tails reject writes without changing any cache bytes", "[short-dat-tail]") {
+    const CacheFixture fixture;
+    const auto cache = fixture.cache();
+    auto maps = cache.open(IndexId::Maps);
+    auto models = cache.open(IndexId::Models);
+    REQUIRE(maps.create({OriginalPayload, CompressionType::None}) == 0);
+    REQUIRE(models.create({std::vector<std::uint8_t>(Sector::DataSize + 3, 82), CompressionType::None}) == 0);
+    constexpr auto tailSector = 3;
+    constexpr auto tailOffset = tailSector * Sector::TotalSize;
+    ByteWriter dat(readBytes(fixture.dataPath));
+    dat.resize(tailOffset + Sector::HeaderSize + 3);
+
+    SECTION("A declared payload byte is missing") {
+        dat.resize(dat.size() - 1);
+    }
+    SECTION("The DAT tail header is truncated") {
+        dat.resize(tailOffset + Sector::HeaderSize - 1);
+    }
+    SECTION("The reserved DAT sector is truncated") {
+        dat.resize(Sector::HeaderSize);
+    }
+    SECTION("The header names a file with no IDX entry") {
+        dat.setU16(tailOffset, 1);
+    }
+    SECTION("The header names an invalid index ID") {
+        dat.setU8(tailOffset + Sector::HeaderSize - 1, 6);
+    }
+    SECTION("The owning IDX entry is truncated") {
+        fs::resize_file(fixture.indexPath, EntrySize - 1);
+    }
+    SECTION("The owning chain ends too early") {
+        dat.setU24(2 * Sector::TotalSize + 4, 0);
+    }
+    SECTION("The tail has the wrong chunk ID") {
+        dat.setU16(tailOffset + 2, 2);
+    }
+    SECTION("The tail continues past the indexed payload") {
+        dat.setU24(tailOffset + 4, tailSector + 1);
+    }
+    SECTION("The owner's valid chain ends in a different sector") {
+        dat.setU16(tailOffset + 2, 0);
+        dat.setU8(tailOffset + Sector::HeaderSize - 1, static_cast<std::uint8_t>(IndexId::Maps) + 1);
+    }
+    SECTION("A second IDX entry starts at the tail") {
+        fixture.writeIndex({{3, tailSector}}, IndexId::Midi);
+    }
+    SECTION("A second IDX entry links to the tail from an earlier sector") {
+        fixture.writeIndex({{Sector::DataSize + 3, 1}}, IndexId::Maps);
+        dat.setU24(Sector::TotalSize + 4, tailSector);
+    }
+
+    {
+        std::ofstream stream(fixture.dataPath, std::ios::binary | std::ios::trunc);
+        stream.write(reinterpret_cast<const char*>(dat.data().data()), dat.size());
+        stream.close();
+        REQUIRE(stream.good());
+    }
+    std::vector<std::vector<std::uint8_t>> originalIndexes;
+    for (const auto& index : cache.list()) {
+        originalIndexes.push_back(readBytes(index.path));
+    }
+
+    const auto checkCache = [&] {
+        CHECK(readBytes(fixture.dataPath) == dat.data());
+        for (std::size_t i = 0; i < cache.list().size(); ++i) {
+            CHECK(readBytes(cache.list()[i].path) == originalIndexes[i]);
+        }
+    };
+    CHECK_THROWS_AS(maps.create({OriginalPayload, CompressionType::None}, FileIdAllocationPolicy::Append),
+                    std::runtime_error);
+    checkCache();
+    CHECK_THROWS_AS(maps.update(0, {OriginalPayload, CompressionType::None}), std::runtime_error);
+    checkCache();
 }

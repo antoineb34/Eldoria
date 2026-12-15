@@ -95,6 +95,33 @@ class RegistrationIntegrationTests(unittest.TestCase):
             return head, self.initial_fingerprints
         return head, cache.fingerprints(self.workspace / head / "cache")
 
+    def test_staging_and_publication_preserve_short_dat_tail(self):
+        baseline = self.root / "short-tail-cache"
+        shutil.copytree(self.baseline, baseline, copy_function=shutil.copyfile)
+        self.baseline = baseline
+        data_path = baseline / "main_file_cache.dat"
+        owner_index = baseline / "main_file_cache.idx3"
+        sector, remainder = divmod(data_path.stat().st_size, 520)
+        self.assertEqual(remainder, 0)
+        file_id = owner_index.stat().st_size // 6
+        payload = b"short MIDI tail"
+        with data_path.open("ab") as stream:
+            stream.write(file_id.to_bytes(2, "big") + bytes(5) + b"\x04" + payload)
+        with owner_index.open("ab") as stream:
+            stream.write(len(payload).to_bytes(3, "big") + sector.to_bytes(3, "big"))
+        self.initial_fingerprints = cache.fingerprints(baseline)
+
+        manifest = self.make_asset("short-tail", "alderfall.scenery.short-tail", "one", "Short tail")
+        result = self.invoke(manifest)
+        published = self.workspace / result["workspace_revision"] / "cache"
+        original = data_path.read_bytes()
+        with (published / data_path.name).open("rb") as stream:
+            self.assertEqual(stream.read(len(original)), original)
+        self.assertEqual((published / owner_index.name).read_bytes(), owner_index.read_bytes())
+        entry = result["binding"]["model_id"] * 6
+        model_index = (published / "main_file_cache.idx1").read_bytes()
+        self.assertEqual(int.from_bytes(model_index[entry + 3:entry + 6], "big"), sector + 1)
+
     def test_repeated_import_and_new_revision_keep_previous_allocations(self):
         key = "alderfall.scenery.cliff"
         old = self.make_asset("old", key, "one", "Fixture first cut")

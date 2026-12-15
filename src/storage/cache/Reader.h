@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
+#include <istream>
 #include <optional>
 
 #include "File.h"
@@ -27,15 +27,17 @@ public:
     ) const;
 
 private:
+    friend class Writer;
+
     Payload readPayload(
-        const std::filesystem::path& dataPath,
+        std::istream& dataStream,
         const Index& index,
         std::uint16_t fileId,
         const IndexEntry& entry
     ) const;
 
     Sector readSector(
-        std::ifstream& dataStream,
+        std::istream& dataStream,
         std::uint32_t sectorId,
         std::size_t requiredDataBytes
     ) const;

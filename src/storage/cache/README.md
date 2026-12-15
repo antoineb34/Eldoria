@@ -173,6 +173,17 @@ Each sector must contain:
 
 The chain must also end exactly where the declared file size says it should.
 
+The final DAT sector may end as soon as its last indexed payload byte is
+present. Before creating or replacing a file that extends a short DAT, the
+writer uses the final header to look up the owning IDX entry. It checks the
+entire chain and verifies that it ends in that sector and has no competing IDX
+claim to its sectors. A store opened by `Cache` can check all five indexes.
+A standalone store can only validate a tail owned by its own index.
+
+After validation, the writer seeks to the next sector boundary and leaves the
+original DAT bytes intact. A tail validation failure occurs before either the
+DAT or any IDX is written.
+
 ---
 
 ## File Identity

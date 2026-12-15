@@ -24,7 +24,6 @@
 #include "map/LocationSpawnEncoder.h"
 #include "binary/Compression.h"
 #include "cache/Cache.h"
-#include "cache/Sector.h"
 #include "model/ModelStore.h"
 #include "texture/TextureLoader.h"
 
@@ -129,10 +128,6 @@ void copyCache(const fs::path& from, const fs::path& to)
         fs::copy_file(from / name, to / name);
         fs::permissions(to / name, fs::perms::owner_write, fs::perm_options::add);
     }
-    const auto dat = to / CacheFiles.front();
-    const auto size = fs::file_size(dat);
-    constexpr auto sectorSize = eld::cache::Sector::TotalSize;
-    fs::resize_file(dat, (size + sectorSize - 1) / sectorSize * sectorSize);
 }
 
 void updateMetadata(eld::cache::Store& maps, const eld::archive::Archive& archive,

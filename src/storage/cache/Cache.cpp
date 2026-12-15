@@ -77,7 +77,8 @@ Store Cache::open(
 
     return Store{
         dataPath_,
-        *iterator
+        *iterator,
+        indexes_
     };
 }
 

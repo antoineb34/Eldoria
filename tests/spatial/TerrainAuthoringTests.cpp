@@ -1,4 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <array>
@@ -6,12 +8,14 @@
 #include <filesystem>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <stdexcept>
 
 #include "archive/ArchiveHashes.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
+#include "cache/Sector.h"
 #include "map/PlacementEditor.h"
 #include "map/PlacementRevisions.h"
 #include "map/TerrainAuthoring.h"
@@ -432,7 +436,19 @@ TEST_CASE("Steep terrain diagnostics remain separate from native walkability")
 
 TEST_CASE("Real terrain and scenery commands share history and publish one native revision")
 {
+    const bool missingTailByte = GENERATE(false, true);
     Session session;
+    const std::vector<std::uint8_t> ownerPayload{7, 17, 29};
+    auto models = session.cache.open(eld::cache::IndexId::Models);
+    const auto owner = models.create({ownerPayload, CompressionType::None});
+    const auto tailSector = models.get(owner).getEntry().firstSector;
+    const auto baseData = session.fixture.directory / "base" / "main_file_cache.dat";
+    const auto shortDataSize = tailSector * eld::cache::Sector::TotalSize +
+        eld::cache::Sector::HeaderSize + ownerPayload.size() - missingTailByte;
+    fs::resize_file(baseData, shortDataSize);
+    std::ifstream input(baseData, std::ios::binary);
+    const std::vector<std::uint8_t> originalData{std::istreambuf_iterator<char>(input), {}};
+    REQUIRE(originalData.size() == shortDataSize);
     PlacementRevisions revisions(session.fixture.directory / "workspace", session.fixture.directory / "base");
     PlacementEditor editor(session.maps, session.locations, revisions.identities(), revisions.nextId(),
                            revisions.groups(), revisions.nextGroupId(), session.authoring.get());
@@ -463,10 +479,24 @@ TEST_CASE("Real terrain and scenery commands share history and publish one nativ
     editor.redo(session.world, protectedTiles, publish);
     editor.redo(session.world, protectedTiles, publish);
 
+    if (missingTailByte) {
+        CHECK_THROWS_WITH(revisions.save(editor, session.world, spawn),
+                          Catch::Matchers::ContainsSubstring("Cache sector is incomplete"));
+        CHECK_FALSE(fs::exists(session.fixture.directory / "workspace" / "LATEST"));
+        CHECK_FALSE(fs::exists(session.fixture.directory / "workspace" / "revision-000001"));
+        return;
+    }
+
     const auto saved = revisions.save(editor, session.world, spawn);
     const PlacementRevisions reopened(session.fixture.directory / "workspace",
                                      session.fixture.directory / "base", saved);
     const eld::cache::Cache cache(reopened.cache());
+    std::ifstream published(reopened.cache() / "main_file_cache.dat", std::ios::binary);
+    std::vector<std::uint8_t> publishedPrefix(originalData.size());
+    REQUIRE(published.read(reinterpret_cast<char*>(publishedPrefix.data()), publishedPrefix.size()));
+    CHECK(publishedPrefix == originalData);
+    CHECK(cache.open(eld::cache::IndexId::Models).get(owner).getBytes() == ownerPayload);
+    CHECK(fs::file_size(baseData) == shortDataSize);
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationLoader definitions(cache);
     const RegionProvider provider(maps, definitions);

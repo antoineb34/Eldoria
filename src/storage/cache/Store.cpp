@@ -10,8 +10,17 @@ Store::Store(
     std::filesystem::path dataPath,
     Index index
 )
+    : Store(std::move(dataPath), std::move(index), {}) {
+}
+
+Store::Store(
+    std::filesystem::path dataPath,
+    Index index,
+    std::vector<Index> indexes
+)
     : dataPath_(std::move(dataPath)),
-      index_(std::move(index)) {
+      index_(std::move(index)),
+      writer_(std::move(indexes)) {
 }
 
 File Store::get(
