@@ -28,7 +28,6 @@
 #include <chrono>
 #include <cmath>
 #include <iomanip>
-#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -245,137 +244,52 @@ float playerGroundOffset(
 }
 
 
-float playerSupportHeight(
-    const eld::world::Terrain& terrain,
+std::optional<float> playerSupportHeight(
+    const eld::world::World& world,
     const eld::world::TilePosition& tile,
-    const eld::world::TileLocalPosition& local,
-    int sourcePlane
+    const eld::world::TileLocalPosition& local
 )
 {
-    // Approximate where the player's feet/body footprint
-    // touches the terrain.
-    //
-    // One tile = 1 world unit.
-    constexpr float radius =
-        0.18f;
+    if (!world.regionAt(tile)) {
+        return std::nullopt;
+    }
 
-
-    const float worldX =
-        static_cast<float>(tile.x) +
-        local.x;
-
-    const float worldY =
-        static_cast<float>(tile.y) +
-        local.y;
-
-
-    constexpr std::array<
-        std::array<float, 2>,
-        5
-    > offsets{{
-        { 0.0f,    0.0f    },
-
-        {-radius, -radius   },
-        { radius, -radius   },
-        { radius,  radius   },
-        {-radius,  radius   }
+    // Sample the player footprint in world space so a foot at a region seam
+    // can use the neighboring terrain. The movement plane stays effective.
+    constexpr float radius = 0.18f;
+    constexpr std::array<eld::world::TileLocalPosition, 5> offsets{{
+        {0.0f, 0.0f}, {-radius, -radius}, {radius, -radius},
+        {radius, radius}, {-radius, radius}
     }};
+    const float worldX = static_cast<float>(tile.x) + local.x;
+    const float worldY = static_cast<float>(tile.y) + local.y;
+    std::optional<float> highest;
 
-
-    float highest =
-        -std::numeric_limits<float>::infinity();
-
-    bool found =
-        false;
-
-
-    for (
-        const auto& offset :
-        offsets
-    ) {
-        const float sampleX =
-            worldX +
-            offset[0];
-
-        const float sampleY =
-            worldY +
-            offset[1];
-
-
-        const int tileX =
-            static_cast<int>(
-                std::floor(sampleX)
-            );
-
-        const int tileY =
-            static_cast<int>(
-                std::floor(sampleY)
-            );
-
-
-        const eld::world::TerrainLayerPosition
-            position{
-                tileX,
-                tileY,
-                sourcePlane
-            };
-
-
-        if (
-            !terrain.contains(
-                position
-            )
-        ) {
+    for (const auto& offset : offsets) {
+        const float sampleX = worldX + offset.x;
+        const float sampleY = worldY + offset.y;
+        const eld::world::TilePosition sampleTile{
+            static_cast<int>(std::floor(sampleX)), static_cast<int>(std::floor(sampleY)), tile.plane
+        };
+        const auto* region = world.regionAt(sampleTile);
+        if (!region) {
             continue;
         }
-
-
-        const eld::world::TileLocalPosition
-            sampleLocal{
-                sampleX -
-                    static_cast<float>(
-                        tileX
-                    ),
-
-                sampleY -
-                    static_cast<float>(
-                        tileY
-                    )
-            };
-
-
-        highest =
-            std::max(
-                highest,
-                terrain.heightAt(
-                    position,
-                    sampleLocal
-                )
-            );
-
-        found =
-            true;
+        const eld::world::TileLocalPosition sampleLocal{sampleX - sampleTile.x, sampleY - sampleTile.y};
+        auto height = WorldScene::supportHeight(region->terrain, sampleTile, sampleLocal);
+        if (!height) {
+            // Some walkable native terrain has no floor material.
+            const eld::world::TerrainLayerPosition layer{sampleTile.x, sampleTile.y, sampleTile.plane};
+            if (region->terrain.contains(layer) && region->terrain.tile(layer).scenePlane == tile.plane) {
+                height = region->terrain.heightAt(layer, sampleLocal);
+            }
+        }
+        if (height && (!highest || *height > *highest)) {
+            highest = height;
+        }
     }
 
-
-    if (found) {
-        return highest;
-    }
-
-
-    // Fallback; normally unreachable while the player
-    // remains inside the loaded terrain.
-    const eld::world::TerrainLayerPosition
-        center{
-            tile.x,
-            tile.y,
-            sourcePlane
-        };
-
-    return terrain.heightAt(
-        center,
-        local
-    );
+    return highest;
 }
 
 
@@ -1957,51 +1871,10 @@ bool Client::placePlayerObject(
     const Player& player, float groundOffset, eld::render::RenderObject& object
 )
 {
-    const auto* playerRegion =
-        regionAt(
-            player.tile.x,
-            player.tile.y
-        );
-
-
-    if (!playerRegion) {
+    const auto groundHeight = playerSupportHeight(world_, player.tile, player.local);
+    if (!groundHeight) {
         return false;
     }
-
-
-    const auto& terrain =
-        playerRegion->terrain;
-
-
-    constexpr int sourcePlane =
-        0;
-
-
-    const eld::world::TerrainLayerPosition
-        terrainPosition{
-            player.tile.x,
-            player.tile.y,
-            sourcePlane
-        };
-
-
-    if (
-        !terrain.contains(
-            terrainPosition
-        )
-    ) {
-        return false;
-    }
-
-
-    const float groundHeight =
-        playerSupportHeight(
-            terrain,
-            player.tile,
-            player.local,
-            sourcePlane
-        );
-
 
     const auto& sceneOrigin = sceneOrigin_;
 
@@ -2068,7 +1941,7 @@ bool Client::placePlayerObject(
         ) +
             player.local.x,
 
-        groundHeight +
+        *groundHeight +
             groundOffset,
 
         -(
@@ -2244,22 +2117,6 @@ void Client::movePlayer(
     syncPlayerRenderObject();
 }
 
-const eld::world::Region*
-Client::regionAt(
-    int worldX,
-    int worldY
-) const
-{
-    return
-        world_.regionAt({
-            worldX,
-            worldY,
-            0
-        });
-}
-
-
-
 void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 {
     const auto& terrain = world_.regionAt(spawn)->terrain;
@@ -2273,13 +2130,8 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
     }
     player_.local = {0.5f, 0.5f};
 
-    const float groundHeight =
-        playerSupportHeight(
-            terrain,
-            player_.tile,
-            player_.local,
-            sourcePlane
-        );
+    const auto support = playerSupportHeight(world_, player_.tile, player_.local);
+    const float groundHeight = support ? *support : terrain.heightAt(terrainPosition, player_.local);
 
 
     const auto& origin =

@@ -204,6 +204,11 @@ namespace eld::client
             const eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
             float x, float y) const;
 
+        static std::optional<float> supportHeight(
+            const eld::world::Terrain& terrain, eld::world::TilePosition tile,
+            eld::world::TileLocalPosition local
+        );
+
         int plane() const { return effectivePlane_; }
         void setPlane(int plane, const eld::world::World& world, const eld::world::TerrainOrigin& origin,
                       eld::render::RenderScene& scene);
@@ -315,10 +320,6 @@ namespace eld::client
 
         void releaseObject(std::size_t slot, eld::render::RenderScene& scene);
         void retirePileModels();
-        static std::optional<float> supportHeight(
-            const eld::world::Terrain& terrain, eld::world::TilePosition tile,
-            eld::world::TileLocalPosition local
-        );
         const NpcAppearance* prepareNpcAppearance(
             std::uint16_t cacheDefinition, const eld::npc::NpcLoader& definitions,
             const eld::sequence::SequenceLoader& sequences

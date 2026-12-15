@@ -68,11 +68,6 @@ private:
 
     void buildWorld(std::optional<eld::world::TilePosition> spawn = std::nullopt);
 
-    const eld::world::Region* regionAt(
-        int worldX,
-        int worldY
-    ) const;
-
     void spawnPlayer(const eld::world::TilePosition& spawn);
     void movePlayer(int dx, int dy);
 
