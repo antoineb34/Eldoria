@@ -233,3 +233,22 @@ resolve native turns before the model's scene transform.
   tile with the authoritative server position. Orbit about a quarter turn
   and repeat the north move. Compare the viewport at the same scene,
   camera settings and resolution when verifying a rendering change.
+
+## Combat feedback anchors
+
+Use `Client::combatActorDrawableAnchor(CombatActorRef)` during Play canvas
+composition, after the world draw and before menus. Keep the packet's actor
+kind, ID and life generation for the whole feedback lifetime. Resolve that
+reference every frame. Player and NPC slot indices may be reused. A visible
+dying actor keeps its anchor until the old life leaves the scene. A new life
+needs its own generation.
+
+The anchor is the transformed center of the current posed model bounds. It
+follows the same scene-relative transform and LitWorld camera as the mesh.
+The returned point is in top-left drawable pixels and includes the Classic
+world viewport's letterbox offset. Use it directly for a drawable-pixel UI
+draw, or call `drawableToCanvas` once for logical-canvas drawing. The lookup
+can return no point for an invalid viewport, a hidden or retired actor, a
+generation mismatch, or a clipped anchor. Depth here is camera clip depth.
+Scene geometry occlusion testing and feedback drawing and lifetime are
+outside this projection contract.

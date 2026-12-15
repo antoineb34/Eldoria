@@ -6,6 +6,7 @@
 #include <glad/gl.h>
 
 #include "WorldScene.h"
+#include "interface/CanvasRenderer.h"
 #include "map/RegionProvider.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/LitWorldCamera.h"
@@ -111,4 +112,79 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     view.buildLoadedRegions(world, {3200, 3200}, scene);
     checkPileCycle(view, items, world, scene, renderModels, renderer,
                    OpenGLRenderer::WorldPreset::EnhancedClassic);
+}
+
+TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets") {
+    const auto* cachePath = std::getenv("ELDORIA_GPU_TEST_CACHE");
+    if (!cachePath) {
+        SKIP("Set ELDORIA_GPU_TEST_CACHE and use an isolated software OpenGL context");
+    }
+    constexpr int Width = 1670;
+    constexpr int Height = 1077;
+    eld::host::SdlOpenGLContext context("Combat anchor drawable test", Width, Height);
+    REQUIRE(context.valid());
+    REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
+
+    const eld::cache::Cache cache(cachePath);
+    const eld::floor::FloorLoader floors(cache);
+    const eld::location::LocationLoader locations(cache);
+    const eld::texture::TextureLoader textureAssets(cache);
+    eld::model::ModelLoader models(cache);
+    eld::render::ModelManager renderModels;
+    eld::render::TextureManager renderTextures;
+    eld::graphics::TextureSystem textureSystem(textureAssets, renderTextures);
+    eld::graphics::ModelSystem modelSystem(models, textureSystem, renderModels);
+    eld::client::WorldScene view(floors, locations, models, textureSystem, modelSystem, renderModels);
+    eld::client::CanvasRenderer canvas;
+
+    eld::render::ModelResource marker;
+    auto& material = marker.materials.emplace_back();
+    material.doubleSided = true;
+    material.unlit = true;
+    auto& mesh = marker.meshes.emplace_back();
+    mesh.vertices.resize(4);
+    mesh.vertices[0].position = {-0.05f, -0.05f, 0};
+    mesh.vertices[1].position = {0.05f, -0.05f, 0};
+    mesh.vertices[2].position = {0.05f, 0.05f, 0};
+    mesh.vertices[3].position = {-0.05f, 0.05f, 0};
+    for (auto& vertex : mesh.vertices) {
+        vertex.color = {1.0f, 0.0f, 0.0f, 1.0f};
+    }
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    mesh.sections = {{0, 6, 0}};
+    eld::render::RenderScene scene;
+    scene.objects.push_back({renderModels.create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
+    scene.camera.rotation = {-0.07f, 0.1f, 0.0f};
+    const eld::client::ClassicLayout layout;
+
+    for (const auto [width, height] : {std::pair{765, 503}, std::pair{Width, Height}}) {
+        CAPTURE(width, height);
+        eld::client::CanvasTransform transform;
+        transform.resize(width, height, width, height);
+        const auto viewport = transform.drawable(layout.world);
+        scene.camera.viewportWidth = viewport.width;
+        scene.camera.viewportHeight = viewport.height;
+        const auto anchor = view.actorViewportAnchor(scene, 0);
+        REQUIRE(anchor);
+        const int x = viewport.x + static_cast<int>(anchor->x);
+        const int y = viewport.y + static_cast<int>(anchor->y);
+
+        for (const auto preset : {OpenGLRenderer::WorldPreset::Classic,
+                                  OpenGLRenderer::WorldPreset::EnhancedClassic}) {
+            CAPTURE(static_cast<int>(preset));
+            OpenGLRenderer renderer(renderModels, renderTextures, OpenGLRenderer::Style::LitWorld);
+            canvas.beginWorld(viewport.width, viewport.height);
+            const auto frame = renderer.render(scene, {.worldPreset = preset});
+            REQUIRE(frame.triangles == 2);
+            canvas.beginFrame(transform);
+            canvas.drawWorld(layout.world);
+            canvas.endFrame();
+            std::array<unsigned char, 4> pixel{};
+            glReadPixels(x, height - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+            CHECK(glGetError() == GL_NO_ERROR);
+            CHECK(pixel[0] > 150);
+            CHECK(pixel[1] < 35);
+            CHECK(pixel[2] < 35);
+        }
+    }
 }

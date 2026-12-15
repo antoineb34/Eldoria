@@ -175,6 +175,12 @@ namespace eld::client
         );
         void clearNpcs(eld::render::RenderScene& scene);
 
+        // Top-left world viewport pixels from the current visible render object.
+        std::optional<eld::math::Vec2> actorViewportAnchor(
+            const eld::render::RenderScene& scene, std::size_t slot) const;
+        std::optional<eld::math::Vec2> npcViewportAnchor(
+            const eld::render::RenderScene& scene, std::uint32_t id, std::uint32_t generation) const;
+
         std::optional<SceneTarget> pickTarget(
             const eld::render::RenderScene& scene, float viewportX, float viewportY
         ) const;

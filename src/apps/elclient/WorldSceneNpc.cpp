@@ -13,6 +13,7 @@
 #include "npc/NpcLoader.h"
 #include "render/animation/AnimationPlayer.h"
 #include "render/animation/ModelAnimator.h"
+#include "render/camera/LitWorldCamera.h"
 #include "sequence/SequenceLoader.h"
 
 namespace eld::client
@@ -270,6 +271,51 @@ namespace eld::client
         object.transform.rotation.y = std::numbers::pi_v<float>
             - static_cast<float>(npc.confirmed.facing) * RadiansPerFacing;
         object.transform.scale = {NpcModelScale, NpcModelScale, -NpcModelScale};
+    }
+
+    std::optional<eld::math::Vec2> WorldScene::actorViewportAnchor(
+        const eld::render::RenderScene& scene, std::size_t slot) const
+    {
+        const auto& camera = scene.camera;
+        if (slot >= scene.objects.size() || camera.viewportWidth == 0 || camera.viewportHeight == 0) {
+            return std::nullopt;
+        }
+        const auto& object = scene.objects[slot];
+        const auto* model = object.visible && !object.overlay ? modelManager_.find(object.model) : nullptr;
+        if (!model || !model->bounds) {
+            return std::nullopt;
+        }
+
+        const auto center = (model->bounds->minimum + model->bounds->maximum) * 0.5f;
+        const auto position = eld::render::buildModelMatrix(object.transform).transformPoint(center);
+        const auto view = eld::render::opengl::buildLitWorldCamera(camera);
+        const auto offset = position - camera.position;
+        const auto depth = offset.dot(view.forward);
+        if (!std::isfinite(depth) || depth <= 0 || depth < camera.nearPlane || depth > camera.farPlane) {
+            return std::nullopt;
+        }
+
+        const eld::math::Vec2 pixel{
+            (1.0f + offset.dot(view.right) * view.horizontalProjectionScale / depth)
+                * 0.5f * camera.viewportWidth,
+            (1.0f - offset.dot(view.up) * view.verticalProjectionScale / depth)
+                * 0.5f * camera.viewportHeight,
+        };
+        if (!(pixel.x >= 0 && pixel.y >= 0 &&
+              pixel.x < camera.viewportWidth && pixel.y < camera.viewportHeight)) {
+            return std::nullopt;
+        }
+        return pixel;
+    }
+
+    std::optional<eld::math::Vec2> WorldScene::npcViewportAnchor(
+        const eld::render::RenderScene& scene, std::uint32_t id, std::uint32_t generation) const
+    {
+        const auto npc = npcs_.find(id);
+        if (npc == npcs_.end() || npc->second.confirmed.generation != generation) {
+            return std::nullopt;
+        }
+        return actorViewportAnchor(scene, npc->second.slot);
     }
 
     void WorldScene::clearNpcs(eld::render::RenderScene& scene)

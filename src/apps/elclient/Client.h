@@ -94,6 +94,7 @@ private:
     );
 
     void drawClickCross();
+    std::optional<InterfacePoint> combatActorDrawableAnchor(const eld::protocol::CombatActorRef& actor) const;
     void updateMouseSelection();
     void dispatch(InterfaceAction action, InterfacePoint point);
 

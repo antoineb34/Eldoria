@@ -67,6 +67,39 @@ namespace eld::client
         return player == players.end() ? nullptr : &*player;
     }
 
+    std::optional<InterfacePoint> Client::combatActorDrawableAnchor(const protocol::CombatActorRef& actor) const
+    {
+        if (disconnected_ || !meleeEnabled() || !interfaceTransform_.valid()) {
+            return std::nullopt;
+        }
+        const auto viewport = interfaceTransform_.drawable(interface_.layout().world);
+        if (viewport.width != static_cast<int>(scene_.camera.viewportWidth) ||
+            viewport.height != static_cast<int>(scene_.camera.viewportHeight)) {
+            return std::nullopt;
+        }
+
+        std::optional<eld::math::Vec2> pixel;
+        if (actor.kind == protocol::CombatActorKind::Npc) {
+            pixel = worldScene_.npcViewportAnchor(scene_, actor.id, actor.generation);
+        } else if (actor.kind == protocol::CombatActorKind::Player) {
+            const auto* player = combatPlayer(actor.id);
+            if (!player || player->generation != actor.generation ||
+                player->phase == protocol::LifePhase::WaitingRespawn) {
+                return std::nullopt;
+            }
+            if (actor.id == joined_->selfId && playerObjectIndex_ && player_.tile.plane == worldScene_.plane()) {
+                pixel = worldScene_.actorViewportAnchor(scene_, *playerObjectIndex_);
+            } else if (const auto remote = remotePlayers_.find(actor.id);
+                       remote != remotePlayers_.end() && remote->second.to.plane == worldScene_.plane()) {
+                pixel = worldScene_.actorViewportAnchor(scene_, remote->second.sceneSlot);
+            }
+        }
+        if (!pixel) {
+            return std::nullopt;
+        }
+        return InterfacePoint{viewport.x + pixel->x, viewport.y + pixel->y};
+    }
+
     bool Client::canWalkOnline() const
     {
         const auto* self = joined_ ? combatPlayer(joined_->selfId) : nullptr;

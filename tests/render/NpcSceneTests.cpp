@@ -112,6 +112,15 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     const auto resources = models.size();
     lookAtNpc(scene, models, scene.objects[slot]);
     const auto firstHit = findNpcPixel(view, scene, 17, 3);
+    const auto anchor = view.npcViewportAnchor(scene, 17, 3);
+    REQUIRE(anchor);
+    CHECK(anchor->x > 62.0f);
+    CHECK(anchor->x < 99.0f);
+    CHECK(anchor->y == Catch::Approx(60.0f));
+    CHECK_FALSE(view.npcViewportAnchor(scene, 17, 4));
+    scene.camera.rotation.y = 3.14159265f;
+    CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
+    scene.camera.rotation.y = 0.0f;
 
     SECTION("Foreground geometry blocks the NPC mesh hit")
     {
@@ -166,6 +175,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         const auto death = scene.objects[slot].model;
         CHECK(death != idle);
         lookAtNpc(scene, models, scene.objects[slot]);
+        CHECK(view.npcViewportAnchor(scene, 17, 3));
         for (int y = 48; y <= 72; y += 4) {
             for (int x = 72; x <= 88; x += 4) {
                 const auto hit = view.pickTarget(scene, static_cast<float>(x), static_cast<float>(y));
@@ -177,6 +187,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
         view.presentNpcs({}, {}, npcs, sequences, world, Origin, scene);
         CHECK_FALSE(scene.objects[slot].visible);
+        CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
         CHECK(models.size() == resources);
         visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false};
         present(swing); // An older generation's event cannot animate a respawn.
@@ -184,12 +195,15 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         CHECK(scene.objects[slot].model == idle);
         lookAtNpc(scene, models, scene.objects[slot]);
         findNpcPixel(view, scene, 17, 4);
+        CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
+        CHECK(view.npcViewportAnchor(scene, 17, 4));
     }
 
     SECTION("Unsupported planes and unloaded regions hide NPCs from the scene")
     {
         visible[0].tile.plane = 1;
         present();
+        CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
         CHECK_FALSE(scene.objects[slot].visible);
         CHECK_FALSE(view.pickTarget(scene, firstHit.x, firstHit.y));
         visible[0].tile = Home;
