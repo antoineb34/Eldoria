@@ -68,7 +68,7 @@ namespace eld::elserver
             throw std::runtime_error("unexpected pre-admission opcode " + std::to_string(packet.opcode));
         }
         if ((opcode == ClientOpcode::Mine || opcode == ClientOpcode::LightLog) &&
-            compatibilityId_ != SkillingDraftContentId) {
+            !hasSkillingContent(compatibilityId_)) {
             throw std::runtime_error("skilling request requires the skilling draft content profile");
         }
         switch (ingress_.enqueue(*playerId_, decodeGameplayRequest(packet))) {
@@ -135,7 +135,7 @@ namespace eld::elserver
         if (tick.owner.playerId != playerId_) {
             throw std::logic_error("Gameplay tick recipient does not match its owner state");
         }
-        if (tick.skilling.has_value() != (compatibilityId_ == eld::protocol::SkillingDraftContentId)) {
+        if (tick.skilling.has_value() != eld::protocol::hasSkillingContent(compatibilityId_)) {
             throw std::logic_error("Gameplay tick does not match its content profile");
         }
         try {

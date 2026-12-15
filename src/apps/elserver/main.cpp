@@ -10,6 +10,7 @@ int main(int argc, char** argv)
     bool demo = false;
     bool melee = false;
     bool skilling = false;
+    bool combined = false;
     for (int index = 1; index < argc; ++index) {
         const std::string_view arg(argv[index]);
         if (arg == "--port" && index + 1 < argc) {
@@ -22,19 +23,21 @@ int main(int argc, char** argv)
             }
         } else if (arg == "--demo") {
             demo = true;
+        } else if (arg == "--combined-review") {
+            combined = true;
         } else if (arg == "--skilling-draft") {
             skilling = true;
         } else if (arg == "--melee") {
             melee = true;
         } else {
-            std::cerr << "Usage: elserver [--port PORT] [--demo] [--melee | --skilling-draft]\n";
+            std::cerr << "Usage: elserver [--port PORT] [--demo] [--melee | --skilling-draft | --combined-review]\n";
             return 1;
         }
     }
 
-    if (skilling && (demo || melee)) {
-        std::cerr << "ElServer: --skilling-draft requires its own content profile\n";
+    if ((skilling && (demo || melee)) || (combined && (demo || melee || skilling))) {
+        std::cerr << "ElServer: Select only one content profile for a private skilling or combined review\n";
         return 1;
     }
-    return eld::elserver::ElServerApp{}.run(port, demo, melee, skilling);
+    return eld::elserver::ElServerApp{}.run(port, demo, melee, skilling, combined);
 }

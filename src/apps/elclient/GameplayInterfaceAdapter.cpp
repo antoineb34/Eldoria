@@ -62,7 +62,8 @@ namespace eld::client
 
     bool hasMeleeContent(std::uint32_t compatibilityId)
     {
-        return compatibilityId == app::oakwatch::melee::CompatibilityId;
+        return compatibilityId == app::oakwatch::melee::CompatibilityId ||
+            compatibilityId == protocol::CombinedReviewContentId;
     }
 
     std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee, bool skilling)

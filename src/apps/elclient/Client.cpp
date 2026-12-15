@@ -1,4 +1,6 @@
 #include "Client.h"
+
+#include "map/RegionProvider.h"
 #include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 #include "SceneryEditor.h"
@@ -457,7 +459,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
                 skillingRequests_.sent(*sequence, intent);
             }
             if (std::holds_alternative<ChopIntent>(intent) || std::holds_alternative<TakeIntent>(intent) ||
-                std::holds_alternative<AttackIntent>(intent) || isSkillingIntent(intent)) {
+                std::holds_alternative<AttackIntent>(intent)) {
                 onlineMovement_.discardQueuedWalk();
             }
             return true;
@@ -554,46 +556,60 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     // Runtime World -> RenderScene bridge
     // --------------------------------------------------------
 
+    std::vector<TreeSceneBinding> bindings;
+    std::vector<GroundItemSceneBinding> piles;
     if (skillingEnabled()) {
         using namespace eld::app::starter;
-        std::vector<TreeSceneBinding> bindings;
+        const auto* copperRegion = world_.regionAt(CopperAnchor);
+        std::optional<eld::world::Region> unloaded;
+        if (!copperRegion) {
+            const auto id = eld::world::World::regionId(eld::world::World::regionCoordAt(CopperAnchor));
+            if (!id) {
+                throw std::logic_error("Copper binding has no native region");
+            }
+            unloaded.emplace(eld::runtime::map::RegionProvider(assets_.maps, assets_.locations).load(*id));
+            copperRegion = &*unloaded;
+        }
         for (const auto& site : CopperSites) {
             const auto matches = [&site](const auto& location) {
                 return location.id == site.readyLocation && location.tile == site.anchor &&
                     (location.shape == 10 || location.shape == 11);
             };
-            const auto placement = std::ranges::find_if(centerRegion->locations, matches);
-            if (placement == centerRegion->locations.end() ||
-                std::ranges::find_if(placement + 1, centerRegion->locations.end(), matches) !=
-                    centerRegion->locations.end()) {
+            const auto placement = std::ranges::find_if(copperRegion->locations, matches);
+            if (placement == copperRegion->locations.end() ||
+                std::ranges::find_if(placement + 1, copperRegion->locations.end(), matches) !=
+                    copperRegion->locations.end()) {
                 throw std::runtime_error(std::string("Expected one native placement for ") + site.key);
             }
             bindings.push_back({site.key,
-                {centerRegion->id, static_cast<std::size_t>(placement - centerRegion->locations.begin())},
+                {copperRegion->id, static_cast<std::size_t>(placement - copperRegion->locations.begin())},
                 site.anchor, site.readyLocation, site.depletedLocation});
         }
-        worldScene_.setTreeBindings(std::move(bindings));
-        worldScene_.setGroundItemBindings(std::array{
-            GroundItemSceneBinding{static_cast<std::uint32_t>(OrdinaryLogs), 1511},
-            GroundItemSceneBinding{static_cast<std::uint32_t>(Ashes), 592},
-            GroundItemSceneBinding{static_cast<std::uint32_t>(CopperOre), 436},
-            GroundItemSceneBinding{static_cast<std::uint32_t>(Tinderbox), 590},
-            GroundItemSceneBinding{static_cast<std::uint32_t>(BronzePickaxe), 1265},
-        });
-    } else if (online_) {
+        piles = {
+            {static_cast<std::uint32_t>(OrdinaryLogs), 1511},
+            {static_cast<std::uint32_t>(Ashes), 592},
+            {static_cast<std::uint32_t>(CopperOre), 436},
+            {static_cast<std::uint32_t>(Tinderbox), 590},
+            {static_cast<std::uint32_t>(BronzePickaxe), 1265},
+        };
+    }
+    if (online_ && (!skillingEnabled() || meleeEnabled())) {
         using namespace eld::app::oakwatch;
         const auto* oakwatch = world_.region(RegionId);
         if (!oakwatch || !assets_.locations.contains(StumpLocation)) {
             throw std::runtime_error("Oakwatch tree and stump bindings are unavailable in this cache");
         }
-        worldScene_.setTreeBindings({{std::string(TreePlacementKey), {RegionId, treePlacement(*oakwatch)},
-                                      TreeAnchor, ReadyLocation, StumpLocation}});
-        std::vector piles{GroundItemSceneBinding{Logs, NativeLogs.nativeItem}};
+        bindings.push_back({std::string(TreePlacementKey), {RegionId, treePlacement(*oakwatch)},
+                            TreeAnchor, ReadyLocation, StumpLocation});
+        if (!skillingEnabled()) {
+            piles.push_back({Logs, NativeLogs.nativeItem});
+        }
         if (meleeEnabled()) {
             piles.push_back({melee::Bones, melee::NativeBones});
         }
-        worldScene_.setGroundItemBindings(piles);
     }
+    worldScene_.setTreeBindings(std::move(bindings));
+    worldScene_.setGroundItemBindings(piles);
     worldScene_.buildLoadedRegions(world_, sceneOrigin_, scene_, initialPlayerTile.plane);
 
 

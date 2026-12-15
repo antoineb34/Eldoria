@@ -98,6 +98,12 @@ namespace eld::protocol
 
     // Disposable profile for the v4 skilling transport integration.
     inline constexpr std::uint32_t SkillingDraftContentId = 0x534b4c01;
+    inline constexpr std::uint32_t CombinedReviewContentId = 0x52455601;
+
+    constexpr bool hasSkillingContent(std::uint32_t compatibilityId)
+    {
+        return compatibilityId == SkillingDraftContentId || compatibilityId == CombinedReviewContentId;
+    }
 
     struct MineRequest
     {

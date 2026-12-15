@@ -5,6 +5,7 @@
 #include "../../StarterFiremaking.h"
 #include "InteractionPackets.h"
 
+#include <algorithm>
 #include <csignal>
 #include <iostream>
 #include <utility>
@@ -21,7 +22,7 @@ namespace eld::elserver
 {
     namespace
     {
-        game::GameplayContent oakwatchContent(const world::World& world)
+        game::GameplayContent oakwatchContent(const world::World& world, game::ItemId logs)
         {
             using namespace eld::app::oakwatch;
             const auto* region = world.region(RegionId);
@@ -33,7 +34,6 @@ namespace eld::elserver
             const auto bronze = static_cast<game::ItemId>(BronzeAxe);
             const auto iron = static_cast<game::ItemId>(IronAxe);
             const auto steel = static_cast<game::ItemId>(SteelAxe);
-            const auto logs = static_cast<game::ItemId>(Logs);
             const auto tree = static_cast<game::TreeId>(Tree);
             game::GameplayContent content;
             content.items = {{bronze, 1}, {iron, 1}, {steel, 1}, {logs, 1}};
@@ -47,7 +47,7 @@ namespace eld::elserver
         }
     }
 
-    int ElServerApp::run(std::uint16_t port, bool demo, bool melee, bool skilling)
+    int ElServerApp::run(std::uint16_t port, bool demo, bool melee, bool skilling, bool combined)
     {
         try {
             constexpr std::size_t MilestonePlayerLimit = 8;
@@ -55,8 +55,17 @@ namespace eld::elserver
             eld::asset::AssetManager assets;
             const eld::runtime::map::RegionProvider provider(assets.maps, assets.locations);
             eld::world::World regions;
-            const auto regionIds = eld::world::World::desiredRegionIds(
+            auto regionIds = eld::world::World::desiredRegionIds(
                 eld::world::World::regionCoordAt(center));
+            if (combined) {
+                const auto miningRegions = eld::world::World::desiredRegionIds(
+                    eld::world::World::regionCoordAt(app::starter::CopperApproach));
+                for (const auto id : miningRegions) {
+                    if (std::ranges::find(regionIds, id) == regionIds.end()) {
+                        regionIds.push_back(id);
+                    }
+                }
+            }
             for (const auto id : regionIds) {
                 try {
                     regions.insertRegion(provider.load(id));
@@ -77,10 +86,17 @@ namespace eld::elserver
                 prepareMultiplayerDemo(regions, spawns);
             }
             game::GameplayContent content;
-            if (skilling) {
+            if (!skilling) {
+                const auto logs = combined ? app::starter::OrdinaryLogs :
+                    static_cast<game::ItemId>(app::oakwatch::Logs);
+                content = oakwatchContent(regions, logs);
+            }
+            if (skilling || combined) {
                 app::starter::addMining(content);
                 app::starter::addFiremaking(content);
-                spawns = content.firemaking->allowedTiles;
+                if (skilling) {
+                    spawns = content.firemaking->allowedTiles;
+                }
                 // Keep the ordinary starter rules. Give the private preview a walkable firemaking area.
                 constexpr int PreviewPitRadius = 10;
                 const auto anchor = app::starter::CopperAnchor;
@@ -96,15 +112,14 @@ namespace eld::elserver
                     }
                 }
                 content.startingItems.push_back({app::starter::OrdinaryLogs, 2});
-            } else {
-                content = oakwatchContent(regions);
             }
-            if (melee) {
+            if (melee || combined) {
                 addOakwatchMeleeContent(content);
             }
             game::GameWorld world(std::move(regions), std::move(spawns), MilestonePlayerLimit, std::move(content));
             asio::io_context io;
             ServerRunLoop loop(io, world, ServerRunLoop::DefaultTickInterval,
+                               combined ? protocol::CombinedReviewContentId :
                                skilling ? protocol::SkillingDraftContentId :
                                melee ? app::oakwatch::melee::CompatibilityId : app::oakwatch::CompatibilityId);
             eld::network::TcpServer server(io, {asio::ip::address_v4::loopback(), port},

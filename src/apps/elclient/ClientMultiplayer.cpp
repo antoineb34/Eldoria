@@ -64,7 +64,7 @@ namespace eld::client
 
     bool Client::skillingEnabled() const
     {
-        return online_ && joined_ && server_.compatibilityId() == protocol::SkillingDraftContentId;
+        return online_ && joined_ && protocol::hasSkillingContent(server_.compatibilityId());
     }
 
     const protocol::CombatPlayerState* Client::combatPlayer(std::uint32_t playerId) const

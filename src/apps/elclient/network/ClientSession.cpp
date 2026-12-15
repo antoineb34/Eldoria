@@ -12,7 +12,7 @@ namespace eld::client
 {
     ClientSession::ClientSession(std::uint32_t compatibilityId)
         : compatibilityId_(compatibilityId),
-          tickDecoder_(compatibilityId == eld::protocol::SkillingDraftContentId)
+          tickDecoder_(eld::protocol::hasSkillingContent(compatibilityId))
     {
         if (compatibilityId_ == 0) {
             throw std::invalid_argument("Gameplay client requires a content compatibility ID");

@@ -4,9 +4,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../src/apps/OakwatchWoodcutting.h"
 #include "../../src/apps/StarterFiremaking.h"
 #include "../../src/apps/StarterMining.h"
 #include "../runtime/GameplayFixture.h"
+#include "app/OakwatchMeleeContent.h"
 #include "app/GameplayGateway.h"
 #include "GameplayTick.h"
 #include "Opcodes.h"
@@ -378,4 +380,57 @@ TEST_CASE("Skilling paired complete ticks publish one Copper and fire lifecycle 
     CHECK(first.skilling->firemakingExperience == 400);
     CHECK(second.skilling->miningExperience == 0);
     CHECK(second.skilling->firemakingExperience == 0);
+}
+
+TEST_CASE("Private combined profile carries woodcutting, Goblin generations and Copper on both complete ticks")
+{
+    namespace game = eld::game;
+    namespace starter = eld::app::starter;
+    namespace oakwatch = eld::app::oakwatch;
+    auto content = game::test::basicContent();
+    // The standalone test coin ID is reused by the private Oakwatch sword.
+    std::erase_if(content.items, [](const auto& item) { return item.id == game::test::Coins; });
+    starter::addMining(content);
+    starter::addFiremaking(content, {{9, 9, 0}});
+    content.trees.front().product.item = starter::OrdinaryLogs;
+    content.rockSpawns.resize(1);
+    content.rockSpawns.front().anchor = {11, 8, 0};
+    eld::elserver::addOakwatchMeleeContent(content);
+    content.npcSpawns.front().home = {12, 8, 0};
+    content.playerDeath.respawn = {8, 7, 0};
+
+    auto spatial = game::test::spatialWorld(content);
+    const auto rockTile = content.rockSpawns.front().anchor;
+    spatial.regionAt(rockTile)->collision.blockTile(rockTile);
+    game::GameWorld world(std::move(spatial), {{8, 7, 0}, {9, 8, 0}}, 2,
+                         std::move(content), [](std::uint32_t) { return 0u; });
+    const auto actor = world.join().value();
+    const auto observer = world.join().value();
+    auto events = eld::elserver::advanceGameplayTick(world, {});
+    GameplayTickDecoder actorDecoder(hasSkillingContent(CombinedReviewContentId));
+    GameplayTickDecoder observerDecoder(hasSkillingContent(CombinedReviewContentId));
+    const auto first = decodeTick(actorDecoder,
+        eld::elserver::makeGameplayView(world, actor, events, CombinedReviewContentId));
+    const auto second = decodeTick(observerDecoder,
+        eld::elserver::makeGameplayView(world, observer, events, CombinedReviewContentId));
+    REQUIRE(first);
+    REQUIRE(second);
+    REQUIRE(first->skilling);
+    REQUIRE(second->skilling);
+    REQUIRE(first->combat);
+    REQUIRE(second->combat);
+    REQUIRE(first->objects.size() == 1);
+    REQUIRE(first->skilling->rocks.size() == 1);
+    REQUIRE(first->combat->npcs.size() == 1);
+    CHECK(first->objects == second->objects);
+    CHECK(first->skilling->rocks == second->skilling->rocks);
+    CHECK(first->combat->npcs == second->combat->npcs);
+    CHECK(first->combat->npcs.front().ref.generation > 0);
+    CHECK(first->skilling->ownerId == actor);
+    CHECK(second->skilling->ownerId == observer);
+    CHECK(first->combat->owner.playerId == actor);
+    CHECK(second->combat->owner.playerId == observer);
+    CHECK(hasSkillingContent(SkillingDraftContentId));
+    CHECK_FALSE(hasSkillingContent(oakwatch::CompatibilityId));
+    CHECK_FALSE(hasSkillingContent(oakwatch::melee::CompatibilityId));
 }

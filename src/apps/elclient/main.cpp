@@ -17,6 +17,7 @@ int main(int argc, char** argv)
     bool offline = false;
     bool melee = false;
     bool skilling = false;
+    bool combined = false;
     std::string title = "Eldoria";
     std::filesystem::path cache = "cache";
     std::filesystem::path editorWorkspace;
@@ -36,6 +37,8 @@ int main(int argc, char** argv)
                 return 1;
             }
             allowOffline = false;
+        } else if (arg == "--combined-review") {
+            combined = true;
         } else if (arg == "--skilling-draft") {
             skilling = true;
         } else if (arg == "--melee") {
@@ -63,7 +66,7 @@ int main(int argc, char** argv)
             }
             spawn = location;
         } else {
-            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR] [--melee | --skilling-draft]\n"
+            std::cerr << "Usage: elclient [--offline | --port PORT] [--title TITLE] [--cache DIR] [--melee | --skilling-draft | --combined-review]\n"
                          "  Offline options: [--spawn X Y] [--editor-workspace DIR [--revision NAME]]\n"
                          "  Static registration: --adopt-static-scenery STAGE (offline workspace)\n";
             return 1;
@@ -75,18 +78,19 @@ int main(int argc, char** argv)
         std::cerr << "ElClient: the editor workspace and custom spawn require explicit --offline mode\n";
         return 1;
     }
-    if (skilling && (offline || melee)) {
-        std::cerr << "ElClient: --skilling-draft requires its own online profile\n";
+    if ((skilling && (offline || melee)) || (combined && (offline || melee || skilling))) {
+        std::cerr << "ElClient: Select only one online content profile\n";
         return 1;
     }
-    eld::client::ClientSession server(skilling ? eld::protocol::SkillingDraftContentId :
+    eld::client::ClientSession server(combined ? eld::protocol::CombinedReviewContentId :
+        skilling ? eld::protocol::SkillingDraftContentId :
         melee ? eld::app::oakwatch::melee::CompatibilityId : eld::app::oakwatch::CompatibilityId);
     if (!offline) {
         try {
             server.connect("127.0.0.1", port);
         } catch (const std::exception& error) {
             std::cerr << "network | connection failed | " << error.what() << '\n';
-            if (!allowOffline || skilling) {
+            if (!allowOffline || skilling || combined) {
                 return 1;
             }
             server.stop();

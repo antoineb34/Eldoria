@@ -348,7 +348,7 @@ namespace eld::elserver
         view.owner.action = actionStatus(world, owner);
         auto& combat = view.combat.emplace();
         combat.owner = combatOwner(recipient, owner);
-        if (compatibilityId == protocol::SkillingDraftContentId) {
+        if (protocol::hasSkillingContent(compatibilityId)) {
             auto& viewSkills = view.skilling.emplace();
             viewSkills.ownerId = recipient;
             viewSkills.miningExperience = owner.skills.experience(game::Skill::Mining);
