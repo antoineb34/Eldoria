@@ -50,59 +50,7 @@ std::uint16_t Writer::createFile(
             policy
         );
 
-    std::fstream dataStream(
-        dataPath,
-        std::ios::binary |
-        std::ios::in |
-        std::ios::out
-    );
-
-    if (!dataStream.is_open()) {
-        throw std::runtime_error(
-            "Failed to open cache data file: " +
-            dataPath.string()
-        );
-    }
-
-    const std::size_t sectorCount =
-        calculateSectorCount(
-            bytes.size()
-        );
-
-    const std::vector<std::uint32_t> sectorIds =
-        allocateSectors(
-            dataStream,
-            sectorCount
-        );
-
-    writePayload(
-        dataStream,
-        index.id,
-        fileId,
-        sectorIds,
-        bytes
-    );
-
-    dataStream.flush();
-
-    if (!dataStream) {
-        throw std::runtime_error(
-            "Failed to flush cache data file"
-        );
-    }
-
-    writeEntry(
-        index,
-        fileId,
-        IndexEntry{
-            .size =
-                static_cast<std::uint32_t>(
-                    bytes.size()
-                ),
-            .firstSector =
-                sectorIds.front()
-        }
-    );
+    writeFile(dataPath, index, fileId, bytes);
 
     return fileId;
 }
@@ -124,6 +72,15 @@ void Writer::updateFile(
             std::move(data)
         );
 
+    writeFile(dataPath, index, fileId, bytes);
+}
+
+void Writer::writeFile(
+    const std::filesystem::path& dataPath,
+    const Index& index,
+    std::uint16_t fileId,
+    const std::vector<std::uint8_t>& bytes
+) const {
     std::fstream dataStream(
         dataPath,
         std::ios::binary |
@@ -150,9 +107,8 @@ void Writer::updateFile(
         );
 
     /*
-     * Write the complete replacement chain before changing
-     * the IDX entry. Until writeEntry() succeeds, the old
-     * cache file remains valid.
+     * Flush the complete sector chain before publishing its IDX entry.
+     * During an update, the old chain remains reachable until publication.
      */
     writePayload(
         dataStream,

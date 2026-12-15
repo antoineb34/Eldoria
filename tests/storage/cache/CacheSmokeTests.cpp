@@ -237,6 +237,32 @@ TEST_CASE("Cache allocation preserves existing files and respects internal and t
     CHECK(data == originalData);
 }
 
+TEST_CASE("Cache updates replace the indexed chain and preserve existing sectors") {
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const auto target = store.create({OriginalPayload, CompressionType::None});
+    const auto neighbor = store.create({OriginalPayload, CompressionType::Gzip});
+    const auto originalIndex = readBytes(fixture.indexPath);
+    const auto originalData = readBytes(fixture.dataPath);
+
+    CHECK_THROWS_AS(store.update(neighbor + 1, {{}, CompressionType::None}), std::out_of_range);
+    CHECK_THROWS_AS(store.update(target, {{}, CompressionType::None}), std::invalid_argument);
+    CHECK(readBytes(fixture.indexPath) == originalIndex);
+    CHECK(readBytes(fixture.dataPath) == originalData);
+
+    const std::vector<std::uint8_t> replacement(Sector::DataSize + 1, 73);
+    store.update(target, {replacement, CompressionType::None});
+    CHECK(store.get(target).getBytes() == replacement);
+    CHECK(store.get(neighbor).getBytes() == OriginalPayload);
+
+    const auto index = readBytes(fixture.indexPath);
+    REQUIRE(index.size() == originalIndex.size());
+    CHECK(std::equal(index.begin() + EntrySize, index.end(), originalIndex.begin() + EntrySize));
+    const auto data = readBytes(fixture.dataPath);
+    REQUIRE(data.size() > originalData.size());
+    CHECK(std::equal(originalData.begin(), originalData.end(), data.begin()));
+}
+
 TEST_CASE("Both cache allocation policies can allocate the final ID and reject a full index") {
     const auto policy = GENERATE(FileIdAllocationPolicy::Reuse, FileIdAllocationPolicy::Append);
     const CacheFixture fixture;

@@ -34,6 +34,13 @@ public:
     ) const;
 
 private:
+    void writeFile(
+        const std::filesystem::path& dataPath,
+        const Index& index,
+        std::uint16_t fileId,
+        const std::vector<std::uint8_t>& bytes
+    ) const;
+
     std::vector<std::uint8_t> prepareBytes(
         FileData data
     ) const;
