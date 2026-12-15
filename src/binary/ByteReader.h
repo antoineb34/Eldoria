@@ -1,7 +1,9 @@
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <string>
 #include <vector>
@@ -10,6 +12,7 @@ namespace eld::binary {
 
 class ByteReader {
 public:
+    // The input storage must outlive the reader and any spans returned by it.
     explicit ByteReader(
         std::span<const std::uint8_t> data
     );
@@ -17,6 +20,11 @@ public:
     explicit ByteReader(
         const std::vector<std::uint8_t>& data
     );
+
+    template <typename Range>
+        requires (!std::ranges::borrowed_range<Range> &&
+                  std::constructible_from<std::span<const std::uint8_t>, Range>)
+    explicit ByteReader(Range&&) = delete;
 
     std::uint8_t readU8();
     std::uint16_t readU16();
