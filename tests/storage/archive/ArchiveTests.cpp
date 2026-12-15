@@ -7,7 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "archive/ArchiveParser.h"
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
@@ -18,7 +18,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 using eld::archive::Archive;
 using eld::archive::ArchiveFile;
-using eld::archive::ArchiveParser;
+using eld::archive::ArchiveReader;
 using eld::archive::ArchiveParseError;
 using eld::archive::ArchiveParseErrorKind;
 using eld::binary::ByteWriter;
@@ -43,9 +43,9 @@ void requireParseError(
     ArchiveParseErrorKind kind,
     std::string_view message
 ) {
-    REQUIRE_FALSE(ArchiveParser{}.parse(bytes).has_value());
+    REQUIRE_FALSE(ArchiveReader{}.parse(bytes).has_value());
     try {
-        ArchiveParser{}.parseOrThrow(bytes);
+        ArchiveReader{}.parseOrThrow(bytes);
         FAIL("Expected an archive parse error");
     }
     catch (const ArchiveParseError& error) {
@@ -56,7 +56,7 @@ void requireParseError(
 
 }
 
-TEST_CASE("Archive parser distinguishes invalid headers, tables and stored sizes", "[archive]") {
+TEST_CASE("Archive reader distinguishes invalid headers, tables and stored sizes", "[archive]") {
     requireParseError(Bytes(5), ArchiveParseErrorKind::Header, "header");
     requireParseError(wrapBody({}, 0), ArchiveParseErrorKind::FileTable, "member count");
     requireParseError(wrapBody({0, 1}, 2), ArchiveParseErrorKind::FileTable, "1 members");
@@ -73,10 +73,10 @@ TEST_CASE("Archive parser distinguishes invalid headers, tables and stored sizes
     requireParseError(truncated, ArchiveParseErrorKind::PayloadSize, "member 0");
 }
 
-TEST_CASE("Archive parser bounds Bzip2 decoding at each declared size", "[archive]") {
+TEST_CASE("Archive reader bounds Bzip2 decoding at each declared size", "[archive]") {
     const Bytes body(RawArchive.begin() + 6, RawArchive.end());
     const auto compressed = eld::binary::compress(body, eld::binary::CompressionType::Bzip2);
-    REQUIRE(ArchiveParser{}.parseOrThrow(wrapBody(compressed, body.size())).getPayload() == body);
+    REQUIRE(ArchiveReader{}.parseOrThrow(wrapBody(compressed, body.size())).getPayload() == body);
 
     auto truncated = compressed;
     truncated.pop_back();
@@ -127,7 +127,7 @@ TEST_CASE("Archive retains exact stored bytes when raw and compressed members sh
     body.writeU8(9);
     body.writeBytes(nativeStream);
 
-    const auto archive = ArchiveParser{}.parseOrThrow(wrapBody(body.data(), body.size()));
+    const auto archive = ArchiveReader{}.parseOrThrow(wrapBody(body.data(), body.size()));
     REQUIRE(archive.count() == 2);
     CHECK(archive.get(0).payload == Bytes{9});
     CHECK(archive.get(1).payload == payload);
@@ -135,7 +135,7 @@ TEST_CASE("Archive retains exact stored bytes when raw and compressed members sh
     CHECK(archive.getSections().fileData.size == nativeStream.size() + 1);
 }
 
-TEST_CASE("Archive parser and writer round-trip the supplied native config cache", "[archive][cache-fixture]") {
+TEST_CASE("Archive reader and writer round-trip the supplied native config cache", "[archive][cache-fixture]") {
     const char* cachePath = std::getenv("ELDORIA_ARCHIVE_TEST_CACHE");
     if (!cachePath || !*cachePath) {
         SKIP("Set ELDORIA_ARCHIVE_TEST_CACHE to a representative 317 cache");
@@ -166,7 +166,7 @@ TEST_CASE("Archive parser and writer round-trip the supplied native config cache
         }
 
         const eld::archive::ArchiveWriter writer(original);
-        const auto result = ArchiveParser{}.parseOrThrow(writer.serialize(mode));
+        const auto result = ArchiveReader{}.parseOrThrow(writer.serialize(mode));
         REQUIRE(result.count() == original.count());
         for (const auto& expected : original.list()) {
             const auto& actual = result.get(expected.id);
@@ -177,7 +177,7 @@ TEST_CASE("Archive parser and writer round-trip the supplied native config cache
 }
 
 TEST_CASE("Archive preserves decoded body and member bytes across copies and moves", "[archive]") {
-    auto parsed = ArchiveParser{}.parse(RawArchive);
+    auto parsed = ArchiveReader{}.parse(RawArchive);
     REQUIRE(parsed.has_value());
     auto& original = *parsed;
     auto copy = original;

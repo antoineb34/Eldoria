@@ -1,6 +1,6 @@
 # Native cache archives
 
-`ArchiveParser` reads a stored cache archive. Its six-byte header contains
+`ArchiveReader` reads a stored cache archive. Its six-byte header contains
 the decoded and stored body sizes as unsigned 24-bit values. The decoded
 body starts with a 16-bit member count and a ten-byte row per member. Each
 row contains the unsigned 32-bit name hash and two unsigned 24-bit member
@@ -8,14 +8,14 @@ sizes. Member bytes follow in row order. A difference between the two size
 fields signals Bzip2 at the corresponding level.
 
 `Archive` owns the decoded members and their metadata. Section offsets refer
-to the decoded archive body. When the stored members are all raw, the parser
+to the decoded archive body. When the stored members are all raw, the reader
 retains only the count and table alongside the owning member vectors.
 `getPayload()` materializes the exact decoded body on first use. If any member
 is stored compressed, the archive retains the original body so
 `getPayload()` can return its original bytes. Copies have independent member
 vectors. Moves retain references into the transferred member vector.
 
-`ArchiveParser::parse` returns an empty optional for a malformed archive.
+`ArchiveReader::parse` returns an empty optional for a malformed archive.
 `parseOrThrow` reports an `ArchiveParseError` for a truncated header, an
 invalid file table, a declared size mismatch, or a Bzip2 failure.
 `archive::load` adds the cache archive ID when reporting a parse failure.
@@ -56,9 +56,9 @@ before applying any outer compression reported by the store.
 
 ## Shared compression
 
-The parser passes a view of each stored section to the shared Bzip2 decoder
+The reader passes a view of each stored section to the shared Bzip2 decoder
 with the declared decoded size as its output limit. Archive streams must
-consume their entire stored section. The parser checks the exact decoded
+consume their entire stored section. The reader checks the exact decoded
 size and reports size mismatches separately from invalid or truncated
 streams. The decoder accepts both full Bzip2 framing and native streams
 with the `BZh1` prefix removed.
@@ -98,7 +98,7 @@ storage and binary changes have been reviewed.
   [PlacementEditorTests.cpp](../../tests/spatial/PlacementEditorTests.cpp)
   and [TerrainAuthoringTests.cpp](../../tests/spatial/TerrainAuthoringTests.cpp)
   can build ordered `ArchiveMember` lists with `hashName` and use
-  `ArchiveWriter::serialize()`. The archive parser tests use independent
+  `ArchiveWriter::serialize()`. The archive reader tests use independent
   golden bytes and deliberate corruption to verify the native format.
 
 The ElForge cache tree reads archive bytes through the generic cache file

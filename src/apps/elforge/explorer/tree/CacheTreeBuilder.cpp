@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "archive/ArchiveHashes.h"
-#include "archive/ArchiveParser.h"
+#include "archive/ArchiveReader.h"
 #include "cache/Store.h"
 #include "floor/FloorStore.h"
 #include "sprite/SpriteStore.h"
@@ -958,9 +958,9 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
                 const eld::cache::FileEntry &entry) {
   const eld::cache::File cacheFile = store.get(entry.fileId);
 
-  eld::archive::ArchiveParser parser;
+  eld::archive::ArchiveReader reader;
 
-  auto parsedArchive = parser.parse(cacheFile.getBytes());
+  auto parsedArchive = reader.parse(cacheFile.getBytes());
 
   if (!parsedArchive) {
     return std::nullopt;

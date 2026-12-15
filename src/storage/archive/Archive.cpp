@@ -8,7 +8,7 @@
 
 #include "ArchiveHashes.h"
 #include "ArchiveFormat.h"
-#include "ArchiveParser.h"
+#include "ArchiveReader.h"
 #include "binary/ByteReader.h"
 #include "cache/Store.h"
 
@@ -194,12 +194,12 @@ Archive load(
                 reader.readU24();
                 const auto storedSize = reader.readU24();
                 if (storedSize == reader.remaining()) {
-                    return ArchiveParser{}.parseOrThrow(bytes);
+                    return ArchiveReader{}.parseOrThrow(bytes);
                 }
             }
             bytes = file.getBytes();
         }
-        return ArchiveParser{}.parseOrThrow(bytes);
+        return ArchiveReader{}.parseOrThrow(bytes);
     }
     catch (const ArchiveParseError& error) {
         throw ArchiveParseError(

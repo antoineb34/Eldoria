@@ -7,7 +7,7 @@ add_library(eldoria_storage STATIC
     cache/Store.cpp
     cache/Writer.cpp
     archive/Archive.cpp
-    archive/ArchiveParser.cpp
+    archive/ArchiveReader.cpp
     archive/ArchiveWriter.cpp
 )
 
