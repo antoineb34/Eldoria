@@ -7,7 +7,9 @@
 #include <utility>
 
 #include "ArchiveHashes.h"
+#include "ArchiveFormat.h"
 #include "ArchiveParser.h"
+#include "binary/ByteReader.h"
 #include "cache/Store.h"
 
 namespace eld::archive {
@@ -183,7 +185,21 @@ Archive load(
         store.get(archiveId);
 
     try {
-        return ArchiveParser{}.parseOrThrow(file.getBytes());
+        auto bytes = file.getBytes(eld::cache::CompressionState::Compressed);
+        if (file.getCompressionType() != eld::binary::CompressionType::None) {
+            // A native size field can look like a Gzip or Bzip2 signature.
+            // Use Store's wrapper decoding for entries without a matching native header.
+            eld::binary::ByteReader reader(bytes);
+            if (reader.canRead(format::HeaderSize)) {
+                reader.readU24();
+                const auto storedSize = reader.readU24();
+                if (storedSize == reader.remaining()) {
+                    return ArchiveParser{}.parseOrThrow(bytes);
+                }
+            }
+            bytes = file.getBytes();
+        }
+        return ArchiveParser{}.parseOrThrow(bytes);
     }
     catch (const ArchiveParseError& error) {
         throw ArchiveParseError(

@@ -7,6 +7,7 @@ add_library(eldoria_storage STATIC
     cache/Writer.cpp
     archive/Archive.cpp
     archive/ArchiveParser.cpp
+    archive/ArchiveWriter.cpp
 )
 
 add_library(Eldoria::Storage ALIAS eldoria_storage)
