@@ -1,6 +1,6 @@
 """Static classic cache packaging and readback through the native bridge."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -37,12 +37,6 @@ def invoke(executable, command, *args):
 
 def u16(value):
     return struct.pack(">H", value)
-
-
-def unsigned_smart(value):
-    if not 0 <= value < 32768:
-        raise ValueError(f"Map delta {value} exceeds unsigned-smart range")
-    return bytes((value,)) if value < 128 else u16(value + 32768)
 
 
 def name_hash(name):
@@ -145,23 +139,9 @@ def read_region(bridge, source, region_id):
     return values[1], [tuple(map(int, row[1:])) for row in rows[1:]]
 
 
-def pack_spawns(spawns):
-    groups = defaultdict(list)
-    for location, plane, x, y, shape, turn in spawns:
-        groups[location].append(((plane << 12) | (x << 6) | y, (shape << 2) | turn))
-    stream = bytearray()
-    previous_id = -1
-    for location, group in sorted(groups.items()):
-        stream.extend(unsigned_smart(location - previous_id))
-        previous_id = location
-        previous_tile = 0
-        for tile, attributes in sorted(group, key=lambda spawn: spawn[0]):
-            stream.extend(unsigned_smart(tile - previous_tile + 1))
-            previous_tile = tile
-            stream.append(attributes)
-        stream.append(0)
-    stream.append(0)
-    return bytes(stream)
+def write_spawns(bridge, spawns, source, output):
+    source.write_text("".join(" ".join(map(str, row)) + "\n" for row in spawns))
+    invoke(bridge, "encode-spawns", source, output)
 
 
 def copy_cache(source, destination):
@@ -192,7 +172,7 @@ def verify_model_and_textures(bridge, cache, model_id, textures, meshes, images,
 def verify(bridge, cache, plan, meshes, images, scratch):
     verify_model_and_textures(bridge, cache, plan["model_id"], plan["textures"], meshes, images, scratch)
     map_id, spawns = read_region(bridge, cache, plan["placement"]["region"])
-    if map_id != plan["map_id"] or Counter(spawns) != Counter(plan["all_spawns"]):
+    if map_id != plan["map_id"] or spawns != sorted(plan["all_spawns"], key=lambda spawn: spawn[:4]):
         raise ValueError("Native region readback differs from the baseline plus new placement")
     state = invoke(bridge, "placement", cache, plan["placement"]["region"], plan["location_id"]).splitlines()
     location = plan["placement"]

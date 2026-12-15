@@ -7,6 +7,7 @@
 #include "archive/ArchiveHashes.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
+#include "map/LocationSpawnEncoder.h"
 #include "map/PlacementRevisions.h"
 #include "map/RegionProvider.h"
 #include "map/TerrainStrokeGesture.h"
@@ -53,7 +54,7 @@ public:
         const auto makeRegion = [&](std::uint16_t region, const eld::map::MapLocationData& records) {
             index.writeU16(region);
             index.writeU16(maps.create({terrain, CompressionType::Gzip}));
-            index.writeU16(maps.create({encodeLocationSpawns(records), CompressionType::Gzip}));
+            index.writeU16(maps.create({eld::map::LocationSpawnEncoder{}.encode(records), CompressionType::Gzip}));
             index.writeU8(0);
         };
         const eld::map::MapLocationSpawn spawn{0, 0, 63, 20, 10, 0};
@@ -100,10 +101,10 @@ TEST_CASE("Native scenery encoding retains duplicate spawns and rejects unrepres
     const eld::map::MapLocationData spawns{{4, 1, 63, 0, 2, 3}, {4, 1, 63, 0, 2, 3},
                                          {130, 3, 63, 63, 22, 2}};
     const eld::map::LocationSpawnDecoder decoder;
-    CHECK(decoder.decode(encodeLocationSpawns(spawns)) == spawns);
-    CHECK(encodeLocationSpawns({}) == std::vector<std::uint8_t>{0});
-    CHECK_THROWS(encodeLocationSpawns({spawns.back(), spawns.front()}));
-    CHECK_THROWS(encodeLocationSpawns({{40000, 0, 0, 0, 10, 0}}));
+    CHECK(decoder.decode(eld::map::LocationSpawnEncoder{}.encode(spawns)) == spawns);
+    CHECK(eld::map::LocationSpawnEncoder{}.encode({}) == std::vector<std::uint8_t>{0});
+    CHECK_THROWS(eld::map::LocationSpawnEncoder{}.encode({spawns.back(), spawns.front()}));
+    CHECK_THROWS(eld::map::LocationSpawnEncoder{}.encode({{40000, 0, 0, 0, 10, 0}}));
 }
 
 TEST_CASE("Editor seam collision matches cold loads and undo preserves overlapping blockers and identities")

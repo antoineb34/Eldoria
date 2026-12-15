@@ -1,4 +1,5 @@
 """Regression checks for the standalone authoring contract and native encoder."""
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import add_textures, name_hash, pack_spawns
+from classic_cache import add_textures, name_hash, write_spawns
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -68,9 +69,17 @@ class AssetPipelineTests(unittest.TestCase):
                                      (name_hash("index.dat"), b"untouched duplicate")])
         self.assertEqual(index[3][0], name_hash("1.dat"))
 
+    @unittest.skipUnless(os.getenv("ELDORIA_SCENERY_BRIDGE"), "Supply the native bridge")
     def test_packs_equal_tile_spawns_without_losing_order(self):
-        data = pack_spawns([(3, 0, 1, 2, 10, 0), (3, 0, 1, 2, 10, 3), (4, 0, 0, 0, 22, 1)])
-        self.assertEqual(data, bytes((4, 67, 40, 1, 43, 0, 1, 1, 89, 0, 0)))
+        bridge = os.environ["ELDORIA_SCENERY_BRIDGE"]
+        source, output = self.root / "spawns.txt", self.root / "spawns.bin"
+        write_spawns(bridge, [(4, 0, 0, 0, 22, 1), (3, 0, 1, 2, 10, 0),
+                              (3, 0, 1, 2, 10, 3), (3, 0, 1, 2, 10, 0)], source, output)
+        self.assertEqual(output.read_bytes(), bytes((4, 67, 40, 1, 43, 1, 40, 0, 1, 1, 89, 0, 0)))
+        with self.assertRaisesRegex(ValueError, "Object-id delta"):
+            write_spawns(bridge, [(40000, 0, 1, 2, 10, 0)], source, output)
+        with self.assertRaisesRegex(ValueError, "outside the classic map range"):
+            write_spawns(bridge, [(1, 0, 64, 2, 10, 0)], source, output)
 
     def test_stage_publish_discards_a_failed_attempt(self):
         output = self.root / "target"

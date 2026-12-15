@@ -4,6 +4,7 @@
 #include "assets/location/LocationLoader.h"
 #include "assets/map/MapLoader.h"
 #include "assets/map/LocationSpawnDecoder.h"
+#include "assets/map/LocationSpawnEncoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelLoader.h"
 #include "assets/texture/TextureLoader.h"
@@ -14,6 +15,7 @@
 #include "storage/cache/Cache.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -21,9 +23,11 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <zlib.h>
 
@@ -118,6 +122,43 @@ std::uint16_t appendLocation(const eld::cache::Cache& cache, const fs::path& out
     writer.replace(index.id, std::move(appended.index));
     writeBytes(output, writer.serialize());
     return appended.id;
+}
+
+void encodeSpawns(const fs::path& input, const fs::path& output) {
+    std::ifstream source(input);
+    if (!source) {
+        throw std::runtime_error("Could not read location placements");
+    }
+
+    eld::map::MapLocationData spawns;
+    for (std::string line; std::getline(source, line);) {
+        std::istringstream row(line);
+        std::array<std::string, 6> fields;
+        for (auto& field : fields) {
+            row >> field;
+        }
+        std::string extra;
+        if (!row || row >> extra) {
+            throw std::invalid_argument("Expected six fields per location placement");
+        }
+        spawns.push_back({
+            id(fields[0]),
+            number<std::uint8_t>(fields[1], "placement plane"),
+            number<std::uint8_t>(fields[2], "placement local X"),
+            number<std::uint8_t>(fields[3], "placement local Y"),
+            number<std::uint8_t>(fields[4], "placement shape"),
+            number<std::uint8_t>(fields[5], "placement rotation")
+        });
+    }
+    if (!source.eof()) {
+        throw std::runtime_error("Could not read the complete location placement file");
+    }
+
+    const auto nativeOrder = [](const eld::map::MapLocationSpawn& spawn) {
+        return std::tie(spawn.id, spawn.plane, spawn.x, spawn.y);
+    };
+    std::ranges::stable_sort(spawns, {}, nativeOrder);
+    writeBytes(output, eld::map::LocationSpawnEncoder{}.encode(spawns));
 }
 
 void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
@@ -288,6 +329,10 @@ int main(int argc, char** argv) {
         }
         if (command == "extract-archive" && argc == 4) {
             extract(eld::archive::ArchiveParser{}.parseOrThrow(readBytes(argv[2])), argv[3], true);
+            return 0;
+        }
+        if (command == "encode-spawns" && argc == 4) {
+            encodeSpawns(argv[2], argv[3]);
             return 0;
         }
         const fs::path cachePath = argv[2];

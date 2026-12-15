@@ -1,7 +1,6 @@
 """Stage a readback-verified static swap for comparing two existing native locations."""
 
 import argparse
-from collections import Counter
 from pathlib import Path
 
 import classic_cache as cache
@@ -26,10 +25,11 @@ def swap(args):
         staged = output / "cache"
         pad = cache.copy_cache(args.cache, staged)
         data = output / "location-stream.bin"
-        data.write_bytes(cache.pack_spawns(changed))
+        cache.write_spawns(args.bridge, changed, output / "placements.txt", data)
+        (output / "placements.txt").unlink()
         cache.invoke(args.bridge, "stage-map", staged, map_id, data)
         decoded_id, decoded = cache.read_region(args.bridge, staged, args.region)
-        if decoded_id != map_id or Counter(decoded) != Counter(changed):
+        if decoded_id != map_id or decoded != sorted(changed, key=lambda spawn: spawn[:4]):
             raise ValueError("Native comparison map differs from the one-placement change")
 
         def occupancy(root, location_id):

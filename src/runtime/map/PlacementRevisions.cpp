@@ -25,6 +25,7 @@
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "cache/Sector.h"
+#include "map/LocationSpawnEncoder.h"
 #include "model/ModelLoader.h"
 #include "texture/TextureLoader.h"
 
@@ -120,11 +121,6 @@ std::string readLatest(const fs::path& root)
         throw std::runtime_error("Invalid editor LATEST pointer");
     }
     return revision;
-}
-
-auto packed(const eld::map::MapLocationSpawn& spawn)
-{
-    return (int{spawn.plane} << 12) | (int{spawn.x} << 6) | spawn.y;
 }
 
 void copyCache(const fs::path& from, const fs::path& to)
@@ -334,42 +330,6 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
 
 } // namespace
 
-std::vector<std::uint8_t> encodeLocationSpawns(const eld::map::MapLocationData& spawns)
-{
-    ByteWriter out;
-    int object = -1;
-    int position = 0;
-    for (const auto& spawn : spawns) {
-        if (spawn.plane > 3 || spawn.x > 63 || spawn.y > 63 || spawn.type > 63 || spawn.rotation > 3) {
-            throw std::invalid_argument("Location placement is outside the native field range");
-        }
-        if (spawn.id != object) {
-            if (object >= 0) {
-                out.writeU8(0);
-            }
-            const int delta = spawn.id - object;
-            if (delta < 1 || delta > 32767) {
-                throw std::invalid_argument("Location definition delta cannot be encoded");
-            }
-            out.writeUnsignedSmart(delta);
-            object = spawn.id;
-            position = 0;
-        }
-        const auto next = packed(spawn);
-        if (next < position) {
-            throw std::invalid_argument("Location positions must be in native order");
-        }
-        out.writeUnsignedSmart(next - position + 1);
-        position = next;
-        out.writeU8(static_cast<std::uint8_t>(spawn.type * 4 + spawn.rotation));
-    }
-    if (object >= 0) {
-        out.writeU8(0);
-    }
-    out.writeU8(0);
-    return out.takeData();
-}
-
 PlacementRevisions::PlacementRevisions(fs::path workspace, fs::path baseCache, const std::string& requestedRevision)
     : root_(fs::weakly_canonical(workspace)), cache_(fs::weakly_canonical(baseCache))
 {
@@ -460,7 +420,7 @@ std::string PlacementRevisions::save(const PlacementEditor& editor,
         const auto terrainPayloads = editor.terrainPayloads();
         std::map<std::uint16_t, std::vector<std::uint8_t>> locationPayloads;
         for (const auto region : editor.changedRegions()) {
-            locationPayloads.emplace(region, encodeLocationSpawns(editor.spawns(region)));
+            locationPayloads.emplace(region, eld::map::LocationSpawnEncoder{}.encode(editor.spawns(region)));
         }
         const auto destination = stage / "cache";
         copyCache(cache_, destination);

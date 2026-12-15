@@ -12,6 +12,7 @@
 #include "archive/ArchiveHashes.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
+#include "map/LocationSpawnEncoder.h"
 #include "map/PlacementEditor.h"
 #include "map/PlacementRevisions.h"
 #include "map/TerrainAuthoring.h"
@@ -111,7 +112,7 @@ public:
             if (region == NE) locations.push_back({1, 0, 0, 1, 0, 0});
             index.writeU16(region);
             index.writeU16(maps.create({nativeTerrain(region), CompressionType::Gzip}));
-            index.writeU16(maps.create({encodeLocationSpawns(locations), CompressionType::Gzip}));
+            index.writeU16(maps.create({eld::map::LocationSpawnEncoder{}.encode(locations), CompressionType::Gzip}));
             index.writeU8(0);
         }
         config.create({archive({{"map_index", index.data()},

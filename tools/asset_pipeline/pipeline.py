@@ -131,7 +131,9 @@ def prepare(path, bridge, baseline, work):
             "model_id": model_id, "location_id": location_id, "map_id": map_id,
             "placement": placement, "offset_native_xyz": native_offset, "textures": texture_ids,
             "geometry": statistics, "source_spawn_count": len(spawns), "all_spawns": [*spawns, added]}
-    payloads.update({"config.bin": config.read_bytes(), "map.bin": cache.pack_spawns(plan["all_spawns"]),
+    map_payload = work / "map.bin"
+    cache.write_spawns(bridge, plan["all_spawns"], work / "placements.txt", map_payload)
+    payloads.update({"config.bin": config.read_bytes(), "map.bin": map_payload.read_bytes(),
                      "model.bin": model_bytes})
     return plan, payloads, expected_mesh, expected_images
 
