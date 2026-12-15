@@ -1,6 +1,6 @@
-# ElClient scenery authoring
+# ElClient world authoring
 
-ElClient opens the scenery editor only in an explicit offline workspace. F9
+ElClient opens the editor only in an explicit offline workspace. F9
 switches between Edit and Play in the current follow camera. The published
 revision is a 317 cache that the ordinary loaders can open.
 
@@ -64,6 +64,29 @@ Ground decoration and wall ornament shapes follow the runtime collision rules.
 The original scene continues to draw while a translucent ghost previews a
 candidate. Menus and text input have priority over world input.
 
+## Terrain controls
+
+The Terrain option appears in the same editor panel. Choose a brush and drag
+on the world view. Release to apply the preview or press Esc to discard it.
+The editor locks the source layer for
+the stroke. View plane continues to show the effective movement plane. F9,
+camera controls, Save, Undo and Redo work across both authoring tools.
+
+| Brush | Effect |
+| --- | --- |
+| Raise / Lower | Change elevation using radius, strength and falloff |
+| Flatten | Ease towards the southwest corner elevation captured when the stroke starts |
+| Smooth | Blend towards the surrounding corner heights |
+| Paint | Choose which native underlay, overlay, shape and turn fields to change |
+| Collision | Set or clear the native solid flag |
+
+The terrain preview marks changed corners in green or blue, shows changed
+surface cells with material swatches, and draws steep tiles in amber.
+Red marks blocked movement and rejected changes. The panel reports the
+quantized elevation and validation message. The committed meshes remain
+visible during the stroke. Material swatches preview colors. The native
+shape, texture and lighting appear after commit.
+
 ## Ownership and data flow
 
 - Graphics checkpoint `03cba74` supplies the shared scene ray, model-triangle
@@ -95,9 +118,10 @@ candidate. Menus and text input have priority over world input.
   its existing terrain meshes, and refreshes batches only in anchor regions
   changed by the operation. Pathfinder queries current collision directly.
 - `PlacementRevisions` seals a workspace snapshot under an advisory writer
-  lock. It stages independent cache copies, encodes only edited location
-  files, updates native version and CRC metadata, and reopens the result to
-  compare placements, untouched map payloads, and loaded collision maps.
+  lock. It stages independent cache copies, encodes edited location files,
+  accepts dirty terrain payloads from World, and updates native version and
+  CRC metadata. Reopening the stage compares edited placements and terrain
+  bytes, untouched map payloads, and loaded collision maps.
   The published directory contains the playable cache, an identity sidecar,
   and the playtest spawn. Files are synced and `LATEST` changes atomically.
   Any older complete revision is still selectable after interruption.
@@ -117,12 +141,25 @@ candidate. Menus and text input have priority over world input.
   accepted single-object build. Use the grouped editor to preserve group
   metadata when saving another revision. Reopening a revision that predates
   groups starts with an empty group list.
-- World 004 is the terrain peer fixture. World owns terrain samples and the
-  support policy. The editor plans one shared native publication for a
-  future mixed edit. Group moves carry authored member placements.
-  Embedded furnishings travel with a shell and loose furnishings travel
-  if selected as members. Terrain grading and baked wall clipping are site
-  data and require a future mixed terrain and placement operation.
+- `TerrainAuthoring` is the shared runtime-map contract. Graphics supplies the
+  continuous world hit and native source layer from the existing terrain ray.
+  The editor samples the pointer once per frame and interpolates dabs at fixed
+  world distances. World owns brush evaluation, the native representation,
+  quantization, seam and render dependencies, and support and collision
+  validation. A preview contains the proposed absolute cell and corner changes
+  and its starting edit generation.
+- Scenery and terrain share one edit history and one generation. Each
+  successful stroke becomes one undo entry. Undo and redo apply the same
+  before/after values through World validation. For a commit the backend
+  prepares the affected runtime regions. ElClient prepares all replacement
+  terrain and scenery models and swaps them into their existing scene slots.
+  The backend then records the committed native edits. An unavailable or stale
+  candidate leaves the world and history untouched.
+- The terrain suite uses the production backend to verify seams, protected
+  bridge footing, material changes, clipping and mixed command history. In
+  Alderfall, the World 004 millbank check applies a one-tick change and
+  compares both sides of the seam after undo, redo and cold reopening.
+  [World terrain architecture](terrain-authoring.md)
 
 The minimap is hidden in Edit mode. Returning to Play rebuilds it from the
 current committed scenery, including moves, undo, and redo.
@@ -136,10 +173,9 @@ Layer views inspect renderable source surfaces, and normal Play follows the
 current runtime movement plane. Location footprint and collision come from
 the native definition and flags. Large decorative models can extend beyond
 those tiles, including the Alderfall trial's nonblocking building details.
-The editing commands in this checkpoint apply to scenery. Mixed terrain
-and group edits require the future World support and publication work.
+Group moves carry authored member placements and embedded furnishings.
+Terrain grading and native clipping are site data. Edit those with a
+separate brush stroke.
 
-Engineering has the immutable single-placement checkpoint
-`editor-single-placement-accepted` at `5f8de5b`. Grouped editing uses the
-same Graphics and Interface checkpoints and has a separate personal
-acceptance gate.
+Engineering has both accepted checkpoints. `editor-single-placement-accepted`
+points to `5f8de5b` and `editor-grouped-placement-accepted` points to `f9e340d`.

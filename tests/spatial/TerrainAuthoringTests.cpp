@@ -1,0 +1,468 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+
+#include "archive/ArchiveHashes.h"
+#include "binary/ByteWriter.h"
+#include "cache/Cache.h"
+#include "map/PlacementEditor.h"
+#include "map/PlacementRevisions.h"
+#include "map/TerrainAuthoring.h"
+#include "map/WorldStreamer.h"
+#include "world/Pathfinder.h"
+
+namespace {
+namespace fs = std::filesystem;
+using eld::binary::ByteWriter;
+using eld::binary::CompressionType;
+using eld::world::TerrainLayerPosition;
+using eld::world::TilePosition;
+using eld::world::World;
+using eld::map::TerrainData;
+using namespace eld::runtime::map;
+
+constexpr int Seam = 5184;
+constexpr std::uint16_t SW = 20560;
+constexpr std::uint16_t SE = 20816;
+constexpr std::uint16_t NW = 20561;
+constexpr std::uint16_t NE = 20817;
+constexpr auto Regions = std::array{SW, NW, SE, NE};
+constexpr TerrainLayerPosition SeamCorner{Seam, Seam, 0};
+constexpr TerrainLayerPosition BridgeBed{Seam + 5, Seam + 5, 0};
+
+std::vector<std::uint8_t> archive(
+    std::initializer_list<std::pair<std::string_view, std::vector<std::uint8_t>>> files)
+{
+    ByteWriter table;
+    ByteWriter data;
+    table.writeU16(files.size());
+    for (const auto& [name, bytes] : files) {
+        table.writeU32(eld::archive::hashName(name));
+        table.writeU24(bytes.size());
+        table.writeU24(bytes.size());
+        data.writeBytes(bytes);
+    }
+    ByteWriter result;
+    result.writeU24(table.size() + data.size());
+    result.writeU24(table.size() + data.size());
+    result.writeBytes(table.data());
+    result.writeBytes(data.data());
+    return result.takeData();
+}
+
+std::vector<std::uint8_t> nativeTerrain(std::uint16_t region)
+{
+    ByteWriter writer;
+    for (int plane = 0; plane < 4; ++plane) {
+        for (int x = 0; x < 64; ++x) {
+            for (int y = 0; y < 64; ++y) {
+                if (plane == 0) {
+                    writer.writeU8(110); // raw underlay 29
+                    writer.writeU8(1);
+                    writer.writeU8(region == NE && (x == 5 || x == 6) && (y == 5 || y == 6) ? 132 : 32);
+                } else if (plane == 1 && region == NE && x == 5 && y == 5) {
+                    writer.writeBytes(std::vector<std::uint8_t>{2, 34, 51, 1, 20});
+                } else {
+                    writer.writeU8(0);
+                }
+            }
+        }
+    }
+    return writer.takeData();
+}
+
+class CacheFixture {
+public:
+    CacheFixture()
+    {
+        auto pattern = (fs::temp_directory_path() / "eldoria-terrain-test-XXXXXX").string();
+        const char* created = ::mkdtemp(pattern.data());
+        REQUIRE(created);
+        directory = created;
+        fs::create_directory(directory / "base");
+        for (const auto* extension : {"dat", "idx0", "idx1", "idx2", "idx3", "idx4"}) {
+            std::ofstream file(directory / "base" / (std::string("main_file_cache.") + extension), std::ios::binary);
+            REQUIRE(file);
+        }
+
+        const eld::cache::Cache cache(directory / "base");
+        auto config = cache.open(eld::cache::IndexId::Config);
+        auto maps = cache.open(eld::cache::IndexId::Maps);
+        for (int id = 0; id < 5; ++id) {
+            if (id == 2) {
+                config.create({archive({{"loc.dat", {0, 2, 17, 0, 0}},
+                                        {"loc.idx", {0, 2, 0, 2, 0, 1}}}), CompressionType::None});
+            } else {
+                config.create({{0}, CompressionType::None});
+            }
+        }
+
+        ByteWriter index;
+        for (const auto region : Regions) {
+            eld::map::MapLocationData locations;
+            if (region == SW) locations.push_back({0, 0, 63, 63, 10, 0});
+            if (region == NE) locations.push_back({1, 0, 0, 1, 0, 0});
+            index.writeU16(region);
+            index.writeU16(maps.create({nativeTerrain(region), CompressionType::Gzip}));
+            index.writeU16(maps.create({encodeLocationSpawns(locations), CompressionType::Gzip}));
+            index.writeU8(0);
+        }
+        config.create({archive({{"map_index", index.data()},
+                                {"map_version", std::vector<std::uint8_t>(16)},
+                                {"map_crc", std::vector<std::uint8_t>(32)}}), CompressionType::None});
+    }
+
+    ~CacheFixture()
+    {
+        std::error_code ignored;
+        fs::remove_all(directory, ignored);
+    }
+
+    fs::path directory;
+};
+
+struct Session {
+    CacheFixture fixture;
+    eld::cache::Cache cache{fixture.directory / "base"};
+    eld::map::MapLoader maps{cache};
+    eld::location::LocationLoader locations{cache};
+    std::unique_ptr<TerrainAuthoring> authoring = makeTerrainAuthoring(maps, locations);
+    World world;
+
+    Session()
+    {
+        const RegionProvider provider(maps, locations);
+        for (const auto region : Regions) world.insertRegion(provider.load(region));
+    }
+
+    void apply(const TerrainEdit& edit)
+    {
+        authoring->apply(edit, world, {}, {}, [&](AuthoringRegionUpdate update) {
+            for (auto& region : update.regions) world.insertRegion(std::move(region));
+        });
+    }
+
+    fs::path stagePayloads() const
+    {
+        auto output = fixture.directory / "revision";
+        fs::copy(fixture.directory / "base", output, fs::copy_options::recursive);
+        const eld::cache::Cache clone(output);
+        auto store = clone.open(eld::cache::IndexId::Maps);
+        for (auto& [region, bytes] : authoring->nativePayloads()) {
+            store.update(maps.findEntry(region)->terrainFileId, {std::move(bytes), CompressionType::Gzip});
+        }
+        return output;
+    }
+};
+
+TerrainStroke stroke(TerrainBrushOperation operation, double x, double y, double strength = .125)
+{
+    TerrainStroke result;
+    result.generation = 7;
+    result.brush.operation = operation;
+    result.brush.radius = .25;
+    result.brush.strength = strength;
+    result.dabs.push_back({x, y});
+    return result;
+}
+
+TerrainEdit reversed(TerrainEdit edit)
+{
+    for (auto& corner : edit.corners) std::swap(corner.beforeTicks, corner.afterTicks);
+    for (auto& cell : edit.cells) std::swap(cell.before, cell.after);
+    return edit;
+}
+
+bool error(const TerrainPreview& preview)
+{
+    return std::ranges::any_of(preview.findings, [](const auto& finding) {
+        return finding.kind == TerrainFinding::Kind::Error;
+    });
+}
+
+int height(const TerrainData& terrain, int x, int y, int sourcePlane = 0)
+{
+    return -terrain.tile(sourcePlane, x % 64, y % 64).height / 8;
+}
+} // namespace
+
+TEST_CASE("An authored corner joins four native regions and reopens at the same height")
+{
+    Session session;
+    const auto command = stroke(TerrainBrushOperation::Raise, Seam, Seam);
+    const auto preview = session.authoring->preview(command, session.world, {}, {});
+    REQUIRE_FALSE(error(preview));
+    CHECK(preview.generation == 7);
+    REQUIRE(preview.edit.corners.size() == 4); // Three empty source layers retain their native relative height.
+    CHECK(preview.edit.corners.front().position == SeamCorner);
+    CHECK(preview.edit.corners.front().beforeTicks == 32);
+    CHECK(preview.edit.corners.front().afterTicks == 34);
+    CHECK(preview.dependencies.nativeRegions == std::set<std::uint16_t>{NE});
+    CHECK(preview.dependencies.loadedRegions == std::set<std::uint16_t>{SW, NW, SE, NE});
+    REQUIRE(preview.support.size() == 1);
+    CHECK(preview.support.front().beforeHeight == 2);
+    CHECK(preview.support.front().afterHeight == 2.03125f);
+    CHECK(session.authoring->nativePayloads().empty());
+    REQUIRE_THROWS(session.authoring->apply(preview.edit, session.world, {}, {}, [](AuthoringRegionUpdate) {
+        throw std::runtime_error("Could not prepare editor resources");
+    }));
+    CHECK(session.authoring->nativePayloads().empty());
+
+    session.apply(preview.edit);
+    const auto joined = [&](const World& world) {
+        const auto sw = world.region(SW)->terrain.cornerHeights({Seam - 1, Seam - 1, 0});
+        const auto nw = world.region(NW)->terrain.cornerHeights({Seam - 1, Seam, 0});
+        const auto se = world.region(SE)->terrain.cornerHeights({Seam, Seam - 1, 0});
+        const auto ne = world.region(NE)->terrain.cornerHeights(SeamCorner);
+        CHECK(sw.northeast == 2.125f);
+        CHECK(nw.southeast == sw.northeast);
+        CHECK(se.northwest == sw.northeast);
+        CHECK(ne.southwest == sw.northeast);
+    };
+    joined(session.world);
+
+    const auto encoded = session.authoring->nativePayloads();
+    REQUIRE(encoded.size() == 1);
+    CHECK(session.maps.terrainPayload(NE) == nativeTerrain(NE));
+    const eld::cache::Cache output(session.stagePayloads());
+    const eld::map::MapLoader savedMaps(output);
+    CHECK(savedMaps.terrainPayload(NE) == encoded.at(NE));
+    CHECK(savedMaps.terrainPayload(SW) == session.maps.terrainPayload(SW));
+
+    World cold;
+    const RegionProvider reopened(savedMaps, session.locations);
+    for (const auto region : Regions) cold.insertRegion(reopened.load(region));
+    joined(cold);
+
+    const TerrainSource committed = [&](std::uint16_t region) -> const TerrainData& {
+        return session.authoring->terrain(region);
+    };
+    World streamed;
+    WorldStreamer streamer(streamed, session.maps, session.locations, {}, committed);
+    CHECK(streamer.update({Seam, Seam, 0}).failures.empty());
+    joined(streamed);
+
+    CHECK_THROWS(session.apply(preview.edit));
+    session.apply(reversed(preview.edit));
+    CHECK(session.authoring->nativePayloads().empty());
+    session.apply(preview.edit);
+    CHECK(session.authoring->nativePayloads() == encoded);
+}
+
+TEST_CASE("Deterministic terrain dabs raise lower flatten and smooth from the shared corner snapshot")
+{
+    Session session;
+    auto raise = stroke(TerrainBrushOperation::Raise, Seam, Seam, .03125);
+    raise.dabs.push_back(raise.dabs.front()); // Two half-tick dabs must quantize only once.
+    const auto alias = session.authoring->preview(raise, session.world, {}, {});
+    REQUIRE_FALSE(error(alias));
+    REQUIRE(alias.edit.corners.size() == 4);
+    CHECK(alias.edit.corners.front().afterTicks == 33);
+    session.apply(alias.edit);
+
+    const auto lower = session.authoring->preview(stroke(TerrainBrushOperation::Lower, Seam, Seam, .0625),
+                                                  session.world, {}, {});
+    REQUIRE_FALSE(error(lower));
+    session.apply(lower.edit);
+    CHECK(session.authoring->nativePayloads().empty());
+
+    auto flatten = stroke(TerrainBrushOperation::Flatten, Seam, Seam, 0.5);
+    flatten.brush.flattenTicks = 40;
+    const auto flattened = session.authoring->preview(flatten, session.world, {}, {});
+    REQUIRE_FALSE(error(flattened));
+    REQUIRE(flattened.edit.corners.size() == 4);
+    CHECK(flattened.edit.corners.front().afterTicks == 36);
+    session.apply(flattened.edit);
+
+    auto smooth = stroke(TerrainBrushOperation::Smooth, Seam, Seam, 1);
+    smooth.brush.radius = 1.1;
+    smooth.brush.falloff = TerrainFalloff::Constant;
+    const auto smoothed = session.authoring->preview(smooth, session.world, {}, {});
+    REQUIRE_FALSE(error(smoothed));
+    session.apply(smoothed.edit);
+    CHECK(height(session.authoring->terrain(NE), Seam, Seam) == 33);
+    CHECK(height(session.authoring->terrain(NE), Seam + 1, Seam) == 33);
+    CHECK(height(session.authoring->terrain(NW), Seam - 1, Seam) == 33);
+    CHECK(height(session.authoring->terrain(SE), Seam, Seam - 1) == 33);
+    CHECK(height(session.authoring->terrain(NE), Seam + 1, Seam + 1) == 32);
+}
+
+TEST_CASE("Native terrain paint and explicit clipping reopen and preserve wall edges and protected footing")
+{
+    Session session;
+    const TilePosition target{Seam, Seam + 2, 0};
+    auto paint = stroke(TerrainBrushOperation::Paint, target.x + .5, target.y + .5);
+    paint.brush.paint = {49, 77, 7, eld::world::QuarterTurn::Two};
+    const auto painted = session.authoring->preview(paint, session.world, {}, {});
+    REQUIRE_FALSE(error(painted));
+    REQUIRE(painted.edit.cells.size() == 1);
+    CHECK(painted.dependencies.renderNeighbors.contains(NW));
+    session.apply(painted.edit);
+    CHECK_FALSE(session.world.region(NE)->collision.blocked(target));
+
+    const auto adjacentWall = stroke(TerrainBrushOperation::Paint, Seam + .5, Seam + 1.5);
+    auto wallPaint = adjacentWall;
+    wallPaint.brush.paint.underlay = 51;
+    const auto wallPreview = session.authoring->preview(wallPaint, session.world, {}, {});
+    REQUIRE_FALSE(error(wallPreview));
+    CHECK(std::ranges::any_of(wallPreview.blockedEdges, [](const auto& edge) {
+        return edge.from == TilePosition{Seam, Seam + 1, 0} && edge.to == TilePosition{Seam - 1, Seam + 1, 0};
+    }));
+
+    const auto clip = stroke(TerrainBrushOperation::SetSolid, target.x + .5, target.y + .5);
+    const std::array protectedTiles{target};
+    CHECK(error(session.authoring->preview(clip, session.world, {}, protectedTiles)));
+    const auto clipped = session.authoring->preview(clip, session.world, {}, {});
+    REQUIRE_FALSE(error(clipped));
+    CHECK(clipped.blocked == std::vector{target});
+    CHECK_THROWS(session.authoring->apply(clipped.edit, session.world, {}, protectedTiles,
+                                         [](AuthoringRegionUpdate) { FAIL("Protected edit published"); }));
+    const auto source = TilePosition{Seam - 1, Seam + 2, 0};
+    CHECK(session.world.canMove(source, target));
+    session.apply(clipped.edit);
+    CHECK_FALSE(session.world.canMove(source, target));
+
+    const eld::cache::Cache output(session.stagePayloads());
+    const eld::map::MapLoader savedMaps(output);
+    const auto& saved = savedMaps.terrain(NE).tile(0, 0, 2);
+    CHECK(saved.underlayId == 49);
+    CHECK(saved.overlayId == 77);
+    CHECK(saved.overlayShape == 7);
+    CHECK(saved.overlayRotation == 2);
+    CHECK(saved.hasFlag(eld::map::TileFlag::Solid));
+    CHECK(RegionProvider(savedMaps, session.locations).load(NE).collision == session.world.region(NE)->collision);
+
+    session.apply(reversed(clipped.edit));
+    CHECK(session.world.canMove(source, target));
+    paint.brush.paint = {};
+    paint.brush.paint.overlay = 0;
+    const auto cleared = session.authoring->preview(paint, session.world, {}, {});
+    REQUIRE_FALSE(error(cleared));
+    CHECK(cleared.edit.cells.front().after == TerrainCellFields{49, 0, 0, eld::world::QuarterTurn::Zero, 0});
+    session.apply(cleared.edit);
+    CHECK(session.authoring->terrain(NE).tile(0, 0, 2).overlayId == 0);
+}
+
+TEST_CASE("Ground edits preserve an occupied bridge layer and can reject an unrepresentable fixed deck offset")
+{
+    Session session;
+    const auto at = BridgeBed;
+    const std::array protectedTiles{TilePosition{at.x, at.y, 0}};
+    auto raise = stroke(TerrainBrushOperation::Raise, at.x, at.y, .125);
+    const auto safe = session.authoring->preview(raise, session.world, {}, protectedTiles);
+    REQUIRE_FALSE(error(safe));
+    REQUIRE(safe.edit.corners.size() == 1);
+    session.apply(safe.edit);
+    CHECK(height(session.authoring->terrain(NE), at.x, at.y) == 134);
+    CHECK(height(session.authoring->terrain(NE), at.x, at.y, 1) == 152);
+    const auto& runtime = session.world.region(NE)->terrain;
+    CHECK(runtime.tile({at.x, at.y, 1}).scenePlane == 0);
+
+    raise.brush.strength = 17.0 / 16;
+    const auto impossible = session.authoring->preview(raise, session.world, {}, protectedTiles);
+    REQUIRE(error(impossible));
+    CHECK(impossible.findings.back().position == TerrainLayerPosition{at.x, at.y, 1});
+    CHECK(height(session.authoring->terrain(NE), at.x, at.y, 1) == 152);
+    CHECK_THROWS(session.apply(impossible.edit));
+}
+
+TEST_CASE("Terrain radius and falloff produce deterministic sample strength across a seam")
+{
+    Session session;
+    auto raise = stroke(TerrainBrushOperation::Raise, Seam, Seam - 8, .5);
+    raise.brush.radius = 3;
+    raise.brush.falloff = TerrainFalloff::Smooth;
+    const auto first = session.authoring->preview(raise, session.world, {}, {});
+    const auto second = session.authoring->preview(raise, session.world, {}, {});
+    REQUIRE_FALSE(error(first));
+    REQUIRE(second.edit.corners.size() == first.edit.corners.size());
+    for (std::size_t i = 0; i < first.edit.corners.size(); ++i) {
+        CHECK(first.edit.corners[i].position == second.edit.corners[i].position);
+        CHECK(first.edit.corners[i].afterTicks == second.edit.corners[i].afterTicks);
+    }
+    session.apply(first.edit);
+    CHECK(height(session.authoring->terrain(SE), Seam, Seam - 8) == 40);
+    CHECK(height(session.authoring->terrain(SW), Seam - 1, Seam - 8) == 38);
+    CHECK(height(session.authoring->terrain(SE), Seam + 3, Seam - 8) == 32);
+    CHECK_FALSE(session.world.region(SE)->collision.blocked({Seam, Seam - 8, 0}));
+
+    session.apply(reversed(first.edit));
+    raise.brush.falloff = TerrainFalloff::Linear;
+    const auto linear = session.authoring->preview(raise, session.world, {}, {});
+    REQUIRE_FALSE(error(linear));
+    session.apply(linear.edit);
+    CHECK(height(session.authoring->terrain(SW), Seam - 1, Seam - 8) == 37);
+}
+
+TEST_CASE("Steep terrain diagnostics remain separate from native walkability")
+{
+    Session session;
+    const auto raise = stroke(TerrainBrushOperation::Raise, Seam, Seam - 8, .75);
+    const auto preview = session.authoring->preview(raise, session.world, {}, {});
+    REQUIRE_FALSE(error(preview));
+    CHECK(std::ranges::any_of(preview.steep, [](const auto& cell) {
+        return cell.position == TerrainLayerPosition{Seam, Seam - 8, 0} && cell.maxCardinalDeltaTicks == 12;
+    }));
+    CHECK(std::ranges::none_of(preview.blocked, [](const auto& tile) {
+        return tile == TilePosition{Seam, Seam - 8, 0};
+    }));
+    session.apply(preview.edit);
+    CHECK_FALSE(session.world.region(SE)->collision.blocked({Seam, Seam - 8, 0}));
+}
+
+TEST_CASE("Real terrain and scenery commands share history and publish one native revision")
+{
+    Session session;
+    PlacementRevisions revisions(session.fixture.directory / "workspace", session.fixture.directory / "base");
+    PlacementEditor editor(session.maps, session.locations, revisions.identities(), revisions.nextId(),
+                           revisions.groups(), revisions.nextGroupId(), session.authoring.get());
+    const auto publish = [&](AuthoringRegionUpdate update) {
+        for (auto& region : update.regions) session.world.insertRegion(std::move(region));
+    };
+    const TilePosition spawn{Seam + 2, Seam + 3, 0};
+    const std::array protectedTiles{spawn};
+    auto raise = stroke(TerrainBrushOperation::Raise, Seam, Seam);
+    raise.generation = editor.generation();
+    const auto candidate = editor.previewTerrain(raise, session.world, protectedTiles);
+    REQUIRE_FALSE(error(candidate));
+    editor.applyTerrain(candidate, session.world, protectedTiles, publish);
+
+    auto clip = stroke(TerrainBrushOperation::SetSolid, Seam + .5, Seam + 2.5);
+    clip.generation = editor.generation();
+    editor.applyTerrain(editor.previewTerrain(clip, session.world, protectedTiles),
+                        session.world, protectedTiles, publish);
+    const auto placement = editor.placementAt(SW, 0);
+    REQUIRE(placement);
+    const auto moved = editor.at(*placement, {Seam + 2, Seam + 1, 0});
+    editor.apply({*placement, moved}, session.world, protectedTiles, publish);
+    CHECK_THROWS(editor.applyTerrain(candidate, session.world, protectedTiles, publish));
+    editor.undo(session.world, protectedTiles, publish);
+    CHECK(editor.find(placement->id) == placement);
+    editor.undo(session.world, protectedTiles, publish);
+    CHECK_FALSE(session.world.region(NE)->collision.blocked({Seam, Seam + 2, 0}));
+    editor.redo(session.world, protectedTiles, publish);
+    editor.redo(session.world, protectedTiles, publish);
+
+    const auto saved = revisions.save(editor, session.world, spawn);
+    const PlacementRevisions reopened(session.fixture.directory / "workspace",
+                                     session.fixture.directory / "base", saved);
+    const eld::cache::Cache cache(reopened.cache());
+    const eld::map::MapLoader maps(cache);
+    const eld::location::LocationLoader definitions(cache);
+    const RegionProvider provider(maps, definitions);
+    const auto wetSide = provider.load(NE);
+    const auto westSide = provider.load(SW);
+    CHECK(wetSide.terrain.cornerHeights(SeamCorner).southwest == 2.125f);
+    CHECK(westSide.terrain.cornerHeights({Seam - 1, Seam - 1, 0}).northeast == 2.125f);
+    CHECK(wetSide.collision == session.world.region(NE)->collision);
+    CHECK(wetSide.collision.blocked({Seam, Seam + 2, 0}));
+    CHECK(maps.terrainPayload(NW) == session.maps.terrainPayload(NW));
+    CHECK(session.maps.terrainPayload(NE) == nativeTerrain(NE));
+    PlacementEditor recovered(maps, definitions, reopened.identities(), reopened.nextId());
+    CHECK(recovered.find(placement->id) == moved);
+}

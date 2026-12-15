@@ -122,6 +122,7 @@ std::size_t heightIndex(
 // If it is unavailable, clamp to our own edge.
 int mapHeight(
     const eld::map::MapLoader& maps,
+    const TerrainSource& terrainAt,
     const eld::map::TerrainData& center,
     std::uint16_t regionId,
     std::size_t plane,
@@ -165,8 +166,7 @@ int mapHeight(
             );
 
         if (maps.contains(targetRegionId)) {
-            return maps
-                .terrain(targetRegionId)
+            return terrainAt(targetRegionId)
                 .tile(
                     plane,
                     localX,
@@ -189,7 +189,8 @@ int mapHeight(
 
 eld::world::Terrain buildTerrain(
     std::uint16_t regionId,
-    const eld::map::MapLoader& maps
+    const eld::map::MapLoader& maps,
+    const TerrainSource& terrainAt
 ) {
     constexpr std::size_t Size =
         eld::map::RegionSize;
@@ -205,7 +206,7 @@ eld::world::Terrain buildTerrain(
         regionOrigin(regionId);
 
     const auto& source =
-        maps.terrain(regionId);
+        terrainAt(regionId);
 
 
     // --------------------------------------------------------
@@ -244,6 +245,7 @@ eld::world::Terrain buildTerrain(
                     static_cast<float>(
                         mapHeight(
                             maps,
+                            terrainAt,
                             source,
                             regionId,
                             plane,
@@ -462,14 +464,17 @@ eld::world::Location RegionBuilder::preview(
 eld::world::Region RegionBuilder::build(
     std::uint16_t regionId, const eld::map::MapLoader& maps,
     const eld::location::LocationLoader& definitions, const SpawnSource& source,
-    const eld::world::Terrain* existingTerrain
+    const eld::world::Terrain* existingTerrain, const TerrainSource& terrainSource
 ) const {
     const auto spawnsAt = [&](std::uint16_t id) -> const eld::map::MapLocationData& {
         return source ? source(id) : maps.locations(id);
     };
-    auto terrain = existingTerrain ? *existingTerrain : buildTerrain(regionId, maps);
+    const TerrainSource terrainAt = [&](std::uint16_t id) -> const eld::map::TerrainData& {
+        return terrainSource ? terrainSource(id) : maps.terrain(id);
+    };
+    auto terrain = existingTerrain ? *existingTerrain : buildTerrain(regionId, maps, terrainAt);
     const auto& spawns = spawnsAt(regionId);
-    const auto& sourceTerrain = maps.terrain(regionId);
+    const auto& sourceTerrain = terrainAt(regionId);
     constexpr auto size = eld::map::RegionSize;
     std::array<std::uint8_t, eld::map::PlaneCount * size * size> wallOffsets;
     wallOffsets.fill(16);
@@ -510,7 +515,7 @@ eld::world::Region RegionBuilder::build(
                 const auto definition = definitions.find(spawn.id);
                 if (definition && definition->solid && !definition->hollow) {
                     eld::world::CollisionBuilder::addLocation(region.collision,
-                        resolveClipping(*neighbor, spawn, maps.terrain(*neighbor), definition));
+                        resolveClipping(*neighbor, spawn, terrainAt(*neighbor), definition));
                 }
             }
         }

@@ -395,6 +395,9 @@ TEST_CASE("Terrain picking uses visible bridge decks and effective planes") {
     const auto hit = picker.pickLayer(std::span(surfaces).first(1), camera, {}, 400, 300);
     REQUIRE(hit);
     CHECK(hit->sourcePlane == 1);
+    CHECK(hit->worldPosition.x == Catch::Approx(0.5f));
+    CHECK(hit->worldPosition.y == Catch::Approx(1.5f));
+    CHECK(hit->worldPosition.z == Catch::Approx(1.0f));
     // When submitted, the nearer upper surface takes precedence.
     CHECK(picker.pick(surfaces, camera, {}, 400, 300) == TilePosition{0, 0, 2});
 }

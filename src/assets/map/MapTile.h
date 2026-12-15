@@ -41,6 +41,8 @@ struct MapTile {
     std::uint8_t overlayShape = 0;
     std::uint8_t overlayRotation = 0;
 
+    bool operator==(const MapTile&) const = default;
+
     constexpr bool hasFlag(TileFlag flag) const {
         return hasTileFlag(settings, flag);
     }

@@ -73,9 +73,11 @@ void validateGroups(const PlacementGroups& groups, ContainsPlacement contains)
 PlacementEditor::PlacementEditor(const eld::map::MapLoader& maps,
                                  const eld::location::LocationLoader& definitions,
                                  PlacementIdentities identities, std::uint64_t nextId,
-                                 PlacementGroups groups, std::uint64_t nextGroupId)
+                                 PlacementGroups groups, std::uint64_t nextGroupId,
+                                 TerrainAuthoring* terrainAuthoring)
     : maps_(maps), definitions_(definitions), identities_(std::move(identities)),
-      groups_(std::move(groups)), nextGroupId_(nextGroupId), nextId_(nextId)
+      groups_(std::move(groups)), nextGroupId_(nextGroupId),
+      terrainAuthoring_(terrainAuthoring), nextId_(nextId)
 {
     if (nextId_ < FirstNewId) {
         throw std::invalid_argument("Invalid next placement identity");
@@ -305,8 +307,7 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
         update.scenery.insert(placement.region);
         collision.insert(placement.region);
         const auto* current = world.region(placement.region);
-        auto offscreen = current ? std::nullopt : std::optional{builder_.build(placement.region, maps_, definitions_,
-            [this](auto region) -> const auto& { return spawns(region); })};
+        auto offscreen = current ? std::nullopt : std::optional{buildRegion(placement.region, spawnSource())};
         const auto resolved = preview(placement, (current ? current : &*offscreen)->terrain);
         const auto addTile = [&](TilePosition position) {
             const auto id = World::regionId(World::regionCoordAt(position));
@@ -374,7 +375,7 @@ void PlacementEditor::transact(const PlacementEdit& edit, const World& world,
         if (!loaded && !protectsTile) {
             continue;
         }
-        auto rebuilt = builder_.build(region, maps_, definitions_, source, loaded ? &loaded->terrain : nullptr);
+        auto rebuilt = buildRegion(region, source, loaded ? &loaded->terrain : nullptr);
         for (const auto& tile : protectedTiles) {
             if (rebuilt.collision.contains(tile) && rebuilt.collision.blocked(tile)) {
                 throw std::invalid_argument("Placement would block the player or playtest spawn");
@@ -458,13 +459,72 @@ void PlacementEditor::applyEdit(PlacementEdit edit, const World& world,
     history_.resize(cursor_);
     history_.push_back(std::move(edit));
     ++cursor_;
+    ++generation_;
 }
 
-void PlacementEditor::undo(const World& world, std::span<const TilePosition> protectedTiles,
-                           const Publish& publish)
+SpawnSource PlacementEditor::spawnSource() const
 {
-    if (canUndo()) {
-        auto inverse = history_[cursor_ - 1];
+    return [this](std::uint16_t region) -> const auto& { return spawns(region); };
+}
+
+eld::world::Region PlacementEditor::buildRegion(std::uint16_t region, const SpawnSource& spawns,
+                                               const eld::world::Terrain* loadedTerrain) const
+{
+    return builder_.build(region, maps_, definitions_, spawns, loadedTerrain,
+                          [this](std::uint16_t id) -> const auto& { return terrain(id); });
+}
+
+const eld::map::TerrainData& PlacementEditor::terrain(std::uint16_t region) const
+{
+    return terrainAuthoring_ ? terrainAuthoring_->terrain(region) : maps_.terrain(region);
+}
+
+NativeTerrainPayloads PlacementEditor::terrainPayloads() const
+{
+    return terrainAuthoring_ ? terrainAuthoring_->nativePayloads() : NativeTerrainPayloads{};
+}
+
+TerrainPreview PlacementEditor::previewTerrain(const TerrainStroke& stroke, const World& world,
+                                               std::span<const TilePosition> protectedTiles) const
+{
+    if (!terrainAuthoring_ || stroke.generation != generation_) {
+        throw std::invalid_argument("The workspace changed during the terrain stroke");
+    }
+    return terrainAuthoring_->preview(stroke, world, spawnSource(), protectedTiles);
+}
+
+void PlacementEditor::applyTerrain(TerrainPreview candidate, const World& world,
+                                   std::span<const TilePosition> protectedTiles, const Publish& publish)
+{
+    if (!terrainAuthoring_ || candidate.generation != generation_) {
+        throw std::invalid_argument("The workspace changed during the terrain stroke");
+    }
+    for (const auto& finding : candidate.findings) {
+        if (finding.kind == TerrainFinding::Kind::Error) {
+            throw std::invalid_argument(finding.message);
+        }
+    }
+    if (candidate.edit.empty()) {
+        return;
+    }
+    history_.reserve(history_.size() + 1);
+    terrainAuthoring_->apply(candidate.edit, world, spawnSource(), protectedTiles, publish);
+    history_.resize(cursor_);
+    history_.push_back(std::move(candidate.edit));
+    ++cursor_;
+    ++generation_;
+}
+
+void PlacementEditor::replay(const std::variant<PlacementEdit, TerrainEdit>& entry, bool reverse,
+                             const World& world, std::span<const TilePosition> protectedTiles,
+                             const Publish& publish)
+{
+    if (const auto* placement = std::get_if<PlacementEdit>(&entry)) {
+        if (!reverse) {
+            transact(*placement, world, protectedTiles, publish);
+            return;
+        }
+        auto inverse = *placement;
         for (auto& change : inverse.placements) {
             std::swap(change.before, change.after);
         }
@@ -472,7 +532,27 @@ void PlacementEditor::undo(const World& world, std::span<const TilePosition> pro
             std::swap(change.before, change.after);
         }
         transact(inverse, world, protectedTiles, publish);
+        return;
+    }
+    auto edit = std::get<TerrainEdit>(entry);
+    if (reverse) {
+        for (auto& corner : edit.corners) {
+            std::swap(corner.beforeTicks, corner.afterTicks);
+        }
+        for (auto& cell : edit.cells) {
+            std::swap(cell.before, cell.after);
+        }
+    }
+    terrainAuthoring_->apply(edit, world, spawnSource(), protectedTiles, publish);
+}
+
+void PlacementEditor::undo(const World& world, std::span<const TilePosition> protectedTiles,
+                           const Publish& publish)
+{
+    if (canUndo()) {
+        replay(history_[cursor_ - 1], true, world, protectedTiles, publish);
         --cursor_;
+        ++generation_;
     }
 }
 
@@ -480,8 +560,9 @@ void PlacementEditor::redo(const World& world, std::span<const TilePosition> pro
                            const Publish& publish)
 {
     if (canRedo()) {
-        transact(history_[cursor_], world, protectedTiles, publish);
+        replay(history_[cursor_], false, world, protectedTiles, publish);
         ++cursor_;
+        ++generation_;
     }
 }
 

@@ -26,6 +26,9 @@ public:
         std::uint16_t regionId
     ) const;
 
+    // Uncompressed native 317 stream, including any implicit height tags.
+    std::vector<std::uint8_t> terrainPayload(std::uint16_t regionId) const;
+
     const MapLocationData& locations(
         std::uint16_t regionId
     ) const;
@@ -65,9 +68,7 @@ private:
         std::uint16_t regionId
     ) const;
 
-    TerrainData loadTerrain(
-        const MapIndexEntry& entry
-    ) const;
+    TerrainData loadTerrain(std::uint16_t regionId) const;
 
     MapLocationData loadLocations(
         const MapIndexEntry& entry

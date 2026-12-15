@@ -35,9 +35,7 @@ const TerrainData& MapLoader::terrain(
     const auto inserted =
         terrainCache_.emplace(
             regionId,
-            loadTerrain(
-                requireEntry(regionId)
-            )
+            loadTerrain(regionId)
         );
 
     return inserted.first->second;
@@ -180,23 +178,17 @@ MapLoader::requireEntry(
 }
 
 
-TerrainData MapLoader::loadTerrain(
-    const MapIndexEntry& entry
-) const {
-    const eld::cache::File file =
-        maps_.get(
-            entry.terrainFileId
-        );
+std::vector<std::uint8_t> MapLoader::terrainPayload(std::uint16_t regionId) const {
+    return maps_.get(requireEntry(regionId).terrainFileId).getBytes();
+}
 
-    const std::vector<std::uint8_t> payload =
-        file.getBytes(
-            eld::cache::CompressionState::Decompressed
-        );
+TerrainData MapLoader::loadTerrain(std::uint16_t regionId) const {
+    const auto payload = terrainPayload(regionId);
 
     try {
         return terrainDecoder_.decode(
             payload,
-            entry.regionId
+            regionId
         );
     }
     catch (
@@ -204,7 +196,7 @@ TerrainData MapLoader::loadTerrain(
     ) {
         throw std::runtime_error(
             "Failed to decode map terrain for region " +
-            std::to_string(entry.regionId) +
+            std::to_string(regionId) +
             ": " +
             error.what()
         );

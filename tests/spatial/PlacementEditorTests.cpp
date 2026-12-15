@@ -9,6 +9,7 @@
 #include "cache/Cache.h"
 #include "map/PlacementRevisions.h"
 #include "map/RegionProvider.h"
+#include "map/TerrainStrokeGesture.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -319,4 +320,172 @@ TEST_CASE("Grouping metadata leaves native cache payloads valid for the accepted
     const eld::map::MapLoader savedMaps(saved);
     CHECK(savedMaps.locations(West) == maps.locations(West));
     CHECK(reopened.groups().at(group.id) == group);
+}
+
+TEST_CASE("Terrain stroke dabs keep fixed spacing across input subdivision and source gaps")
+{
+    TerrainBrush brush;
+    brush.radius = 2;
+    TerrainStrokeGesture coarse, fine;
+    coarse.begin(7, 1, brush, {5183.0, 5168.0});
+    fine.begin(7, 1, brush, {5183.0, 5168.0});
+    coarse.move({5185.0, 5168.0});
+    for (const auto x : {5183.25, 5183.75, 5184.25, 5185.0}) {
+        fine.move({x, 5168.0});
+    }
+    REQUIRE(coarse.stroke());
+    REQUIRE(fine.stroke());
+    CHECK(coarse.stroke()->generation == 7);
+    CHECK(coarse.stroke()->sourcePlane == 1);
+    CHECK(coarse.stroke()->dabs == fine.stroke()->dabs);
+    REQUIRE(coarse.stroke()->dabs.size() == 5);
+    CHECK(coarse.stroke()->dabs[2] == TerrainDab{5184.0, 5168.0});
+    coarse.suspend();
+    coarse.move({5192.0, 5168.0});
+    REQUIRE(coarse.stroke()->dabs.size() == 6);
+    CHECK(coarse.stroke()->dabs.back() == TerrainDab{5192.0, 5168.0});
+    coarse.cancel();
+    CHECK_FALSE(coarse.stroke());
+}
+
+namespace {
+
+// Fixed World 004 contract fixture. This test backend exercises orchestration
+// and native publication without duplicating World's production brush or codec.
+class MillbankFixtureBackend final : public TerrainAuthoring {
+public:
+    explicit MillbankFixtureBackend(const eld::map::MapLoader& maps) : maps_(maps) {}
+
+    const eld::map::TerrainData& terrain(std::uint16_t region) const override
+    {
+        return region == East && height_ != 68 ? candidateTerrain_ : maps_.terrain(region);
+    }
+
+    TerrainPreview preview(const TerrainStroke& stroke, const World&, const SpawnSource&,
+                           std::span<const TilePosition>) const override
+    {
+        TerrainPreview result;
+        result.generation = stroke.generation;
+        result.edit.corners.push_back({{5184, 5168, 0}, height_, height_ + 1});
+        result.dependencies.nativeRegions = {East};
+        result.dependencies.loadedRegions = {West, East};
+        result.dependencies.renderNeighbors = {West};
+        return result;
+    }
+
+    void apply(const TerrainEdit& edit, const World& world, const SpawnSource&,
+               std::span<const TilePosition>, const Publish& publish) override
+    {
+        const auto& corner = edit.corners.at(0);
+        if (corner.beforeTicks != height_) {
+            throw std::invalid_argument("Stale millbank corner");
+        }
+        auto next = eld::map::TerrainDecoder{}.decode(payload(corner.afterTicks), East);
+        AuthoringRegionUpdate update;
+        update.terrain = {West, East};
+        for (const auto region : update.terrain) {
+            update.regions.push_back(*world.region(region));
+        }
+        publish(std::move(update));
+        height_ = corner.afterTicks;
+        candidateTerrain_ = std::move(next);
+    }
+
+    NativeTerrainPayloads nativePayloads() const override
+    {
+        return height_ == 68 ? NativeTerrainPayloads{} : NativeTerrainPayloads{{East, payload(height_)}};
+    }
+
+private:
+    static std::vector<std::uint8_t> payload(int height)
+    {
+        std::vector<std::uint8_t> native(eld::map::RegionTileCount, 0);
+        const auto corner = native.begin() + 48; // East region, plane 0, local (0,48).
+        *corner = 1;
+        native.insert(corner + 1, static_cast<std::uint8_t>(height));
+        return native;
+    }
+
+    const eld::map::MapLoader& maps_;
+    eld::map::TerrainData candidateTerrain_;
+    int height_ = 68;
+};
+
+} // namespace
+
+TEST_CASE("Terrain and scenery share one generation, undo order, and native cache publication")
+{
+    const Fixture fixture;
+    const eld::cache::Cache cache(fixture.root / "base");
+    const eld::map::MapLoader maps(cache);
+    const eld::location::LocationLoader definitions(cache);
+    const RegionProvider provider(maps, definitions);
+    World world;
+    world.insertRegion(provider.load(West));
+    world.insertRegion(provider.load(East));
+    MillbankFixtureBackend backend(maps);
+    PlacementEditor editor(maps, definitions, {}, PlacementEditor::FirstNewId, {}, 1, &backend);
+    std::set<std::uint16_t> terrainRebuilt;
+    const auto publish = [&](PlacementUpdate update) {
+        terrainRebuilt = update.terrain;
+        for (auto& region : update.regions) {
+            world.insertRegion(std::move(region));
+        }
+    };
+    const auto stroke = [&](auto generation) { return TerrainStroke{generation, 0, {}, {{5184, 5168}}}; };
+    auto candidate = editor.previewTerrain(stroke(editor.generation()), world, {});
+    REQUIRE(candidate.edit.corners.size() == 1);
+    CHECK(candidate.edit.corners.front().afterTicks == 69);
+    CHECK(candidate.dependencies.nativeRegions == std::set<std::uint16_t>{East});
+
+    auto rejected = candidate;
+    rejected.findings.push_back({TerrainFinding::Kind::Error, {5184, 5168, 0}, "Protected support"});
+    CHECK_THROWS(editor.applyTerrain(rejected, world, {}, publish));
+    CHECK_THROWS(editor.applyTerrain(candidate, world, {}, [](auto) { throw std::runtime_error("Gpu prepare failed"); }));
+    CHECK(editor.generation() == 0);
+    CHECK_FALSE(editor.canUndo());
+    CHECK(editor.terrainPayloads().empty());
+
+    editor.applyTerrain(candidate, world, {}, publish);
+    CHECK(terrainRebuilt == std::set<std::uint16_t>{West, East});
+    CHECK(editor.generation() == 1);
+    CHECK_THROWS(editor.applyTerrain(candidate, world, {}, publish));
+    const auto added = editor.create(1, 10, {Seam + 5, Y, 0});
+    editor.apply({std::nullopt, added}, world, {}, publish);
+    CHECK(editor.generation() == 2);
+    editor.undo(world, {}, publish);
+    CHECK_FALSE(editor.find(added.id));
+    CHECK_FALSE(editor.terrainPayloads().empty());
+    editor.undo(world, {}, publish);
+    CHECK(editor.terrainPayloads().empty());
+    editor.redo(world, {}, publish);
+    CHECK(editor.terrain(East).tile(0, 0, 48).height == -69 * 8);
+    CHECK_FALSE(editor.find(added.id));
+    editor.redo(world, {}, publish);
+    REQUIRE(editor.find(added.id) == added);
+
+    PlacementRevisions workspace(fixture.root / "workspace", fixture.root / "base");
+    const auto revision = workspace.save(editor, world, {Seam + 2, Y - 1, 0});
+    const PlacementRevisions reopened(fixture.root / "workspace", fixture.root / "base", revision);
+    const eld::cache::Cache saved(reopened.cache());
+    const eld::map::MapLoader savedMaps(saved);
+    CHECK(savedMaps.terrain(East).tile(0, 0, 48).height == -69 * 8);
+    CHECK(savedMaps.locations(East) == editor.spawns(East));
+    CHECK(savedMaps.locations(West) == maps.locations(West));
+    CHECK(savedMaps.terrain(West).tile(0, 63, 48).height == maps.terrain(West).tile(0, 63, 48).height);
+    CHECK(savedMaps.terrain(East).tile(0, 0, 48).height != maps.terrain(East).tile(0, 0, 48).height);
+
+    editor.undo(world, {}, publish);
+    REQUIRE(editor.canRedo());
+    editor.applyTerrain(editor.previewTerrain(stroke(editor.generation()), world, {}), world, {}, publish);
+    CHECK_FALSE(editor.canRedo());
+    CHECK_FALSE(editor.find(added.id));
+    const auto secondRevision = workspace.save(editor, world, {Seam + 2, Y - 1, 0});
+    CHECK(secondRevision != revision);
+    CHECK(PlacementRevisions(fixture.root / "workspace", fixture.root / "base").revision() == secondRevision);
+    const eld::cache::Cache previous(PlacementRevisions(fixture.root / "workspace", fixture.root / "base", revision)
+                                         .cache());
+    const eld::map::MapLoader previousMaps(previous);
+    CHECK(previousMaps.terrain(East).tile(0, 0, 48).height == -69 * 8);
+    CHECK(previousMaps.locations(East) == savedMaps.locations(East));
 }
