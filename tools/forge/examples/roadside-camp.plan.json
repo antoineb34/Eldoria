@@ -315,10 +315,10 @@
               "interactionType": 1,
               "actions": [
                 "Chop",
-                null,
-                null,
-                null,
-                null
+                "",
+                "",
+                "",
+                ""
               ],
               "animationId": {
                 "ref": "hauling_sequence",
