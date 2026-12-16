@@ -58,7 +58,7 @@ project=/path/to/Eldoria/content
 ElServer continues to listen on loopback. ElClient retains the offline
 workspace, revision, spawn and authoring-stdio options. ElForge accepts
 `--workspace DIR [--revision NAME]` to open the cache of an existing saved
-workspace revision. ElForge also accepts `--title` and `--font FILE`.
+workspace revision. ElForge also accepts `--observe FILE`, `--title` and `--font FILE`.
 `ELDORIA_UI_FONT` provides the default optional font path. ImGui's packaged
 default font is used when no readable font is selected. Server and client
 accept `--quiet-regions` to suppress optional region load diagnostics.

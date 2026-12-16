@@ -89,7 +89,7 @@ document, the same native codec, and explicit isolated cache publication.
 ## Forge and publication
 
 ```text
-src/apps/elforge and tools/forge -> src/forge/{command,session,image,model,definition,animation,world}
+src/apps/elforge and tools/forge -> src/forge/{command,session,image,model,definition,animation,world,publication,inspection,capture}
                                -> Assets / Graphics / World / Render
 ```
 
@@ -115,8 +115,15 @@ This path requires an idle, isolated cache on a supported local Linux
 filesystem. It offers no live multi-record or crash-durable transaction.
 [Storage](../src/storage/README.md)
 
-The command discovery catalogue, tool-specific instructions, and any wider
-tools-to-scripts migration remain separate tasks.
+`forge catalogue` describes the versioned recipe operations and the public
+CLI actions. Forge publication resolves named dependencies in one Storage
+candidate. ElForge and the headless inspection tool evaluate self-contained
+plan checkpoints against the independently verified candidate. A caller
+can require the observed candidate fingerprint at publication. The working
+cache, project manifests and workspace adoption have distinct ownership
+and publication boundaries.
+[Tool guide](../tools/AGENTS.md) · [Publication](systems/forge-publication.md) ·
+[Observation](systems/ai-worldbuilding-tools.md)
 
 ## Regions
 
