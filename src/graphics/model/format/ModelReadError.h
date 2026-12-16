@@ -1,14 +1,10 @@
 #pragma once
 
-#include <filesystem>
-#include <span>
 #include <stdexcept>
-
-#include "model/document/ModelDocument.h"
+#include <string>
 
 namespace eld::graphics {
 
-enum class ModelFormat { Glb, Obj };
 enum class ModelReadErrorKind { Io, Header, Chunk, Json, Structure, Bounds, ExternalUri, Unsupported };
 
 class ModelReadError : public std::runtime_error {
@@ -20,12 +16,6 @@ public:
 
 private:
     ModelReadErrorKind kind_;
-};
-
-class ModelReader {
-public:
-    ModelDocument read(std::span<const std::uint8_t> bytes, ModelFormat format) const;
-    ModelDocument read(const std::filesystem::path& path) const;
 };
 
 }

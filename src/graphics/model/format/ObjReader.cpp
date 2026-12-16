@@ -1,15 +1,13 @@
-#include "model/ModelReader.h"
+#include "model/format/ObjReader.h"
+
+#include "ReadModelFile.h"
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
-#include <fstream>
 #include <limits>
 #include <unordered_map>
 
 namespace eld::graphics {
-
-ModelDocument readGlbModel(std::span<const std::uint8_t> bytes);
 
 namespace {
 
@@ -173,40 +171,13 @@ private:
 
 }
 
-ModelDocument ModelReader::read(std::span<const std::uint8_t> bytes, ModelFormat format) const {
-    switch (format) {
-    case ModelFormat::Glb: return readGlbModel(bytes);
-    case ModelFormat::Obj:
-        return ObjImport{}.read(bytes.empty() ? std::string_view{} :
-            std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
-    }
-    throw ModelReadError(ModelReadErrorKind::Unsupported, "Unknown model format");
+ModelDocument ObjReader::read(std::span<const std::uint8_t> bytes) const {
+    return ObjImport{}.read(bytes.empty() ? std::string_view{} :
+        std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
-ModelDocument ModelReader::read(const std::filesystem::path& path) const {
-    std::string extension = path.extension().string();
-    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
-        return static_cast<char>(std::tolower(value));
-    });
-    ModelFormat format;
-    if (extension == ".glb") {
-        format = ModelFormat::Glb;
-    } else if (extension == ".obj") {
-        format = ModelFormat::Obj;
-    } else {
-        throw ModelReadError(ModelReadErrorKind::Unsupported, "Model path requires a .glb or .obj extension");
-    }
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
-    const auto size = input.tellg();
-    if (size < 0 || size > std::numeric_limits<int>::max()) {
-        throw ModelReadError(ModelReadErrorKind::Io, "Could not open supported model size at " + path.string());
-    }
-    input.seekg(0);
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-    if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
-        throw ModelReadError(ModelReadErrorKind::Io, "Could not read model bytes at " + path.string());
-    }
-    return read(bytes, format);
+ModelDocument ObjReader::read(const std::filesystem::path& path) const {
+    return read(detail::readModelFile(path));
 }
 
 }

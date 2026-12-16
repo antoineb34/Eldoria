@@ -1,4 +1,6 @@
-#include "model/ModelReader.h"
+#include "model/format/GlbReader.h"
+
+#include "ReadModelFile.h"
 
 #include <algorithm>
 #include <array>
@@ -7,7 +9,6 @@
 #include <map>
 #include <tuple>
 #include <charconv>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <string_view>
@@ -907,7 +908,7 @@ struct SceneImport {
 
 }
 
-ModelDocument readGlbModel(std::span<const std::uint8_t> bytes) {
+ModelDocument GlbReader::read(std::span<const std::uint8_t> bytes) const {
     const auto chunks = split(bytes);
     if (chunks.json.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         fail(Kind::Bounds, "GLB JSON exceeds the parser's supported size");
@@ -926,6 +927,10 @@ ModelDocument readGlbModel(std::span<const std::uint8_t> bytes) {
         graph->buffers[0].data = const_cast<std::uint8_t*>(chunks.binary.data());
     }
     return SceneImport{.source = *graph}.read();
+}
+
+ModelDocument GlbReader::read(const std::filesystem::path& path) const {
+    return read(detail::readModelFile(path));
 }
 
 }

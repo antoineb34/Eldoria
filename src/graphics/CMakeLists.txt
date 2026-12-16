@@ -34,9 +34,9 @@ add_library(eldoria_graphics STATIC
     model/document/ModelDocument.cpp
     model/ModelDocumentBuilder.cpp
     model/ModelBuilderDocument.cpp
-    model/ModelReader.cpp
-    model/GlbModelReader.cpp
-    model/ModelWriter.cpp
+    model/format/ObjReader.cpp
+    model/format/GlbReader.cpp
+    model/format/ObjWriter.cpp
     ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
     model/ModelLibrary.cpp
     model/NpcModel.cpp

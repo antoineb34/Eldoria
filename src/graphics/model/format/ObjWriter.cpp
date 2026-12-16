@@ -1,4 +1,4 @@
-#include "model/ModelWriter.h"
+#include "model/format/ObjWriter.h"
 
 #include <algorithm>
 #include <fstream>
@@ -25,7 +25,7 @@ bool identity(const Transform& transform) {
     return true;
 }
 
-std::vector<std::uint8_t> writeObj(const ModelDocument& document, const ModelWriteOptions& options) {
+std::vector<std::uint8_t> writeObj(const ModelDocument& document, const ObjWriteOptions& options) {
     document.validate();
     if (!options.geometryOnly && (!document.materials.empty() || !document.textures.empty() ||
         !document.skeletons.empty() || !document.skins.empty() || !document.animations.empty())) {
@@ -107,17 +107,14 @@ std::vector<std::uint8_t> writeObj(const ModelDocument& document, const ModelWri
 
 }
 
-std::vector<std::uint8_t> ModelWriter::write(const ModelDocument& document, ModelFormat format,
-                                              const ModelWriteOptions& options) const {
-    if (format != ModelFormat::Obj) {
-        throw std::invalid_argument("Model export currently supports OBJ");
-    }
+std::vector<std::uint8_t> ObjWriter::write(const ModelDocument& document,
+                                              const ObjWriteOptions& options) const {
     return writeObj(document, options);
 }
 
-void ModelWriter::write(const ModelDocument& document, const std::filesystem::path& path, ModelFormat format,
-                        const ModelWriteOptions& options) const {
-    const auto bytes = write(document, format, options);
+void ObjWriter::write(const ModelDocument& document, const std::filesystem::path& path,
+                        const ObjWriteOptions& options) const {
+    const auto bytes = write(document, options);
     std::ofstream output(path, std::ios::binary);
     output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     output.close();

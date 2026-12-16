@@ -5,7 +5,7 @@
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
 #include "graphics/model/ModelCompiler.h"
-#include "graphics/model/ModelWriter.h"
+#include "graphics/model/format/ObjWriter.h"
 #include "graphics/texture/TextureLibrary.h"
 #include "model/ModelDraft.h"
 #include "model/ModelTarget.h"
@@ -53,8 +53,8 @@ public:
     ModelAnimationPreview previewAnimation(const NamedGeometry& clip);
     graphics::CompiledAnimation compileAnimation(const NamedGeometry& clip, assets::model::ModelId binding,
         const graphics::ModelCompileOptions& options = {}) const;
-    void exportModel(const std::filesystem::path& file, graphics::ModelFormat format,
-        const graphics::ModelWriteOptions& options = {}) const;
+    void exportObj(const std::filesystem::path& file,
+        const graphics::ObjWriteOptions& options = {}) const;
     ModelCommitResult commit(const graphics::ModelCompileOptions& options = {});
 
 private:

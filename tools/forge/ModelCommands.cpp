@@ -121,7 +121,7 @@ int runModelCommands(const std::filesystem::path& cache, std::string_view action
                      const CommandSequence& original, std::span<char*> arguments) {
     auto sequence = original;
     eld::graphics::ModelCompileOptions compile;
-    eld::graphics::ModelWriteOptions write;
+    eld::graphics::ObjWriteOptions write;
     std::vector<std::string_view> positional;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string_view argument = arguments[i];
@@ -178,7 +178,7 @@ int runModelCommands(const std::filesystem::path& cache, std::string_view action
         std::cout << json{{"provisional_frame_count", animation.frameSet.frames.size()},
                           {"cycle_durations", animation.frameDurations}}.dump(2) << '\n';
     } else if (action == "export" && positional.size() == 1) {
-        session.exportModel(positional.front(), eld::graphics::ModelFormat::Obj, write);
+        session.exportObj(positional.front(), write);
     } else if (action == "commit" && positional.empty()) {
         const auto result = session.commit(compile);
         std::cout << json{{"model", result.id}, {"created", result.created}, {"store_refreshed", result.storeRefreshed},

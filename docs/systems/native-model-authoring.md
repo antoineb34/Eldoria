@@ -73,7 +73,7 @@ vertex resolves to one full-weight native group and the bind pose matches.
 | GLB 2.0 | The active scene, dense triangle geometry, hierarchy, mesh instancing, supported materials and embedded PNG/JPEG or explicit native texture references. Skins and translation, rotation and scale tracks are owned by the document. | |
 | Wavefront OBJ | Positions, polygon loops, positive and relative indices, per-corner UVs and normals, named objects and one smoothing group. | Geometry, UVs and normals for flat, untransformed mesh nodes. Dropping materials or other unrepresentable attributes requires explicit permission. |
 
-The GLB parser and its backing buffers stay inside `ModelReader`. Unsupported
+The GLB parser and its backing buffers stay inside `GlbReader`. Unsupported
 GLB features include sparse editable accessors, external resources, morphs,
 compressed geometry and unsupported materials or samplers. A native texture
 identifier in material extras links to an existing texture. Compilation
@@ -163,7 +163,7 @@ exceed native limits remain editable and previewable.
 Assets  model/
         Model, ModelDecoder, ModelEncoder, ModelStore
 Graphics model/
-        ModelDocument, ModelDocumentBuilder, ModelReader, ModelWriter
+        ModelDocument, ModelDocumentBuilder, GlbReader, ObjReader, ObjWriter
         ModelCompiler, ModelBuilder, ModelLibrary
         mesh/, node/, material/, skeleton/, animation/
 Render  model/
