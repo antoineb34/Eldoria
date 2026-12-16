@@ -24,12 +24,12 @@ std::optional<std::uint16_t> readOptionalId(
 }
 
 
-SpotAnimationData SpotAnimationDecoder::decode(
+SpotAnimationDefinition SpotAnimationDecoder::decode(
     std::span<const std::uint8_t> payload
 ) const {
     eld::binary::ByteReader reader(payload);
 
-    SpotAnimationData spotAnimation;
+    SpotAnimationDefinition spotAnimation;
 
     while (!reader.atEnd()) {
         const auto opcode = reader.readU8();

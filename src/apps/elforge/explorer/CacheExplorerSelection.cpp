@@ -330,11 +330,11 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = spotAnimationStore_.find(
-        static_cast<std::uint16_t>(state_.selection.definitionId));
+    const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
+    const auto definition = spotAnimationStore_.find(id);
 
     if (definition) {
-      state_.activeSpotAnimation = *definition;
+      state_.activeSpotAnimation = CacheExplorerState::SpotAnimationSelection{id, *definition};
 
       const SpotAnimationView view;
 

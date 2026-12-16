@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <span>
 
-#include "spot_animation/SpotAnimationData.h"
+#include "spot_animation/SpotAnimationDefinition.h"
 
 namespace eld::spot_animation {
 
 class SpotAnimationDecoder {
 public:
-    SpotAnimationData decode(
+    SpotAnimationDefinition decode(
         std::span<const std::uint8_t> payload
     ) const;
 };

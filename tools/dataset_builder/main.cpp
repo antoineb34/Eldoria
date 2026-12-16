@@ -287,7 +287,7 @@ static ReferenceIndex buildReferenceIndex(
                 index,
                 *spot.modelId,
                 "spot_animation",
-                spot.id,
+                spotId,
                 "SpotAnimation",
                 "effect_model"
             );

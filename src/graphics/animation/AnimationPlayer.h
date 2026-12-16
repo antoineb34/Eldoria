@@ -24,7 +24,7 @@ public:
     const eld::sequence::SequenceResource*
     sequence() const;
 
-    const eld::sequence::SequenceFrameData*
+    const eld::sequence::SequenceFrameReference*
     currentSequenceFrame() const;
 
     std::optional<eld::animation::AnimationFrameResource>

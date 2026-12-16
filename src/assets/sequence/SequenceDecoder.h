@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <span>
 
-#include "sequence/SequenceData.h"
+#include "sequence/SequenceDefinition.h"
 
 namespace eld::sequence {
 
 class SequenceDecoder {
 public:
-    SequenceData decode(
+    SequenceDefinition decode(
         std::span<const std::uint8_t> payload
     ) const;
 };

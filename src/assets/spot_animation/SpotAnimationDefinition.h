@@ -6,9 +6,7 @@
 
 namespace eld::spot_animation {
 
-struct SpotAnimationData {
-    std::uint16_t id = 0;
-
+struct SpotAnimationDefinition {
     std::optional<std::uint16_t> modelId;
     std::optional<std::uint16_t> sequenceId;
 
@@ -24,6 +22,8 @@ struct SpotAnimationData {
 
     std::array<std::optional<std::uint16_t>, 10>
         recolorDestinations;
+
+    bool operator==(const SpotAnimationDefinition&) const = default;
 };
 
 }

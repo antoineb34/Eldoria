@@ -11,7 +11,7 @@
 #include "archive/Archive.h"
 #include "cache/Cache.h"
 #include "sequence/SequenceAssembler.h"
-#include "sequence/SequenceData.h"
+#include "sequence/SequenceDefinition.h"
 #include "sequence/SequenceDecoder.h"
 #include "sequence/SequenceResource.h"
 
@@ -28,7 +28,7 @@ public:
         const eld::animation::AnimationFrameTable& frames
     );
 
-    const SequenceData& data(
+    const SequenceDefinition& data(
         std::uint16_t id
     ) const;
 
@@ -60,7 +60,7 @@ private:
     static constexpr std::string_view IndexFile =
         "seq.idx";
 
-    SequenceData loadData(
+    SequenceDefinition loadData(
         std::uint16_t id
     ) const;
 
@@ -71,7 +71,7 @@ private:
 
     mutable std::map<
         std::uint16_t,
-        SequenceData
+        SequenceDefinition
     > dataCache_;
 
     mutable std::map<

@@ -24,12 +24,12 @@ std::optional<std::uint16_t> readOptionalId(
 }
 
 
-SequenceData SequenceDecoder::decode(
+SequenceDefinition SequenceDecoder::decode(
     std::span<const std::uint8_t> payload
 ) const {
     eld::binary::ByteReader reader(payload);
 
-    SequenceData sequence;
+    SequenceDefinition sequence;
 
     while (!reader.atEnd()) {
         const auto opcode = reader.readU8();
@@ -38,7 +38,7 @@ SequenceData SequenceDecoder::decode(
             case 0:
                 if (!reader.atEnd()) {
                     throw std::runtime_error(
-                        "SequenceData payload contains trailing data"
+                        "SequenceDefinition payload contains trailing data"
                     );
                 }
 
@@ -139,7 +139,7 @@ SequenceData SequenceDecoder::decode(
     }
 
     throw std::runtime_error(
-        "SequenceData payload is missing terminator"
+        "SequenceDefinition payload is missing terminator"
     );
 }
 

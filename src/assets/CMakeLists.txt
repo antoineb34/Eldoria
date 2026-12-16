@@ -39,9 +39,11 @@ add_library(eldoria_assets STATIC
     item/ItemDecoder.cpp
     item/ItemStore.cpp
     sequence/SequenceDecoder.cpp
+    sequence/SequenceEncoder.cpp
     sequence/SequenceAssembler.cpp
     sequence/SequenceStore.cpp
     spot_animation/SpotAnimationDecoder.cpp
+    spot_animation/SpotAnimationEncoder.cpp
     spot_animation/SpotAnimationAssembler.cpp
     spot_animation/SpotAnimationStore.cpp
     varp/VarpDecoder.cpp

@@ -2,7 +2,7 @@
 
 #include "model/ModelStore.h"
 #include "sequence/SequenceStore.h"
-#include "spot_animation/SpotAnimationData.h"
+#include "spot_animation/SpotAnimationDefinition.h"
 #include "spot_animation/SpotAnimationResource.h"
 
 namespace eld::spot_animation {
@@ -17,7 +17,8 @@ public:
     );
 
     SpotAnimationResource assemble(
-        SpotAnimationData data
+        std::uint16_t id,
+        SpotAnimationDefinition data
     ) const;
 
 private:

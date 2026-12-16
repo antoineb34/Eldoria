@@ -31,7 +31,7 @@
 #include "npc/NpcData.h"
 #include "parameter/ParameterData.h"
 #include "sequence/SequenceResource.h"
-#include "spot_animation/SpotAnimationData.h"
+#include "spot_animation/SpotAnimationDefinition.h"
 #include "varbit/VarbitData.h"
 #include "varp/VarpData.h"
 
@@ -126,7 +126,11 @@ struct CacheExplorerState {
 
   std::optional<eld::sequence::SequenceResource> activeSequence;
 
-  std::optional<eld::spot_animation::SpotAnimationData> activeSpotAnimation;
+  struct SpotAnimationSelection {
+    std::uint16_t id;
+    eld::spot_animation::SpotAnimationDefinition definition;
+  };
+  std::optional<SpotAnimationSelection> activeSpotAnimation;
 
   std::optional<eld::varp::VarpData> activeVarp;
 

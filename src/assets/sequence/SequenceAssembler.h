@@ -1,7 +1,7 @@
 #pragma once
 
 #include "animation/AnimationFrameTable.h"
-#include "sequence/SequenceData.h"
+#include "sequence/SequenceDefinition.h"
 #include "sequence/SequenceResource.h"
 
 namespace eld::sequence {
@@ -15,7 +15,8 @@ public:
     );
 
     SequenceResource assemble(
-        SequenceData data
+        std::uint16_t id,
+        SequenceDefinition data
     ) const;
 
 private:

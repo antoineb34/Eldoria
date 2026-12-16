@@ -79,6 +79,9 @@ Type 4 remains intentionally uninterpreted.
 
 ## Production Boundary
 
+Sequence and Spot Animation configuration records use the separate
+[native animation definition codecs and Stores](native-animation-definitions.md).
+
 ```text
 AnimationRepository
     -> cache Index 2

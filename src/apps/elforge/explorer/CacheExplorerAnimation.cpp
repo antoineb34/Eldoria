@@ -216,7 +216,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
       return false;
     }
 
-    state_.activeSpotAnimation = *definition;
+    state_.activeSpotAnimation = CacheExplorerState::SpotAnimationSelection{use.sourceId, *definition};
 
     state_.activeModel = std::move(*model);
 
@@ -298,13 +298,13 @@ void CacheExplorer::rebuildAnimationFrame() {
   } else if (animationTargetKind_ == AnimationTargetKind::SpotAnimation &&
              state_.activeSpotAnimation.has_value()) {
     const SpotAnimationView view;
-    view.prepareAnimatedMesh(*state_.activeSpotAnimation, displayMesh);
+    view.prepareAnimatedMesh(state_.activeSpotAnimation->definition, displayMesh);
   }
 
   *state_.activeModel = displayMesh;
 
   const std::pair<std::uint16_t, std::size_t> key{
-      sequence->data.id, animationPlayer_.frameIndex()};
+      sequence->id, animationPlayer_.frameIndex()};
 
   const auto cached = animationModels_.find(key);
 
@@ -1697,17 +1697,17 @@ void CacheExplorer::renderSpotAnimationControls() {
 
   ImGui::TextUnformatted("SPOT ANIMATION");
 
-  if (state_.activeSpotAnimation->sequenceId.has_value()) {
+  if (state_.activeSpotAnimation->definition.sequenceId.has_value()) {
     ImGui::Text("Sequence: %u", static_cast<unsigned int>(
-                                    *state_.activeSpotAnimation->sequenceId));
+                                    *state_.activeSpotAnimation->definition.sequenceId));
   } else {
     ImGui::TextUnformatted("Sequence: (none)");
   }
 
-  if (state_.activeSpotAnimation->modelId.has_value()) {
+  if (state_.activeSpotAnimation->definition.modelId.has_value()) {
     ImGui::SameLine();
     ImGui::Text("model=%u", static_cast<unsigned int>(
-                                *state_.activeSpotAnimation->modelId));
+                                *state_.activeSpotAnimation->definition.modelId));
   }
 
   renderAnimationPlayerHud();

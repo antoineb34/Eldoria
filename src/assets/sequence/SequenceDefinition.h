@@ -6,16 +6,16 @@
 
 namespace eld::sequence {
 
-struct SequenceFrameData {
+struct SequenceFrameReference {
     std::uint16_t primaryFrameId = 0;
     std::optional<std::uint16_t> secondaryFrameId;
     std::uint16_t duration = 0;
+
+    bool operator==(const SequenceFrameReference&) const = default;
 };
 
-struct SequenceData {
-    std::uint16_t id = 0;
-
-    std::vector<SequenceFrameData> frames;
+struct SequenceDefinition {
+    std::vector<SequenceFrameReference> frames;
     std::optional<std::uint16_t> frameStep;
     std::vector<std::uint8_t> interleaveOrder;
 
@@ -32,6 +32,8 @@ struct SequenceData {
 
     std::uint8_t replayMode = 2;
     std::optional<std::uint32_t> packedData;
+
+    bool operator==(const SequenceDefinition&) const = default;
 };
 
 }

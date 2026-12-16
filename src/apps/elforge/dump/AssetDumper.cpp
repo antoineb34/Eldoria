@@ -682,10 +682,10 @@ bool dumpActiveAsset(
 
         if (state.activeSpotAnimation.has_value()) {
             const auto& value =
-                *state.activeSpotAnimation;
+                state.activeSpotAnimation->definition;
 
             out << "\n[Spot Animation]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.activeSpotAnimation->id << "\n";
             if (value.modelId.has_value()) {
                 out << "Model: " << *value.modelId << "\n";
             }
@@ -725,7 +725,7 @@ bool dumpActiveAsset(
                 *state.activeSequence;
 
             out << "\n[Sequence]\n";
-            out << "ID: " << value.data.id << "\n";
+            out << "ID: " << value.id << "\n";
             out << "Frames: "
                 << value.data.frames.size() << "\n";
             if (value.data.frameStep.has_value()) {

@@ -53,7 +53,7 @@ SequenceArchiveUsage sequenceArchiveUsage(
     const std::unordered_set<std::uint16_t> &animationFrameIds) {
   SequenceArchiveUsage usage;
 
-  for (const eld::sequence::SequenceFrameData &frame : sequence.data.frames) {
+  for (const eld::sequence::SequenceFrameReference &frame : sequence.data.frames) {
     ++usage.totalReferences;
 
     if (animationFrameIds.contains(frame.primaryFrameId)) {
@@ -215,10 +215,10 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
       continue;
     }
 
-    referencedSequenceIds.insert(sequence.data.id);
+    referencedSequenceIds.insert(id);
 
     info.sequences.push_back(
-        {.sequenceId = sequence.data.id,
+        {.sequenceId = id,
          .matchingPrimaryFrames = usage.primary,
          .matchingSecondaryFrames = usage.secondary,
          .totalFrameReferences = usage.totalReferences,
@@ -269,14 +269,14 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   }
 
   for (const auto id : spotAnimations_->listIds()) {
-    const eld::spot_animation::SpotAnimationData spot =
+    const eld::spot_animation::SpotAnimationDefinition spot =
         spotAnimations_->data(id);
     if (!sequenceMatches(referencedSequenceIds, spot.sequenceId)) {
       continue;
     }
 
     addUse(info.uses, AnimationUse{.source = "SpotAnim",
-                                   .sourceId = spot.id,
+                                   .sourceId = id,
                                    .sourceName = {},
                                    .role = "Animation",
                                    .sequenceId = *spot.sequenceId,

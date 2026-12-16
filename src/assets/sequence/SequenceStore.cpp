@@ -31,7 +31,7 @@ SequenceStore::SequenceStore(
 }
 
 
-const SequenceData& SequenceStore::data(
+const SequenceDefinition& SequenceStore::data(
     std::uint16_t id
 ) const {
     const auto existing =
@@ -51,7 +51,7 @@ const SequenceData& SequenceStore::data(
 }
 
 
-SequenceData SequenceStore::loadData(
+SequenceDefinition SequenceStore::loadData(
     std::uint16_t id
 ) const {
     const eld::archive::ArchiveFile& dataFile =
@@ -111,11 +111,7 @@ SequenceData SequenceStore::loadData(
         dataReader.readBytes(size);
 
     try {
-        SequenceData sequence =
-            decoder_.decode(payload);
-
-        sequence.id = id;
-        return sequence;
+        return decoder_.decode(payload);
     }
     catch (const std::exception& error) {
         throw std::runtime_error(
@@ -143,6 +139,7 @@ SequenceStore::resource(
         resourceCache_.emplace(
             id,
             assembler_.assemble(
+                id,
                 data(id)
             )
         );

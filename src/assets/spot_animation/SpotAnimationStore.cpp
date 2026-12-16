@@ -26,7 +26,7 @@ SpotAnimationStore::SpotAnimationStore(
     assembler_ = SpotAnimationAssembler(models, sequences);
 }
 
-const SpotAnimationData& SpotAnimationStore::data(
+const SpotAnimationDefinition& SpotAnimationStore::data(
     std::uint16_t id
 ) const {
     const auto existing = dataCache_.find(id);
@@ -41,7 +41,7 @@ const SpotAnimationData& SpotAnimationStore::data(
     ).first->second;
 }
 
-SpotAnimationData SpotAnimationStore::loadData(
+SpotAnimationDefinition SpotAnimationStore::loadData(
     std::uint16_t id
 ) const {
     const eld::archive::ArchiveFile& dataFile =
@@ -101,12 +101,7 @@ SpotAnimationData SpotAnimationStore::loadData(
         dataReader.readBytes(size);
 
     try {
-        SpotAnimationData asset =
-            decoder_.decode(data);
-
-        asset.id = id;
-
-        return asset;
+        return decoder_.decode(data);
     }
     catch (const std::exception& error) {
         throw std::runtime_error(
@@ -118,7 +113,7 @@ SpotAnimationData SpotAnimationStore::loadData(
     }
 }
 
-std::optional<SpotAnimationData> SpotAnimationStore::find(
+std::optional<SpotAnimationDefinition> SpotAnimationStore::find(
     std::uint16_t id
 ) const {
     if (!contains(id)) {
@@ -139,7 +134,7 @@ const SpotAnimationResource& SpotAnimationStore::resource(
 
     return resourceCache_.emplace(
         id,
-        assembler_.assemble(data(id))
+        assembler_.assemble(id, data(id))
     ).first->second;
 }
 

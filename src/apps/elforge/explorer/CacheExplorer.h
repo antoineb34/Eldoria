@@ -152,7 +152,7 @@ private:
 
   struct NpcActionEffectState {
     eld::animation::presentation::AnimationEffectBinding binding;
-    eld::spot_animation::SpotAnimationData definition;
+    eld::spot_animation::SpotAnimationDefinition definition;
     eld::assets::model::Model sourceMesh;
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;

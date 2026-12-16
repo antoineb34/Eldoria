@@ -14,7 +14,8 @@ SequenceAssembler::SequenceAssembler(
 
 
 SequenceResource SequenceAssembler::assemble(
-    SequenceData data
+    std::uint16_t id,
+    SequenceDefinition data
 ) const {
     if (frames_ == nullptr) {
         throw std::logic_error(
@@ -23,6 +24,7 @@ SequenceResource SequenceAssembler::assemble(
     }
 
     SequenceResource resource{
+        .id = id,
         .data = std::move(data),
         .resolvedFrames = {}
     };
@@ -32,7 +34,7 @@ SequenceResource SequenceAssembler::assemble(
     );
 
     for (
-        const SequenceFrameData& frame :
+        const SequenceFrameReference& frame :
         resource.data.frames
     ) {
         const auto primary =
@@ -43,7 +45,7 @@ SequenceResource SequenceAssembler::assemble(
         if (!primary.has_value()) {
             throw std::runtime_error(
                 "Sequence " +
-                std::to_string(resource.data.id) +
+                std::to_string(id) +
                 " references missing primary frame " +
                 std::to_string(frame.primaryFrameId)
             );
@@ -60,7 +62,7 @@ SequenceResource SequenceAssembler::assemble(
             if (!resolvedSecondary.has_value()) {
                 throw std::runtime_error(
                     "Sequence " +
-                    std::to_string(resource.data.id) +
+                    std::to_string(id) +
                     " references missing secondary frame " +
                     std::to_string(
                         *frame.secondaryFrameId

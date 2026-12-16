@@ -1,11 +1,12 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "animation/AnimationFrameResource.h"
-#include "sequence/SequenceData.h"
+#include "sequence/SequenceDefinition.h"
 
 namespace eld::sequence {
 
@@ -33,7 +34,8 @@ struct ResolvedSequenceFrame {
 
 
 struct SequenceResource {
-    SequenceData data;
+    std::uint16_t id = 0;
+    SequenceDefinition data;
     std::vector<ResolvedSequenceFrame> resolvedFrames;
 };
 

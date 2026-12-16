@@ -12,7 +12,7 @@
 #include "model/ModelStore.h"
 #include "sequence/SequenceStore.h"
 #include "spot_animation/SpotAnimationAssembler.h"
-#include "spot_animation/SpotAnimationData.h"
+#include "spot_animation/SpotAnimationDefinition.h"
 #include "spot_animation/SpotAnimationDecoder.h"
 #include "spot_animation/SpotAnimationResource.h"
 
@@ -30,11 +30,11 @@ public:
         const eld::sequence::SequenceStore& sequences
     );
 
-    const SpotAnimationData& data(
+    const SpotAnimationDefinition& data(
         std::uint16_t id
     ) const;
 
-    std::optional<SpotAnimationData> find(
+    std::optional<SpotAnimationDefinition> find(
         std::uint16_t id
     ) const;
 
@@ -56,7 +56,7 @@ private:
     static constexpr std::string_view DataFile = "spotanim.dat";
     static constexpr std::string_view IndexFile = "spotanim.idx";
 
-    SpotAnimationData loadData(
+    SpotAnimationDefinition loadData(
         std::uint16_t id
     ) const;
 
@@ -65,7 +65,7 @@ private:
     SpotAnimationAssembler assembler_;
     mutable std::map<
         std::uint16_t,
-        SpotAnimationData
+        SpotAnimationDefinition
     > dataCache_;
 
     mutable std::map<

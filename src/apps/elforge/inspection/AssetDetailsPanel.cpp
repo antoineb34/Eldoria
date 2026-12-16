@@ -732,14 +732,14 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeSpotAnimation.has_value()) {
-    const eld::spot_animation::SpotAnimationData &effect =
-        *state.activeSpotAnimation;
+    const eld::spot_animation::SpotAnimationDefinition &effect =
+        state.activeSpotAnimation->definition;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("SPOT ANIMATION");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(effect.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.activeSpotAnimation->id));
 
     if (effect.modelId.has_value()) {
       ImGui::Text("Model: %u", static_cast<unsigned int>(*effect.modelId));
@@ -791,7 +791,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Separator();
     ImGui::TextUnformatted("SEQUENCE");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(sequence.data.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(sequence.id));
 
     ImGui::Text("Frames: %zu", sequence.data.frames.size());
 
@@ -811,7 +811,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Stretches: %s", sequence.data.stretches ? "yes" : "no");
 
     for (std::size_t index = 0; index < sequence.data.frames.size(); ++index) {
-      const eld::sequence::SequenceFrameData &frame =
+      const eld::sequence::SequenceFrameReference &frame =
           sequence.data.frames[index];
 
       if (frame.secondaryFrameId.has_value()) {

@@ -522,22 +522,22 @@ makeVariableGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
 
 CacheTreeNode makeSpotAnimationNode(
     eld::cache::IndexId index, std::uint16_t archiveId, std::uint16_t fileId,
-    const eld::spot_animation::SpotAnimationData &definition) {
+    std::uint16_t id) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::SpotAnimation;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/spotanim/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Spot Animation " + std::to_string(definition.id);
+  node.label = "Spot Animation " + std::to_string(id);
 
   node.name = "spotanim";
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -562,10 +562,8 @@ CacheTreeNode makeSpotAnimationGroupNode(
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::spot_animation::SpotAnimationData &definition =
-        repository.data(id);
     node.children.push_back(
-        makeSpotAnimationNode(index, archiveId, file.id, definition));
+        makeSpotAnimationNode(index, archiveId, file.id, id));
   }
 
   return node;
@@ -573,23 +571,24 @@ CacheTreeNode makeSpotAnimationGroupNode(
 
 CacheTreeNode makeSequenceNode(eld::cache::IndexId index,
                                std::uint16_t archiveId, std::uint16_t fileId,
-                               const eld::sequence::SequenceData &definition) {
+                               std::uint16_t id,
+                               const eld::sequence::SequenceDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Sequence;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/seq/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Sequence " + std::to_string(definition.id) + " (" +
+  node.label = "Sequence " + std::to_string(id) + " (" +
                std::to_string(definition.frames.size()) + " frames)";
 
   node.name = "seq";
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -614,9 +613,9 @@ makeSequenceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::sequence::SequenceData &definition = repository.data(id);
+    const eld::sequence::SequenceDefinition &definition = repository.data(id);
     node.children.push_back(
-        makeSequenceNode(index, archiveId, file.id, definition));
+        makeSequenceNode(index, archiveId, file.id, id, definition));
   }
 
   return node;

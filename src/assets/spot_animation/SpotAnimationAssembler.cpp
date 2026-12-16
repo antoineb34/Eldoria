@@ -16,7 +16,8 @@ SpotAnimationAssembler::SpotAnimationAssembler(
 
 
 SpotAnimationResource SpotAnimationAssembler::assemble(
-    SpotAnimationData data
+    std::uint16_t id,
+    SpotAnimationDefinition data
 ) const {
     if (models_ == nullptr || sequences_ == nullptr) {
         throw std::logic_error(
@@ -33,7 +34,7 @@ SpotAnimationResource SpotAnimationAssembler::assemble(
     if (resource.data.modelId.has_value()) {
         if (!models_->contains(*resource.data.modelId)) {
             throw std::runtime_error(
-                "Spot animation " + std::to_string(resource.data.id) +
+                "Spot animation " + std::to_string(id) +
                 " references missing model " +
                 std::to_string(*resource.data.modelId)
             );
@@ -45,7 +46,7 @@ SpotAnimationResource SpotAnimationAssembler::assemble(
     if (resource.data.sequenceId.has_value()) {
         if (!sequences_->contains(*resource.data.sequenceId)) {
             throw std::runtime_error(
-                "Spot animation " + std::to_string(resource.data.id) +
+                "Spot animation " + std::to_string(id) +
                 " references missing sequence " +
                 std::to_string(*resource.data.sequenceId)
             );
