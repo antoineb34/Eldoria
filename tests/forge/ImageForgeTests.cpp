@@ -220,6 +220,11 @@ TEST_CASE("Forge imports, creates, duplicates and updates indexed sprite groups 
     sprite.execute({ImageOperation{Fill{"all", Blue}}});
     sprite.execute({ImageOperation{DuplicateFrame{}}});
     CHECK(sprite.preview({PreviewKind::Sheet}).metadata.find("\"frame_count\": 3") != std::string::npos);
+    CHECK(sprite.previewFrameCount() == 3);
+    CHECK(sprite.previewFrame(0) == sprite.draft());
+    CHECK(sprite.previewFrame(2) == sprite.draft());
+    CHECK(sprite.previewFrame(1) != sprite.draft());
+    CHECK_THROWS_AS(sprite.previewFrame(3), ForgeError);
     CHECK_THROWS_AS(sprite.execute({ImageOperation{ReorderFrames{{1, 0, 2}}}}), ForgeError);
     CHECK(std::get<SpriteTarget>(sprite.commit().identity).member == 1);
     const SpriteStore store(fixture.cache(), SpriteArchive::Media);

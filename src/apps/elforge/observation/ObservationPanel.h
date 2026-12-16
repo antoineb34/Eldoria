@@ -1,37 +1,36 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
-#include "observation/DraftObserver.h"
-
 namespace eld::elforge {
+
+struct ObservationSource {
+    enum class Kind { Checkpoint, Recipe };
+    Kind kind;
+    std::string name;
+    std::filesystem::path file;
+};
 
 class ObservationPanel {
 public:
-    ObservationPanel(const std::filesystem::path& cache, const std::filesystem::path& checkpoint,
-                     std::string workspace, const std::filesystem::path& project);
+    ObservationPanel(const std::filesystem::path& cache, std::vector<ObservationSource> sources,
+                     const std::string& workspace, const std::filesystem::path& project,
+                     std::filesystem::path output, std::filesystem::path socket, std::filesystem::path forge);
     ~ObservationPanel();
+    bool isOpen() const;
+    void toggle();
     void prepare(SDL_Renderer* renderer);
     void renderUi();
     void shutdown();
 
 private:
-    std::unique_ptr<DraftObserver> observer_;
-    std::shared_ptr<const ObservedScene> visible_;
-    std::shared_ptr<const ObservedScene> attempted_;
-    forge::CaptureRequest request_;
-    forge::CaptureRequest visibleRequest_;
-    SDL_Texture* texture_ = nullptr;
-    std::string status_;
-    std::string selection_;
-    float distance_ = 80.f;
-    bool follow_ = true;
-    bool dirty_ = false;
-    bool paused_ = false;
-    bool open_ = true;
-    bool lit_ = true;
+    struct Studio;
+    std::unique_ptr<Studio> studio_;
 };
 
 }

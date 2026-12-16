@@ -17,6 +17,8 @@
 #include "inspection/AssetInspection.h"
 #include "inspection/WorldInspection.h"
 #include "observation/DraftObserver.h"
+#include "observation/StudioPreview.h"
+#include "../support/CacheFixture.h"
 #include "render/scene/Pose.h"
 
 using namespace eld;
@@ -238,4 +240,87 @@ TEST_CASE("Draft observation keeps the last valid scene and discards a supersede
     saveDraftCheckpoint(file,checkpoint(5));
     REQUIRE(eventually([&] { return observer.latest().scene->generation==5; }));
     REQUIRE(observer.latest().error.empty());
+}
+
+TEST_CASE("Studio recipe observation keeps the last draft through a source outage", "[integration][observation][studio]") {
+    const test::CacheFixture cache;
+    const TemporaryDirectory temporary;
+    const auto recipe = temporary.path/"nature.json";
+    const auto install = [&](std::string_view contents) {
+        const auto next = temporary.path/"next.json";
+        std::ofstream(next) << contents;
+        std::filesystem::rename(next,recipe);
+    };
+    const std::string image = R"({"format":"eldoria.forge","version":1,
+        "target":{"type":"new","width":8,"height":4,"fill":[79,132,95,255]},"commands":[]})";
+    install(image);
+    elforge::DraftObserver observer(elforge::DraftObserver::RecipeFile{},cache.root(),recipe);
+    REQUIRE(eventually([&] {return observer.latest().phase == elforge::ObservationPhase::Ready;}));
+    const auto first = observer.latest().scene;
+    REQUIRE(first);
+    const auto frame = elforge::renderStudioFrame(first,{});
+    REQUIRE(frame.image.width == 8);
+    REQUIRE(frame.image.height == 4);
+    REQUIRE(frame.image.pixels.front().green == 132);
+
+    std::filesystem::remove(recipe);
+    REQUIRE(eventually([&] {return observer.latest().phase == elforge::ObservationPhase::Error;}));
+    REQUIRE(observer.latest().scene == first);
+    install("{");
+    REQUIRE(eventually([&] {return observer.latest().activity.size() == 3;}));
+    REQUIRE(observer.latest().scene == first);
+    install(image);
+    REQUIRE(eventually([&] {return observer.latest().phase == elforge::ObservationPhase::Ready;}));
+    REQUIRE(observer.latest().scene->generation > first->generation);
+    REQUIRE(std::filesystem::file_size(cache.dataPath()) == 0);
+}
+
+TEST_CASE("Studio uses the capture camera for off-center focus and model diagnostics", "[unit][observation][studio]") {
+    const auto scene = modelCaptureScene(triangle(),"test-revision");
+    const auto draft = std::make_shared<const elforge::ObservedScene>(elforge::ObservedScene{
+        1,"Preview",{},elforge::ObservedModel{scene},"Test triangle",{}});
+    elforge::StudioPreviewOptions options{.width=320,.height=200,.wire=true,.vertices=true,.normals=true};
+    options.camera.free = render::Camera{.position={0,0,-5},.nearPlane=.05f,.farPlane=512.f};
+    const auto frame = elforge::renderStudioFrame(draft,options);
+    REQUIRE(frame.vertexCount == 3);
+    REQUIRE(frame.triangleCount == 1);
+    REQUIRE(frame.lines.size() == 6);
+    REQUIRE(frame.points.size() == 3);
+    REQUIRE(frame.camera);
+    const math::Vec3 target{.25f,-.25f,0};
+    const auto point = projectCapture(scene,options.camera.request(options.width,options.height),target);
+    REQUIRE(point);
+    const auto selected = elforge::pickStudioFocus(frame,point->x,point->y,false);
+    REQUIRE(selected);
+    REQUIRE(selected->x == Catch::Approx(target.x).margin(.001));
+    REQUIRE(selected->y == Catch::Approx(target.y).margin(.001));
+    REQUIRE(selected->z == Catch::Approx(target.z).margin(.001));
+    options.camera.move(*frame.camera,{1,2,3});
+    REQUIRE(options.camera.free->position.x == Catch::Approx(1));
+    REQUIRE(options.camera.free->position.y == Catch::Approx(2));
+    REQUIRE(options.camera.free->position.z == Catch::Approx(-2));
+}
+
+TEST_CASE("Studio preview coalesces camera requests on its worker thread", "[unit][observation][studio]") {
+    using namespace std::chrono_literals;
+    std::atomic<bool> running = false, release = false, superseded = false;
+    std::thread::id background;
+    elforge::StudioPreviewWorker worker;
+    worker.submit([&] {
+        background = std::this_thread::get_id();
+        running = true;
+        const auto end = std::chrono::steady_clock::now()+3s;
+        while (!release && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(1ms);
+        return elforge::StudioFrame{};
+    });
+    REQUIRE(eventually([&] {return running.load();}));
+    REQUIRE(background != std::this_thread::get_id());
+    worker.submit([&] { superseded = true; return elforge::StudioFrame{}; });
+    const auto latest = worker.submit([] { return elforge::StudioFrame{.detail="Current camera"}; });
+    release = true;
+    REQUIRE(eventually([&] {
+        const auto result = worker.take();
+        return result && result->request == latest && result->frame.detail == "Current camera";
+    }));
+    REQUIRE_FALSE(superseded);
 }

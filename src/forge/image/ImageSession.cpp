@@ -180,18 +180,23 @@ ImagePreview ImageSession::preview(const PreviewOptions& options, ImageCompileOp
     std::vector<std::uint32_t> palette;
     if (options.kind == PreviewKind::Sheet) {
         if (!isSprite(draft_)) throw ForgeError(ErrorKind::Target, "Sheets require a sprite group");
-        if (source_) {
-            for (std::size_t frame = 0; frame < source_->frames.size(); ++frame) {
-                frames.push_back(frame == frame_ ? draft_.image :
-                    ImageBuilder{}.build(*source_, ImageBounds::Frame, static_cast<std::uint16_t>(frame)));
-            }
-        } else {
-            frames.push_back(draft_.image);
-        }
-        frames.insert(frames.end(), draft_.appendedFrames.begin(), draft_.appendedFrames.end());
+        for (std::size_t frame = 0; frame < previewFrameCount(); ++frame) frames.push_back(previewFrame(frame));
     }
     if (options.kind == PreviewKind::Palette) palette = compile(compileOptions).image.palette;
     return previewImage(original_.image, draft_.image, options, palette, frames);
+}
+
+std::size_t ImageSession::previewFrameCount() const {
+    return (source_ ? source_->frames.size() : 1) + draft_.appendedFrames.size();
+}
+
+RgbaImage ImageSession::previewFrame(std::size_t frame) const {
+    if (frame >= previewFrameCount()) throw ForgeError(ErrorKind::Target, "Preview frame is outside the draft");
+    if (frame == frame_) return draft_.image;
+    const auto originalCount = source_ ? source_->frames.size() : 1;
+    if (frame < originalCount)
+        return ImageBuilder{}.build(*source_, ImageBounds::Frame, static_cast<std::uint16_t>(frame));
+    return draft_.appendedFrames.at(frame-originalCount);
 }
 
 RgbaImage ImageSession::canvasDraft() const {
