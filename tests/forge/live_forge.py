@@ -121,8 +121,18 @@ def check(forge, source, root):
         execute(nature, "leaves", 1, "fill", selection="vein", colour=[84, 128, 62, 255])
         execute(nature, "sapling", 0, "primitive", kind="cube", name="Sapling", size=[32, 80, 32])
         live("deliver", "leaves", 2, session=nature)
+        live("open", "leaf_floor", "new_definition", "family=floor", session=nature)
+        execute(nature, "leaf_floor", 0, "definition.set",
+                fields={"name": "Socket leaf litter", "textureId": {"ref": "leaves", "kind": "texture"},
+                        "overlay": True, "occlude": False})
+        live("deliver", "leaf_floor", 1, session=nature)
         live("deliver", "sapling", 1, "quantize_colour=true", session=nature)
         live("deliver", "cabin", 1, "quantize_colour=true", session=architecture)
+        live("open", "camp_cabin", "new_definition", "family=location", session=architecture)
+        execute(architecture, "camp_cabin", 0, "definition.set",
+                fields={"name": "Socket cabin", "models": [{"id": {"ref": "cabin", "kind": "model"}, "type": None}],
+                        "width": 1, "length": 1, "solid": False, "impenetrable": False})
+        cabin = live("deliver", "camp_cabin", 1, session=architecture)["assets"][-1]["ids"][0]
 
         live("open", "breeze", "frame_set", session=nature)
         frame_batch = root / "frames.json"
@@ -146,11 +156,17 @@ def check(forge, source, root):
                         "animationId": {"ref": "sway", "kind": "sequence"}})
         delivered = live("deliver", "camp_sapling", 1, session=nature)
         definition = delivered["assets"][-1]["ids"][0]
-        execute(world, "camp", 2, "place", definition=location, anchor=[3237, 3232, 0], shape=10)
-        placement_args = ["inspect", "camp", "placements", "x=3237", "y=3232", "width=1", "height=1", "plane=0"]
+        integration_batch = root / "integration.json"
+        write_json(integration_batch, [
+            {"type": "paint_overlay", "area": position, "value": {"ref": "leaf_floor", "kind": "floor"}},
+            {"type": "place", "definition": {"ref": "camp_cabin", "kind": "location"}, "anchor": [3238, 3232, 0], "shape": 10},
+            {"type": "place", "definition": location, "anchor": [3237, 3232, 0], "shape": 10},
+        ])
+        live("batch", "camp", 2, integration_batch, session=world)
+        placement_args = ["inspect", "camp", "placements", "x=3237", "y=3232", "width=2", "height=1", "plane=0"]
         placements = live(*placement_args, session=world)
         visible_regions = live("inspect", "camp", session=world)["result"]["regions"]["loaded"]
-        assert any(row["definition"] == definition for row in placements["result"]["placements"]), placements
+        assert {definition, cabin} <= {row["definition"] for row in placements["result"]["placements"]}, placements
         preview = root / "placed.png"
         live("capture", "camp", preview, *capture_args)
         assert preview.read_bytes().startswith(b"\x89PNG")

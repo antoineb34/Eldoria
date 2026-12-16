@@ -69,6 +69,9 @@ forge live open leaves new width=64 height=64 'fill=[38,92,48,255]' 'destination
 forge live apply leaves 0 select_rectangle save_as=vein 'bounds=[0,4,64,3]'
 forge live apply leaves 1 fill selection=vein 'colour=[84,128,62,255]'
 forge live deliver leaves 2
+forge live open leaf_floor new_definition family=floor
+forge live apply leaf_floor 0 definition.set 'fields={"name":"Leaf litter","textureId":{"ref":"leaves","kind":"texture"},"overlay":true,"occlude":false}'
+forge live deliver leaf_floor 1
 forge live open planting new_definition family=location
 forge live apply planting 0 definition.set 'fields={"name":"Camp shelter","models":[{"id":{"ref":"cabin","kind":"model"},"type":null}],"width":1,"length":1,"solid":false,"impenetrable":false}'
 forge live deliver planting 1
@@ -80,6 +83,7 @@ plan preserves the reference and resolves it again against the candidate.
 
 ```sh
 forge live apply camp 1 place 'definition={"ref":"planting","kind":"location"}' 'anchor=[3237,3232,0]' shape=10
+forge live apply camp 2 paint_overlay 'area={"x":3237,"y":3232,"width":2,"height":2,"plane":0}' 'value={"ref":"leaf_floor","kind":"floor"}'
 forge live export camp camp.recipe.json
 forge live export camp camp.symbolic.json --symbolic
 forge live export-plan camp.plan.json
