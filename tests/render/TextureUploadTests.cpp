@@ -14,7 +14,7 @@ TEST_CASE("OpenGL reuses a shared texture and releases it after its last owner",
     auto texture = Texture::create(2, 1, {255, 0, 0, 255, 0, 255, 0, 255});
     const std::weak_ptr<const Texture> lifetime = texture;
     const auto model = [&texture](Sampler sampler) {
-        Model geometry;
+        RenderModel geometry;
         auto& mesh = geometry.meshes.emplace_back();
         mesh.vertices = {{{-0.5f, -0.5f, -3.0f}, {}, {0, 0}},
                          {{ 0.5f, -0.5f, -3.0f}, {}, {1, 0}},
@@ -22,7 +22,7 @@ TEST_CASE("OpenGL reuses a shared texture and releases it after its last owner",
         mesh.indices = {0, 1, 2};
         mesh.sections = {{0, 3, 0}};
         geometry.materials = {{.texture = texture, .sampler = sampler, .doubleSided = true}};
-        return Model::create(std::move(geometry));
+        return RenderModel::create(std::move(geometry));
     };
     RenderScene scene;
     scene.camera.viewportWidth = 64;

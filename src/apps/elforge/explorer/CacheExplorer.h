@@ -156,7 +156,7 @@ private:
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
-    std::shared_ptr<const eld::render::Model> model;
+    std::shared_ptr<const eld::render::RenderModel> model;
 
     std::uint64_t elapsedMilliseconds = 0;
   };
@@ -177,9 +177,9 @@ private:
 
   ItemViewMode itemViewMode_ = ItemViewMode::Inventory;
 
-  std::shared_ptr<const eld::render::Model> actionTargetModel_;
+  std::shared_ptr<const eld::render::RenderModel> actionTargetModel_;
 
-  std::shared_ptr<const eld::render::Model> actionGridModel_;
+  std::shared_ptr<const eld::render::RenderModel> actionGridModel_;
 
   eld::math::Vec3 actionTargetWorld_{220.0f, 0.0f, 0.0f};
 
@@ -202,7 +202,7 @@ private:
 
   std::optional<eld::assets::model::Model> animationSource_;
 
-  std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::Model>>
+  std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::RenderModel>>
       animationModels_;
 
   std::uint64_t lastAnimationUpdateMs_ = 0;

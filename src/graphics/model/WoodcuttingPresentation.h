@@ -23,7 +23,7 @@ struct ConfirmedChopPose {
 };
 
 struct ChopFrame {
-    std::shared_ptr<const eld::render::Model> model;
+    std::shared_ptr<const eld::render::RenderModel> model;
     float groundOffset;
     eld::world::FacingDirection facing;
 };
@@ -58,7 +58,7 @@ public:
 
 private:
     struct Frame {
-        std::shared_ptr<const eld::render::Model> model;
+        std::shared_ptr<const eld::render::RenderModel> model;
         float groundOffset;
         std::uint64_t endMilliseconds;
     };

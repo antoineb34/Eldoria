@@ -92,7 +92,7 @@ constexpr auto Watchpost = R"({
   ]
 })";
 
-std::size_t coloredPixels(const std::shared_ptr<const eld::render::Model>& model) {
+std::size_t coloredPixels(const std::shared_ptr<const eld::render::RenderModel>& model) {
     eld::render::RenderScene scene;
     scene.camera = {.position = {0, 10, -50}, .viewportWidth = 128, .viewportHeight = 128};
     scene.objects.push_back({.model = model});

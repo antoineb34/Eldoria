@@ -43,7 +43,7 @@ namespace eld::elforge {
 enum class ViewportGizmoMode : std::uint8_t { Move, Rotate, Scale };
 
 struct PresentationRenderObject {
-  std::shared_ptr<const eld::render::Model> model;
+  std::shared_ptr<const eld::render::RenderModel> model;
   eld::render::Transform transform;
 };
 
@@ -106,7 +106,7 @@ struct CacheExplorerState {
 
   std::optional<eld::assets::model::Model> activeModel;
 
-  std::shared_ptr<const eld::render::Model> activeRenderModel;
+  std::shared_ptr<const eld::render::RenderModel> activeRenderModel;
 
   std::vector<PresentationRenderObject> presentationObjects;
 

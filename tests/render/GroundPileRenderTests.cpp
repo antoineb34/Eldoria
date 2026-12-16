@@ -36,7 +36,7 @@ void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemStore& i
         view.presentConfirmed({}, pile, items, world, Origin, scene);
         REQUIRE(scene.objects.size() == staticSlots + 1);
         REQUIRE(scene.objects.back().model);
-        const std::weak_ptr<const eld::render::Model> model = scene.objects.back().model;
+        const std::weak_ptr<const eld::render::RenderModel> model = scene.objects.back().model;
         const auto dropped = renderer.render(scene, options);
         CHECK(dropped.modelUploads == 1);
         CHECK(dropped.residentModels == baseline.residentModels + 1);
@@ -135,7 +135,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     eld::client::WorldScene view(floors, models, textureLibrary, modelLibrary);
     eld::client::CanvasRenderer canvas;
 
-    eld::render::Model marker;
+    eld::render::RenderModel marker;
     auto& material = marker.materials.emplace_back();
     material.doubleSided = true;
     material.unlit = true;
@@ -151,7 +151,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     mesh.indices = {0, 1, 2, 0, 2, 3};
     mesh.sections = {{0, 6, 0}};
     eld::render::RenderScene scene;
-    scene.objects.push_back({eld::render::Model::create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
+    scene.objects.push_back({eld::render::RenderModel::create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
     scene.camera.rotation = {-0.07f, 0.1f, 0.0f};
     const eld::client::ClassicLayout layout;
 

@@ -3,7 +3,7 @@
 
 #include "map/ScenePicker.h"
 #include "render/camera/LitWorldCamera.h"
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 
 namespace {
 using namespace eld::graphics;
@@ -19,8 +19,8 @@ Camera camera() {
     return view;
 }
 
-Model panel(AlphaMode alpha = AlphaMode::Opaque) {
-    Model model;
+RenderModel panel(AlphaMode alpha = AlphaMode::Opaque) {
+    RenderModel model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices = {{{-0.5f, 0, 0}, {}, {0, 0}},
                      {{ 0.5f, 0, 0}, {}, {1, 0}},
@@ -48,7 +48,7 @@ eld::math::Vec2 project(const Camera& cam, Vec3 point) {
 
 TEST_CASE("Scene picking ignores an opaque overlay") {
     const ScenePicker picker;
-    const auto opaque = Model::create(panel());
+    const auto opaque = RenderModel::create(panel());
 
     RenderScene scene{camera(), {{opaque, {{0, -2, -8}}}}};
     const auto pixel = project(scene.camera, {0.2f, 0, -8});

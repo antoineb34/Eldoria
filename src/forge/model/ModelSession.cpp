@@ -125,7 +125,7 @@ Validation ModelSession::validate(const graphics::ModelCompileOptions& options) 
     }
 }
 
-std::shared_ptr<const render::Model> ModelSession::preview(
+std::shared_ptr<const render::RenderModel> ModelSession::preview(
     ModelPreviewKind kind, const graphics::ModelCompileOptions& options
 ) {
     const graphics::ModelBuilder builder(textures_);

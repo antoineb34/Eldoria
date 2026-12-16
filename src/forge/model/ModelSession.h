@@ -10,7 +10,7 @@
 #include "session/Validation.h"
 
 namespace eld::render {
-struct Model;
+struct RenderModel;
 }
 
 namespace eld::forge {
@@ -37,7 +37,7 @@ public:
     void rollback();
 
     Validation validate(const graphics::ModelCompileOptions& options = {}) const;
-    std::shared_ptr<const render::Model> preview(ModelPreviewKind kind,
+    std::shared_ptr<const render::RenderModel> preview(ModelPreviewKind kind,
         const graphics::ModelCompileOptions& options = {});
     void exportModel(const std::filesystem::path& file, graphics::ModelFormat format,
         const graphics::ModelWriteOptions& options = {}) const;

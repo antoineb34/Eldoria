@@ -62,7 +62,7 @@ json inspect(const ModelDraft& draft) {
     return result;
 }
 
-eld::graphics::RgbaImage frame(std::shared_ptr<const eld::render::Model> model) {
+eld::graphics::RgbaImage frame(std::shared_ptr<const eld::render::RenderModel> model) {
     eld::render::RenderScene scene;
     auto& camera = scene.camera;
     camera.viewportWidth = 512;

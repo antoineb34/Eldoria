@@ -1,6 +1,6 @@
 #pragma once
 
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 
 namespace eld::graphics {
 

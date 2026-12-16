@@ -1,6 +1,6 @@
 add_library(eldoria_render STATIC
     backend/software/SoftwareRenderer.cpp
-    model/Model.cpp
+    model/RenderModel.cpp
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp

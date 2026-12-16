@@ -75,7 +75,7 @@ void main() {
 }
 
 void OpenGLRenderer::prepareShadowMesh(
-    GpuMesh& gpuMesh, const RenderMesh& mesh, const Model& model
+    GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model
 ) {
     for (const auto& section : mesh.sections) {
         const auto& material = model.materials[section.materialIndex];

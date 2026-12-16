@@ -1,5 +1,5 @@
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 #include "sdl/SdlOpenGLContext.h"
 
 #include <array>
@@ -50,7 +50,7 @@ Frame draw(OpenGLRenderer& renderer, const render::RenderScene& scene, Preset pr
     return {stats, std::move(rgb)};
 }
 
-render::Model quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 colour, bool unlit) {
+render::RenderModel quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 colour, bool unlit) {
     render::RenderMesh mesh;
     mesh.vertices = {
         {points[0], normal, {0,0}, colour},
@@ -77,13 +77,13 @@ void shadowAndOverlayFixture() {
     scene.camera.rotation = {-1.5707963f,0,0};
     scene.camera.verticalFov = 0.35f;
     const std::array ground{Vec3{-6,0,-6}, Vec3{6,0,-6}, Vec3{-6,0,6}, Vec3{6,0,6}};
-    const auto receiver = render::Model::create(quad(ground, {0,1,0}, {0.64f,0.61f,0.55f,1}, true));
-    const auto caster = render::Model::create(quad(
+    const auto receiver = render::RenderModel::create(quad(ground, {0,1,0}, {0.64f,0.61f,0.55f,1}, true));
+    const auto caster = render::RenderModel::create(quad(
         {Vec3{-3.4f,4.2f,1.0f},{-3.4f,4.2f,3.0f}, {-3.4f,6.5f,1.0f},{-3.4f,6.5f,3.0f}},
         {1,0,0}, {0.84f,0.52f,0.39f,1}, false));
     // Match the receiver's vertices and indices exactly, with zero depth bias.
     // A lit opaque material makes the same geometry eligible for the shadow pass.
-    const auto overlayModel = render::Model::create(quad(ground, {0,1,0}, {0.9f,0.1f,0.8f,1}, false));
+    const auto overlayModel = render::RenderModel::create(quad(ground, {0,1,0}, {0.9f,0.1f,0.8f,1}, false));
     const render::RenderObject overlay{.model = overlayModel, .overlay = true};
     scene.objects = {{receiver, {}}, {caster, {}}};
 

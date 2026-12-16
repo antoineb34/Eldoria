@@ -165,7 +165,7 @@ namespace eld::client
         void setTreeBindings(std::vector<TreeSceneBinding> bindings);
         void setGroundItemBindings(std::span<const GroundItemSceneBinding> bindings);
         // Apply the complete tree and recipient-visible pile view after region streaming.
-        void setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::Model> model,
+        void setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::RenderModel> model,
                           eld::render::RenderScene& scene);
         void presentFires(std::span<const VisibleFire> fires,
                           const std::shared_ptr<const eld::location::LocationData>& definition,
@@ -257,7 +257,7 @@ namespace eld::client
 
         struct NpcFrame
         {
-            std::shared_ptr<const eld::render::Model> model;
+            std::shared_ptr<const eld::render::RenderModel> model;
             float groundOffset;
             std::uint32_t endMilliseconds;
         };
@@ -356,7 +356,7 @@ namespace eld::client
         std::map<std::string, TreeSceneBinding, std::less<>> treeBindings_;
         std::map<std::uint32_t, LiveTree> trees_;
         std::map<std::uint32_t, std::uint16_t> itemBindings_;
-        std::map<std::uint16_t, std::shared_ptr<const eld::render::Model>> pileModels_;
+        std::map<std::uint16_t, std::shared_ptr<const eld::render::RenderModel>> pileModels_;
         std::map<std::uint32_t, LivePile> piles_;
         std::map<std::uint32_t, LiveFire> fires_;
         std::map<std::uint16_t, std::optional<NpcAppearance>> npcAppearances_;

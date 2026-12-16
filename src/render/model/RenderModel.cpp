@@ -1,4 +1,4 @@
-#include "Model.h"
+#include "RenderModel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 
 namespace eld::render {
 
-std::shared_ptr<const Model> Model::create(Model model) {
+std::shared_ptr<const RenderModel> RenderModel::create(RenderModel model) {
     model.bounds.reset();
     bool finiteGeometry = true;
     for (std::size_t meshIndex = 0; meshIndex < model.meshes.size(); ++meshIndex) {
@@ -56,7 +56,7 @@ std::shared_ptr<const Model> Model::create(Model model) {
     if (!finiteGeometry) {
         model.bounds.reset();
     }
-    return std::make_shared<const Model>(std::move(model));
+    return std::make_shared<const RenderModel>(std::move(model));
 }
 
 }

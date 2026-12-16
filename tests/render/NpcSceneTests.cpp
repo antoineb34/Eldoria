@@ -171,7 +171,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     REQUIRE(scene.objects.size() == scenerySlots + 1);
     const auto slot = scenerySlots;
     REQUIRE(scene.objects[slot].visible);
-    const std::weak_ptr<const eld::render::Model> idle = scene.objects[slot].model;
+    const std::weak_ptr<const eld::render::RenderModel> idle = scene.objects[slot].model;
     REQUIRE_FALSE(idle.expired());
     lookAtNpc(scene, scene.objects[slot]);
     const auto firstHit = findNpcPixel(view, scene, 17, 3);
@@ -187,7 +187,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     SECTION("Foreground geometry blocks the NPC mesh hit")
     {
-        eld::render::Model cover;
+        eld::render::RenderModel cover;
         auto& mesh = cover.meshes.emplace_back();
         mesh.vertices.resize(4);
         mesh.vertices[0].position = {-2.f, -2.f, 0.f};
@@ -196,7 +196,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         mesh.vertices[3].position = {-2.f, +2.f, 0.f};
         mesh.indices = {0, 1, 2, 0, 2, 3};
         scene.objects.push_back({
-            eld::render::Model::create(std::move(cover)),
+            eld::render::RenderModel::create(std::move(cover)),
             {.position = scene.camera.position + eld::math::Vec3{0.f, 0.f, -2.f}},
         });
         CHECK_FALSE(view.pickTarget(scene, firstHit.x, firstHit.y));

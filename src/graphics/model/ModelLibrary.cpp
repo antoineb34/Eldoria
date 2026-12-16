@@ -5,7 +5,7 @@ namespace eld::graphics {
 ModelLibrary::ModelLibrary(const eld::assets::model::ModelStore& store, TextureLibrary& textures)
     : store_(store), builder_(textures) {}
 
-std::shared_ptr<const eld::render::Model> ModelLibrary::get(assets::model::ModelId id) {
+std::shared_ptr<const eld::render::RenderModel> ModelLibrary::get(assets::model::ModelId id) {
     const std::lock_guard lock(mutex_);
     const auto source = store_.read(id);
     if (const auto existing = models_.find(id);
@@ -20,7 +20,7 @@ std::shared_ptr<const eld::render::Model> ModelLibrary::get(assets::model::Model
     return model;
 }
 
-std::shared_ptr<const eld::render::Model> ModelLibrary::create(const eld::assets::model::Model& source) {
+std::shared_ptr<const eld::render::RenderModel> ModelLibrary::create(const eld::assets::model::Model& source) {
     const std::lock_guard lock(mutex_);
     return builder_.build(source);
 }
@@ -30,7 +30,7 @@ void ModelLibrary::invalidate(assets::model::ModelId id) {
     models_.erase(id);
 }
 
-std::shared_ptr<const eld::render::Model> ModelLibrary::reload(assets::model::ModelId id) {
+std::shared_ptr<const eld::render::RenderModel> ModelLibrary::reload(assets::model::ModelId id) {
     store_.refresh(id);
     return get(id);
 }

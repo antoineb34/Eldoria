@@ -37,17 +37,17 @@
 
 #include "host/sdl/SdlOpenGLContext.h"
 
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 #include "render/scene/RenderScene.h"
 
 namespace eld::client {
 
 namespace {
 
-eld::render::Model
+eld::render::RenderModel
 buildPlayerMarkerModel()
 {
-    eld::render::Model model;
+    eld::render::RenderModel model;
 
     eld::render::RenderMaterial material;
     material.alphaMode =
@@ -833,7 +833,7 @@ void Client::buildPlayerIdleAnimation(
         [&](
             std::uint16_t sequenceId,
             std::vector<
-                std::shared_ptr<const eld::render::Model>
+                std::shared_ptr<const eld::render::RenderModel>
             >& models,
             std::vector<float>& groundOffsets,
             const char* name
@@ -1284,7 +1284,7 @@ void Client::selectTerrainTile(
         0.08f;
 
 
-    eld::render::Model resource;
+    eld::render::RenderModel resource;
 
 
     eld::render::RenderMaterial material;
@@ -1419,7 +1419,7 @@ void Client::selectTerrainTile(
     );
 
 
-    eld::render::RenderObject object{.model = eld::render::Model::create(std::move(resource)), .transform = {}};
+    eld::render::RenderObject object{.model = eld::render::RenderModel::create(std::move(resource)), .transform = {}};
 
 
     const auto& origin =
@@ -1895,7 +1895,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
         );
 
 
-    std::shared_ptr<const eld::render::Model>
+    std::shared_ptr<const eld::render::RenderModel>
         playerModel;
 
 
@@ -1955,7 +1955,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             0.0f;
 
         playerModel =
-            eld::render::Model::create(
+            eld::render::RenderModel::create(
                 buildPlayerMarkerModel()
             );
     }

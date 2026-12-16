@@ -31,7 +31,7 @@ Framebuffer SoftwareRenderer::render(
 
 void SoftwareRenderer::drawModel(
     Framebuffer& framebuffer,
-    const Model& model,
+    const RenderModel& model,
     const Transform& transform,
     const Camera& camera
 ) const {

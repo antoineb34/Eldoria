@@ -634,7 +634,7 @@ void main() {
     }
 
     const OpenGLRenderer::GpuModel &
-    OpenGLRenderer::ensureModel(const std::shared_ptr<const Model>& model)
+    OpenGLRenderer::ensureModel(const std::shared_ptr<const RenderModel>& model)
     {
         const auto existing = modelCache_.find(model);
 
@@ -1054,7 +1054,7 @@ void main() {
     }
 
     void OpenGLRenderer::drawModel(
-        const std::shared_ptr<const Model>& model,
+        const std::shared_ptr<const RenderModel>& model,
         const eld::math::Mat4 &modelMatrix)
     {
         ++stats_.objects;

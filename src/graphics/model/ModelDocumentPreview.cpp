@@ -23,10 +23,10 @@ render::TextureAddressMode address(AddressMode mode) {
 
 }
 
-std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& document) const {
+std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocument& document) const {
     document.validate();
     const auto world = worldTransforms(document);
-    render::Model result;
+    render::RenderModel result;
     result.materials.emplace_back();
     std::unordered_map<Id, const model::Texture*> textureSources;
     for (const auto& texture : document.textures) {
@@ -143,7 +143,7 @@ std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& do
             result.meshes.push_back(std::move(mesh));
         }
     }
-    return render::Model::create(std::move(result));
+    return render::RenderModel::create(std::move(result));
 }
 
 }

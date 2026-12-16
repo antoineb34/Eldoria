@@ -14,7 +14,7 @@ namespace eld::graphics {
 
 namespace {
 
-void accumulate(const eld::render::Model& model, std::size_t& triangles, std::size_t& sections) {
+void accumulate(const eld::render::RenderModel& model, std::size_t& triangles, std::size_t& sections) {
     for (const auto& mesh : model.meshes) {
         triangles += mesh.indices.size() / 3;
         sections += mesh.sections.size();
@@ -42,7 +42,7 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
         terrain.object.visible = !model.meshes.empty();
         if (terrain.object.visible) {
             accumulate(model, result.stats.terrainTriangles, result.stats.terrainDrawSections);
-            terrain.object.model = eld::render::Model::create(std::move(model));
+            terrain.object.model = eld::render::RenderModel::create(std::move(model));
             terrain.object.transform.position = offset;
         }
     }
@@ -66,7 +66,7 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
     result.stats.locationVariants = locations.modelVariants;
 
     const LocationBatchBuilder batchBuilder;
-    std::unordered_map<std::shared_ptr<const eld::render::Model>, std::shared_ptr<const eld::render::Model>>
+    std::unordered_map<std::shared_ptr<const eld::render::RenderModel>, std::shared_ptr<const eld::render::RenderModel>>
         decorationModels;
     const auto groupDecoration = [&](eld::render::RenderObject& object, std::size_t ordinal) {
         if (!object.model) {
@@ -79,7 +79,7 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
             const PlacedLocation local{ordinal, {.model = object.model}};
             auto grouped = batchBuilder.build(std::span(&local, 1), {.scope = LocationBatchScope::Region});
             if (!grouped.batches.empty()) {
-                cached->second = eld::render::Model::create(std::move(grouped.batches.front().model));
+                cached->second = eld::render::RenderModel::create(std::move(grouped.batches.front().model));
             }
         }
         object.model = cached->second;
@@ -114,7 +114,7 @@ RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::wo
     scenery.placements.reserve(objectCount);
     for (auto& batch : batches.batches) {
         accumulate(batch.model, result.stats.locationTriangles, result.stats.locationDrawSections);
-        eld::render::RenderObject object{.model = eld::render::Model::create(std::move(batch.model))};
+        eld::render::RenderObject object{.model = eld::render::RenderModel::create(std::move(batch.model))};
         object.transform.position = offset;
         scenery.objects.push_back(std::move(object));
         scenery.placements.push_back({std::nullopt, std::move(batch.placements)});

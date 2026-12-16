@@ -16,7 +16,7 @@
 #include "math/Vec4.h"
 
 #include "render/camera/Camera.h"
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 #include "render/scene/RenderScene.h"
 #include "render/scene/Transform.h"
 #include "render/texture/Texture.h"
@@ -112,7 +112,7 @@ private:
     void setLitWorldCamera(const Camera& camera);
 
     void drawModel(
-        const std::shared_ptr<const Model>& model,
+        const std::shared_ptr<const RenderModel>& model,
         const eld::math::Mat4& modelMatrix
     );
 
@@ -149,7 +149,7 @@ private:
 
     static const eld::math::Vec3 SunDirection;
     static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
-    static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const Model& model);
+    static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model);
     void initializeShadowMap();
     void renderShadowMap(const RenderScene& scene);
     void destroyShadowMap();
@@ -169,7 +169,7 @@ private:
     GLint shadowSamplerLocation_ = -1;
     bool shadowsEnabled_ = false;
 
-    const GpuModel& ensureModel(const std::shared_ptr<const Model>& model);
+    const GpuModel& ensureModel(const std::shared_ptr<const RenderModel>& model);
 
     GpuTexture& ensureTexture(const std::shared_ptr<const Texture>& resource);
 
@@ -183,7 +183,7 @@ private:
     const SDL_GLContext context_;
 
     // Track uploads by shared ownership without extending the model lifetime.
-    std::map<std::weak_ptr<const Model>, GpuModel, std::owner_less<>> modelCache_;
+    std::map<std::weak_ptr<const RenderModel>, GpuModel, std::owner_less<>> modelCache_;
 
     std::map<std::weak_ptr<const Texture>, GpuTexture, std::owner_less<>> textureCache_;
 
@@ -219,7 +219,7 @@ private:
     bool pixelMipmaps_ = false;
     FrameStats stats_{};
 
-    std::unordered_set<const Model*> frameModels_;
+    std::unordered_set<const RenderModel*> frameModels_;
 
     std::unordered_set<const Texture*> frameTextures_;
 };
