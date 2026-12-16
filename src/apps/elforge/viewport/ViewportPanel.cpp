@@ -884,7 +884,7 @@ void resetEditorCamera(CacheExplorerState &state) {
 void updateEditorNavigation(CacheExplorerState &state,
                             const ImVec2 &viewportPosition,
                             const ImVec2 &viewportSize) {
-  if (!state.activeRenderModel) {
+  if (!state.activeRenderModel && !state.modelForgePreview) {
     return;
   }
 
@@ -936,14 +936,19 @@ void updateEditorNavigation(CacheExplorerState &state,
     state.viewportCameraDistance *= std::pow(0.88f, io.MouseWheel);
 
     state.viewportCameraDistance =
-        std::clamp(state.viewportCameraDistance, 25.0f, 5000.0f);
+        std::clamp(state.viewportCameraDistance, state.modelForgePreview ? 1.5f : 25.0f, 5000.0f);
 
     updateEditorCameraPosition(state);
   }
 
   // F = focus the orbit pivot on the selected model without moving it.
   if (ImGui::IsKeyPressed(ImGuiKey_F)) {
-    state.viewportCameraPivot = state.modelTransform.position;
+    if (state.modelForgePreview && state.modelForgePreview->bounds) {
+      const auto& bounds = *state.modelForgePreview->bounds;
+      state.viewportCameraPivot = (bounds.minimum + bounds.maximum) * 0.5f;
+    } else {
+      state.viewportCameraPivot = state.modelTransform.position;
+    }
 
     updateEditorCameraPosition(state);
   }
@@ -2820,7 +2825,11 @@ void ViewportPanel::render(
                       ImGuiWindowFlags_NoScrollbar |
                           ImGuiWindowFlags_NoScrollWithMouse);
 
-    renderWorkspaceHeader(state, viewKind);
+    if (state.modelForgePreview) {
+      ImGui::TextUnformatted("Model draft preview");
+    } else {
+      renderWorkspaceHeader(state, viewKind);
+    }
 
     ImGui::EndChild();
   }
@@ -2901,7 +2910,7 @@ void ViewportPanel::render(
   // The soft light/vignette is presentation for 3D scenes.
   // Never tint a texture, sprite, image, interface, or MIDI
   // visualization while somebody is inspecting its pixels.
-  if (immersiveWorkspace) {
+  if (immersiveWorkspace && !state.modelForgePreview) {
     ui::workspace::drawViewportAtmosphere(ImGui::GetWindowDrawList(),
                                           viewportPosition, viewportSize);
   }
@@ -2914,6 +2923,8 @@ void ViewportPanel::render(
     ImGui::SetCursorScreenPos(viewportPosition);
 
     renderMapInteraction(state, viewportSize);
+  } else if (state.modelForgePreview) {
+    updateEditorNavigation(state, viewportPosition, viewportSize);
   } else if (modelWorkspace) {
     renderEditorOverlay(state, viewportPosition, viewportSize);
   }
@@ -2922,7 +2933,7 @@ void ViewportPanel::render(
   // SHARED 3D TOOL RAIL
   // --------------------------------------------------------
 
-  if (modelWorkspace && state.activeRenderModel) {
+  if (modelWorkspace && state.activeRenderModel && !state.modelForgePreview) {
     ui::workspace::beginToolRail("##ViewportToolRail", viewportPosition);
 
     renderViewportToolRail(state);
@@ -2947,7 +2958,7 @@ void ViewportPanel::render(
   case ViewportViewKind::Location:
   case ViewportViewKind::SpotAnimation:
   case ViewportViewKind::Model:
-    workspaceRouter_.renderModelWorkspace(state);
+    if (!state.modelForgePreview) workspaceRouter_.renderModelWorkspace(state);
     break;
 
   case ViewportViewKind::Midi:
@@ -3173,7 +3184,7 @@ void ViewportPanel::renderViewport(
   const std::array<std::uint8_t, 4> background =
       ui::themePalette().viewportBackground;
 
-  if (modelOptions.showSolid) {
+  if (state.modelForgePreview || modelOptions.showSolid) {
     const auto frame = eld::render::SoftwareRenderer{}.render(
         scene,
         {background[0], background[1], background[2], background[3]});
@@ -3190,11 +3201,12 @@ void ViewportPanel::renderViewport(
     SDL_RenderFillRect(renderer, &backgroundRect);
   }
 
-  if (state.activeModel.has_value()) {
-    renderModelOverlays(renderer, *state.activeModel, state, modelOptions);
+  if (!state.modelForgePreview) {
+    if (state.activeModel.has_value()) {
+      renderModelOverlays(renderer, *state.activeModel, state, modelOptions);
+    }
+    drawEditorOverlaySdl(renderer, state);
   }
-
-  drawEditorOverlaySdl(renderer, state);
 
   SDL_SetRenderClipRect(renderer, nullptr);
 }

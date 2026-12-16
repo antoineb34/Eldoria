@@ -82,6 +82,7 @@ private:
   void handleSelectionChanged();
   void renderImageForge();
   void renderModelForge();
+  void clearModelForgePreview();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);
@@ -240,6 +241,12 @@ private:
   ViewportPanel viewportPanel_;
   AssetDetailsPanel detailsPanel_;
 
+  struct ModelForgeCamera {
+    eld::render::Camera camera;
+    eld::math::Vec3 pivot;
+    float distance;
+  };
+  std::optional<ModelForgeCamera> cameraBeforeModelPreview_;
   std::unique_ptr<eld::forge::ModelSession> modelSession_;
   std::array<char, 512> modelRecipePath_{};
   std::array<char, 512> modelFilePath_{};

@@ -12,11 +12,25 @@
 
 namespace eld::elforge {
 
+void CacheExplorer::clearModelForgePreview() {
+    state_.modelForgePreview.reset();
+    if (cameraBeforeModelPreview_) {
+        state_.camera = cameraBeforeModelPreview_->camera;
+        state_.viewportCameraPivot = cameraBeforeModelPreview_->pivot;
+        state_.viewportCameraDistance = cameraBeforeModelPreview_->distance;
+        cameraBeforeModelPreview_.reset();
+    }
+}
+
 void CacheExplorer::renderModelForge() {
     if (!modelForgeOpen_) {
-        state_.modelForgePreview.reset();
+        clearModelForgePreview();
         return;
     }
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + std::max(0.0f, viewport->WorkSize.x - 460.0f),
+                                  viewport->WorkPos.y + 60.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(440.0f, 430.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Model Forge", &modelForgeOpen_)) {
         ImGui::End();
         return;
@@ -32,19 +46,21 @@ void CacheExplorer::renderModelForge() {
     };
     const auto open = [&](ModelTarget target) {
         modelSession_ = std::make_unique<ModelSession>(modelStore_, textureStore_, std::move(target));
-        state_.modelForgePreview.reset();
+        clearModelForgePreview();
         modelForgeStatus_ = "Draft opened";
     };
     const auto show = [&] {
         const bool fit = !state_.modelForgePreview;
         state_.modelForgePreview = modelSession_->preview(graphics::ModelBuilder(textureLibrary_), modelCompiledPreview_);
         if (fit && state_.modelForgePreview->bounds) {
+            cameraBeforeModelPreview_ = ModelForgeCamera{state_.camera, state_.viewportCameraPivot,
+                                                        state_.viewportCameraDistance};
             const auto& bounds = *state_.modelForgePreview->bounds;
             state_.viewportCameraPivot = (bounds.minimum + bounds.maximum) * 0.5f;
             state_.viewportCameraDistance = std::max(1.0f, (bounds.maximum - bounds.minimum).length() * 1.6f);
             const auto pitch = state_.camera.rotation.x;
             const auto yaw = state_.camera.rotation.y;
-            const math::Vec3 forward{std::cos(pitch) * std::sin(yaw), std::sin(pitch),
+            const math::Vec3 forward{std::cos(pitch) * std::sin(yaw), -std::sin(pitch),
                                      std::cos(pitch) * std::cos(yaw)};
             state_.camera.position = state_.viewportCameraPivot - forward * state_.viewportCameraDistance;
         }
@@ -85,7 +101,11 @@ void CacheExplorer::renderModelForge() {
     }
     if (modelSession_) {
         if (ImGui::Button("Add cube")) {
-            perform([&] { modelSession_->execute({CreatePrimitive{}, {}}); show(); });
+            perform([&] {
+                modelSession_->execute({CreatePrimitive{}, {}});
+                show();
+                modelForgeStatus_ = "Cube added";
+            });
         }
         ImGui::SameLine();
         if (ImGui::Button("Undo")) {
@@ -101,7 +121,7 @@ void CacheExplorer::renderModelForge() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Hide preview")) {
-            state_.modelForgePreview.reset();
+            clearModelForgePreview();
         }
         if (ImGui::Button("Validate for cache")) {
             perform([&] {
