@@ -234,7 +234,7 @@ def qualify(evidence, build, mode):
     ctest = ["ctest", "--test-dir", build, "--parallel", "2", "--output-on-failure"]
     inventory = json.loads((REPO / "tests/inherited-tests.json").read_text())["tests"]
     inherited = {row["name"]: row for row in inventory}
-    require(len(inherited) == len(inventory) == 357, "Expected the approved 357-name inventory")
+    require(len(inherited) == len(inventory) == 361, "Expected the approved 361-name inventory")
     full = evidence.run("discovery", [*ctest, "--show-only=json-v1"], env, "discovered.json")
     discovery = inspect_discovery(full, inherited)
     infrastructure_tests = {"Engine module dependencies follow the approved layering",

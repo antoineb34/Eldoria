@@ -9,8 +9,8 @@ The ordinary typed sessions still own drafting, validation and undo.
 
 ```cpp
 auto plan = eld::forge::PublicationPlan::load("scenery.json");
-const auto source = plan.validate(cache);
-const auto result = plan.publish(cache, source);
+const auto candidate = plan.inspect(cache, {});
+const auto result = plan.publish(cache, candidate.sourceSnapshot, candidate.publishedSnapshot);
 ```
 
 `PublicationPlan::read(json)` parses in-memory JSON. `load(path)` also resolves
@@ -19,18 +19,24 @@ and discards the candidate, returning the source cache fingerprint.
 `publish(cache, expectedSource)` stages again and checks the expected
 fingerprint against the actual candidate before assigning any IDs. For an
 immediate publication, omitting the fingerprint snapshots the source at
-the start of the call. The fingerprint covers all six cache files. A change
+the start of the call. `inspect(cache, callback)` exposes the verified
+candidate to a read-only callback for the duration of the call and returns
+its allocated IDs and fingerprint. Passing the candidate fingerprint to
+`publish` rejects a changed result before exchange. The fingerprint covers
+all six cache files. A change
 to any file invalidates a previously validated snapshot. Keep external
 import inputs stable between validation and publication.
 
 ```sh
 forge catalogue
 forge CACHE validate-plan scenery.json
-forge CACHE publish-plan scenery.json EXPECTED_SOURCE_SNAPSHOT
+forge CACHE inspect-plan scenery.json
+forge CACHE publish-plan scenery.json EXPECTED_SOURCE_SNAPSHOT EXPECTED_CANDIDATE_SNAPSHOT
 ```
 
-The result reports the source and published fingerprints and the ordered named
-identities. Frame set results include the allocated global frame IDs in draft
+Inspection reports `source_snapshot`, `candidate_snapshot` and the ordered
+named identities. After a successful exchange and cold readback, publication
+reports `published_snapshot` instead of `candidate_snapshot`. Frame set results include the allocated global frame IDs in draft
 order. Definition results include the family. Sprite results include the
 archive, member and selected frame. Region results list the changed regions.
 
@@ -105,7 +111,10 @@ native model import can map a placeholder in its face data with
 A location's `models[].id` can use a `model` reference and `animationId`
 can use a `sequence` reference. A world `place` command can use the new
 `location` reference in `definition`, together with an absolute
-`[x,y,source_plane]` anchor. Sprite groups use the existing image recipes.
+`[x,y,source_plane]` anchor. A `floor` reference in `paint_underlay` or
+`paint_overlay` resolves a definition ID to the one-based native tile value.
+Literal terrain values continue to use the native representation. Sprite
+groups use the existing image recipes.
 
 ## Ownership and guarantees
 
@@ -113,13 +122,14 @@ can use a `sequence` reference. A world `place` command can use the new
 candidate under a cooperative parent-directory lock. The destination
 must carry the existing regular-file `.asset-pipeline-copy` marker and
 have regular DAT and index files. Only Storage attaches the staged-write
-capability to candidate Cache objects. The capability expires before either
+capability to candidate Cache objects. Cache and Store copies share that capability, which expires before either
 verification call and is usable only by the active editing thread.
+The independently reopened verification views reject writes.
 Reopening the candidate path through the public constructor produces an
 ordinary cache. Frame publication checks the capability. Model and region
 multi-record publication reuse the candidate when they participate in a plan.
 
-Storage first verifies from an ordinary Cache reopened on the complete
+Storage first verifies from a read-only Cache reopened on the complete
 candidate. It then exchanges the directories on Linux and cold-verifies
 the published copy. A failed verification triggers directory exchange back.
 If the filesystem also rejects rollback, Storage preserves the recovery

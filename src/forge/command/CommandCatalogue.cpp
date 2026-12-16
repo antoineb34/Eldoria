@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <map>
 
 #include <nlohmann/json.hpp>
@@ -207,6 +208,53 @@ std::string CommandCatalogue::json() const {
             DefinitionFamily::SpotAnimation, DefinitionFamily::Varbit, DefinitionFamily::Varp}) {
         definitions[definitionFamilyName(family)] = definitionFields(emptyDefinition(family));
     }
+    Json actions;
+    const auto action = [&](std::string_view name, std::string_view effect,
+                            std::initializer_list<std::string_view> parameters, std::string_view output,
+                            std::string_view constraints = {}) {
+        actions[name] = {{"effect",effect},{"parameters",parameters},{"output",output},{"constraints",constraints}};
+    };
+    action("catalogue","inspect",{},"eldoria.forge.catalogue v1 JSON","Run without a cache argument");
+    action("families","inspect",{},"families");
+    action("list-assets","inspect",{"family","first_id","last_id","limit","[name_filter]"},"assets and source_revision","Limit 1–250");
+    action("asset","inspect",{"family","id"},"native asset summary and source_revision");
+    action("uses","inspect",{"family","id","search_family","first_id","last_id","limit"},"references and source_revision","Bounded native references");
+    action("world-query","inspect",{"recipe","query","[query_arguments]"},"query fields and coordinates/revision",
+           "Queries are regions, tile, path, measure and placements");
+    action("checkpoint-query","inspect",{"checkpoint","query","[query_arguments]"},"query fields and coordinates/revision",
+           "Shares the world-query interface and reads the verified candidate");
+    action("capture","capture",{"recipe","request","prefix"},"capture JSON, PNGs and optional PFM","World and model recipes");
+    action("capture-pick","inspect",{"recipe","request","x","y"},"source triangle, material, terrain and placement");
+    action("capture-project","inspect",{"recipe","request","x","y","z"},"pixel, depth and revision");
+    action("capture-checkpoint","capture",{"checkpoint","request","prefix"},"capture JSON, PNGs and optional PFM");
+    action("checkpoint-pick","inspect",{"checkpoint","request","x","y"},"source triangle, material, terrain and placement");
+    action("compare-images","capture",{"mode","image_or_metadata_a","image_or_metadata_b","prefix","[mask]"},
+           "comparison JSON and diagnostic PNGs","Aligned mode requires equal capture settings and verified color digests");
+    action("checkpoint","capture",{"recipe","file","workspace","generation","region","plane","summary","[view]"},
+           "validated draft checkpoint v1 and revision","Embedded world recipe without imports");
+    action("checkpoint-plan","capture",{"plan","file","project","workspace","generation","region","plane","summary","[view]"},
+           "validated draft checkpoint v2 with allocated IDs and both cache fingerprints",
+           "Self-contained plan, marked isolated cache, one producer per workspace");
+    action("validate-plan","validate",{"plan"},"source_snapshot","Runs through cold candidate validation");
+    action("inspect-plan","inspect",{"plan"},"source_snapshot, candidate digest and allocated asset IDs","Does not publish");
+    action("publish-plan","publish",{"plan","[expected_source_snapshot]","[expected_candidate_snapshot]"},
+           "published_snapshot, source_snapshot and asset IDs","Marked isolated cache and Linux directory exchange");
+    action("canonicalize","export",{"recipe","output"},"canonical recipe JSON");
+    action("inspect","inspect",{"recipe"},"image, model, frame-set, definition or world draft JSON");
+    action("sample","inspect",{"recipe","coordinate_arguments"},"image pixel or world tile JSON",
+           "Image takes x y; world takes x y source_plane");
+    action("execute","preview",{"recipe","[png_output]"},"draft JSON and image export","Image, model, definition and world");
+    action("export","export",{"recipe","output_arguments"},"export artifact and optional JSON",
+           "Image PNG, model OBJ, definition recipe, or native terrain/location streams");
+    action("preview","preview",{"recipe","[preview_arguments]"},"preview image and metadata, or definition preview JSON");
+    action("preview-animation","preview",{"recipe","clip","milliseconds","output"},"model animation preview");
+    action("compile-animation","export",{"recipe","clip","binding_model_id","frame_output"},"provisional native frame payload and cycle durations");
+    action("validate","validate",{"recipe"},"valid and diagnostics");
+    action("compare","inspect",{"definition_recipe"},"definition changes");
+    action("list","inspect",{"world_recipe"},"region IDs");
+    action("commit","publish",{"recipe"},"published asset identity and family-specific details");
+    action("duplicate","publish",{"image_recipe","[sprite_archive]","[sprite_name]"},"published image identity");
+
     return Json{{"format","eldoria.forge.catalogue"},{"version",1},
         {"targets", {{"image",{"texture","sprite","title","new","import"}},
                      {"model",{"model","new_model","import_model"}},
@@ -214,9 +262,7 @@ std::string CommandCatalogue::json() const {
                      {"definition",{"definition","new_definition","duplicate_definition"}},
                      {"world",{"world"}}}},
         {"definition_fields", std::move(definitions)}, {"commands", std::move(commands)},
-        {"actions", {{"validate-plan", {{"effect","validate"}, {"parameter","plan"}}},
-                     {"publish-plan", {{"effect","publish"}, {"parameters",{"plan","expected_source_snapshot"}}}},
-                     {"commit", {{"effect","publish"}, {"parameter","recipe"}}}}},
+        {"actions",std::move(actions)},
         {"unsupported", {"native rotation/scale compilation from generic clips", "JPEG background publication",
                          "unmarked coordinated cache writes", "workspace sidecar transactions",
                          "native cache publication without Linux directory exchange"}}}.dump(2);

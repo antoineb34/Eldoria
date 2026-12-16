@@ -146,5 +146,7 @@ animation and model-material caches. The image reload action preserves
 live texture reload and refreshes title JPEG bytes explicitly. Forge
 sessions keep their draft bases and publication checks. To inspect a
 different saved revision, open the corresponding workspace/revision.
-Live draft observation and capture continue through their existing
-application entry points.
+ElForge `--observe FILE` connects the Draft observation panel to the same
+selected cache, workspace and project. The panel prepares each verified
+generation on a worker and retains its last valid preview across invalid
+checkpoints. See the [checkpoint contract](ai-worldbuilding-tools.md#checkpoints-and-integration).

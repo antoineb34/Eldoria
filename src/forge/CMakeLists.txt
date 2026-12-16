@@ -30,7 +30,6 @@ add_library(eldoria_forge STATIC
     world/WorldRecipe.cpp
     world/region/WorldRevisions.cpp
     world/terrain/TerrainEditing.cpp
-    publication/CacheFingerprint.cpp
     publication/PublicationPlan.cpp
     model/ModelSession.cpp
     model/Boolean.cpp

@@ -2,6 +2,7 @@
 #include "command/CommandSequence.h"
 #include "command/CommandWriter.h"
 
+#include <array>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -41,9 +42,13 @@ private:
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> digest_{EVP_MD_CTX_new(),EVP_MD_CTX_free};
 };
 
-void addFile(Sha256& digest, const std::filesystem::path& path) {
+void addFile(Sha256& digest, const std::filesystem::path& path, std::string_view cacheName = {}) {
     const auto length = std::filesystem::file_size(path);
-    digest.add(std::to_string(length) + ":");
+    if (cacheName.empty()) {
+        digest.add(std::to_string(length) + ":");
+    } else {
+        digest.add(std::string(cacheName) + ":" + std::to_string(length) + "\n");
+    }
     std::ifstream file(path,std::ios::binary);
     if (!file) throw std::runtime_error("Cannot read revision input: "+path.string());
     std::array<char,64*1024> bytes{};
@@ -68,8 +73,7 @@ std::string cacheFingerprint(const std::filesystem::path& root) {
     constexpr std::array Names{"main_file_cache.dat","main_file_cache.idx0","main_file_cache.idx1",
                          "main_file_cache.idx2","main_file_cache.idx3","main_file_cache.idx4"};
     for (auto name : Names) {
-        digest.add(name);
-        addFile(digest,root/name);
+        addFile(digest,root/name,name);
     }
     return digest.result();
 }

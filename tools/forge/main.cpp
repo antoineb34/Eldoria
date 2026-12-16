@@ -98,14 +98,17 @@ int run(int argc, char** argv) {
         throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");
     }
     const std::string_view action = argv[2];
-    if (action == "validate-plan" || action == "publish-plan") {
+    if (action == "validate-plan" || action == "inspect-plan" || action == "publish-plan") {
         const auto plan = PublicationPlan::load(argv[3]);
         const eld::cache::Cache cache(argv[1]);
         if (action == "validate-plan" && argc == 4) {
             std::cout << nlohmann::json{{"source_snapshot", plan.validate(cache)}}.dump() << '\n';
-        } else if (action == "publish-plan" && (argc == 4 || argc == 5)) {
-            const auto expected = argc == 5 ? std::optional<std::string_view>{argv[4]} : std::nullopt;
-            std::cout << writePublicationResult(plan.publish(cache, expected)) << '\n';
+        } else if (action == "inspect-plan" && argc == 4) {
+            std::cout << writePublicationResult(plan.inspect(cache, {}), false) << '\n';
+        } else if (action == "publish-plan" && argc <= 6) {
+            const auto source = argc >= 5 ? std::optional<std::string_view>{argv[4]} : std::nullopt;
+            const auto candidate = argc == 6 ? std::optional<std::string_view>{argv[5]} : std::nullopt;
+            std::cout << writePublicationResult(plan.publish(cache, source, candidate)) << '\n';
         } else {
             throw ForgeError(ErrorKind::Recipe, "Unexpected publication plan arguments");
         }

@@ -114,37 +114,37 @@ It supplies no registration or numerical similarity estimate.
 
 ## Checkpoints and integration
 
-A checkpoint contains `format: "eldoria.draft_checkpoint"`, schema
-`version: 1`, workspace, the SHA-256 base revision, a strictly increasing
-positive generation, an existing world recipe and its canonical SHA-256,
-focus region, plane, a short completed-operation summary and
-`validation: "valid"`. A supported optional camera preset can be attached.
-The file is limited to 1 MiB and contains its own recipe artifact. External
-region imports are unavailable in observation checkpoints. This ensures an
-observer has no hidden file to resolve. Use the ordinary explicit recipe
-tooling for imports.
+Both versions of `eldoria.draft_checkpoint` carry the workspace, source
+cache SHA-256, a positive generation, focus region, plane, summary and an
+optional camera preset. Version 1 embeds a canonical world recipe and its
+SHA-256. Version 2 embeds a canonical publication plan and its SHA-256,
+the resolved candidate SHA-256, and the canonical cache and project
+directories. Version 2 supports self-contained image, model, definition,
+frame and world steps. Use explicit plan tooling for imports with external
+files. Checkpoints are regular files bounded to 1 MiB.
 
-The producer validates against the selected cache, writes a new regular
-file in the destination directory, then atomically renames it over the
-notification path. The observer reopens the file and verifies schema,
-workspace, generation, baseline cache and recipe before replaying
-validation. Superseded preparation is discarded. An invalid checkpoint
-leaves the previous complete scene and its generation intact. Pause holds
-the visible preview. Preparation may continue while paused. The initial
-contract assumes a single checkpoint producer per workspace on a local
-filesystem. The workspace ID selects a channel. It is not authentication.
+`checkpoint-plan` uses Storage's validation mode to stage the complete
+plan, resolve named dependencies and cold-verify its candidate. It checks
+that the focus region can be built before atomically writing the notification.
+The ElForge worker verifies the selected project, workspace and cache, then
+recreates the candidate and checks its fingerprint before building the scene.
+Inspection and capture can select the focus region and the regions edited
+by the plan within the existing world inspection limits. The worker keeps
+the last valid preview if a checkpoint fails and discards results overtaken
+by a newer file. Generations increase on one local channel with one producer.
 
-The publication topic owns mutation discovery, plans and commit result
-formats. Keep `forge catalogue` as its sole catalogue and keep these
-read-only handlers alongside it. The only shared Forge definition changes
-expose the existing family dispatch and reference extraction. A future
-multi-asset checkpoint can consume an immutable artifact from that topic
-while keeping publication authority in Forge's explicit commit path.
+ElForge uses the same cache selection for its explorer and observer.
+Open the channel with `--observe FILE`. With `--workspace`, the workspace
+directory identifies the channel and the selected revision identifies the
+cache. For a direct cache selection, use that cache directory as the
+workspace in `checkpoint-plan`. After publication, use F5 to refresh the
+cache views. A checkpoint based on the new fingerprint can continue the
+same channel with a higher generation.
 
-The ElForge app hook creates, prepares, displays and closes its independent
-observation panel. Runtime source selection comes from the observation
-environment for this topic. When the application configuration topic
-lands, pass its resolved cache and workspace to this hook as defaults, or
-retain an explicit observer cache for viewing a separate disposable
-workspace. No gameplay content bindings or application composition types
-are defined by the observer.
+`checkpoint-query`, `capture-checkpoint` and `checkpoint-pick` share the
+existing inspections and rendering path. Publication can then require both
+the source and candidate fingerprints recorded by the checkpoint. The cache
+paths identify the selected project context and the file remains a local
+single-producer channel. File fingerprints protect integrity, while
+application selection determines the cache to open. Consult
+[Forge publication](forge-publication.md) for exchange and rollback guarantees.

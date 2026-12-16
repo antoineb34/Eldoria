@@ -1,4 +1,6 @@
 #include "app/ElForgeApp.h"
+
+#include <cstdlib>
 #include "apps/content/ProjectContent.h"
 #include "world/region/WorldRevisions.h"
 #include <utility>
@@ -41,7 +43,8 @@ std::filesystem::path selectedCache(const ForgeOptions& options) {
 
 ElForgeApp::ElForgeApp(ForgeOptions options)
     : options_(std::move(options)),
-      explorer_(selectedCache(options_),
+      cache_(selectedCache(options_)),
+      explorer_(cache_,
                 app::content::load(options_.project, options_.world, options_.profile).animationBindings,
                 options_.output) {}
 
@@ -87,7 +90,15 @@ int ElForgeApp::run() {
         return 1;
     }
 
-    ObservationPanel observation;
+    std::string workspace;
+    auto project = options_.project;
+    if (!options_.observation.empty()) {
+        const auto* legacy = std::getenv("ELDORIA_FORGE_OBSERVE_WORKSPACE");
+        if (options_.workspace.empty() && legacy && *legacy) workspace = legacy;
+        else workspace = std::filesystem::canonical(options_.workspace.empty() ? cache_ : options_.workspace).string();
+        project = std::filesystem::canonical(project);
+    }
+    ObservationPanel observation(cache_,options_.observation,std::move(workspace),project);
     bool running = true;
 
     while (running) {

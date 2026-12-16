@@ -1,5 +1,7 @@
 #pragma once
 
+#include "publication/CacheFingerprint.h"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -99,9 +101,6 @@ nlohmann::json pickCapture(const CaptureScene& scene, const CaptureRequest& requ
 std::optional<render::ScreenPoint> projectCapture(const CaptureScene& scene, const CaptureRequest& request,
                                                  math::Vec3 scenePoint);
 
-// Same bytes produce the same revision label. The caller selects an immutable
-// or disposable cache; this fingerprint does not lock a live writer.
-std::string cacheFingerprint(const std::filesystem::path& root);
 std::string contentFingerprint(std::string_view bytes);
 std::string recipeFingerprint(const CommandSequence& recipe);
 

@@ -20,6 +20,7 @@
 #include "graphics/image/PngWriter.h"
 #include "inspection/WorldInspection.h"
 #include "model/ModelSession.h"
+#include "publication/PublicationPlan.h"
 
 namespace {
 using namespace eld;
@@ -150,16 +151,13 @@ void writeDepth(const std::filesystem::path& path, const CaptureResult& result) 
     if (!file) throw std::runtime_error("Unable to write depth image");
 }
 
-json sceneQuery(const std::filesystem::path& path, std::string_view action, std::span<char*> args) {
+json sceneQuery(const cache::Cache& cache, const CommandSequence& recipe, std::string revision,
+                std::string_view action, std::span<char*> args, int defaultPlane = 0,
+                const std::function<void()>& verifySource = {}) {
     const auto expected = action == "capture" ? 3 : action == "capture-pick" ? 4 : 5;
     if (args.size() != static_cast<std::size_t>(expected)) throw ForgeError(ErrorKind::Recipe,"Wrong capture argument count");
-    const auto base = cacheFingerprint(path);
-    const cache::Cache cache(path);
-    const auto recipe = CommandReader{}.load(args[0]);
     const auto spec = readJson(args[1],64*1024);
     auto options = requestFrom(spec);
-    const auto recipeRevision = recipeFingerprint(recipe);
-    const auto revision = base+":"+recipeRevision;
     std::optional<WorldInspection> world;
     CaptureScene scene;
     std::uint16_t region = 0;
@@ -167,7 +165,7 @@ json sceneQuery(const std::filesystem::path& path, std::string_view action, std:
     if (const auto* target = std::get_if<WorldTarget>(&recipe.target)) {
         if (target->regions.empty()) throw ForgeError(ErrorKind::Target,"Capture recipe has no regions");
         region = spec.contains("region") ? unsignedField<std::uint16_t>(spec,"region",65535) : target->regions.front();
-        plane = spec.contains("plane") ? unsignedField<int>(spec,"plane",3) : 0;
+        plane = spec.contains("plane") ? unsignedField<int>(spec,"plane",3) : defaultPlane;
         world.emplace(cache,recipe);
         scene = worldCaptureScene(cache,*world,region,plane,revision);
         std::optional<world::TerrainLayerPosition> focus;
@@ -226,7 +224,7 @@ json sceneQuery(const std::filesystem::path& path, std::string_view action, std:
         const auto* stored = std::get_if<StoredModel>(target);
         scene = modelCaptureScene(std::move(object),revision,stored ? std::optional{stored->id} : std::nullopt);
     } else throw ForgeError(ErrorKind::Target,"Capture supports world and model recipes");
-    if (cacheFingerprint(path) != base || recipeFingerprint(recipe) != recipeRevision) throw ForgeError(ErrorKind::Conflict,"Source cache changed during capture preparation");
+    if (verifySource) verifySource();
     if (action == "capture-pick") return pickCapture(scene,options,queryNumber<float>(args[2],0,2048),queryNumber<float>(args[3],0,2048));
     if (action == "capture-project") {
         const auto coord = [](const char* arg) { return queryNumber<float>(arg,-100000.f,100000.f); };
@@ -331,21 +329,51 @@ std::optional<int> runCaptureCommands(const std::filesystem::path& cache, std::s
                                       std::span<char*> args) {
     json output;
     if (action == "capture" || action == "capture-pick" || action == "capture-project") {
-        output = sceneQuery(cache,action,args);
+        if (args.empty()) throw ForgeError(ErrorKind::Recipe,"Capture requires a recipe");
+        const auto base = cacheFingerprint(cache);
+        const auto recipe = CommandReader{}.load(args[0]);
+        const auto recipeRevision = recipeFingerprint(recipe);
+        output = sceneQuery(cache::Cache(cache),recipe,base+":"+recipeRevision,action,args,0,[&] {
+            if (cacheFingerprint(cache) != base || recipeFingerprint(recipe) != recipeRevision) {
+                throw ForgeError(ErrorKind::Conflict,"Source cache changed during capture preparation");
+            }
+        });
+    } else if (action == "capture-checkpoint" || action == "checkpoint-pick") {
+        if (args.empty()) throw ForgeError(ErrorKind::Recipe,"Capture requires a checkpoint");
+        const auto draft = readDraftCheckpoint(loadDraftCheckpointFile(args[0]));
+        inspectDraftCheckpoint(cache,draft,[&](const cache::Cache& candidate, const CommandSequence& recipe,
+                                              std::string_view revision) {
+            output = sceneQuery(candidate,recipe,std::string(revision),
+                                action == "capture-checkpoint" ? "capture" : "capture-pick",args,draft.plane);
+        });
     } else if (action == "compare-images") {
-        if (args.size()<4 || args.size()>5) throw ForgeError(ErrorKind::Recipe,"Wrong image comparison argument count");
+        if (args.size() < 4 || args.size() > 5) throw ForgeError(ErrorKind::Recipe,"Wrong comparison argument count");
         output = compare(args);
     } else if (action == "checkpoint") {
-        if (args.size()<7 || args.size()>8) {
+        if (args.size()!=7 && args.size()!=8) {
             throw ForgeError(ErrorKind::Recipe,"Usage: checkpoint RECIPE FILE WORKSPACE GENERATION REGION PLANE SUMMARY [VIEW]");
         }
         DraftCheckpoint draft{args[2],cacheFingerprint(cache),queryNumber<std::uint64_t>(args[3],1),
-            queryNumber<std::uint16_t>(args[4]),queryNumber<int>(args[5],0,3),args[6],CommandReader{}.load(args[0]),{}};
+            queryNumber<std::uint16_t>(args[4]),queryNumber<int>(args[5],0,3),args[6],CommandReader{}.load(args[0]),{},{}};
         if (args.size()==8) draft.cameraView = view(args[7]);
         const auto prepared = prepareDraftCheckpoint(cache,draft);
         saveDraftCheckpoint(args[1],draft);
         output = {{"checkpoint",args[1]},{"workspace",draft.workspace},{"generation",draft.generation},
                   {"revision",prepared.revision},{"valid",true}};
+    } else if (action == "checkpoint-plan") {
+        if (args.size()!=8 && args.size()!=9) {
+            throw ForgeError(ErrorKind::Recipe,"Usage: checkpoint-plan PLAN FILE PROJECT WORKSPACE GENERATION REGION PLANE SUMMARY [VIEW]");
+        }
+        const auto plan = PublicationPlan::readSelfContained(loadDraftCheckpointFile(args[0]));
+        const auto path = std::filesystem::canonical(cache);
+        DraftCheckpoint draft{std::filesystem::canonical(args[3]).string(),cacheFingerprint(path),
+            queryNumber<std::uint64_t>(args[4],1),queryNumber<std::uint16_t>(args[5]),queryNumber<int>(args[6],0,3),
+            args[7],{},{},PlanCheckpoint{std::filesystem::canonical(args[2]),path,std::string(plan.document()),{}}};
+        if (args.size()==9) draft.cameraView = view(args[8]);
+        const auto resolved = resolvePlanCheckpoint(draft);
+        saveDraftCheckpoint(args[1],draft);
+        output = {{"checkpoint",args[1]},{"workspace",draft.workspace},{"generation",draft.generation},
+                  {"valid",true},{"publication",json::parse(writePublicationResult(resolved,false))}};
     } else return std::nullopt;
     std::cout << output.dump(2) << '\n';
     return 0;

@@ -10,6 +10,7 @@
 
 #include "animation/AnimationLibrary.h"
 #include "animation/ModelAnimator.h"
+#include "capture/DraftCheckpoint.h"
 #include "command/CommandCatalogue.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
@@ -154,7 +155,18 @@ TEST_CASE("Forge publishes dependent assets as one cold-verifiable native cache"
     const auto baseline = full.validate(cache);
     CHECK(baseline == sourceBefore);
     CHECK(cacheFingerprint(disposable.source) == sourceBefore);
-    const auto published = full.publish(cache, baseline);
+    const auto inspection = full.inspect(cache, [&](const cache::Cache& cold, const PublicationResult& result) {
+        REQUIRE(result.assets.size() == 7);
+        const auto authoredLocation = *std::get<DefinitionTarget>(result.assets[4].identity).id;
+        CHECK(std::ranges::any_of(assets::region::RegionStore(cold).read(20816)->locations,
+            [&](const auto& placement) { return placement.definitionId == authoredLocation; }));
+        CHECK(cacheFingerprint(disposable.source) == sourceBefore);
+    }, baseline);
+    CHECK(cacheFingerprint(disposable.source) == sourceBefore);
+    CHECK_THROWS_AS(full.publish(cache, baseline, std::string(64,'0')), ForgeError);
+    CHECK(cacheFingerprint(disposable.source) == sourceBefore);
+    const auto published = full.publish(cache, baseline, inspection.publishedSnapshot);
+    CHECK(writePublicationResult(published) == writePublicationResult(inspection));
     REQUIRE(published.assets.size() == 7);
     CHECK(published.sourceSnapshot == baseline);
     CHECK(published.publishedSnapshot == cacheFingerprint(disposable.source));
@@ -270,6 +282,13 @@ TEST_CASE("Forge catalogue examples use the authoritative recipe parser and writ
     CHECK(names.contains({"image", "duplicate_frame"}));
     CHECK(names.contains({"world", "place"}));
     CHECK(catalogue["actions"]["publish-plan"]["effect"] == "publish");
+    for (const auto name : {"families","asset","world-query","checkpoint-plan","checkpoint-query",
+                           "capture-checkpoint","checkpoint-pick","compare-images","inspect-plan"}) {
+        CAPTURE(name);
+        REQUIRE(catalogue["actions"].contains(name));
+        CHECK(catalogue["actions"][name]["parameters"].is_array());
+        CHECK(catalogue["actions"][name]["output"].is_string());
+    }
 }
 
 TEST_CASE("Forge history retains the most recent whole-draft undo steps", "[unit]") {
@@ -286,4 +305,55 @@ TEST_CASE("Forge history retains the most recent whole-draft undo steps", "[unit
     CHECK_FALSE(history.redo(draft));
     CHECK(history.undo(draft));
     CHECK(draft == 3);
+}
+
+TEST_CASE("A coordinated checkpoint renders the verified unpublished candidate", "[e2e][native-cache][observation]") {
+    const auto* fixture = std::getenv("ELDORIA_SCENERY_BASE");
+    if (!fixture) SKIP("Set ELDORIA_SCENERY_BASE to the World 005 cache");
+    PublicationCache disposable(fixture);
+    disposable.mark();
+    const auto path = fs::canonical(disposable.source);
+    const cache::Cache cache(path);
+    const auto definition = step("camp_sign", recipe({{"type","new_definition"},{"family","location"}},
+        {{{"type","definition.set"},{"fields",{{"name","Camp sign"},{"models",{{{"id",0},{"type",nullptr}}}},
+            {"interactionType",0},{"solid",false},{"impenetrable",false}}}}}));
+    const auto candidate = plan({definition,
+        step("floor", recipe({{"type","new_definition"},{"family","floor"}},
+            {{{"type","definition.set"},{"fields",{{"rgb",0x446622}}}}})),
+        step("yard",recipe({{"type","world"},{"regions",{20816}}}, {
+            {{"type","place"},{"definition",ref("camp_sign","location")},{"anchor",{5214,5175,0}},{"shape",10}},
+            {{"type","paint_underlay"},{"area",{{"x",5214},{"y",5175},{"width",1},{"height",1}}},
+                {"plane",0},{"value",ref("floor","floor")}},
+        })),
+    });
+    const auto inspected = candidate.inspect(cache,{});
+    const DraftCheckpoint checkpoint{path.string(),inspected.sourceSnapshot,1,20816,0,"Place original sign",{}, {},
+        PlanCheckpoint{disposable.root,path,std::string(candidate.document()),inspected.publishedSnapshot}};
+    const auto bytes = writeDraftCheckpoint(checkpoint);
+    const auto loaded = readDraftCheckpoint(bytes);
+    REQUIRE(loaded.plan);
+    CHECK(loaded.plan->document == candidate.document());
+
+    auto invalid = Json::parse(bytes);
+    invalid["plan"]["steps"][0]["recipe"]["commands"][0]["fields"]["name"] = "A different sign";
+    CHECK_THROWS(readDraftCheckpoint(invalid.dump()));
+    invalid = Json::parse(bytes);
+    invalid["candidate_revision"] = std::string(64,'0');
+    CHECK_THROWS_AS(prepareDraftCheckpoint(path,readDraftCheckpoint(invalid.dump())), ForgeError);
+
+    const auto scene = prepareDraftCheckpoint(path,loaded);
+    CHECK(scene.revision == inspected.publishedSnapshot);
+    CHECK(cacheFingerprint(path) == inspected.sourceSnapshot);
+    const auto expectedLocation = *std::get<DefinitionTarget>(inspected.assets[0].identity).id;
+    CHECK(std::ranges::any_of(scene.objects,[&](const CaptureObject& object) {
+        return std::ranges::any_of(object.placements,[&](const PlacementRange& placement) {
+            return placement.definition == expectedLocation;
+        });
+    }));
+    candidate.publish(cache,inspected.sourceSnapshot,inspected.publishedSnapshot);
+    CHECK(cacheFingerprint(path) == inspected.publishedSnapshot);
+    const auto floor = *std::get<DefinitionTarget>(inspected.assets[1].identity).id;
+    const auto native = assets::region::RegionStore(cache::Cache(path)).read(20816);
+    CHECK(native->tile(0,{30,55}).underlay == floor + 1);
+    CHECK_THROWS_AS(prepareDraftCheckpoint(path,loaded), ForgeError);
 }

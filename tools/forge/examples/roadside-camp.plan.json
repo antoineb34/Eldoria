@@ -1,0 +1,418 @@
+{
+  "format": "eldoria.forge.publication",
+  "version": 1,
+  "steps": [
+    {
+      "name": "plank_texture",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "new",
+          "width": 64,
+          "height": 64,
+          "fill": [
+            130,
+            87,
+            46,
+            255
+          ],
+          "destination": {
+            "type": "texture"
+          }
+        },
+        "commands": [
+          {
+            "type": "select_rectangle",
+            "save_as": "grain",
+            "bounds": [
+              0,
+              0,
+              64,
+              4
+            ]
+          },
+          {
+            "type": "fill",
+            "selection": "grain",
+            "colour": [
+              85,
+              50,
+              27,
+              255
+            ]
+          },
+          {
+            "type": "select_rectangle",
+            "save_as": "joint",
+            "bounds": [
+              0,
+              31,
+              64,
+              3
+            ]
+          },
+          {
+            "type": "fill",
+            "selection": "joint",
+            "colour": [
+              177,
+              126,
+              65,
+              255
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "plank_floor",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "new_definition",
+          "family": "floor"
+        },
+        "commands": [
+          {
+            "type": "definition.set",
+            "fields": {
+              "name": "Roadside camp planks",
+              "textureId": {
+                "ref": "plank_texture",
+                "kind": "texture"
+              },
+              "overlay": true,
+              "occlude": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "lumber_stack",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "new_model"
+        },
+        "commands": [
+          {
+            "type": "primitive",
+            "kind": "cube",
+            "name": "Stack",
+            "size": [
+              192,
+              64,
+              192
+            ]
+          },
+          {
+            "type": "select_geometry",
+            "save_as": "top",
+            "mesh": "Stack",
+            "element": "face",
+            "query": {
+              "type": "bounds",
+              "min": [
+                -96,
+                64,
+                -96
+              ],
+              "max": [
+                96,
+                64,
+                96
+              ]
+            }
+          },
+          {
+            "type": "extrude",
+            "selection": "top",
+            "offset": [
+              0,
+              48,
+              0
+            ]
+          },
+          {
+            "type": "select_geometry",
+            "save_as": "wood",
+            "mesh": "Stack",
+            "element": "face",
+            "query": {
+              "type": "all"
+            }
+          },
+          {
+            "type": "recolor",
+            "selection": "wood",
+            "color": [
+              0.53,
+              0.34,
+              0.18
+            ]
+          },
+          {
+            "type": "recolor",
+            "selection": "top",
+            "color": [
+              0.68,
+              0.46,
+              0.23
+            ]
+          }
+        ]
+      },
+      "options": {
+        "quantize_colour": true
+      }
+    },
+    {
+      "name": "hauling_frames",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "frame_set"
+        },
+        "commands": [
+          {
+            "type": "insert_slot",
+            "slot": 0,
+            "transform_type": 1,
+            "groups": [
+              0
+            ]
+          },
+          {
+            "type": "create_frame",
+            "id": 10,
+            "delay": 6
+          },
+          {
+            "type": "set_transform",
+            "id": 10,
+            "slot": 0,
+            "components": [
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "type": "duplicate_frame",
+            "source": 10,
+            "id": 11
+          },
+          {
+            "type": "set_transform",
+            "id": 11,
+            "slot": 0,
+            "components": [
+              0,
+              -16,
+              4
+            ]
+          },
+          {
+            "type": "duplicate_frame",
+            "source": 10,
+            "id": 12
+          },
+          {
+            "type": "set_transform",
+            "id": 12,
+            "slot": 0,
+            "components": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "hauling_sequence",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "new_definition",
+          "family": "sequence"
+        },
+        "commands": [
+          {
+            "type": "definition.set",
+            "fields": {
+              "frames": [
+                {
+                  "primaryFrameId": {
+                    "ref": "hauling_frames",
+                    "kind": "frame",
+                    "ordinal": 0
+                  },
+                  "secondaryFrameId": null,
+                  "duration": 6
+                },
+                {
+                  "primaryFrameId": {
+                    "ref": "hauling_frames",
+                    "kind": "frame",
+                    "ordinal": 1
+                  },
+                  "secondaryFrameId": null,
+                  "duration": 9
+                },
+                {
+                  "primaryFrameId": {
+                    "ref": "hauling_frames",
+                    "kind": "frame",
+                    "ordinal": 2
+                  },
+                  "secondaryFrameId": null,
+                  "duration": 6
+                }
+              ],
+              "frameStep": 3,
+              "maximumLoops": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "lumber_pile",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "new_definition",
+          "family": "location"
+        },
+        "commands": [
+          {
+            "type": "definition.set",
+            "fields": {
+              "name": "Lumber pile",
+              "description": "Split planks, ready for trimming.",
+              "models": [
+                {
+                  "id": {
+                    "ref": "lumber_stack",
+                    "kind": "model"
+                  },
+                  "type": null
+                }
+              ],
+              "width": 2,
+              "length": 2,
+              "solid": true,
+              "impenetrable": true,
+              "interactionType": 1,
+              "actions": [
+                "Chop",
+                null,
+                null,
+                null,
+                null
+              ],
+              "animationId": {
+                "ref": "hauling_sequence",
+                "kind": "sequence"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "camp_warden",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "duplicate_definition",
+          "family": "npc",
+          "source_id": 100
+        },
+        "commands": [
+          {
+            "type": "definition.set",
+            "fields": {
+              "name": "Camp warden",
+              "description": "A warden tending the roadside camp."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "split_planks",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "duplicate_definition",
+          "family": "item",
+          "source_id": 1511
+        },
+        "commands": [
+          {
+            "type": "definition.set",
+            "fields": {
+              "name": "Split planks",
+              "description": "Useful planks from the roadside camp."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "camp_region",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "world",
+          "regions": [
+            12850
+          ]
+        },
+        "commands": [
+          {
+            "type": "paint_overlay",
+            "area": {
+              "x": 3235,
+              "y": 3230,
+              "width": 3,
+              "height": 2
+            },
+            "plane": 0,
+            "value": {
+              "ref": "plank_floor",
+              "kind": "floor"
+            }
+          },
+          {
+            "type": "place",
+            "definition": {
+              "ref": "lumber_pile",
+              "kind": "location"
+            },
+            "anchor": [
+              3235,
+              3230,
+              0
+            ],
+            "shape": 10,
+            "rotation": 1
+          }
+        ]
+      }
+    }
+  ]
+}

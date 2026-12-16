@@ -44,13 +44,10 @@ definition relationships, `model` for textures used by model faces, and
 for a broader reverse lookup. A paginated field or missing reference carries
 information only about the inspected source and range.
 
-The existing versioned Forge recipes are shared by ElForge and CLI sessions.
-This topic adds query commands and reuses the existing command reader and
-executor. The authoritative mutation catalogue is supplied by the Forge
-publication topic via `forge catalogue` after integration. Until then, use
-the checked-in recipes, the native authoring guides and the existing
-family-specific CLI handlers for mutation syntax. This topic has no separate
-mutation catalogue.
+Run `forge catalogue` for the versioned machine-readable catalogue. It
+describes CLI actions, recipe operations, target families, definition fields,
+parameters, outputs and limits. ElForge and the CLI execute the same typed
+recipes and sessions. Keep recipes and capture requests as explicit artifacts.
 
 ## Inspection, editing and publication
 
@@ -58,7 +55,10 @@ mutation catalogue.
 | --- | --- |
 | `families`, `list-assets`, `asset`, `uses`, `world-query` | Read only |
 | `capture`, `capture-pick`, `capture-project`, `compare-images` | Cache read only. Writes requested artifacts. |
-| `checkpoint` and ElForge observation | Cache read only. Replays and validates a draft in memory. |
+| `checkpoint` and ElForge observation | Replays a standalone world draft. |
+| `checkpoint-plan`, `checkpoint-query`, `capture-checkpoint`, `checkpoint-pick` | Inspects the verified private candidate of a coordinated plan. |
+| `inspect-plan`, `validate-plan` | Resolves dependencies and cold-verifies a private candidate. |
+| `publish-plan` | Explicit native exchange and cold verification. |
 | Existing `inspect`, `execute`, `validate`, `preview`, `export`, `canonicalize` | Replay a recipe. Drafts may be changed in memory and some actions write named outputs. |
 | Existing `commit` and image `duplicate` | Explicit Store publication. Use a disposable cache. |
 
@@ -96,9 +96,8 @@ From the ElForge runtime directory, where the application can find its
 normal cache and content, launch with the observer enabled.
 
 ```bash
-ELDORIA_FORGE_OBSERVE_CHECKPOINT="$out/current.json" \
-ELDORIA_FORGE_OBSERVE_WORKSPACE=demo ELDORIA_FORGE_OBSERVE_CACHE="$cache" \
-    /absolute/path/to/elforge
+ELDORIA_FORGE_OBSERVE_WORKSPACE=demo \
+    build/qualification/bin/elforge --cache "$cache" --observe "$out/current.json"
 ```
 
 To post a later revision, write a larger generation to the same path with
@@ -107,6 +106,35 @@ operation summary and last checkpoint error. Pause keeps the current
 preview. Disable follow to orbit independently. Click the lit preview to
 inspect submitted geometry or terrain. Close the panel to return to the
 usual editor and press F8 to reopen it.
+
+## Observe and publish a coordinated asset collection
+
+Use a disposable cache carrying `.asset-pipeline-copy`. Place the checkpoint
+and captures next to the project, outside the cache directory. The sample plan
+authors a native texture, floor, model, frame set, sequence, definitions and
+world changes through the shared typed APIs.
+
+```bash
+project=/absolute/path/to/project
+plan=tools/forge/examples/roadside-camp.plan.json
+"$forge" "$cache" checkpoint-plan "$plan" "$out/current.json" "$project" "$cache" 1 12850 0 "Build the lumber camp" iso
+build/qualification/bin/elforge --cache "$cache" --project "$project" --observe "$out/current.json"
+"$forge" "$cache" checkpoint-query "$out/current.json" tile 3235 3230 0
+"$forge" "$cache" capture-checkpoint "$out/current.json" "$request" "$out/draft"
+"$forge" "$cache" checkpoint-pick "$out/current.json" "$request" 384 256
+
+source=$(jq -r .base_revision "$out/current.json")
+candidate=$(jq -r .candidate_revision "$out/current.json")
+"$forge" "$cache" publish-plan "$plan" "$source" "$candidate"
+"$forge" "$cache" capture "$base" "$request" "$out/published"
+"$forge" "$cache" compare-images aligned "$out/draft.json" "$out/published.json" "$out/parity"
+```
+
+Use a higher generation for each refinement. Inspect the allocated IDs in
+the output of `checkpoint-plan` before writing the project gameplay and
+appearance manifests. See the [manifest and launch guide](../docs/systems/application-content.md).
+World captures include static scenery. Test movement and authoritative
+rewards in ElClient and ElServer with the same published cache and project.
 
 ## Offline playtest
 

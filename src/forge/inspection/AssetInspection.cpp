@@ -57,7 +57,8 @@ image::SpriteArchive spriteArchive(std::string_view family) {
 
 std::vector<std::uint16_t> ids(const cache::Cache& cache, std::string_view family) {
     if (family == "title_background") {
-        return image::TitleStore(cache).jpegBytes().empty() ? std::vector<std::uint16_t>{} : std::vector<std::uint16_t>{0};
+        const auto bytes = image::TitleStore(cache).jpegBytes();
+        return !bytes || bytes->empty() ? std::vector<std::uint16_t>{} : std::vector<std::uint16_t>{0};
     }
     if (family == "texture") return image::TextureStore(cache).listIds();
     if (family == "model") return model::ModelStore(cache).listIds();
@@ -215,8 +216,9 @@ json AssetInspection::inspect(std::string_view family, std::uint16_t id) const {
         if (id != 0) throw ForgeError(ErrorKind::Target,"The title background uses the single title slot 0");
         const image::TitleStore title(cache_);
         const auto bytes = title.jpegBytes();
-        const auto decoded = graphics::JpegReader{}.read(bytes);
-        result.update(json{{"encoding","jpeg"},{"stored_bytes",bytes.size()},{"dimensions",{decoded.width,decoded.height}}});
+        if (!bytes || bytes->empty()) throw ForgeError(ErrorKind::Target,"The title background is absent");
+        const auto decoded = graphics::JpegReader{}.read(*bytes);
+        result.update(json{{"encoding","jpeg"},{"stored_bytes",bytes->size()},{"dimensions",{decoded.width,decoded.height}}});
     } else if (family == "frame") {
         const auto frame = assets::animation::FrameStore(cache_).findFrame(id);
         if (!frame) throw ForgeError(ErrorKind::Target,"Native frame ID is absent");

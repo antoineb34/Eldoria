@@ -139,6 +139,7 @@ std::string_view commandReference(const Json& target, const Json& command, std::
     if (type == "retexture" && field == "texture") return "texture";
     if ((type == "place" || type == "select_locations") && field == "definition") return "location";
     if (type == "scatter" && field == "definitions") return "location";
+    if ((type == "paint_underlay" || type == "paint_overlay") && field == "value") return "floor";
     if ((type == "copy_plane" || type == "select_region") && field == "region") return "region";
     if (type == "copy_region" && field == "source") return "region";
     if (target.at("type") == "frame_set" && type != "create_frame" &&
@@ -210,7 +211,14 @@ void resolve(Json& step, const std::vector<PublishedAsset>& prior) {
                 return definitionReference(family, field, parent);
             });
         } else {
+            const auto value = command.find("value");
+            const bool floorReference = value != command.end() && value->is_object() && value->contains("ref") &&
+                commandReference(target,command,"value") == "floor";
             resolveValue(command, prior, [&](auto field, auto) { return commandReference(target, command, field); });
+            if (floorReference) {
+                // Native terrain reserves zero; dependency references carry zero-based definition IDs.
+                *value = unsignedField(*value, 254) + 1;
+            }
         }
     }
 }
@@ -300,17 +308,50 @@ PublicationPlan PublicationPlan::load(const std::filesystem::path& file) {
     return plan;
 }
 
+PublicationPlan PublicationPlan::readSelfContained(std::string_view json) {
+    auto plan = read(json);
+    const auto document = Json::parse(plan.document_);
+    try {
+        for (const auto& step : document.at("steps")) {
+            if (step.contains("native_model")) {
+                throw ForgeError(ErrorKind::Recipe, "Observation plans cannot import native model files");
+            }
+            const auto& recipe = step.at("recipe");
+            const auto& target = recipe.at("target").at("type");
+            if (target == "import" || target == "import_model") {
+                throw ForgeError(ErrorKind::Recipe, "Observation plans cannot import image or model files");
+            }
+            for (const auto& command : recipe.at("commands")) {
+                if (command.at("type") == "import_region") {
+                    throw ForgeError(ErrorKind::Recipe, "Observation plans cannot import region files");
+                }
+            }
+        }
+    } catch (const Json::exception& error) {
+        throw ForgeError(ErrorKind::Recipe, error.what());
+    }
+    return plan;
+}
+
+PublicationResult PublicationPlan::inspect(const cache::Cache& cache, const Inspect& inspect,
+                                          std::optional<std::string_view> expectedSource) const {
+    return execute(cache, cache::StagedEditMode::Validate, expectedSource, std::nullopt, inspect);
+}
+
 std::string PublicationPlan::validate(const cache::Cache& cache) const {
-    return execute(cache, cache::StagedEditMode::Validate, std::nullopt).sourceSnapshot;
+    return inspect(cache, {}).sourceSnapshot;
 }
 
 PublicationResult PublicationPlan::publish(const cache::Cache& cache,
-                                          std::optional<std::string_view> expectedSource) const {
-    return execute(cache, cache::StagedEditMode::Publish, expectedSource);
+                                          std::optional<std::string_view> expectedSource,
+                                          std::optional<std::string_view> expectedCandidate) const {
+    return execute(cache, cache::StagedEditMode::Publish, expectedSource, expectedCandidate, {});
 }
 
 PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::StagedEditMode mode,
-                                          std::optional<std::string_view> expectedSource) const {
+                                          std::optional<std::string_view> expectedSource,
+                                          std::optional<std::string_view> expectedCandidate,
+                                          const Inspect& inspect) const {
     using assets::animation::FrameStore;
     using assets::model::ModelStore;
     using assets::region::RegionStore;
@@ -494,8 +535,15 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
         }, [&](const cache::Cache& cold) {
             for (const auto& check : checks) check(cold);
             const auto snapshot = fingerprint(cold);
-            if (result.publishedSnapshot.empty()) result.publishedSnapshot = snapshot;
-            else verify(result.publishedSnapshot == snapshot, "Published cache differs from the verified candidate");
+            if (expectedCandidate && snapshot != *expectedCandidate) {
+                throw ForgeError(ErrorKind::Conflict, "Candidate differs from the inspected publication snapshot");
+            }
+            if (result.publishedSnapshot.empty()) {
+                result.publishedSnapshot = snapshot;
+                if (inspect) inspect(cold, result);
+            } else {
+                verify(result.publishedSnapshot == snapshot, "Published cache differs from the verified candidate");
+            }
         }, mode);
     } catch (const ForgeError&) {
         throw;
@@ -505,7 +553,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
     return result;
 }
 
-std::string writePublicationResult(const PublicationResult& result) {
+std::string writePublicationResult(const PublicationResult& result, bool published) {
     auto entries = Json::array();
     for (const auto& asset : result.assets) {
         Json entry{{"name", asset.name}, {"kind", kind(asset.identity)}, {"ids", ids(asset.identity)}};
@@ -516,7 +564,8 @@ std::string writePublicationResult(const PublicationResult& result) {
         }
         entries.push_back(std::move(entry));
     }
-    return Json{{"source_snapshot", result.sourceSnapshot}, {"published_snapshot", result.publishedSnapshot},
+    return Json{{"source_snapshot", result.sourceSnapshot},
+                {published ? "published_snapshot" : "candidate_snapshot", result.publishedSnapshot},
                 {"assets", std::move(entries)}}.dump();
 }
 

@@ -10,7 +10,8 @@ namespace eld::elforge {
 
 class ObservationPanel {
 public:
-    ObservationPanel();
+    ObservationPanel(const std::filesystem::path& cache, const std::filesystem::path& checkpoint,
+                     std::string workspace, const std::filesystem::path& project);
     ~ObservationPanel();
     void prepare(SDL_Renderer* renderer);
     void renderUi();

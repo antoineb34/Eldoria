@@ -1,5 +1,6 @@
 {
   "foundation": "86b561fc5812b249300e2eba493f63786f77f8e2",
+  "extension_foundation": "3e9d1c84e729e04d67558fe95ec8b280042d623a",
   "tests": [
     {"name": "A Goblin dies, disappears, and respawns under a fresh generation", "target": "eldoria_gameplay_tests", "source": "tests/runtime/MeleeTests.cpp", "line": 178, "tags": [], "category": "integration", "prerequisites": [], "fixtures": [], "fixture_variables": []},
     {"name": "A Goblin retaliates inside its leash and returns home when the target leaves it", "target": "eldoria_gameplay_tests", "source": "tests/runtime/MeleeTests.cpp", "line": 127, "tags": [], "category": "integration", "prerequisites": [], "fixtures": [], "fixture_variables": []},
@@ -357,6 +358,10 @@
     {"name": "World recipes replay cross-region terrain, surfaces and placements as one undoable draft", "target": "eldoria_spatial_tests", "source": "tests/spatial/TerrainAuthoringTests.cpp", "line": 784, "tags": ["world-forge"], "category": "integration", "prerequisites": [], "fixtures": [], "fixture_variables": []},
     {"name": "WorldStreamer owns and releases loaded four-plane regions across windows", "target": "eldoria_spatial_tests", "source": "tests/spatial/TerrainAuthoringTests.cpp", "line": 281, "tags": ["world-region"], "category": "integration", "prerequisites": [], "fixtures": [], "fixture_variables": []},
     {"name": "qualification_overlay_picking", "target": "eldoria_qualification_overlay_picking", "source": "tests/render/OverlayPickingFixture.cpp", "line": null, "tags": [], "category": "visual", "prerequisites": [], "fixtures": [], "fixture_variables": []},
-    {"name": "qualification_overlay_visual", "target": "eldoria_qualification_overlay_visual", "source": "tests/render/OverlayVisualFixture.cpp", "line": null, "tags": [], "category": "visual", "prerequisites": ["opengl"], "fixtures": [], "fixture_variables": []}
+    {"name": "qualification_overlay_visual", "target": "eldoria_qualification_overlay_visual", "source": "tests/render/OverlayVisualFixture.cpp", "line": null, "tags": [], "category": "visual", "prerequisites": ["opengl"], "fixtures": [], "fixture_variables": []},
+    {"name": "Disposable cache copies leave source files untouched", "target": "eldoria_cache_tests", "source": "tests/storage/cache/CacheSmokeTests.cpp", "line": 556, "tags": [], "category": "integration", "prerequisites": [], "fixtures": ["synthetic-cache"], "fixture_variables": []},
+    {"name": "Engine module dependencies follow the approved layering", "target": null, "source": "tests/architecture/CMakeLists.txt", "line": 28, "tags": [], "category": "architecture", "prerequisites": [], "fixtures": [], "fixture_variables": []},
+    {"name": "Player appearance selection retains the original identity kit across refresh", "target": "eldoria_asset_tests", "source": "tests/assets/AssetsTests.cpp", "line": 329, "tags": ["appearance", "ownership"], "category": "integration", "prerequisites": [], "fixtures": [], "fixture_variables": []},
+    {"name": "Qualification rejects incomplete or interrupted runs", "target": null, "source": "tests/architecture/CMakeLists.txt", "line": 33, "tags": ["qualification"], "category": "architecture", "prerequisites": [], "fixtures": [], "fixture_variables": []}
   ]
 }

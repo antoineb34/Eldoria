@@ -20,6 +20,7 @@ DIRECT = {
     "forge": {"assets", "graphics", "world", "render", "storage", "binary", "math"},
     "audio": {"assets", "binary", "math"},
     "game": {"world", "assets", "binary", "math"},
+    "app-content": {"world", "assets"},
     "protocol": {"binary"},
     "network": {"protocol", "binary"},
 }
@@ -51,6 +52,8 @@ def layer(file, root):
     if not file.is_relative_to(root):
         return None
     parts = file.relative_to(root).parts
+    if parts[:3] == ("src", "apps", "content"):
+        return "app-content"
     return parts[1] if len(parts) >= 3 and parts[0] == "src" else None
 
 

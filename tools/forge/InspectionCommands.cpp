@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include "QueryArguments.h"
+#include "capture/DraftCheckpoint.h"
 #include "capture/SceneCapture.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
@@ -17,12 +18,10 @@ using nlohmann::json;
 
 std::uint16_t id(std::string_view text) { return queryNumber<std::uint16_t>(text); }
 
-json queryWorld(const std::filesystem::path& path, std::span<char*> args) {
-    if (args.size() < 2) throw ForgeError(ErrorKind::Recipe,"Usage: world-query RECIPE regions|tile|path|placements|measure ...");
-    const auto revision = cacheFingerprint(path);
-    const auto recipe = CommandReader{}.load(args[0]);
-    const auto recipeRevision = recipeFingerprint(recipe);
-    const WorldInspection world(cache::Cache(path),recipe);
+json queryWorld(const cache::Cache& cache, const CommandSequence& recipe, std::string_view revision,
+                std::span<char*> args) {
+    if (args.size() < 2) throw ForgeError(ErrorKind::Recipe,"Expected regions, tile, path, placements or measure");
+    const WorldInspection world(cache,recipe);
     const std::string_view action(args[1]);
     const auto coordinate = [&](std::size_t i) { return queryNumber<int>(args[i],0,16383); };
     const auto plane = [&](std::size_t i) { return queryNumber<int>(args[i],0,3); };
@@ -60,8 +59,7 @@ json queryWorld(const std::filesystem::path& path, std::span<char*> args) {
     } else {
         throw ForgeError(ErrorKind::Recipe,"Invalid world-query name or argument count");
     }
-    if (cacheFingerprint(path) != revision || recipeFingerprint(recipe) != recipeRevision) throw ForgeError(ErrorKind::Conflict,"Source cache changed during world inspection");
-    result["revision"] = revision+":"+recipeRevision;
+    result["revision"] = revision;
     result["coordinates"] = "absolute tile x east, y north; elevation up, in world tiles";
     return result;
 }
@@ -88,7 +86,21 @@ std::optional<int> runInspectionCommands(const std::filesystem::path& path, std:
         output = AssetInspection(cache).usages(args[0],id(args[1]),{args[2],id(args[3]),id(args[4]),
                        queryNumber<std::size_t>(args[5],1,250),{}});
     } else if (action == "world-query") {
-        output = queryWorld(path,args);
+        if (args.empty()) throw ForgeError(ErrorKind::Recipe,"world-query requires a recipe");
+        revision = cacheFingerprint(path);
+        const auto recipe = CommandReader{}.load(args[0]);
+        const auto recipeRevision = recipeFingerprint(recipe);
+        output = queryWorld(cache::Cache(path),recipe,*revision+":"+recipeRevision,args);
+        if (recipeFingerprint(recipe) != recipeRevision) {
+            throw ForgeError(ErrorKind::Conflict,"Recipe input changed during world inspection");
+        }
+    } else if (action == "checkpoint-query") {
+        if (args.empty()) throw ForgeError(ErrorKind::Recipe,"checkpoint-query requires a checkpoint");
+        const auto draft = readDraftCheckpoint(loadDraftCheckpointFile(args[0]));
+        inspectDraftCheckpoint(path,draft,[&](const cache::Cache& cache, const CommandSequence& recipe,
+                                              std::string_view candidate) {
+            output = queryWorld(cache,recipe,candidate,args);
+        });
     } else if (action == "families" || action == "list-assets" || action == "asset" || action == "uses") {
         throw ForgeError(ErrorKind::Recipe,"Wrong argument count for asset inspection");
     } else return std::nullopt;

@@ -13,6 +13,7 @@ struct ForgeOptions {
     std::string world = "eldoria";
     std::string profile = "oakwatch";
     std::filesystem::path workspace;
+    std::filesystem::path observation;
     std::string revision;
     std::filesystem::path output;
     std::filesystem::path font;
@@ -26,6 +27,7 @@ public:
 
 private:
     ForgeOptions options_;
+    std::filesystem::path cache_;
     CacheExplorer explorer_;
 };
 

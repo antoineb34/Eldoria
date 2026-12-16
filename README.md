@@ -10,47 +10,36 @@ applications sharing one set of reusable modules:
 ## Architecture
 
 ```text
-data        static source content + decoding
-    |
-    +------> graphics -----> render
-    |
-    +------> audio
-    |
-    +------> world --------> game
-               |
-               +-----------> network
-
-platform     machine/library integration
-
-apps/
-    elforge
-    elclient
-    elserver
+Applications and supported tools
+    ├── Forge → Graphics, World, Assets and Render
+    ├── Game → World and Assets
+    └── Network → Protocol
+Graphics → World, Assets and Render
+World → Assets → Storage → Binary
+Render → Math and Host
 ```
-
-### Module ownership
-
-The audio, game, map, math, network, protocol, render, and world modules live
-directly under `src/`.
 
 | Module | Owns |
 |---|---|
-| `storage` | Native cache and archive read and publication APIs |
-| `assets` | Native asset Stores, codecs, and decoded data |
-| `graphics` | Builders and shared model and texture libraries |
-| `render` | Generic models, textures, scenes, cameras, and rendering backends |
+| `binary` | Primitive byte operations and compression |
+| `storage` | Physical cache and archive access, staged writes and rollback |
+| `assets` | Native asset representations, codecs, metadata and typed Stores |
+| `graphics` | Editable model documents, appearance assembly and render resources |
+| `render` | Generic models, textures, scenes, poses, cameras, picking and backends |
+| `world` | Constructed regions, terrain, placements, collision and streaming |
+| `forge` | Editing operations, sessions, recipes and coordinated publication |
+| `game` | Authoritative gameplay simulation |
 | `audio` | Playback and runtime audio processing |
-| `world` | Loaded regions, terrain, locations, and spatial rules |
-| `map` | Map authoring and revision publication |
-| `game` | Reusable gameplay rules |
-| `network` | Client/server transport |
-| `protocol` | Wire formats and packet codecs |
-| `math` | Shared mathematical primitives |
-| `platform` | SDL/OS/library integration |
-| `apps` | Application orchestration and presentation |
+| `protocol` and `network` | Packet codecs and communication |
+| `math` and `host` | Mathematical primitives and platform integration |
+| `apps` | Application composition, configuration, interaction and presentation |
 
-Runtime applications may compose shared modules, but shared modules must not
-depend back on runnable apps.
+The [asset and rendering architecture](docs/asset-to-rendering.md) traces
+native assets into runtime and editable representations. The
+[authoring guide](tools/AGENTS.md) starts with command discovery and leads
+through working copies, drafts, captures and publication. The
+[application content guide](docs/systems/application-content.md) describes
+project manifests and launch options.
 
 ## Data status
 

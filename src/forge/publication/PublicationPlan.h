@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,22 +26,32 @@ struct PublicationResult {
     std::vector<PublishedAsset> assets;
 };
 
-std::string writePublicationResult(const PublicationResult& result);
+std::string writePublicationResult(const PublicationResult& result, bool published = true);
 
 class PublicationPlan {
 public:
     static PublicationPlan read(std::string_view json);
     static PublicationPlan load(const std::filesystem::path& file);
+    // Observation checkpoints carry their own recipes and never open import files.
+    static PublicationPlan readSelfContained(std::string_view json);
+    std::string_view document() const { return document_; }
+
+    using Inspect = std::function<void(const cache::Cache&, const PublicationResult&)>;
+    // Supply the independently verified candidate only for the duration of the call.
+    PublicationResult inspect(const cache::Cache& cache, const Inspect& inspect,
+                              std::optional<std::string_view> expectedSource = std::nullopt) const;
 
     // Exercise the full plan on a disposable candidate. Return its source fingerprint only.
     std::string validate(const cache::Cache& cache) const;
     PublicationResult publish(const cache::Cache& cache,
-                              std::optional<std::string_view> expectedSource = std::nullopt) const;
+                              std::optional<std::string_view> expectedSource = std::nullopt,
+                              std::optional<std::string_view> expectedCandidate = std::nullopt) const;
 
 private:
     explicit PublicationPlan(std::string document) : document_(std::move(document)) {}
     PublicationResult execute(const cache::Cache& cache, cache::StagedEditMode mode,
-                              std::optional<std::string_view> expectedSource) const;
+                              std::optional<std::string_view> expectedSource,
+                              std::optional<std::string_view> expectedCandidate, const Inspect& inspect) const;
 
     std::string document_;
     std::filesystem::path directory_;

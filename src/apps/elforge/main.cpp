@@ -12,6 +12,7 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
     eld::elforge::ForgeOptions result;
     result.project = eld::app::content::defaultDirectory();
     if (const auto* font = std::getenv("ELDORIA_UI_FONT")) result.font = font;
+    if (const auto* observe = std::getenv("ELDORIA_FORGE_OBSERVE_CHECKPOINT")) result.observation = observe;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         const auto value = [&]() -> std::string_view {
@@ -23,6 +24,7 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
         else if (arg == "--world") result.world = value();
         else if (arg == "--profile") result.profile = value();
         else if (arg == "--workspace") result.workspace = value();
+        else if (arg == "--observe") result.observation = value();
         else if (arg == "--revision") result.revision = value();
         else if (arg == "--output") result.output = value();
         else if (arg == "--font") result.font = value();
@@ -41,7 +43,7 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) {
         std::cerr << "ElForge: " << error.what() << '\n'
                   << "Usage: elforge [--cache DIR] [--project DIR] [--world NAME] [--profile NAME] "
-                     "[--workspace DIR [--revision NAME]] [--output DIR] [--font FILE] [--title TITLE]\n";
+                     "[--workspace DIR [--revision NAME]] [--observe FILE] [--output DIR] [--font FILE] [--title TITLE]\n";
         return 1;
     }
 }

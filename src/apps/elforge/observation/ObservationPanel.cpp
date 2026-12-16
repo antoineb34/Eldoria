@@ -1,7 +1,6 @@
 #include "observation/ObservationPanel.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <numbers>
 
 #include <imgui.h>
@@ -9,19 +8,14 @@
 
 namespace eld::elforge {
 
-ObservationPanel::ObservationPanel() {
-    const auto* file = std::getenv("ELDORIA_FORGE_OBSERVE_CHECKPOINT");
-    if (!file || !*file) {
+ObservationPanel::ObservationPanel(const std::filesystem::path& cache, const std::filesystem::path& checkpoint,
+                                   std::string workspace, const std::filesystem::path& project) {
+    if (checkpoint.empty()) {
         open_ = false;
         return;
     }
-    const auto* workspace = std::getenv("ELDORIA_FORGE_OBSERVE_WORKSPACE");
-    if (!workspace || !*workspace) {
-        status_ = "Set ELDORIA_FORGE_OBSERVE_WORKSPACE to the workspace in the checkpoint.";
-        return;
-    }
-    const auto* cache = std::getenv("ELDORIA_FORGE_OBSERVE_CACHE");
-    observer_ = std::make_unique<DraftObserver>(cache && *cache ? cache : "cache",file,workspace);
+    observer_ = std::make_unique<DraftObserver>(cache,checkpoint,std::move(workspace),
+                                                forge::prepareDraftCheckpoint,project);
     request_.camera.viewportWidth = 704;
     request_.camera.viewportHeight = 432;
     request_.camera.nearPlane = .5f;
