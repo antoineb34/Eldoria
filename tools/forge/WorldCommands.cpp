@@ -18,6 +18,7 @@
 #include "math/Mat4.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "world/WorldSession.h"
+#include "world/procedural/ProceduralTerrain.h"
 
 namespace {
 
@@ -200,6 +201,23 @@ int runWorldCommands(const std::filesystem::path& path, std::string_view action,
         writeBytes(positional[1], payloads.terrain);
         writeBytes(positional[2], payloads.locations);
         result = {{"id", id}, {"terrain_bytes", payloads.terrain.size()}, {"location_bytes", payloads.locations.size()}};
+    } else if (action == "heightmap") {
+        requireCount(7);
+        const WorldArea area{int(number(positional[0],16383)),int(number(positional[1],16383)),
+            int(number(positional[2],16384)),int(number(positional[3],16384)),int(number(positional[4],3))};
+        const auto zero = int(number(positional[5],1020));
+        std::map<RegionId,std::shared_ptr<const assets::region::Region>> snapshots;
+        const auto image = exportHeightmap(area,zero,[&](const auto point) {
+            const auto id = *world::World::regionId({point.x/64,point.y/64});
+            auto& region = snapshots[id];
+            if (!region) region = session.terrainSnapshot(id);
+            if (!region) throw ForgeError(ErrorKind::Target,"Heightmap intersects missing region "+std::to_string(id));
+            return -region->tile(point.sourcePlane,{point.x%64,point.y%64}).height/8;
+        });
+        graphics::PngWriter{}.write(positional[6],image);
+        result = {{"png",positional[6]},{"width",image.width},{"height",image.height},
+            {"origin_southwest",{area.x,area.y}},{"source_plane",area.plane},
+            {"row_zero","north"},{"zero_ticks",zero},{"ticks_per_tile",16}};
     } else if (action == "preview") {
         requireCount(3);
         const auto id = static_cast<RegionId>(number(positional[0], 65535));

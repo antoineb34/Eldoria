@@ -122,7 +122,13 @@ constexpr Signature Signatures[] = {
     {"world","remove|ungroup",R"({"selection":"yard"})",R"({"origin":[5214,5174,0],"destination":[5215,5174,0],"turns":0,"group":"group"})"},
     {"world","move|rotate|duplicate",R"({"selection":"yard","origin":[5214,5174,0]})",R"({"destination":[5215,5174,0],"turns":0,"group":"group"})"},
     {"world","group",R"({"selection":"yard","origin":[5214,5174,0],"group":"group"})",R"({"destination":[5215,5174,0],"turns":0})"},
-    {"world","scatter",R"({"area":{"x":5214,"y":5174,"width":2,"height":2},"definitions":[1]})",R"({"seed":0,"count":1,"spacing":1,"shape":10})"},
+    {"world","scatter",R"({"area":{"x":5214,"y":5174,"width":8,"height":8},"definitions":[1]})",R"({"seed":0,"count":1,"spacing":1,"shape":10,"constraints":{"minimum":1,"rotations":[0,1,2,3],"max_slope_ticks":8,"cluster_tiles":12,"save_as":"trees"}})","constraints enables footprint-aware batching. Optional density (placements per 100 tiles) replaces count; minimum allows shortfall. Other keys are min_height_ticks, max_height_ticks, underlay, overlay, exclude (areas), line ([east,north] points), min_distance and max_distance in tiles. Native turns 0..3; spacing 1..64; <=4096 placements."},
+    {"world","terrain_profile",R"({"area":{"x":5214,"y":5174,"width":8,"height":8}})",R"({"base_ticks":40,"features":[{"center":[5218,5178],"radii":[3,4],"delta_ticks":12}],"noise":{"seed":44,"wavelength":16,"amplitude_ticks":3,"octaves":2},"blend_tiles":2})","Use base_ticks, features or noise. Signed hills/valleys use elliptic radii in tiles. Absolute elevations use 1/16-tile ticks; integer native representability still applies. <=65536 samples, 64 features, four octaves, 0..64 edge blending tiles."},
+    {"world","grade_corridor",R"({"area":{"x":5214,"y":5174,"width":8,"height":8},"line":[[5216,5176,40],[5219,5178,44]]})",R"({"half_width":1.5,"shoulder":2,"underlay":1,"overlay":2,"solid":false})","Control points are east, north, elevation ticks. One point grades a pond; 2..64 make a polyline. Half_width .5..32 and shoulder 0..32 tiles. Floors are native definition IDs; solid controls the core collision flag only."},
+    {"world","stamp_heightmap",R"({"area":{"x":5214,"y":5174,"width":2,"height":1},"samples":"1018"})",R"({"zero_ticks":0})","North-up row order; one lowercase hex byte or .. per sample. Opaque byte plus zero_ticks is a 1/16-tile height; .. preserves existing height. Use raster-recipe to import PNG."},
+    {"world","select_layout_mask",R"({"area":{"x":5214,"y":5174,"width":2,"height":1},"bits":"10","save_as":"footprint"})","{}","North-up row order, one bit per tile or southwest corner; usable by existing terrain and surface commands."},
+    {"world","place_assembly",R"({"parts":[{"definition":1,"offset":[0,0,0],"shape":10,"rotation":0}]})",R"({"anchors":[{"position":[5214,5174,0],"turns":0}],"line":[[5214,5174],[5218,5174]],"plane":0,"spacing":2,"follow_path":true,"name":"Structure","save_as":"structures"})","Choose anchors or line. Parts use [east,north,source plane] offsets and native rotations 0..3. Path spacing 1..256 tiles. Optional name groups each instance of >=2 parts. At most 64 parts and 4096 placements in one batch."},
+    {"world","replace_locations",R"({"selection":"trees","definition":1})","{}","Preserves placement IDs, rotations and groups. Requires matching native footprint and clipping."},
     {"world","copy_plane",R"({"region":20816,"source":0,"destination":1})"},
     {"world","create_region",R"({"id":20816})"},
     {"world","copy_region",R"({"source":20816,"id":20817})"},
@@ -188,6 +194,8 @@ std::string CommandCatalogue::json() const {
             !example.contains("region")) {
             example["area"] = schema.optional.at("area");
         }
+        if (family == "world" && name == "terrain_profile") example["base_ticks"] = schema.optional.at("base_ticks");
+        if (family == "world" && name == "place_assembly") example["anchors"] = schema.optional.at("anchors");
         if (family == "definition") example["fields"] = {{"name","New marker"}};
         for (const bool required : {true, false}) {
             for (const auto& [parameter, value] : (required ? schema.required : schema.optional).items()) {
@@ -252,6 +260,12 @@ std::string CommandCatalogue::json() const {
     action("compile-animation","export",{"recipe","clip","binding_model_id","frame_output"},"provisional native frame payload and cycle durations");
     action("validate","validate",{"recipe"},"valid and diagnostics");
     action("compare","inspect",{"definition_recipe"},"definition changes");
+    action("raster-recipe","preview",{"png","height|mask|luma-mask","east","north","source_plane","zero_ticks|threshold","[selection]"},
+           "Embedded Forge world recipe and north-up raster metadata","Southwest origin in absolute tiles; one pixel per tile");
+    action("reference-map","inspect",{"image_width","image_height","east","north","world_width","world_height","column","row"},
+           "Absolute coordinate at the reference pixel centre","Image origin northwest, world origin southwest; proportional mapping");
+    action("heightmap","preview",{"recipe","east","north","width","height","source_plane","zero_ticks","png"},
+           "Lossless elevation PNG and raster metadata","Each north-up pixel stores world elevation ticks minus zero_ticks");
     action("list","inspect",{"world_recipe"},"region IDs");
     action("commit","publish",{"recipe"},"published asset identity and family-specific details");
     action("duplicate","publish",{"image_recipe","[sprite_archive]","[sprite_name]"},"published image identity");

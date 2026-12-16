@@ -137,7 +137,9 @@ std::string_view targetReference(const Json& target, std::string_view field) {
 std::string_view commandReference(const Json& target, const Json& command, std::string_view field) {
     const auto type = command.at("type").get_ref<const std::string&>();
     if (type == "retexture" && field == "texture") return "texture";
-    if ((type == "place" || type == "select_locations") && field == "definition") return "location";
+    if ((type == "place" || type == "select_locations" || type == "place_assembly" || type == "replace_locations") &&
+        field == "definition") return "location";
+    if ((type == "scatter" || type == "grade_corridor") && (field == "underlay" || field == "overlay")) return "floor";
     if (type == "scatter" && field == "definitions") return "location";
     if ((type == "paint_underlay" || type == "paint_overlay") && field == "value") return "floor";
     if ((type == "copy_plane" || type == "select_region") && field == "region") return "region";

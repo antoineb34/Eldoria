@@ -47,12 +47,25 @@ struct TerrainBrush {
     int talusTicks = 2;
 };
 
+struct TerrainHeightSample {
+    world::TerrainLayerPosition position;
+    int ticks;
+};
+
+struct TerrainSurfaceSample {
+    world::TerrainLayerPosition position;
+    TerrainPaint paint;
+    std::optional<bool> solid;
+};
+
 struct TerrainStroke {
     EditGeneration generation = 0;
     int sourcePlane = 0;
     TerrainBrush brush;
     std::vector<TerrainDab> dabs;
     std::vector<eld::world::TerrainLayerPosition> samples;
+    std::vector<TerrainHeightSample> heights;
+    std::vector<TerrainSurfaceSample> surfaces;
 };
 
 struct TerrainCornerChange {

@@ -13,6 +13,8 @@
 #include "definition/floor/FloorStore.h"
 #include "definition/location/LocationStore.h"
 #include "region/RegionDecoder.h"
+#include "world/procedural/ProceduralTerrain.h"
+#include "world/procedural/ProceduralPlacement.h"
 
 namespace eld::forge {
 namespace {
@@ -374,6 +376,40 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
                              std::to_string(static_cast<unsigned>(rawId) - 1));
         }
     };
+    const auto elevation = [&](TerrainLayerPosition point) {
+        const auto id = owner(point);
+        verifyTarget(id);
+        return -requireTerrain(id)->tile(point.sourcePlane,{point.x%64,point.y%64}).height/8;
+    };
+    const auto useStroke = [&](TerrainStroke stroke) {
+        stroke.generation = generation_;
+        for (const auto& height : stroke.heights) verifyTarget(owner(height.position));
+        for (const auto& surface : stroke.surfaces) verifyTarget(owner(surface.position));
+        auto change = previewTerrain(stroke,world,protectedTiles);
+        for (const auto id : change.dependencies.nativeRegions) verifyTarget(id);
+        for (const auto& issue : change.findings) {
+            if (issue.kind == TerrainFinding::Kind::Error) {
+                throw ForgeError(ErrorKind::Operation,issue.message+" at "+std::to_string(issue.position.x)+","+
+                    std::to_string(issue.position.y)+","+std::to_string(issue.position.sourcePlane));
+            }
+        }
+        applyTerrain(std::move(change),world,protectedTiles,publish);
+    };
+    const auto floorId = [&](std::optional<std::uint16_t> id, unsigned maximum) -> std::optional<std::uint8_t> {
+        if (!id) return {};
+        if (*id>=maximum) throw ForgeError(ErrorKind::Target,"Floor ID "+std::to_string(*id)+" exceeds the native layer range");
+        const auto raw = static_cast<std::uint8_t>(*id+1);
+        verifyFloor(raw);
+        return raw;
+    };
+    const auto applyPlacements = [&](PlacementEdit edit, const std::string& name) {
+        Selection selection;
+        if (!name.empty()) {
+            for (const auto& change : edit.placements) if (change.after) selection.placements.push_back(change.after->id);
+        }
+        applyEdit(std::move(edit),world,protectedTiles,publish);
+        if (!name.empty()) selections_.insert_or_assign(name,std::move(selection));
+    };
     const auto add = [&](NativeRegion region) {
         const auto id = region.id;
         verifyTarget(id);
@@ -548,7 +584,43 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
                 if (change.after) verifyTarget(change.after->region);
             }
             applyEdit(std::move(edit), world, protectedTiles, publish);
+        } else if constexpr (std::is_same_v<Type, TerrainProfile>) {
+            useStroke(profileStroke(item,elevation));
+        } else if constexpr (std::is_same_v<Type, GradeCorridor>) {
+            for (auto id : idsIn(item.area)) verifyTarget(id);
+            // A corridor paints a full overlay inside its core.
+            TerrainPaint paint{floorId(item.underlay,174),floorId(item.overlay,255)};
+            if (item.overlay) {
+                paint.shape = 0;
+                paint.turn = world::QuarterTurn::Zero;
+            }
+            useStroke(corridorStroke(item,paint,elevation));
+        } else if constexpr (std::is_same_v<Type, StampHeightmap>) {
+            for (auto id : idsIn(item.area)) verifyTarget(id);
+            useStroke(heightmapStroke(item));
+        } else if constexpr (std::is_same_v<Type, SelectLayoutMask>) {
+            Selection result;
+            result.samples = selectLayout(item);
+            for (const auto& point : result.samples) {
+                verifyTarget(owner(point));
+                requireTerrain(owner(point));
+            }
+            selections_.insert_or_assign(item.name,std::move(result));
+        } else if constexpr (std::is_same_v<Type, PlaceAssembly>) {
+            applyPlacements(planAssembly(item,*this,world,definitions_,protectedTiles),item.saveAs);
+        } else if constexpr (std::is_same_v<Type, ReplaceLocations>) {
+            applyPlacements(replaceLocations(selection(item.selection).placements,item.definition,*this,definitions_),{});
         } else if constexpr (std::is_same_v<Type, ScatterLocations>) {
+            if (item.constraints) {
+                for (const auto id : idsIn(item.area)) {
+                    verifyTarget(id);
+                    if (!hasRegion(id)) throw ForgeError(ErrorKind::Target,"Scatter area intersects absent region "+std::to_string(id));
+                }
+                floorId(item.constraints->underlay,174);
+                floorId(item.constraints->overlay,255);
+                applyPlacements(planScatter(item,*this,world,definitions_,protectedTiles),item.constraints->saveAs);
+                return;
+            }
             if (item.definitions.empty() || !item.spacing || item.spacing > 64 || item.count > 4096 || item.shape > 63) {
                 throw ForgeError(ErrorKind::Operation, "Invalid scatter definition list, spacing, count or shape");
             }

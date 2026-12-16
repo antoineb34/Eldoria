@@ -2,6 +2,7 @@
 
 #include "world/collision/CollisionBuilder.h"
 #include "world/location/LocationLoader.h"
+#include "world/procedural/LayoutGeometry.h"
 
 #include <algorithm>
 #include <limits>
@@ -33,17 +34,6 @@ std::uint16_t owningRegion(TilePosition tile)
 }
 
 using LayerPosition = eld::world::TerrainLayerPosition;
-
-// Native quarter turns are clockwise in east/north coordinates.
-std::pair<int, int> rotateOffset(int east, int north, int turns)
-{
-    switch (turns) {
-    case 1: return {north, -east};
-    case 2: return {-east, -north};
-    case 3: return {-north, east};
-    default: return {east, north};
-    }
-}
 
 void validatePivot(LayerPosition pivot)
 {
@@ -212,7 +202,7 @@ PlacementEdit WorldSession::transform(std::span<const PlacementId> selection, La
         const auto [width, length] = eld::world::LocationLoader::footprint(after.spawn, definition);
         // Rotate the footprint midpoint on a doubled grid, then recover its
         // southwest anchor. This preserves rectangular and even-width pieces.
-        const auto [east, north] = rotateOffset(2 * (at.x - origin.x) + oldWidth - 1,
+        const auto [east, north] = rotateLayoutOffset(2 * (at.x - origin.x) + oldWidth - 1,
                                                2 * (at.y - origin.y) + oldLength - 1, turns);
         // Single-placement edits keep the native anchor on the cursor.
         const int x = selection.size() == 1 ? target.x + at.x - origin.x : target.x + (east + 1 - width) / 2;
@@ -249,7 +239,7 @@ PlacementEdit WorldSession::transform(std::span<const PlacementId> selection, La
             continue;
         }
         auto after = group;
-        const auto [east, north] = rotateOffset(group.pivot.x - origin.x, group.pivot.y - origin.y, turns);
+        const auto [east, north] = rotateLayoutOffset(group.pivot.x - origin.x, group.pivot.y - origin.y, turns);
         after.pivot = {target.x + east, target.y + north,
                        group.pivot.sourcePlane + target.sourcePlane - origin.sourcePlane};
         if (duplicate) {

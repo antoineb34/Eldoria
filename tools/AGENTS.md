@@ -166,3 +166,13 @@ Active interfaces are under `tools/forge`, `tools/asset_pipeline` and
 `tools/dataset_builder`. `tools/review` contains independent qualification
 and historical review scripts. Use them to verify engine changes. See the
 [inspection and capture reference](../docs/systems/ai-worldbuilding-tools.md).
+
+## Procedural worldbuilding
+
+Use `forge catalogue` to discover `terrain_profile`, `grade_corridor`,
+`stamp_heightmap`, `select_layout_mask`, footprint-aware `scatter`,
+`place_assembly`, and `replace_locations`. They edit the same Forge world
+drafts as existing terrain and placement commands. See the [procedural
+worldbuilding guide](../docs/systems/forge-procedural-worldbuilding.md) for
+native height units, raster placement, constraint behavior, repeated
+assemblies, and a four-region publication and capture example.
