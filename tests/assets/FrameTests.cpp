@@ -6,6 +6,7 @@
 #include <iterator>
 #include <span>
 #include <stdexcept>
+#include <future>
 #include <vector>
 
 #include <catch2/catch_message.hpp>
@@ -196,10 +197,12 @@ TEST_CASE("FrameStore stages publication, preserves old owners and checks global
                                   {hashName("anim_version"), {}}, {hashName("midi_index"), unrelated}});
     REQUIRE(config.create({metadata.serialize(), CompressionType::None}) == 5);
 
-    FrameStore store(cache, FrameStore::Access::IsolatedStaging);
+    REQUIRE(std::ofstream(temporary.root / ".asset-pipeline-copy").is_open());
     auto draft = setWith(5);
-    const auto file = store.create(draft);
+    std::uint16_t file = 0;
+    cache.editStaged([&](const Cache& stage) { file = FrameStore(stage).create(draft); }, [](const Cache&) {});
     REQUIRE(file == 0);
+    FrameStore store(cache);
     const auto first = store.find(file);
     REQUIRE(first);
     CHECK(first == store.read(file));
@@ -213,7 +216,8 @@ TEST_CASE("FrameStore stages publication, preserves old owners and checks global
     CHECK(store.count() == 1);
 
     draft.frames.front().delay = 15;
-    store.update(file, draft);
+    cache.editStaged([&](const Cache& stage) { FrameStore(stage).update(file, draft); }, [](const Cache&) {});
+    store.refresh();
     CHECK(reference->frame().delay == 3);
     CHECK(store.findFrame(5)->frame().delay == 15);
     FrameStore cold(cache);
@@ -226,14 +230,18 @@ TEST_CASE("FrameStore stages publication, preserves old owners and checks global
     const auto dat = temporary.bytes("main_file_cache.dat");
     const auto configIndex = temporary.bytes("main_file_cache.idx0");
     const auto frameIndex = temporary.bytes("main_file_cache.idx2");
-    CHECK_THROWS_AS(store.create(draft), std::invalid_argument);
-    CHECK_THROWS_AS(store.update(file, setWith(6)), std::invalid_argument);
+    CHECK_THROWS_AS(cache.editStaged([&](const Cache& stage) {
+        FrameStore(stage).create(draft);
+    }, [](const Cache&) {}), std::invalid_argument);
+    CHECK_THROWS_AS(cache.editStaged([&](const Cache& stage) {
+        FrameStore(stage).update(file, setWith(6));
+    }, [](const Cache&) {}), std::invalid_argument);
     CHECK(temporary.bytes("main_file_cache.dat") == dat);
     CHECK(temporary.bytes("main_file_cache.idx0") == configIndex);
     CHECK(temporary.bytes("main_file_cache.idx2") == frameIndex);
 
     draft.frames.front().delay = 20;
-    store.update(file, draft);
+    cache.editStaged([&](const Cache& stage) { FrameStore(stage).update(file, draft); }, [](const Cache&) {});
     CHECK(cold.findFrame(5)->frame().delay == 15);
     FrameStore reader(cache);
     CHECK(reader.findFrame(5)->frame().delay == 20);
@@ -275,9 +283,11 @@ TEST_CASE("FrameStore allocates global IDs in staging and leaves the source inta
     const TemporaryCache files;
     const Cache cache(files.root);
     REQUIRE(std::ofstream(files.root / ".asset-pipeline-copy").is_open());
-    FrameStore seed(cache, FrameStore::Access::IsolatedStaging);
-    REQUIRE(seed.create(setWith(0)) == 0);
-    REQUIRE(seed.create(setWith(2)) == 1);
+    cache.editStaged([](const Cache& stage) {
+        FrameStore seed(stage);
+        REQUIRE(seed.create(setWith(0)) == 0);
+        REQUIRE(seed.create(setWith(2)) == 1);
+    }, [](const Cache&) {});
     auto draft = setWith(0);
     draft.frames.push_back({1, 2, {{0, 10, 0, 0}}});
     const auto dat = files.bytes("main_file_cache.dat");
@@ -285,7 +295,7 @@ TEST_CASE("FrameStore allocates global IDs in staging and leaves the source inta
     const auto config = files.bytes("main_file_cache.idx0");
 
     CHECK_THROWS(cache.editStaged([&](const Cache& staged) {
-        const auto result = FrameStore(staged, FrameStore::Access::IsolatedStaging).createAllocatingIds(draft);
+        const auto result = FrameStore(staged).createAllocatingIds(draft);
         CHECK(result.frameIds == std::vector<std::uint16_t>{1, 3});
         throw std::runtime_error("Abort related staged work");
     }, [](const Cache&) {}));
@@ -295,7 +305,7 @@ TEST_CASE("FrameStore allocates global IDs in staging and leaves the source inta
 
     CreatedFrameSet result;
     cache.editStaged([&](const Cache& staged) {
-        result = FrameStore(staged, FrameStore::Access::IsolatedStaging).createAllocatingIds(draft);
+        result = FrameStore(staged).createAllocatingIds(draft);
     }, [&](const Cache& cold) {
         FrameStore frames(cold);
         const auto saved = frames.read(result.fileId);
@@ -337,13 +347,18 @@ TEST_CASE("A staged native cache publishes frame edits without changing unrelate
     const auto midiIndex = temporary.bytes("main_file_cache.idx3");
     const auto mapIndex = temporary.bytes("main_file_cache.idx4");
 
-    FrameStore writer(cache, FrameStore::Access::IsolatedStaging);
+    REQUIRE(std::ofstream(temporary.root / ".asset-pipeline-copy").is_open());
     auto draft = setWith(frameId);
-    const auto id = writer.create(draft);
-    const auto old = writer.findFrame(frameId);
-    REQUIRE(old);
-    draft.frames.front().transforms.front().x = -20;
-    writer.update(id, draft);
+    std::uint16_t id = 0;
+    std::optional<FrameReference> old;
+    cache.editStaged([&](const Cache& stage) {
+        FrameStore writer(stage);
+        id = writer.create(draft);
+        old = writer.findFrame(frameId);
+        REQUIRE(old);
+        draft.frames.front().transforms.front().x = -20;
+        writer.update(id, draft);
+    }, [](const Cache&) {});
     const FrameStore cold(cache);
     CHECK(*cold.read(id) == draft);
     CHECK(old->frame().transforms.front().x == 5);
@@ -359,4 +374,43 @@ TEST_CASE("A staged native cache publishes frame edits without changing unrelate
             CHECK(after.get(entry.id).payload == entry.payload);
         }
     }
+}
+
+TEST_CASE("Frame publication requires the active Storage candidate", "[integration][animation-store]") {
+    const TemporaryCache target;
+    const TemporaryCache unrelated;
+    const Cache cache(target.root);
+    const Cache other(unrelated.root);
+    const auto draft = setWith(9);
+    const auto original = target.bytes("main_file_cache.dat");
+    const auto originalIndex = target.bytes("main_file_cache.idx2");
+    CHECK_THROWS_AS(FrameStore(cache).create(draft), std::logic_error);
+    CHECK_THROWS_AS(cache.editStaged([](const Cache&) { FAIL("Unexpected edit on an unmarked cache"); },
+                                    [](const Cache&) {}), std::invalid_argument);
+    REQUIRE(std::ofstream(target.root / ".asset-pipeline-copy").is_open());
+    REQUIRE(std::ofstream(unrelated.root / ".asset-pipeline-copy").is_open());
+    CHECK_THROWS_AS(FrameStore(cache).createAllocatingIds(draft), std::logic_error);
+
+    std::unique_ptr<FrameStore> retained;
+    cache.editStaged([&](const Cache& candidate) {
+        CHECK_THROWS_AS(FrameStore(other).create(draft), std::logic_error);
+        const Cache reopened(candidate.list().front().path.parent_path());
+        CHECK_THROWS_AS(FrameStore(reopened).create(draft), std::logic_error);
+        CHECK_THROWS_AS(candidate.editStaged([](const Cache&) {}, [](const Cache&) {}), std::logic_error);
+        retained = std::make_unique<FrameStore>(candidate);
+        auto otherThread = std::async(std::launch::async, [&] { return retained->create(draft); });
+        CHECK_THROWS_AS(otherThread.get(), std::logic_error);
+        CHECK(retained->create(draft) == 0);
+        CHECK(target.bytes("main_file_cache.dat") == original);
+        CHECK(target.bytes("main_file_cache.idx2") == originalIndex);
+    }, [&](const Cache& cold) {
+        CHECK_THROWS_AS(retained->update(0, draft), std::logic_error);
+        CHECK_THROWS_AS(FrameStore(cold).update(0, draft), std::logic_error);
+        CHECK(*FrameStore(cold).read(0) == draft);
+    });
+
+    REQUIRE(retained);
+    CHECK_THROWS_AS(retained->create(draft), std::logic_error);
+    CHECK(FrameStore(other).count() == 0);
+    CHECK(*FrameStore(cache).read(0) == draft);
 }

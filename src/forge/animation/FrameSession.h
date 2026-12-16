@@ -9,7 +9,7 @@
 
 namespace eld::assets::animation { class FrameStore; }
 namespace eld::cache { class Cache; }
-namespace eld::forge { struct CommandSequence; }
+namespace eld::forge { struct CommandSequence; class PublicationPlan; }
 
 namespace eld::forge::animation {
 
@@ -23,10 +23,10 @@ public:
     void execute(const CommandSequence& sequence);
     bool undo() { return history_.undo(draft_); }
     bool redo() { return history_.redo(draft_); }
-    std::uint16_t publish(assets::animation::FrameStore& staging);
     std::uint16_t commit(const cache::Cache& cache);
 
 private:
+    friend class eld::forge::PublicationPlan;
     std::uint16_t writeDraft(assets::animation::FrameStore& staging) const;
     void acceptPublished(std::uint16_t id, std::shared_ptr<const assets::animation::FrameSet> source);
 

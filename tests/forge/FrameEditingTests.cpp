@@ -97,7 +97,7 @@ TEST_CASE("Forge previews and publishes a native frame set using ordinary animat
     eld::graphics::TextureLibrary textureLibrary(textures);
     const eld::assets::model::ModelStore assets(cache);
     eld::graphics::ModelLibrary models(assets, textureLibrary);
-    FrameStore frames(cache, FrameStore::Access::IsolatedStaging);
+    FrameStore frames(cache);
     FrameSet draft;
     insertSlot(draft, 0, {TransformType::Translate, {0}});
     createFrame(draft, 517, 2);
@@ -130,11 +130,14 @@ TEST_CASE("Forge previews and publishes a native frame set using ordinary animat
     CHECK(mesh.vertices[0].x == -1);
 
     const auto original = player.animation();
-    const auto file = frames.create(draft);
+    REQUIRE(std::ofstream(temporary.root / ".asset-pipeline-copy").is_open());
+    std::uint16_t file = 0;
+    cache.editStaged([&](const Cache& stage) { file = FrameStore(stage).create(draft); }, [](const Cache&) {});
     CHECK(*FrameStore(cache).read(file) == draft);
     setTransform(draft, 518, {0, 0, 0, 0});
     CHECK(draw(original->frames[1].primary) == 0);
-    frames.update(file, draft);
+    cache.editStaged([&](const Cache& stage) { FrameStore(stage).update(file, draft); }, [](const Cache&) {});
+    frames.refresh();
     player.setAnimation(eld::graphics::AnimationBuilder{}.build(sequence, frames));
     player.seek(1);
     CHECK(draw(*player.currentFrame()) == 255);
@@ -143,7 +146,8 @@ TEST_CASE("Forge previews and publishes a native frame set using ordinary animat
 TEST_CASE("Forge frame sessions undo, redo and reject a stale publication target", "[forge-animation]") {
     const TemporaryCache temporary;
     const Cache cache(temporary.root);
-    FrameStore staging(cache, FrameStore::Access::IsolatedStaging);
+    REQUIRE(std::ofstream(temporary.root / ".asset-pipeline-copy").is_open());
+    FrameStore staging(cache);
     FrameSession created;
     auto draft = created.draft();
     insertSlot(draft, 0, {TransformType::Alpha, {7}});
@@ -155,17 +159,17 @@ TEST_CASE("Forge frame sessions undo, redo and reject a stale publication target
     CHECK(created.redo());
     CHECK(created.draft() == draft);
     CHECK(staging.count() == 0);
-    const auto file = created.publish(staging);
+    const auto file = created.commit(cache);
     CHECK_FALSE(created.undo());
 
     FrameSession first(staging, FrameTarget{file});
     FrameSession second(staging, FrameTarget{file});
     setDelay(draft, 58, 15);
     first.edit(draft);
-    CHECK(first.publish(staging) == file);
+    CHECK(first.commit(cache) == file);
     setDelay(draft, 58, 30);
     second.edit(draft);
-    CHECK_THROWS_AS(second.publish(staging), std::runtime_error);
+    CHECK_THROWS_AS(second.commit(cache), std::runtime_error);
     CHECK(FrameStore(cache).read(file)->frames.front().delay == 15);
 }
 

@@ -8,35 +8,30 @@
 #include <string>
 #include <utility>
 
-#include <zlib.h>
-
 #include "animation/FrameEncoder.h"
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
-#include "binary/ByteReader.h"
-#include "binary/ByteWriter.h"
+#include "metadata/ChecksumTable.h"
+#include "metadata/FrameIndex.h"
+#include "metadata/VersionTable.h"
 
 namespace eld::assets::animation {
 namespace {
 
-using eld::binary::ByteReader;
-using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
+using metadata::ChecksumTable;
+using metadata::VersionTable;
 
 constexpr std::uint16_t VersionListArchive = 5;
-constexpr auto FrameIndex = "anim_index";
+constexpr auto IndexMember = "anim_index";
 constexpr auto Versions = "anim_version";
 constexpr auto Checksums = "anim_crc";
 
-std::uint32_t checksum(std::span<const std::uint8_t> bytes) {
-    return static_cast<std::uint32_t>(crc32_z(0, bytes.data(), bytes.size()));
-}
-
 struct FrameMetadata {
     eld::archive::Archive archive;
-    ByteWriter index;
-    ByteWriter versions;
-    ByteWriter checksums;
+    metadata::FrameIndex index;
+    VersionTable versions;
+    ChecksumTable checksums;
     CompressionType wrapper;
 };
 
@@ -46,14 +41,14 @@ std::optional<FrameMetadata> readMetadata(const eld::cache::Store& config, std::
     }
     const eld::archive::ArchiveReader reader;
     auto archive = reader.read(config, VersionListArchive);
-    if (!archive.contains(FrameIndex) && !archive.contains(Versions) && !archive.contains(Checksums)) {
+    if (!archive.contains(IndexMember) && !archive.contains(Versions) && !archive.contains(Checksums)) {
         return std::nullopt;
     }
-    const auto& index = archive.get(FrameIndex).payload;
+    const auto& index = archive.get(IndexMember).payload;
     const auto& versions = archive.get(Versions).payload;
     const auto& checksums = archive.get(Checksums).payload;
     if (index.size() % 2 != 0 || index.size() > 131072 ||
-        versions.size() != slots * 2 || checksums.size() != slots * 4) {
+        versions.size() != slots * VersionTable::Width || checksums.size() != slots * ChecksumTable::Width) {
         throw std::runtime_error("Animation index, version or CRC table has an invalid size");
     }
     const auto file = config.get(VersionListArchive);
@@ -63,24 +58,21 @@ std::optional<FrameMetadata> readMetadata(const eld::cache::Store& config, std::
     } catch (const eld::archive::ArchiveReadError&) {
         wrapper = file.compression();
     }
-    ByteWriter frameIndex(index);
-    ByteWriter frameVersions(versions);
-    ByteWriter frameChecksums(checksums);
+    auto frameIndex = metadata::FrameIndex(index);
+    auto frameVersions = VersionTable(versions);
+    auto frameChecksums = ChecksumTable(checksums);
     return FrameMetadata{std::move(archive), std::move(frameIndex), std::move(frameVersions),
                          std::move(frameChecksums), wrapper};
-}
-
-std::uint16_t wordAt(const ByteWriter& table, std::size_t id) {
-    return ByteReader(std::span(table.data()).subspan(id * 2, 2)).readU16();
 }
 
 void verifyFile(const eld::cache::File& file, const FrameMetadata& metadata) {
     const auto bytes = file.storedBytes();
     const auto stored = std::span(bytes);
-    const auto version = wordAt(metadata.versions, file.id());
-    const auto crc = ByteReader(std::span(metadata.checksums.data()).subspan(std::size_t{file.id()} * 4, 4)).readU32();
-    if (file.compression() != CompressionType::Gzip || version == 0 || stored.size() < 2 ||
-        ByteReader(stored.last(2)).readU16() != version || checksum(stored.first(stored.size() - 2)) != crc) {
+    const auto version = metadata.versions.get(file.id());
+    const auto crc = metadata.checksums.get(file.id());
+    if (file.compression() != CompressionType::Gzip || version == 0 || stored.size() < VersionTable::Width ||
+        VersionTable::trailer(stored) != version ||
+        ChecksumTable::compute(stored.first(stored.size() - VersionTable::Width)) != crc) {
         throw std::runtime_error("Animation version or CRC disagrees with frame set " + std::to_string(file.id()));
     }
 }
@@ -109,9 +101,9 @@ std::optional<FrameReference> FrameReference::find(std::shared_ptr<const FrameSe
     return FrameReference(std::move(set), index);
 }
 
-FrameStore::FrameStore(const eld::cache::Cache& cache, Access access)
-    : files_(cache.open(eld::cache::IndexId::Animations)),
-      config_(cache.open(eld::cache::IndexId::Config)), access_(access) {}
+FrameStore::FrameStore(const eld::cache::Cache& cache)
+    : cache_(cache), files_(cache.open(eld::cache::IndexId::Animations)),
+      config_(cache.open(eld::cache::IndexId::Config)) {}
 
 std::shared_ptr<const FrameSet> FrameStore::readLocked(std::uint16_t fileId) const {
     if (const auto found = sets_.find(fileId); found != sets_.end()) {
@@ -208,7 +200,7 @@ std::uint16_t FrameStore::create(const FrameSet& frameSet) {
 
 CreatedFrameSet FrameStore::createAllocatingIds(const FrameSet& provisional) {
     const std::lock_guard lock(mutex_);
-    requireStaging();
+    cache_.requireStagedWrite();
     // Validate the draft before replacing any provisional identities.
     FrameEncoder{}.encode(provisional);
     const auto& existing = indexLocked();
@@ -236,14 +228,8 @@ void FrameStore::update(std::uint16_t fileId, const FrameSet& frameSet) {
     publishLocked(fileId, frameSet);
 }
 
-void FrameStore::requireStaging() const {
-    if (access_ != Access::IsolatedStaging) {
-        throw std::logic_error("Frame publication requires an isolated staging cache");
-    }
-}
-
 std::uint16_t FrameStore::publishLocked(std::optional<std::uint16_t> fileId, const FrameSet& frameSet) {
-    requireStaging();
+    cache_.requireStagedWrite();
     auto bytes = FrameEncoder{}.encode(frameSet);
     if (decoder_.decode(bytes) != frameSet) {
         throw std::runtime_error("Encoded frame set differs from its draft");
@@ -282,14 +268,16 @@ std::uint16_t FrameStore::publishLocked(std::optional<std::uint16_t> fileId, con
         }
         // Confirm the staged cache uses the measured format before editing it.
         std::size_t indexed = 0;
-        for (std::size_t id = 0; id < metadata->index.size() / 2; ++id) {
-            const auto found = index.find(static_cast<std::uint16_t>(id));
+        for (std::size_t id = 0; id < metadata->index.count(); ++id) {
+            const auto frame = static_cast<std::uint16_t>(id);
+            const auto found = index.find(frame);
+            const auto file = metadata->index.find(frame);
             if (found != index.end()) {
-                if (std::size_t{wordAt(metadata->index, id)} != std::size_t{found->second.fileId} + 1) {
+                if (file != found->second.fileId) {
                     throw std::runtime_error("Animation index disagrees with global frame " + std::to_string(id));
                 }
                 ++indexed;
-            } else if (wordAt(metadata->index, id) != 0) {
+            } else if (file) {
                 throw std::runtime_error("Animation index references a missing global frame " + std::to_string(id));
             }
         }
@@ -300,33 +288,29 @@ std::uint16_t FrameStore::publishLocked(std::optional<std::uint16_t> fileId, con
             verifyFile(files_.get(*fileId), *metadata);
         }
 
-        const auto previous = fileId ? wordAt(metadata->versions, target) : 0;
-        const auto version = static_cast<std::uint16_t>(previous % MaximumId + 1);
+        const auto targetId = static_cast<std::uint16_t>(target);
+        const auto version = VersionTable::next(fileId ? metadata->versions.get(targetId) : 0);
         auto stored = eld::binary::compress(bytes, CompressionType::Gzip);
-        const auto crc = checksum(stored);
-        stored.push_back(static_cast<std::uint8_t>(version >> 8));
-        stored.push_back(static_cast<std::uint8_t>(version));
+        const auto crc = ChecksumTable::compute(stored);
+        VersionTable::appendTrailer(stored, version);
         bytes = std::move(stored);
         compression = CompressionType::None;
 
-        metadata->versions.resize(std::max(metadata->versions.size(), (target + 1) * 2));
-        metadata->checksums.resize(std::max(metadata->checksums.size(), (target + 1) * 4));
-        metadata->versions.setU16(target * 2, version);
-        metadata->checksums.setU32(target * 4, crc);
+        metadata->versions.set(targetId, version);
+        metadata->checksums.set(targetId, crc);
         for (const auto& frame : frameSet.frames) {
-            metadata->index.resize(std::max(metadata->index.size(), (std::size_t{frame.id} + 1) * 2));
-            metadata->index.setU16(std::size_t{frame.id} * 2, static_cast<std::uint16_t>(target + 1));
+            metadata->index.set(frame.id, targetId);
         }
         eld::archive::ArchiveWriter writer(metadata->archive);
-        writer.replace(metadata->archive.get(FrameIndex).id, metadata->index.data());
-        writer.replace(metadata->archive.get(Versions).id, metadata->versions.data());
-        writer.replace(metadata->archive.get(Checksums).id, metadata->checksums.data());
+        writer.replace(metadata->archive.get(IndexMember).id, metadata->index.bytes());
+        writer.replace(metadata->archive.get(Versions).id, metadata->versions.bytes());
+        writer.replace(metadata->archive.get(Checksums).id, metadata->checksums.bytes());
         archiveBytes = writer.serializePreservingMembers(
             metadata->archive, eld::archive::ArchiveReplacementCompression::Preserve);
         const auto candidate = eld::archive::ArchiveReader{}.read(archiveBytes);
-        if (candidate.get(FrameIndex).payload != metadata->index.data() ||
-            candidate.get(Versions).payload != metadata->versions.data() ||
-            candidate.get(Checksums).payload != metadata->checksums.data()) {
+        if (candidate.get(IndexMember).payload != metadata->index.bytes() ||
+            candidate.get(Versions).payload != metadata->versions.bytes() ||
+            candidate.get(Checksums).payload != metadata->checksums.bytes()) {
             throw std::runtime_error("Encoded animation metadata differs from the candidate");
         }
     }
@@ -345,8 +329,8 @@ std::uint16_t FrameStore::publishLocked(std::optional<std::uint16_t> fileId, con
     if (metadata) {
         config_.update(VersionListArchive, {std::move(archiveBytes), metadata->wrapper});
         const auto cold = readMetadata(config_, files_.slotCount());
-        if (!cold || cold->index.data() != metadata->index.data() ||
-            cold->versions.data() != metadata->versions.data() || cold->checksums.data() != metadata->checksums.data()) {
+        if (!cold || cold->index.bytes() != metadata->index.bytes() ||
+            cold->versions.bytes() != metadata->versions.bytes() || cold->checksums.bytes() != metadata->checksums.bytes()) {
             throw std::runtime_error("Published animation metadata differs from the candidate");
         }
         verifyFile(files_.get(saved), *cold);

@@ -8,13 +8,12 @@
 #include <string>
 #include <system_error>
 
-#include <zlib.h>
-
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
-#include "binary/ByteReader.h"
-#include "binary/ByteWriter.h"
 #include "binary/Compression.h"
+#include "metadata/ChecksumTable.h"
+#include "metadata/ModelFlags.h"
+#include "metadata/VersionTable.h"
 #include "model/ModelDecoder.h"
 #include "model/ModelEncoder.h"
 
@@ -23,18 +22,18 @@ namespace {
 
 using eld::archive::Archive;
 using eld::archive::ArchiveReader;
-using eld::binary::ByteReader;
-using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
 using eld::cache::IndexId;
+using metadata::ChecksumTable;
+using metadata::VersionTable;
 
 constexpr std::uint16_t UpdateArchiveId = 5;
 constexpr std::size_t IdCount = std::size_t{std::numeric_limits<ModelId>::max()} + 1;
 
 struct Metadata {
-    ByteWriter versions;
-    ByteWriter checksums;
-    ByteWriter flags;
+    VersionTable versions;
+    ChecksumTable checksums;
+    metadata::ModelFlags flags;
 };
 
 const eld::archive::ArchiveFile& uniqueMember(const Archive& archive, std::string_view name) {
@@ -49,30 +48,16 @@ Metadata readMetadata(const Archive& archive) {
     const auto& versions = uniqueMember(archive, "model_version").payload;
     const auto& checksums = uniqueMember(archive, "model_crc").payload;
     const auto& flags = uniqueMember(archive, "model_index").payload;
-    if (flags.size() > IdCount || versions.size() != flags.size() * 2 || checksums.size() != flags.size() * 4) {
+    if (flags.size() > IdCount || versions.size() != flags.size() * VersionTable::Width || checksums.size() != flags.size() * ChecksumTable::Width) {
         throw std::runtime_error("Native model version, CRC or index table has an invalid size");
     }
-    return {ByteWriter(versions), ByteWriter(checksums), ByteWriter(flags)};
-}
-
-std::uint16_t versionAt(const Metadata& metadata, ModelId id) {
-    return id < metadata.flags.size()
-        ? ByteReader(std::span(metadata.versions.data()).subspan(std::size_t{id} * 2, 2)).readU16() : 0;
-}
-
-std::uint32_t checksumAt(const Metadata& metadata, ModelId id) {
-    return id < metadata.flags.size()
-        ? ByteReader(std::span(metadata.checksums.data()).subspan(std::size_t{id} * 4, 4)).readU32() : 0;
-}
-
-std::uint32_t crc(std::span<const std::uint8_t> compressed) {
-    return static_cast<std::uint32_t>(crc32_z(0, compressed.data(), compressed.size()));
+    return {VersionTable(versions), ChecksumTable(checksums), metadata::ModelFlags(flags)};
 }
 
 void verifyMetadata(const Metadata& metadata, ModelId id, std::span<const std::uint8_t> stored) {
-    const auto version = versionAt(metadata, id);
-    if (version == 0 || stored.size() < 2 || ByteReader(stored.last(2)).readU16() != version ||
-        crc(stored.first(stored.size() - 2)) != checksumAt(metadata, id)) {
+    const auto version = metadata.versions.get(id);
+    if (version == 0 || stored.size() < VersionTable::Width || VersionTable::trailer(stored) != version ||
+        ChecksumTable::compute(stored.first(stored.size() - VersionTable::Width)) != metadata.checksums.get(id)) {
         throw std::runtime_error("Native model version or CRC disagrees with payload for ID " + std::to_string(id));
     }
 }
@@ -197,9 +182,9 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
         const auto archiveFile = configs.get(UpdateArchiveId);
         const auto original = reader.read(archiveFile);
         auto metadata = readMetadata(original);
-        const auto previousVersion = versionAt(metadata, id);
-        const auto previousCrc = checksumAt(metadata, id);
-        flags = id < metadata.flags.size() ? metadata.flags.data()[id] : 0;
+        const auto previousVersion = metadata.versions.get(id);
+        const auto previousCrc = metadata.checksums.get(id);
+        flags = metadata.flags.get(id);
         if (previous) {
             if (previousVersion != 0 || previousCrc != 0) {
                 verifyMetadata(metadata, id, previous->storedBytes());
@@ -209,31 +194,27 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
         }
 
         auto stored = eld::binary::compress(payload, CompressionType::Gzip);
-        const auto version = static_cast<std::uint16_t>(previousVersion % (IdCount - 1) + 1);
-        const auto checksum = crc(stored);
-        ByteWriter trailer(std::move(stored));
-        trailer.writeU16(version);
+        const auto version = VersionTable::next(previousVersion);
+        const auto checksum = ChecksumTable::compute(stored);
+        VersionTable::appendTrailer(stored, version);
 
-        const auto slots = std::max(metadata.flags.size(), std::size_t{id} + 1);
-        metadata.flags.resize(slots);
-        metadata.versions.resize(slots * 2);
-        metadata.checksums.resize(slots * 4);
-        metadata.versions.setU16(std::size_t{id} * 2, version);
-        metadata.checksums.setU32(std::size_t{id} * 4, checksum);
+        metadata.flags.include(id);
+        metadata.versions.set(id, version);
+        metadata.checksums.set(id, checksum);
 
         eld::archive::ArchiveWriter writer(original);
-        writer.replace(original.get("model_version").id, metadata.versions.takeData());
-        writer.replace(original.get("model_crc").id, metadata.checksums.takeData());
-        if (metadata.flags.data() != original.get("model_index").payload) {
-            writer.replace(original.get("model_index").id, metadata.flags.takeData());
+        writer.replace(original.get("model_version").id, metadata.versions.takeBytes());
+        writer.replace(original.get("model_crc").id, metadata.checksums.takeBytes());
+        if (metadata.flags.bytes() != original.get("model_index").payload) {
+            writer.replace(original.get("model_index").id, metadata.flags.takeBytes());
         }
         auto candidate = writer.serializePreservingMembers(original, eld::archive::ArchiveReplacementCompression::Preserve);
         const auto checked = readMetadata(reader.read(candidate));
-        verifyMetadata(checked, id, trailer.data());
+        verifyMetadata(checked, id, stored);
 
         if (previous) {
-            models.replace(*previous, {trailer.takeData(), CompressionType::None});
-        } else if (models.create({trailer.takeData(), CompressionType::None}, eld::cache::FileIdAllocationPolicy::Append) != id) {
+            models.replace(*previous, {std::move(stored), CompressionType::None});
+        } else if (models.create({std::move(stored), CompressionType::None}, eld::cache::FileIdAllocationPolicy::Append) != id) {
             throw cache::WriteConflict();
         }
         configs.replace(archiveFile, {std::move(candidate), reader.wrapperCompression(archiveFile)});
@@ -245,13 +226,19 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
         }
         const auto metadata = readMetadata(reader.read(cold.open(IndexId::Config), UpdateArchiveId));
         verifyMetadata(metadata, id, stored.storedBytes());
-        if (metadata.flags.data()[id] != flags) {
+        if (metadata.flags.get(id) != flags) {
             throw std::runtime_error("Cold native model flags differ from original flags");
         }
         verifiedEntry = stored.entry();
     };
     try {
-        cache_.editStaged(prepare, verify);
+        if (cache_.isStagedCandidate()) {
+            cache_.requireStagedWrite();
+            prepare(cache_);
+            verify(cache_);
+        } else {
+            cache_.editStaged(prepare, verify);
+        }
     } catch (const std::system_error&) {
         // A failed directory exchange or recovery can make cached disk identities unreliable.
         models_.clear();
