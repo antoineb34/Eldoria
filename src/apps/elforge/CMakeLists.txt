@@ -2,6 +2,8 @@ add_executable(elforge
     main.cpp
 
     app/ElForgeApp.cpp
+    observation/DraftObserver.cpp
+    observation/ObservationPanel.cpp
     ui/ElForgeTheme.cpp
     ui/IconButton.cpp
     ui/Carousel.cpp

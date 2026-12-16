@@ -7,6 +7,8 @@
 #include <nlohmann/json.hpp>
 
 #include "FrameCommands.h"
+#include "CaptureCommands.h"
+#include "InspectionCommands.h"
 #include "ModelCommands.h"
 #include "DefinitionCommands.h"
 #include "WorldCommands.h"
@@ -86,6 +88,11 @@ int run(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "catalogue") {
         std::cout << CommandCatalogue{}.json() << '\n';
         return 0;
+    }
+    if (argc >= 3) {
+        const std::span args(argv+3,static_cast<std::size_t>(argc-3));
+        if (const auto result = runInspectionCommands(argv[1],argv[2],args)) return *result;
+        if (const auto result = runCaptureCommands(argv[1],argv[2],args)) return *result;
     }
     if (argc < 4) {
         throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");
@@ -219,6 +226,8 @@ int main(int argc, char** argv) {
         return run(argc, argv);
     } catch (const ForgeError& error) {
         std::cerr << json{{"category", category(error.kind())}, {"message", error.what()}}.dump() << '\n';
+    } catch (const json::exception& error) {
+        std::cerr << json{{"category", "recipe"}, {"message", error.what()}}.dump() << '\n';
     } catch (const std::exception& error) {
         std::cerr << json{{"category", "io"}, {"message", error.what()}}.dump() << '\n';
     }

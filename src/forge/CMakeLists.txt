@@ -7,6 +7,11 @@ add_library(eldoria_forge STATIC
     animation/ModelAnimationEditing.cpp
     animation/FrameSession.cpp
     command/CommandCatalogue.cpp
+    capture/CaptureRevision.cpp
+    capture/DraftCheckpoint.cpp
+    capture/ImageComparison.cpp
+    capture/SceneCapture.cpp
+    capture/WorldDiagnostics.cpp
     command/CommandExecutor.cpp
     command/CommandReader.cpp
     command/CommandWriter.cpp
@@ -18,6 +23,8 @@ add_library(eldoria_forge STATIC
     image/ImagePreview.cpp
     image/ImageSelection.cpp
     image/ImageSession.cpp
+    inspection/AssetInspection.cpp
+    inspection/WorldInspection.cpp
     world/WorldSession.cpp
     world/WorldCommands.cpp
     world/WorldRecipe.cpp

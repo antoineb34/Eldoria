@@ -1,0 +1,6 @@
+{
+  "format": "eldoria.forge",
+  "version": 1,
+  "target": {"type": "world", "regions": [12850]},
+  "commands": []
+}

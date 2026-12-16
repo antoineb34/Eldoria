@@ -18,18 +18,12 @@
 namespace eld::forge {
 namespace {
 
-enum class Asset : std::uint8_t { Model, Texture, IdentityKit, Item, Location, Npc, Sequence, Frame, Varbit, Varp, Count };
+using Asset = DefinitionReferenceFamily;
+using Reference = DefinitionReferenceTarget;
+using References = std::vector<DefinitionReference>;
 
 constexpr std::array Names{"model", "texture", "identity kit", "item", "location", "NPC",
                            "sequence", "frame", "varbit", "varp"};
-
-struct Reference {
-    Asset asset;
-    std::uint16_t id;
-    bool operator==(const Reference&) const = default;
-};
-
-using References = std::vector<std::pair<std::string, Reference>>;
 
 void add(References& result, std::string field, Asset asset, std::optional<std::uint16_t> id) {
     if (id) result.emplace_back(std::move(field), Reference{asset, *id});
@@ -154,7 +148,9 @@ public:
         case Asset::Model:
             if (!models_) models_.emplace(cache_);
             return models_->contains(reference.id);
-        case Asset::Texture: return assets::image::TextureStore(cache_).contains(reference.id);
+        case Asset::Texture:
+            if (!textures_) textures_.emplace(cache_);
+            return textures_->contains(reference.id);
         case Asset::IdentityKit: return contains<identity_kit::IdentityKitStore>(reference);
         case Asset::Item: return contains<item::ItemStore>(reference);
         case Asset::Location: return contains<location::LocationStore>(reference);
@@ -185,20 +181,41 @@ private:
     const cache::Cache& cache_;
     std::shared_ptr<const archive::Archive> configuration_;
     std::optional<assets::model::ModelStore> models_;
+    std::optional<assets::image::TextureStore> textures_;
     std::optional<assets::animation::FrameStore> frames_;
     std::array<std::optional<std::size_t>, static_cast<std::size_t>(Asset::Count)> counts_;
 };
 
 }
 
+std::vector<DefinitionReference> definitionReferences(const DefinitionDraft& draft) {
+    return std::visit([](const auto& value) { return references(value); }, draft);
+}
+
+std::vector<ResolvedDefinitionReference> inspectDefinitionReferences(const cache::Cache& cache,
+                                                                    const DefinitionDraft& draft) {
+    ReferenceLookup lookup(cache);
+    std::vector<ResolvedDefinitionReference> result;
+    for (auto [field,target] : definitionReferences(draft)) {
+        ResolvedDefinitionReference reference{std::move(field),target,false,{}};
+        try {
+            reference.present = lookup.contains(target);
+        } catch (const std::exception& error) {
+            reference.error = error.what();
+        }
+        result.push_back(std::move(reference));
+    }
+    return result;
+}
+
 Validation validateDefinitionReferences(const cache::Cache& cache,
                                         const DefinitionDraft& draft,
                                         const DefinitionDraft& inherited) {
-    const auto original = std::visit([](const auto& value) { return references(value); }, inherited);
+    const auto original = definitionReferences(inherited);
     const std::unordered_map<std::string, Reference> previous(original.begin(), original.end());
     ReferenceLookup lookup(cache);
     Validation validation;
-    for (const auto& [field, reference] : std::visit([](const auto& value) { return references(value); }, draft)) {
+    for (const auto& [field, reference] : definitionReferences(draft)) {
         const auto retained = previous.find(field);
         if (retained != previous.end() && retained->second == reference) continue;
         if (reference.asset == Asset::Count) {

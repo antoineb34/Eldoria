@@ -12,12 +12,16 @@ namespace eld::render::opengl
 layout(location = 0) in vec3 aPosition;
 layout(location = 3) in vec2 aUv;
 layout(location = 1) in vec4 aColor;
+layout(location = 2) in vec3 aNormal;
 
 uniform mat4 uMvp;
+uniform mat4 uDiagnosticModel;
+uniform int uDiagnostic;
 uniform float uDepthBias;
 
 out vec2 vUv;
 out vec4 vColor;
+out vec3 vDiagnosticNormal;
 
 void main() {
     gl_Position = uMvp * vec4(posePosition(aPosition), 1.0);
@@ -25,6 +29,10 @@ void main() {
 
     vUv = aUv;
     vColor = aColor;
+    if (uDiagnostic == 1) {
+        vec3 normal = uPoseMode != 0 ? poseNormal(modelPose(), aNormal) : aNormal;
+        vDiagnosticNormal = transpose(inverse(mat3(uDiagnosticModel))) * normal;
+    }
 }
 )GLSL";
 
@@ -33,11 +41,14 @@ void main() {
 
 in vec2 vUv;
 in vec4 vColor;
+in vec3 vDiagnosticNormal;
 
 uniform vec4 uBaseColor;
 uniform sampler2D uTexture;
 uniform int uHasTexture;
 uniform int uAlphaMode;
+uniform int uDiagnostic;
+uniform uint uIdentifierBase;
 
 out vec4 fragColor;
 
@@ -64,7 +75,14 @@ void main() {
         discard;
     }
 
-    fragColor = color;
+    if (uDiagnostic == 1) {
+        fragColor = vec4(normalize(vDiagnosticNormal) * 0.5 + 0.5, 1.0);
+    } else if (uDiagnostic == 2) {
+        uint id = uIdentifierBase + uint(gl_PrimitiveID);
+        fragColor = vec4(vec3(id & 255u, (id >> 8u) & 255u, (id >> 16u) & 255u) / 255.0, 1.0);
+    } else {
+        fragColor = color;
+    }
 }
 )GLSL";
 
@@ -134,6 +152,8 @@ void main() {
 
         out vec4 vColor;
         out vec3 vNormal;
+        out vec3 vDiagnosticNormal;
+        uniform int uDiagnostic;
         out vec3 vWorldPosition;
         out vec4 vShadowPosition;
         uniform bool uEnhanced;
@@ -158,6 +178,9 @@ void main() {
                 mat3(uModel) *
                 normal;
 
+            if (uDiagnostic == 1) {
+                vDiagnosticNormal = transpose(inverse(mat3(uModel))) * normal;
+            }
             vUV = aUV;
             if (uEnhanced) {
                 vWorldPosition = (uModel * vec4(position, 1.0)).xyz;
@@ -182,6 +205,7 @@ void main() {
 
         in vec4 vColor;
         in vec3 vNormal;
+        in vec3 vDiagnosticNormal;
         in vec3 vWorldPosition;
         in vec4 vShadowPosition;
         in vec2 vUV;
@@ -213,6 +237,8 @@ void main() {
             return mix(lit, 1.0, smoothstep(0.79, 1.0, edge));
         }
         uniform int uAlphaMode;
+        uniform int uDiagnostic;
+        uniform uint uIdentifierBase;
 
         void main() {
             float brightness =
@@ -276,6 +302,15 @@ void main() {
                 discard;
             }
 
+            if (uDiagnostic == 1) {
+                FragColor = vec4(normalize(vDiagnosticNormal) * 0.5 + 0.5, 1.0);
+                return;
+            }
+            if (uDiagnostic == 2) {
+                uint id = uIdentifierBase + uint(gl_PrimitiveID);
+                FragColor = vec4(vec3(id & 255u, (id >> 8u) & 255u, (id >> 16u) & 255u) / 255.0, 1.0);
+                return;
+            }
             if (uEnhanced) {
                 float diffuse = max(dot(normalize(vNormal), uSunDirection), 0.0);
                 vec3 sunlight = uSunlightColor * diffuse;
@@ -324,12 +359,16 @@ void main() {
         hasTextureLocation_ = glGetUniformLocation(program_, "uHasTexture");
         alphaModeLocation_ = glGetUniformLocation(program_, "uAlphaMode");
 
+        diagnosticLocation_ = glGetUniformLocation(program_, "uDiagnostic");
+        identifierBaseLocation_ = glGetUniformLocation(program_, "uIdentifierBase");
+
         bool styleUniformsFound = false;
         if (preview)
         {
             baseColorLocation_ = glGetUniformLocation(program_, "uBaseColor");
             depthBiasLocation_ = glGetUniformLocation(program_, "uDepthBias");
-            styleUniformsFound = baseColorLocation_ >= 0 && depthBiasLocation_ >= 0;
+            diagnosticNormalMatrixLocation_ = glGetUniformLocation(program_, "uDiagnosticModel");
+            styleUniformsFound = diagnosticNormalMatrixLocation_ >= 0 && baseColorLocation_ >= 0 && depthBiasLocation_ >= 0;
         }
         else
         {

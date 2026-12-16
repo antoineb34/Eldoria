@@ -163,6 +163,10 @@ namespace eld::render::opengl
             throw std::runtime_error("OpenGLRenderer called without its context current");
         }
 
+        if ((options.diagnostic == DiagnosticPass::Identifiers) != (options.identification != nullptr)) {
+            throw std::invalid_argument("Identifiers require an output range map");
+        }
+        if (options.identification) options.identification->clear();
         stats_ = {};
         stats_.shadowMapBytes = shadowMapBytes();
         frameModels_.clear();
@@ -206,12 +210,23 @@ namespace eld::render::opengl
 
         const auto* environment = style_ == Style::LitWorld && scene.environment
             ? &*scene.environment : nullptr;
-        shadowsEnabled_ = environment && environment->shadows && options.polygonMode == PolygonMode::Fill;
+        shadowsEnabled_ = environment && environment->shadows && options.polygonMode == PolygonMode::Fill &&
+                          options.diagnostic == DiagnosticPass::Color;
         if (shadowsEnabled_)
         {
             renderShadowMap(scene, environment->sunlightDirection);
         }
 
+        const bool identifying = options.identification != nullptr;
+        const bool restoreDithering = identifying && glIsEnabled(GL_DITHER);
+        const bool restoreSrgb = identifying && glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        if (restoreDithering) glDisable(GL_DITHER);
+        if (restoreSrgb) glDisable(GL_FRAMEBUFFER_SRGB);
+        const auto finishFrame = [&] {
+            endFrame();
+            if (restoreDithering) glEnable(GL_DITHER);
+            if (restoreSrgb) glEnable(GL_FRAMEBUFFER_SRGB);
+        };
         beginFrame(scene.camera, environment, options);
         currentPoseMode_ = 0;
         glUniform1i(mainPose_.mode, 0);
@@ -222,35 +237,37 @@ namespace eld::render::opengl
         bool drawingOverlays = false;
         try
         {
-            const auto drawObject = [&](const RenderObject& object) {
+            const auto drawObject = [&](const RenderObject& object, std::size_t index) {
                 if (const auto& model = object.model) {
                     const auto matrix = buildModelMatrix(object.transform);
                     const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
                     if (view && bounds && outsideCameraFrustum(*bounds, matrix, scene.camera, *view)) {
                         return;
                     }
-                    drawModel(model, matrix, object.pose.get());
+                    drawModel(model, matrix, object.pose.get(), index, options);
                 } else {
                     ++stats_.staleModels;
                 }
             };
             bool hasOverlays = false;
-            for (const auto& object : scene.objects) {
+            for (std::size_t index = 0; index < scene.objects.size(); ++index) {
+                const auto& object = scene.objects[index];
                 if (!object.visible) {
                     continue;
                 }
                 if (object.overlay) {
                     hasOverlays = true;
                 } else {
-                    drawObject(object);
+                    drawObject(object, index);
                 }
             }
             if (hasOverlays) {
                 drawingOverlays = true;
                 glDepthFunc(GL_LEQUAL);
-                for (const auto& object : scene.objects) {
+                for (std::size_t index = 0; index < scene.objects.size(); ++index) {
+                    const auto& object = scene.objects[index];
                     if (object.visible && object.overlay) {
-                        drawObject(object);
+                        drawObject(object, index);
                     }
                 }
                 glDepthFunc(sceneDepthFunc);
@@ -261,11 +278,11 @@ namespace eld::render::opengl
             if (drawingOverlays) {
                 glDepthFunc(sceneDepthFunc);
             }
-            endFrame();
+            finishFrame();
             throw;
         }
 
-        endFrame();
+        finishFrame();
         return stats_;
     }
 }

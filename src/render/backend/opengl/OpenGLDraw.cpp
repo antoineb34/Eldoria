@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <stdexcept>
 
 #include "render/camera/CameraView.h"
 #include "render/camera/Projection.h"
@@ -35,8 +36,9 @@ namespace eld::render::opengl
 
         environmentEnabled_ = environment != nullptr;
         pixelMipmaps_ = environment && environment->pixelMipmaps;
-        auto color = options.clearColor;
-        if (environment)
+        auto color = options.diagnostic == DiagnosticPass::Identifiers
+            ? eld::math::Vec4{0,0,0,1} : options.clearColor;
+        if (environment && options.diagnostic == DiagnosticPass::Color)
         {
             const auto& fog = environment->fogColor;
             color = {fog.x, fog.y, fog.z, color.w};
@@ -50,6 +52,8 @@ namespace eld::render::opengl
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glUseProgram(program_);
+        glUniform1i(diagnosticLocation_, static_cast<GLint>(options.diagnostic));
+
         if (style_ == Style::UnlitPreview)
         {
             previewView_ = buildViewMatrix(camera);
@@ -186,8 +190,22 @@ namespace eld::render::opengl
     void OpenGLRenderer::drawModel(
         const std::shared_ptr<const RenderModel>& model,
         const eld::math::Mat4 &modelMatrix,
-        const Pose* pose)
+        const Pose* pose,
+        std::size_t objectIndex,
+        const FrameOptions& options)
     {
+        const auto registerRange = [&](std::size_t mesh, std::optional<std::uint32_t> material,
+                                       std::uint32_t firstIndex, std::uint32_t indexCount) {
+            if (!options.identification || indexCount == 0) return;
+            auto& ranges = *options.identification;
+            const auto firstId = ranges.empty() ? 1u : ranges.back().firstId + ranges.back().triangleCount;
+            const auto count = indexCount / 3;
+            if (firstId + count - 1 > 0xffffffu) {
+                throw std::invalid_argument("Identification pass exceeds its 24-bit triangle limit");
+            }
+            ranges.push_back({firstId, objectIndex, mesh, material, firstIndex, count});
+            glUniform1ui(identifierBaseLocation_, firstId);
+        };
         ++stats_.objects;
 
         frameModels_.insert(model.get());
@@ -203,6 +221,9 @@ namespace eld::render::opengl
             ? modelMatrix * previewView_ * previewProjection_
             : modelMatrix;
         glUniformMatrix4fv(transformLocation_, 1, GL_FALSE, &transformMatrix.m[0][0]);
+        if (preview && options.diagnostic == DiagnosticPass::Normals) {
+            glUniformMatrix4fv(diagnosticNormalMatrixLocation_, 1, GL_FALSE, &modelMatrix.m[0][0]);
+        }
 
         if (!preview)
         {
@@ -267,6 +288,7 @@ namespace eld::render::opengl
 
                 ++stats_.drawTextureBinds;
 
+                registerRange(meshIndex, std::nullopt, 0, gpuMesh.indexCount);
                 glDrawElements(
                     GL_TRIANGLES,
                     gpuMesh.indexCount,
@@ -335,8 +357,7 @@ namespace eld::render::opengl
                 case AlphaMode::Blended:
                     alphaMode = 2;
 
-                    glEnable(
-                        GL_BLEND);
+                    if (options.diagnostic == DiagnosticPass::Color) glEnable(GL_BLEND);
 
                     break;
 
@@ -388,6 +409,7 @@ namespace eld::render::opengl
                         section.indexCount
                     ) / 3u;
 
+                registerRange(meshIndex, section.materialIndex, section.firstIndex, section.indexCount);
                 glDrawElements(
                     GL_TRIANGLES,
                     static_cast<GLsizei>(

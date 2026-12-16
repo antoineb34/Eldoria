@@ -66,6 +66,19 @@ DefinitionFamily definitionFamily(std::string_view name) {
     return static_cast<DefinitionFamily>(found - Names.begin());
 }
 
+void visitDefinitions(const cache::Cache& cache, DefinitionFamily family,
+                      std::uint16_t first, std::uint16_t last,
+                      const std::function<bool(std::uint16_t, const DefinitionDraft&)>& visit) {
+    dispatch(family, [&]<class Family> {
+        using Store = std::tuple_element_t<0, Family>;
+        const Store store(cache);
+        const auto count = std::min<std::size_t>(store.count(), std::size_t(last) + 1);
+        for (std::size_t id = first; id < count; ++id) {
+            if (!visit(id, *store.read(id))) break;
+        }
+    });
+}
+
 DefinitionSession::DefinitionSession(const cache::Cache& cache, DefinitionTarget target)
     : cache_(cache), target_(target), original_(emptyDefinition(target.family)) {
     if (target.id && target.copyFrom) throw ForgeError(ErrorKind::Target, "Definition target has both a destination and a duplicate source");

@@ -1,0 +1,140 @@
+# Machine-readable Eldoria tools
+
+Use the headless `forge` executable for native discovery, inspection, recipe
+execution and visual evidence. Build from the repository root with
+`tools/dev-heavy.sh configure --preset qualification` and
+`tools/dev-heavy.sh build --preset qualification`. The examples below use the
+native World 005 fixture and a writable artifact directory outside the cache.
+
+```bash
+forge="$PWD/build/qualification/bin/forge"
+cache=/absolute/path/to/cache
+out=/absolute/path/to/artifacts
+mkdir -p "$out"
+base=tools/forge/examples/world-observe-base.json
+request=tools/forge/examples/world-capture.json
+
+"$forge" "$cache" families
+"$forge" "$cache" list-assets location 0 100 12 tree
+"$forge" "$cache" asset item 0
+"$forge" "$cache" asset model 0
+"$forge" "$cache" uses floor 5 region 12845 12855 20
+"$forge" "$cache" world-query "$base" tile 3232 3232 0
+"$forge" "$cache" world-query "$base" placements 3200 3200 64 64 0 10 0
+"$forge" "$cache" world-query "$base" path 3232 3232 0 3233 3232 0
+"$forge" "$cache" capture "$base" "$request" "$out/before"
+"$forge" "$cache" capture-pick "$base" "$request" 384 256
+"$forge" "$cache" capture-project "$base" "$request" 3237.5 3232.5 2
+```
+
+Use family names returned by `families`. List ID ranges are inclusive.
+Continue a page at `next_first` when present. Add a name substring for indexed
+definitions. Sprite IDs are member ordinals scoped to the media or title
+archive. Sprite metadata includes the member hash and ordered frame list.
+List frame sets to discover global frame IDs, then inspect one with `asset frame ID`.
+A numeric model identity and a mesh identity in an editable document have
+different scopes. An unnamed asset has a null name. Native null names or
+archive hashes do not establish what an asset depicts. Names in authored
+placement groups are explicitly identified as authored.
+
+`uses TARGET_FAMILY TARGET_ID SOURCE_FAMILY FIRST LAST LIMIT` searches an
+explicit source range of at most 1,024 IDs. Use definition families for native
+definition relationships, `model` for textures used by model faces, and
+`region` for floor and location usages. Query each relevant source family
+for a broader reverse lookup. A paginated field or missing reference carries
+information only about the inspected source and range.
+
+The existing versioned Forge recipes are shared by ElForge and CLI sessions.
+This topic adds query commands and reuses the existing command reader and
+executor. The authoritative mutation catalogue is supplied by the Forge
+publication topic via `forge catalogue` after integration. Until then, use
+the checked-in recipes, the native authoring guides and the existing
+family-specific CLI handlers for mutation syntax. This topic has no separate
+mutation catalogue.
+
+## Inspection, editing and publication
+
+| Workflow | Cache effect |
+| --- | --- |
+| `families`, `list-assets`, `asset`, `uses`, `world-query` | Read only |
+| `capture`, `capture-pick`, `capture-project`, `compare-images` | Cache read only. Writes requested artifacts. |
+| `checkpoint` and ElForge observation | Cache read only. Replays and validates a draft in memory. |
+| Existing `inspect`, `execute`, `validate`, `preview`, `export`, `canonicalize` | Replay a recipe. Drafts may be changed in memory and some actions write named outputs. |
+| Existing `commit` and image `duplicate` | Explicit Store publication. Use a disposable cache. |
+
+For authored models, run the existing model `validate` and `preview` or the
+new capture command on the same recipe. Native quantization requires explicit
+options. World recipes keep their existing validation and source-plane rules.
+Use an independent, marked cache copy for multi-record publication, with the
+fixture or production cache outside the destination. A local image or
+checkpoint artifact is independent of native publication. See the [model
+guide](../docs/systems/native-model-authoring.md) and the [region guide](../docs/systems/native-region-authoring.md).
+
+Success exits with status 0 and writes JSON to stdout. An existing Forge
+validation error normally exits with status 2 and returns a validation
+object. A malformed request, invalid target, source conflict or I/O failure
+exits with status 1 and writes a categorized JSON error to stderr. World path
+queries return status 0 for a successfully evaluated search, with a separate
+`status` such as `success`, `same_tile`, `not_found` or `region_missing`.
+A successful query does not imply a walkable path.
+
+## Compare drafts and observe ElForge
+
+Use the same capture request, scene origin, backend, driver and explicit
+camera to make quantitative comparisons. A preset that follows changing
+terrain or fits changing bounds may resolve to a different camera. Copy the
+resolved camera to an `explicit` request when necessary.
+
+```bash
+"$forge" "$cache" capture draft.json "$request" "$out/after"
+"$forge" "$cache" compare-images aligned "$out/before.json" "$out/after.json" "$out/change"
+"$forge" "$cache" compare-images qualitative reference.png "$out/after.color.png" "$out/reference"
+"$forge" "$cache" checkpoint draft.json "$out/current.json" demo 1 12850 0 "Placed the shelter" iso
+```
+
+From the ElForge runtime directory, where the application can find its
+normal cache and content, launch with the observer enabled.
+
+```bash
+ELDORIA_FORGE_OBSERVE_CHECKPOINT="$out/current.json" \
+ELDORIA_FORGE_OBSERVE_WORKSPACE=demo ELDORIA_FORGE_OBSERVE_CACHE="$cache" \
+    /absolute/path/to/elforge
+```
+
+To post a later revision, write a larger generation to the same path with
+`checkpoint`. The observation panel shows the visible generation, completed
+operation summary and last checkpoint error. Pause keeps the current
+preview. Disable follow to orbit independently. Click the lit preview to
+inspect submitted geometry or terrain. Close the panel to return to the
+usual editor and press F8 to reopen it.
+
+## Offline playtest
+
+Use the existing ElClient authoring interface against a disposable workspace.
+For a loaded World 005 cache copy, launch with
+`elclient --offline --cache CACHE --editor-workspace WORKSPACE --spawn 3232 3232 --authoring-stdio CAPTURES`.
+Create the capture directory beforehand. Send one line at a time and wait
+for the corresponding `ID ok` or `ID error` reply. A supported session can apply the same world
+recipe from within its workspace, or open a disposable cache that was already
+published explicitly.
+
+```text
+1 status
+2 inspect tiles 3232 3232 1 1 0
+3 camera pose 3232.5 3225.5 4 0 -12
+4 capture approach
+5 mode play
+6 walk 3233 3232 0
+7 status
+8 quit
+```
+
+The existing terminal protocol returns route status and step count, uses
+offline game movement rules and writes PPM captures. Use `world-query path`
+for a JSON route and to inspect cross-region collision. A failed route is
+reported as a path status. No action needs an online account.
+
+Active interfaces are under `tools/forge`, `tools/asset_pipeline` and
+`tools/dataset_builder`. `tools/review` contains independent qualification
+and historical review scripts. Use them to verify engine changes. See the
+[inspection and capture reference](../docs/systems/ai-worldbuilding-tools.md).
