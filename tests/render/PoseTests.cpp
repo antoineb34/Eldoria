@@ -169,6 +169,26 @@ TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "
     const auto shaderPixels = readFramebuffer();
     CHECK(renderer.render(scene, {.skinning = OpenGLRenderer::SkinningMode::Cpu}).poseFallbacks == 1);
     CHECK(std::ranges::equal(readFramebuffer(), shaderPixels));
+
+    auto shear = Mat4::scale({1, 1.5f, 1});
+    shear.m[0][2] = 0.5f;
+    const auto origin = Mat4::translation({-64, 0, 0});
+    scene.objects[0].pose = Pose::create(model, {{origin, {
+        origin * shear,
+        origin * Mat4::scale({0.5f, 1, 1}) * shear
+    }}});
+    const auto deformed = deformVertices(model->meshes[0], scene.objects[0].pose->meshes()[0]);
+    CHECK(deformed[0].normal.x == Catch::Approx(-1 / std::sqrt(5.0f)));
+    CHECK(deformed[0].normal.z == Catch::Approx(2 / std::sqrt(5.0f)));
+    const OpenGLRenderer::FrameOptions lit{
+        .worldPreset = OpenGLRenderer::WorldPreset::EnhancedClassic,
+        .shadows = false,
+        .skinning = OpenGLRenderer::SkinningMode::Shader
+    };
+    renderer.render(scene, lit);
+    const auto shaded = readFramebuffer();
+    renderer.render(cpuReference(scene), lit);
+    CHECK(std::ranges::equal(readFramebuffer(), shaded));
 }
 
 TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the CPU reference", "[pose][opengl]") {
