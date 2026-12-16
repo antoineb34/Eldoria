@@ -16,30 +16,30 @@ add_library(eldoria_graphics STATIC
 
     region/terrain/TerrainBuilder.cpp
     region/picking/TerrainPicker.cpp
-    region/terrain/ClassicTerrainLighting.cpp
-    region/terrain/ClassicTerrainAppearance.cpp
-    region/terrain/ClassicTerrainShape.cpp
-    map/ClassicMinimapMap.cpp
+    region/terrain/TerrainLighting.cpp
+    region/terrain/TerrainShape.cpp
+    minimap/MinimapBuilder.cpp
     region/location/LocationBuilder.cpp
     region/location/LocationBatchBuilder.cpp
-    region/location/LocationModelBuilder.cpp
-    region/location/DeduplicateVertices.cpp
+    region/DeduplicateStaticVertices.cpp
 
-    model/InventoryModel.cpp
+    appearance/ModelAssembly.cpp
+    appearance/ItemAppearanceBuilder.cpp
+    appearance/PlayerAppearanceBuilder.cpp
+    appearance/NpcAppearanceBuilder.cpp
+    appearance/LocationAppearanceBuilder.cpp
     model/ModelBuilder.cpp
     model/ModelCompileError.cpp
     model/ModelCompiler.cpp
-    model/ModelCoordinates.cpp
-    model/ModelDocument.cpp
+    model/ModelAttributes.cpp
+    model/document/ModelDocument.cpp
     model/ModelDocumentBuilder.cpp
-    model/ModelDocumentPreview.cpp
-    model/ModelReader.cpp
-    model/GlbModelReader.cpp
-    model/ModelWriter.cpp
+    model/ModelBuilderDocument.cpp
+    model/format/ObjReader.cpp
+    model/format/GlbReader.cpp
+    model/format/ObjWriter.cpp
     ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
     model/ModelLibrary.cpp
-    model/NpcModel.cpp
-    model/WoodcuttingPresentation.cpp
 
     image/ImageBuilder.cpp
     image/ImageCompiler.cpp

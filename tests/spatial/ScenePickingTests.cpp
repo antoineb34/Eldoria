@@ -5,7 +5,7 @@
 #include <bit>
 #include <numbers>
 
-#include "region/location/DeduplicateVertices.h"
+#include "region/DeduplicateStaticVertices.h"
 #include "region/location/LocationBatchBuilder.h"
 #include "render/picking/ScenePicker.h"
 #include "render/camera/CameraView.h"
@@ -26,7 +26,7 @@ TEST_CASE("Static vertex compaction preserves seams and expanded triangles") {
     RenderMesh mesh{{first, uvSeam, first, normalSeam, colourSeam, first},
                     {0, 1, 2, 3, 4, 5}, {{0, 3, 0}, {3, 3, 1}}};
     const auto original = mesh;
-    deduplicateVertices(mesh);
+    deduplicateStaticVertices(mesh);
 
     REQUIRE(mesh.vertices.size() == 4);
     REQUIRE(mesh.indices.size() == original.indices.size());

@@ -1,8 +1,8 @@
 #include "TerrainBuilder.h"
 
-#include "ClassicTerrainShape.h"
-#include "ClassicTerrainLighting.h"
-#include "region/location/DeduplicateVertices.h"
+#include "TerrainShape.h"
+#include "TerrainLighting.h"
+#include "region/DeduplicateStaticVertices.h"
 
 #include <cmath>
 #include <cstdint>
@@ -393,7 +393,7 @@ namespace eld::graphics::terrain
         const TileAppearance &appearance)
     {
         const auto lighting =
-            buildClassicTerrainLighting(
+            buildTerrainLighting(
                 terrain,
                 position,
                 floors);
@@ -475,7 +475,7 @@ namespace eld::graphics::terrain
                     ? appearance.overlay
                     : appearance.underlay;
 
-            const ClassicSurfaceLighting &
+            const TerrainSurfaceLighting &
                 surfaceLighting =
                     layer == 1
                         ? lighting.overlay
@@ -969,7 +969,7 @@ namespace eld::graphics
             }
             if (!mesh.indices.empty()) {
                 terrain::batchSections(model, mesh);
-                deduplicateVertices(mesh);
+                deduplicateStaticVertices(mesh);
                 model.meshes.push_back(std::move(mesh));
                 if (meshSourcePlanes) {
                     meshSourcePlanes->push_back(static_cast<int>(sourcePlane));

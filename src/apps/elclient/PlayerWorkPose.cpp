@@ -7,7 +7,7 @@
 
 namespace eld::client
 {
-    std::optional<eld::graphics::ConfirmedChopPose> confirmedPlayerWorkPose(
+    std::optional<eld::client::ConfirmedActionPose> confirmedPlayerWorkPose(
         const protocol::GameplayTick& tick, std::uint32_t playerId)
     {
         const auto player = std::ranges::find(tick.world.players, playerId, &protocol::PlayerState::playerId);
@@ -28,7 +28,7 @@ namespace eld::client
                 if (work->toolItemId != static_cast<std::uint32_t>(item)) {
                     return std::nullopt;
                 }
-                return eld::graphics::ConfirmedChopPose{
+                return eld::client::ConfirmedActionPose{
                     work->actionSequence, work->toolItemId, work->poseStartTick, facing};
             }
         }
@@ -39,6 +39,6 @@ namespace eld::client
             return std::nullopt;
         }
         const auto& chop = *pose->chop;
-        return eld::graphics::ConfirmedChopPose{chop.actionSequence, chop.axeItemId, chop.startTick, facing};
+        return eld::client::ConfirmedActionPose{chop.actionSequence, chop.axeItemId, chop.startTick, facing};
     }
 }

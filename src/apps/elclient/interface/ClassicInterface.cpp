@@ -830,7 +830,7 @@ void ClassicInterface::reloadSprites(CanvasRenderer& canvas) {
 }
 
 void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform,
-                                 InterfacePoint pointer, const eld::graphics::ClassicMinimapMap* map,
+                                 InterfacePoint pointer, const eld::graphics::Minimap* map,
                                  std::optional<ClassicMinimapProjection> projection,
                                  std::optional<eld::world::TilePosition> walkingDestination) {
     if (minimap_.prepare(map, projection, transform.drawable(layout_.minimap), walkingDestination)) {

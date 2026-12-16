@@ -11,7 +11,7 @@
 #include "definition/sequence/SequenceStore.h"
 #include "animation/AnimationLibrary.h"
 #include "views/item/ItemAnimationPresets.h"
-#include "views/item/ItemView.h"
+#include "appearance/ItemAppearanceBuilder.h"
 
 #include <algorithm>
 #include <charconv>
@@ -101,9 +101,9 @@ void checkAxe(const eld::cache::Cache& cache, const eld::assets::model::ModelSto
     if (sequence->frames.empty()) {
         throw std::runtime_error("Missing native frames for " + item.name);
     }
-    for (const auto gender : {eld::elforge::ItemViewGender::Male, eld::elforge::ItemViewGender::Female}) {
-        const bool male = gender == eld::elforge::ItemViewGender::Male;
-        const auto equipped = eld::elforge::ItemView{}.buildEquipped(item, gender, kits, models);
+    for (const auto gender : {eld::graphics::AppearanceGender::Male, eld::graphics::AppearanceGender::Female}) {
+        const bool male = gender == eld::graphics::AppearanceGender::Male;
+        const auto equipped = eld::graphics::ItemAppearanceBuilder{}.buildEquipped(item, gender, kits, models);
         if (!equipped) {
             throw std::runtime_error("Could not build an equipped native axe model for " + item.name);
         }

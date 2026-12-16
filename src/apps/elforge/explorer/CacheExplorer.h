@@ -30,7 +30,7 @@
 
 #include "explorer/CacheExplorerState.h"
 #include "explorer/tree/CacheTreeBuilder.h"
-#include "views/item/ItemView.h"
+#include "appearance/ItemAppearanceBuilder.h"
 
 #include "explorer/tree/CacheTreePanel.h"
 #include "inspection/AssetDetailsPanel.h"
@@ -123,7 +123,7 @@ private:
 
   void showItemInventoryView();
 
-  void showItemEquippedView(ItemViewGender gender);
+  void showItemEquippedView(eld::graphics::AppearanceGender gender);
 
   void rebuildNpcActionEffect(std::size_t effectIndex);
 

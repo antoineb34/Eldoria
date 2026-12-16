@@ -289,7 +289,7 @@ namespace eld::client
         const auto prepare = [&](auto item, std::uint16_t sequence) {
             const auto id = static_cast<std::uint16_t>(item);
             const auto tool = assets_.items.find(id);
-            if (!tool || !woodcutting_.prepareSequence(id, *tool, sequence, body, assets_.models,
+            if (!tool || !actionPresentation_.prepareWornSequence(id, *tool, sequence, body, assets_.models,
                                                        animations_, modelLibrary_)) {
                 throw std::runtime_error("Missing native skilling pose for item " + std::to_string(id));
             }
@@ -306,7 +306,7 @@ namespace eld::client
         }
         const auto mesh = assets_.models.read(fire.models.front().id);
         try {
-            woodcutting_.prepareModelSequence(FireLocation, FireLocationSequence, *mesh,
+            actionPresentation_.prepareModelSequence(FireLocation, FireLocationSequence, *mesh,
                                               animations_, modelLibrary_);
         } catch (const std::runtime_error& error) {
             std::cerr << "Native fire animation unavailable: " << error.what() << '\n';
@@ -329,7 +329,7 @@ namespace eld::client
         const auto& tick = *confirmedGameplay_;
         const auto elapsed = elapsedGameplayTick();
         for (const auto& fire : tick.skilling->fires) {
-            const auto frame = woodcutting_.sample(eld::graphics::ConfirmedChopPose{
+            const auto frame = actionPresentation_.sample(eld::client::ConfirmedActionPose{
                 fire.id, app::starter::FireLocation, fire.startTick, FacingDirection::South},
                 tick.world.tick, joined_->tickMilliseconds, elapsed);
             if (frame) {
@@ -338,17 +338,17 @@ namespace eld::client
         }
     }
 
-    std::optional<eld::graphics::ChopFrame> Client::workFrame(std::uint32_t playerId) const
+    std::optional<eld::client::PlayerActionFrame> Client::workFrame(std::uint32_t playerId) const
     {
         if (!confirmedGameplay_ || !joined_) {
             return std::nullopt;
         }
         const auto& tick = *confirmedGameplay_;
-        return woodcutting_.sample(confirmedPlayerWorkPose(tick, playerId), tick.world.tick,
+        return actionPresentation_.sample(confirmedPlayerWorkPose(tick, playerId), tick.world.tick,
                                   joined_->tickMilliseconds, elapsedGameplayTick());
     }
 
-    std::optional<eld::graphics::ChopFrame> Client::meleeFrame(std::uint32_t playerId, bool walking) const
+    std::optional<eld::client::PlayerActionFrame> Client::meleeFrame(std::uint32_t playerId, bool walking) const
     {
         using namespace app::oakwatch::melee;
         const auto* actor = combatPlayer(playerId);
@@ -366,7 +366,7 @@ namespace eld::client
             ? player_.facing : static_cast<FacingDirection>(position->facing);
         const auto sample = [this, facing](std::uint32_t weapon, std::uint16_t sequence,
                                           std::uint64_t elapsed, bool loop, bool hold)
-            -> std::optional<eld::graphics::ChopFrame> {
+            -> std::optional<eld::client::PlayerActionFrame> {
             const auto found = meleeAnimations_.find({weapon, sequence});
             if (found == meleeAnimations_.end()) {
                 return std::nullopt;
@@ -382,7 +382,7 @@ namespace eld::client
                 elapsed = end - 1;
             }
             const auto frame = std::ranges::upper_bound(frames, elapsed, {}, &MeleeFrame::endMilliseconds);
-            return eld::graphics::ChopFrame{frame->model, frame->groundOffset, facing};
+            return eld::client::PlayerActionFrame{frame->model, frame->groundOffset, facing};
         };
 
         const auto milliseconds = [](auto duration) {

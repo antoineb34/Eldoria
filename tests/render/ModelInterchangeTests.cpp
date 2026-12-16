@@ -19,8 +19,9 @@
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveWriter.h"
 #include "cache/Cache.h"
-#include "graphics/model/ModelReader.h"
-#include "graphics/model/ModelWriter.h"
+#include "graphics/model/format/GlbReader.h"
+#include "graphics/model/format/ObjReader.h"
+#include "graphics/model/format/ObjWriter.h"
 #include "graphics/image/PngWriter.h"
 #include "graphics/model/ModelBuilder.h"
 #include "graphics/model/ModelCompiler.h"
@@ -33,15 +34,15 @@
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
-using eld::graphics::ModelReader;
+using eld::graphics::GlbReader;
+using eld::graphics::ObjReader;
 using eld::graphics::ModelReadError;
 using eld::graphics::ModelReadErrorKind;
 using eld::graphics::ModelCompileError;
 using eld::graphics::ModelCompileErrorKind;
 using eld::graphics::ModelCompiler;
-using eld::graphics::ModelFormat;
 using eld::graphics::ModelDocument;
-using eld::graphics::ModelWriter;
+using eld::graphics::ObjWriter;
 using eld::graphics::ModelCompileOptions;
 using eld::assets::model::Model;
 
@@ -154,7 +155,7 @@ ModelCompileOptions bindings(const ModelDocument& document, const eld::assets::i
 }
 
 Model compile(const Fixture& fixture, const eld::assets::image::TextureStore* store = nullptr) {
-    const auto document = ModelReader{}.read(fixture.bytes(), ModelFormat::Glb);
+    const auto document = GlbReader{}.read(fixture.bytes());
     const auto model = ModelCompiler{}.compile(document, bindings(document, store));
     const auto native = eld::assets::model::ModelEncoder{}.encode(model);
     CHECK(eld::assets::model::ModelDecoder{}.decode(native) == model);
@@ -164,7 +165,7 @@ Model compile(const Fixture& fixture, const eld::assets::image::TextureStore* st
 
 void rejectedRead(const Bytes& bytes, ModelReadErrorKind kind) {
     try {
-        ModelReader{}.read(bytes, ModelFormat::Glb);
+        GlbReader{}.read(bytes);
         FAIL("Expected GLB read rejection");
     } catch (const ModelReadError& error) {
         CHECK(error.kind() == kind);
@@ -173,7 +174,7 @@ void rejectedRead(const Bytes& bytes, ModelReadErrorKind kind) {
 
 void rejectedCompile(const Fixture& fixture, ModelCompileErrorKind kind, const eld::assets::image::TextureStore* store = nullptr) {
     try {
-        const auto document = ModelReader{}.read(fixture.bytes(), ModelFormat::Glb);
+        const auto document = GlbReader{}.read(fixture.bytes());
         ModelCompiler{}.compile(document, bindings(document, store));
         FAIL("Expected model compilation rejection");
     } catch (const ModelCompileError& error) {
@@ -235,7 +236,7 @@ void addTexture(Fixture& fixture, std::initializer_list<float> uv, std::uint16_t
 TEST_CASE("GLB reader validates container, JSON, buffers and typed accessors", "[gltf]") {
     const auto fixture = triangle();
     const auto original = fixture.bytes();
-    const auto document = ModelReader{}.read(original, ModelFormat::Glb);
+    const auto document = GlbReader{}.read(original);
     REQUIRE(document.meshes.size() == 1);
     CHECK(document.meshes.front().vertices.size() == 3);
     CHECK(document.meshes.front().faces.size() == 1);
@@ -508,7 +509,7 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
         std::ofstream stream(glbPath, std::ios::binary);
         REQUIRE(stream.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
     }
-    const auto source = ModelCompiler{}.compile(ModelReader{}.read(glbPath), {.quantizeColor = true, .quantizeAlpha = true});
+    const auto source = ModelCompiler{}.compile(GlbReader{}.read(glbPath), {.quantizeColor = true, .quantizeAlpha = true});
     eld::assets::model::ModelStore models(cache);
     const auto id = models.create(source);
     CHECK(id == 0);
@@ -547,7 +548,7 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
     };
     const auto original = snapshot();
     auto invalid = triangle(false, 0.5f);
-    CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(ModelReader{}.read(invalid.bytes(), ModelFormat::Glb))), ModelCompileError);
+    CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(GlbReader{}.read(invalid.bytes()))), ModelCompileError);
     CHECK(snapshot() == original);
 }
 
@@ -559,15 +560,15 @@ TEST_CASE("OBJ imports and exports polygon loops, relative indices, seams and no
         "vn 0 0 1\ns off\nf -4/1/1 -3/2/1 -2/3/1 -1/4/1\n"
         "f 1/2/1 3/3/1 4/4/1\n";
     const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(obj.data()), obj.size());
-    const auto document = ModelReader{}.read(bytes, ModelFormat::Obj);
+    const auto document = ObjReader{}.read(bytes);
     const auto& mesh = document.meshes.at(0);
     REQUIRE(mesh.faces.size() == 2);
     CHECK(mesh.faces[0].corners.size() == 4);
     CHECK(mesh.vertices.size() == 4);
     CHECK(mesh.faces[0].corners[0].vertex == mesh.faces[1].corners[0].vertex);
     CHECK(mesh.faces[0].corners[0].uv->x != mesh.faces[1].corners[0].uv->x);
-    const auto written = ModelWriter{}.write(document, ModelFormat::Obj);
-    CHECK(ModelWriter{}.write(ModelReader{}.read(written, ModelFormat::Obj), ModelFormat::Obj) == written);
+    const auto written = ObjWriter{}.write(document);
+    CHECK(ObjWriter{}.write(ObjReader{}.read(written)) == written);
     CHECK_THROWS_AS(ModelCompiler{}.compile(document), ModelCompileError);
     CHECK(ModelCompiler{}.compile(document, {.dropNonNativeAttributes = true}).faces.size() == 3);
 
@@ -598,7 +599,7 @@ TEST_CASE("GLB owns embedded texture pixels and animation data after import", "[
         R"("materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],)"
         R"("animations":[{"samplers":[{"input":)" + std::to_string(times) + R"(,"output":)" +
         std::to_string(keys) + R"(}],"channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}])";
-    const auto document = ModelReader{}.read(fixture.bytes(), ModelFormat::Glb);
+    const auto document = GlbReader{}.read(fixture.bytes());
     REQUIRE(document.textures.size() == 1);
     CHECK(std::get<eld::graphics::RgbaImage>(document.textures.front().source) == image);
     REQUIRE(document.animations.size() == 1);

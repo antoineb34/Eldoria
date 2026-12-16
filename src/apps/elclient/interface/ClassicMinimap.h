@@ -7,7 +7,7 @@
 
 #include "ClassicLayout.h"
 #include "image/RgbaImage.h"
-#include "map/ClassicMinimapMap.h"
+#include "minimap/Minimap.h"
 #include "world/Position.h"
 
 namespace eld::render { struct Camera; }
@@ -44,7 +44,7 @@ public:
     explicit ClassicMinimap(const eld::assets::image::SpriteStore& sprites);
 
     // Returns true when the logical image changed and needs uploading.
-    bool prepare(const eld::graphics::ClassicMinimapMap* map,
+    bool prepare(const eld::graphics::Minimap* map,
                  std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable,
                  std::optional<eld::world::TilePosition> walkingDestination = std::nullopt);
     void invalidate();
@@ -53,8 +53,8 @@ public:
     std::optional<eld::world::TilePosition> destination(InterfacePoint point, InterfaceRect drawable) const;
 
 private:
-    void compose(const eld::graphics::ClassicMinimapMap* map, const ClassicMinimapProjection& projection);
-    void drawIcons(const eld::graphics::ClassicMinimapMap& map, const ClassicMinimapProjection& projection);
+    void compose(const eld::graphics::Minimap* map, const ClassicMinimapProjection& projection);
+    void drawIcons(const eld::graphics::Minimap& map, const ClassicMinimapProjection& projection);
     void drawMapSprite(const eld::graphics::RgbaImage& sprite, int centerX, int centerY);
 
     const eld::assets::image::SpriteStore& sprites_;

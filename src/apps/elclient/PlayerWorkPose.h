@@ -4,10 +4,10 @@
 #include <optional>
 
 #include "GameplayTick.h"
-#include "model/WoodcuttingPresentation.h"
+#include "PlayerActionPresentation.h"
 
 namespace eld::client
 {
-    std::optional<eld::graphics::ConfirmedChopPose> confirmedPlayerWorkPose(
+    std::optional<eld::client::ConfirmedActionPose> confirmedPlayerWorkPose(
         const protocol::GameplayTick& tick, std::uint32_t playerId);
 }

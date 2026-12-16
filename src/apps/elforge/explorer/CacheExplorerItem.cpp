@@ -12,7 +12,7 @@
 #include <imgui.h>
 
 #include "views/item/ItemAnimationPresets.h"
-#include "views/item/ItemView.h"
+#include "appearance/ItemAppearanceBuilder.h"
 
 namespace eld::elforge {
 
@@ -66,9 +66,9 @@ void CacheExplorer::showItemInventoryView() {
     return;
   }
 
-  const ItemView view;
+  const eld::graphics::ItemAppearanceBuilder view;
   std::optional<eld::assets::model::Model> model =
-      view.build(*state_.activeItem, modelStore_);
+      view.buildInventory(*state_.activeItem, modelStore_);
 
   if (!model.has_value()) {
     return;
@@ -81,12 +81,12 @@ void CacheExplorer::showItemInventoryView() {
   itemViewMode_ = ItemViewMode::Inventory;
 }
 
-void CacheExplorer::showItemEquippedView(ItemViewGender gender) {
+void CacheExplorer::showItemEquippedView(eld::graphics::AppearanceGender gender) {
   if (!state_.activeItem.has_value()) {
     return;
   }
 
-  const ItemView view;
+  const eld::graphics::ItemAppearanceBuilder view;
   std::optional<eld::assets::model::Model> model = view.buildEquipped(
       *state_.activeItem, gender, identityKitStore_, modelStore_);
 
@@ -102,7 +102,7 @@ void CacheExplorer::showItemEquippedView(ItemViewGender gender) {
   animationSource_ = *state_.activeModel;
   animationTargetKind_ = AnimationTargetKind::Item;
 
-  itemViewMode_ = gender == ItemViewGender::Male ? ItemViewMode::MaleEquipped
+  itemViewMode_ = gender == eld::graphics::AppearanceGender::Male ? ItemViewMode::MaleEquipped
                                                  : ItemViewMode::FemaleEquipped;
 
   // Classic default player standing animation (human_ready).
@@ -118,11 +118,11 @@ void CacheExplorer::selectNextWearableItem() {
 
   const ItemViewMode previousMode = itemViewMode_;
 
-  const ItemView view;
+  const eld::graphics::ItemAppearanceBuilder view;
 
   const auto isWearable = [&view]( const eld::item::ItemDefinition &item) {
-    return view.hasEquippedModel(item, ItemViewGender::Male) ||
-           view.hasEquippedModel(item, ItemViewGender::Female);
+    return view.hasEquippedModel(item, eld::graphics::AppearanceGender::Male) ||
+           view.hasEquippedModel(item, eld::graphics::AppearanceGender::Female);
   };
 
   const auto selectItem = [this, previousMode,
@@ -162,13 +162,13 @@ void CacheExplorer::selectNextWearableItem() {
     }
 
     if (previousMode == ItemViewMode::MaleEquipped) {
-      if (view.hasEquippedModel(*state_.activeItem, ItemViewGender::Male)) {
-        showItemEquippedView(ItemViewGender::Male);
+      if (view.hasEquippedModel(*state_.activeItem, eld::graphics::AppearanceGender::Male)) {
+        showItemEquippedView(eld::graphics::AppearanceGender::Male);
         return;
       }
     } else if (previousMode == ItemViewMode::FemaleEquipped) {
-      if (view.hasEquippedModel(*state_.activeItem, ItemViewGender::Female)) {
-        showItemEquippedView(ItemViewGender::Female);
+      if (view.hasEquippedModel(*state_.activeItem, eld::graphics::AppearanceGender::Female)) {
+        showItemEquippedView(eld::graphics::AppearanceGender::Female);
         return;
       }
     }
@@ -177,11 +177,11 @@ void CacheExplorer::selectNextWearableItem() {
     // gender's model, stay in an equipped view using the other gender
     // when possible instead of unexpectedly dropping to raw-item view.
     if (previousMode != ItemViewMode::Inventory) {
-      if (view.hasEquippedModel(*state_.activeItem, ItemViewGender::Male)) {
-        showItemEquippedView(ItemViewGender::Male);
+      if (view.hasEquippedModel(*state_.activeItem, eld::graphics::AppearanceGender::Male)) {
+        showItemEquippedView(eld::graphics::AppearanceGender::Male);
       } else if (view.hasEquippedModel(*state_.activeItem,
-                                       ItemViewGender::Female)) {
-        showItemEquippedView(ItemViewGender::Female);
+                                       eld::graphics::AppearanceGender::Female)) {
+        showItemEquippedView(eld::graphics::AppearanceGender::Female);
       }
     }
   };
@@ -214,9 +214,9 @@ void CacheExplorer::renderItemAnimationControls() {
   const eld::item::ItemDefinition &item = *state_.activeItem;
   const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
 
-  const ItemView view;
-  const bool hasMale = view.hasEquippedModel(item, ItemViewGender::Male);
-  const bool hasFemale = view.hasEquippedModel(item, ItemViewGender::Female);
+  const eld::graphics::ItemAppearanceBuilder view;
+  const bool hasMale = view.hasEquippedModel(item, eld::graphics::AppearanceGender::Male);
+  const bool hasFemale = view.hasEquippedModel(item, eld::graphics::AppearanceGender::Female);
 
   if (ImGui::SmallButton("Next wearable")) {
     selectNextWearableItem();
@@ -235,14 +235,14 @@ void CacheExplorer::renderItemAnimationControls() {
   if (hasMale) {
     ImGui::SameLine();
     if (ImGui::Button("Male equip")) {
-      showItemEquippedView(ItemViewGender::Male);
+      showItemEquippedView(eld::graphics::AppearanceGender::Male);
     }
   }
 
   if (hasFemale) {
     ImGui::SameLine();
     if (ImGui::Button("Female equip")) {
-      showItemEquippedView(ItemViewGender::Female);
+      showItemEquippedView(eld::graphics::AppearanceGender::Female);
     }
   }
 

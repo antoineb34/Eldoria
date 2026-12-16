@@ -1,11 +1,14 @@
 #include "model/ModelSession.h"
 
 #include <algorithm>
+#include <cctype>
 
 #include "command/CommandSequence.h"
 #include "graphics/image/ImageBuilder.h"
 #include "graphics/model/ModelBuilder.h"
 #include "graphics/model/ModelDocumentBuilder.h"
+#include "graphics/model/format/GlbReader.h"
+#include "graphics/model/format/ObjReader.h"
 #include "model/ModelOperations.h"
 
 namespace eld::forge {
@@ -19,6 +22,17 @@ std::optional<assets::model::ModelId> destination(const ModelTarget& target) {
         return imported->replace;
     }
     return std::nullopt;
+}
+
+graphics::ModelDocument importModel(const std::filesystem::path& file) {
+    auto extension = file.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+        return static_cast<char>(std::tolower(value));
+    });
+    if (extension == ".glb") return graphics::GlbReader{}.read(file);
+    if (extension == ".obj") return graphics::ObjReader{}.read(file);
+    throw graphics::ModelReadError(graphics::ModelReadErrorKind::Unsupported,
+                                   "Model path requires a .glb or .obj extension");
 }
 
 GeometryId animationId(const graphics::ModelDocument& document, const NamedGeometry& clip) {
@@ -53,7 +67,7 @@ ModelSession::ModelSession(const cache::Cache& cache, ModelTarget target)
             expected_ = models_.read(*id);
         }
         if (const auto* imported = std::get_if<ImportedModel>(&target_)) {
-            draft_.document = graphics::ModelReader{}.read(imported->file);
+            draft_.document = importModel(imported->file);
         } else if (expected_) {
             draft_.document = graphics::ModelDocumentBuilder{}.build(*expected_);
         }
@@ -178,9 +192,9 @@ graphics::CompiledAnimation ModelSession::compileAnimation(
     }
 }
 
-void ModelSession::exportModel(const std::filesystem::path& file, graphics::ModelFormat format,
-                               const graphics::ModelWriteOptions& options) const {
-    graphics::ModelWriter{}.write(draft_.document, file, format, options);
+void ModelSession::exportObj(const std::filesystem::path& file,
+                               const graphics::ObjWriteOptions& options) const {
+    graphics::ObjWriter{}.write(draft_.document, file, options);
 }
 
 ModelCommitResult ModelSession::commit(const graphics::ModelCompileOptions& options) {

@@ -5,7 +5,7 @@
 #include <numbers>
 #include <utility>
 
-#include "model/InventoryModel.h"
+#include "appearance/ItemAppearanceBuilder.h"
 #include "model/ModelBuilder.h"
 #include "render/backend/software/SoftwareRenderer.h"
 
@@ -105,7 +105,7 @@ eld::graphics::RgbaImage ItemIconRenderer::render(std::uint16_t visualId) const 
 
 eld::graphics::RgbaImage ItemIconRenderer::renderModel(
     const eld::item::ItemDefinition& item, float zoomScale) const {
-    const auto source = eld::graphics::prepareInventoryModel(item, models_);
+    const auto source = eld::graphics::ItemAppearanceBuilder{}.buildInventory(item, models_);
     if (!source || source->vertices.empty()) {
         return {};
     }

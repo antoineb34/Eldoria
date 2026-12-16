@@ -1,5 +1,7 @@
 # Eldoria Asset-to-Rendering Architecture
 
+[Graphics model, appearance and region architecture](systems/graphics-architecture.md).
+
 Assets opens the native cache and connects its Stores. A Store locates a
 native asset, decodes it and can cache the decoded Data by source ID. World
 Loaders consume Data to construct world objects. Graphics Builders convert

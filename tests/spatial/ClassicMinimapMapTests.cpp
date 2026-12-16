@@ -8,16 +8,16 @@
 #include "cache/Cache.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/location/LocationStore.h"
-#include "map/ClassicMinimapMap.h"
+#include "minimap/MinimapBuilder.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
 #include "world/World.h"
 
 namespace {
 
-using eld::graphics::ClassicMinimapMap;
-using eld::graphics::ClassicMinimapPixelsPerTile;
-using eld::graphics::ClassicMinimapSceneryOverride;
+using eld::graphics::Minimap;
+using eld::graphics::MinimapPixelsPerTile;
+using eld::graphics::MinimapSceneryOverride;
 using eld::world::Location;
 using eld::world::QuarterTurn;
 using eld::world::Region;
@@ -27,7 +27,7 @@ using eld::world::TilePosition;
 using eld::world::World;
 
 constexpr int RegionSize = World::RegionSize;
-constexpr int TilePixels = ClassicMinimapPixelsPerTile;
+constexpr int TilePixels = MinimapPixelsPerTile;
 
 struct NativeAssets {
     eld::cache::Cache cache;
@@ -36,9 +36,9 @@ struct NativeAssets {
     eld::location::LocationStore locations{cache};
     eld::assets::image::SpriteStore sprites{cache, eld::assets::image::SpriteArchive::Media};
 
-    ClassicMinimapMap build(const World& world, int plane = 0,
-                            std::span<const ClassicMinimapSceneryOverride> overrides = {}) const {
-        return eld::graphics::buildClassicMinimapMap(world, plane, floors, textures, sprites, overrides);
+    Minimap build(const World& world, int plane = 0,
+                            std::span<const MinimapSceneryOverride> overrides = {}) const {
+        return eld::graphics::MinimapBuilder{}.build(world, plane, floors, textures, sprites, overrides);
     }
 };
 
@@ -64,7 +64,7 @@ void addRegion(const NativeAssets& assets, World& world, RegionCoord region, Reg
     world.insertRegion({World::regionId(region).value(), std::move(terrains), std::move(locations)});
 }
 
-const eld::graphics::Rgba& pixel(const ClassicMinimapMap& map, TilePosition tile, int dx = 0, int dy = 0) {
+const eld::graphics::Rgba& pixel(const Minimap& map, TilePosition tile, int dx = 0, int dy = 0) {
     const int x = (tile.x - map.origin.x) * TilePixels + dx;
     const int y = map.image.height - (tile.y + 1 - map.origin.y) * TilePixels + dy;
     return map.image.pixels.at(y * map.image.width + x);
@@ -167,8 +167,8 @@ TEST_CASE("Classic minimap paints native scenery across regions and honors confi
     REQUIRE(stampedOnEast > 0);
 
     const std::array replacements{
-        ClassicMinimapSceneryOverride{World::regionId({50, 50}).value(), 0, assets.locations.read(2733)},
-        ClassicMinimapSceneryOverride{World::regionId({51, 50}).value(), 0, nullptr},
+        MinimapSceneryOverride{World::regionId({50, 50}).value(), 0, assets.locations.read(2733)},
+        MinimapSceneryOverride{World::regionId({51, 50}).value(), 0, nullptr},
     };
     const auto changed = assets.build(world, 0, replacements);
     REQUIRE(changed.icons.size() == 1);

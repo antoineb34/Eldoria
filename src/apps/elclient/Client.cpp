@@ -8,12 +8,13 @@
 #include "../OakwatchMelee.h"
 #include "../StarterMining.h"
 #include "../StarterFiremaking.h"
-#include "model/InventoryModel.h"
+#include "appearance/ItemAppearanceBuilder.h"
 #include "network/ClientSession.h"
 #include <filesystem>
 #include <optional>
 #include "graphics/animation/ModelAnimator.h"
-#include "PlayerAppearanceBuilder.h"
+#include "appearance/PlayerAppearanceBuilder.h"
+#include "minimap/MinimapBuilder.h"
 
 #include "model/ModelLibrary.h"
 #include <array>
@@ -771,7 +772,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
     if ((!editor_ || !editor_->active()) && playerObjectIndex_ && !disconnected_ &&
         !pendingCorrection_ && scene_.objects[*playerObjectIndex_].visible) {
         if (minimapPlane_ != player_.tile.plane) {
-            minimapMap_ = eld::graphics::buildClassicMinimapMap(
+            minimapMap_ = eld::graphics::MinimapBuilder{}.build(
                 world_, player_.tile.plane, assets_.floors, assets_.textures,
                 assets_.sprites, minimapScenery_);
             minimapPlane_ = player_.tile.plane;
@@ -993,7 +994,7 @@ void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
 {
     using namespace eld::app::oakwatch::melee;
     const auto sword = assets_.items.find(NativeBronzeSword);
-    const auto armed = sword ? eld::graphics::prepareWornMaleModel(body, *sword, assets_.models) : std::nullopt;
+    const auto armed = sword ? eld::graphics::ItemAppearanceBuilder{}.attachWornMale(body, *sword, assets_.models) : std::nullopt;
     if (!armed) {
         throw std::runtime_error("Missing native worn Bronze sword for Oakwatch melee");
     }
@@ -1889,11 +1890,11 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
         sceneOrigin_;
 
 
-    PlayerAppearanceBuilder
+    eld::graphics::PlayerAppearanceBuilder
         appearanceBuilder;
 
     const auto appearance =
-        appearanceBuilder.buildDefaultMale(
+        appearanceBuilder.buildDefault(
             assets_.identityKits,
             assets_.models
         );
@@ -1923,9 +1924,9 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             }
             const auto bindings = std::filesystem::path{dataDirectory} / "animation_bindings.csv";
             const eld::animation::presentation::AnimationPresentationCatalog catalog(bindings);
-            woodcutting_.clear();
+            actionPresentation_.clear();
             for (const auto& axe : eld::app::oakwatch::NativeAxes) {
-                if (!woodcutting_.prepare(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
+                if (!actionPresentation_.prepareWoodcutting(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
                                          assets_.models, animations_, modelLibrary_)) {
                     throw std::runtime_error("Missing Oakwatch axe presentation for item "
                                              + std::to_string(axe.nativeItem));

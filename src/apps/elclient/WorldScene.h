@@ -15,7 +15,7 @@
 
 #include "definition/floor/FloorStore.h"
 #include "definition/item/ItemStore.h"
-#include "map/ClassicMinimapMap.h"
+#include "minimap/MinimapBuilder.h"
 #include "region/RegionBuilder.h"
 #include "region/picking/TerrainPicker.h"
 #include "world/WorldSession.h"
@@ -227,7 +227,7 @@ namespace eld::client
             const eld::math::Vec4& tint, bool ghost) const;
 
         std::size_t renderedRegionCount() const noexcept;
-        std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery() const;
+        std::vector<eld::graphics::MinimapSceneryOverride> minimapScenery() const;
 
 
     private:

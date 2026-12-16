@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "../OakwatchMelee.h"
-#include "model/NpcModel.h"
+#include "appearance/NpcAppearanceBuilder.h"
 #include "definition/npc/NpcDefinition.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
@@ -52,7 +52,7 @@ namespace eld::client
                 return nullptr;
             }
             const auto& definition = *npc.definition;
-            const auto body = eld::graphics::prepareNpcModel(definition, models_);
+            const auto body = eld::graphics::NpcAppearanceBuilder{}.build(definition, models_);
             if (!body || body->faces.empty()) {
                 std::cerr << "NPC presentation | no native mesh for definition " << cacheDefinition << '\n';
                 return nullptr;

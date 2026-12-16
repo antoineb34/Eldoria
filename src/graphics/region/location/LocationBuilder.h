@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include <span>
 
@@ -13,6 +14,12 @@
 #include "world/region/Region.h"
 
 namespace eld::graphics {
+
+class LocationAppearanceBuilder;
+
+std::shared_ptr<const render::RenderModel> buildPlacedLocationModel(
+    LocationAppearanceBuilder& appearances, const world::Location& location,
+    std::uint8_t modelType, int modelRotation);
 
 eld::render::Transform locationRenderTransform(const eld::world::Region& region, const eld::world::Location& location);
 
