@@ -2360,7 +2360,7 @@ void ViewportPanel::shutdown() {
   viewportSurface_.shutdown();
   viewportRenderer_ = nullptr;
 
-  mapViewSurface_.shutdown();
+  glViewportSurface_.shutdown();
 }
 
 namespace {
@@ -2518,7 +2518,7 @@ std::string workspaceIdentity(const CacheExplorerState &state,
 
   case ViewportViewKind::Animation:
     if (state.activeAnimation.has_value()) {
-      return "ANIMATION " + std::to_string(state.activeAnimation->animation.id);
+      return "ANIMATION " + std::to_string(state.activeAnimation->fileId);
     }
 
     return withId("ANIMATION");
@@ -2583,9 +2583,9 @@ std::string workspaceSummary(const CacheExplorerState &state,
 
   case ViewportViewKind::Animation:
     if (state.activeAnimation.has_value()) {
-      return std::to_string(state.activeAnimation->animation.frames.size()) +
+      return std::to_string(state.activeAnimation->animation->frames.size()) +
              " frames  ·  " +
-             std::to_string(state.activeAnimation->animation.skeleton.size()) +
+             std::to_string(state.activeAnimation->animation->skeleton.slots.size()) +
              " slots";
     }
     break;
@@ -2947,15 +2947,26 @@ void ViewportPanel::render(
 void ViewportPanel::prepareViewport(
     SDL_Renderer *renderer,
     CacheExplorerState &state) {
-  if (!state.activeMap.has_value()) {
-    mapViewSurface_.shutdown();
-    return;
-  }
-
-  if (!mapViewSurface_.prepare(renderer, state)) {
-    state.mapViewError = mapViewSurface_.error();
+  animationPreviewReady_ = false;
+  if (state.activeMap) {
+    if (!glViewportSurface_.prepareMap(renderer, state)) {
+      state.mapViewError = glViewportSurface_.error();
+    } else {
+      state.mapViewError.clear();
+    }
+  } else if (state.activePose && state.activeRenderModel) {
+    if (state.viewportWidth > 0 && state.viewportHeight > 0 && workspaceRouter_.modelOptions().showSolid) {
+      eld::render::RenderScene scene;
+      scene.camera = state.camera;
+      scene.camera.viewportWidth = static_cast<std::uint32_t>(state.viewportWidth);
+      scene.camera.viewportHeight = static_cast<std::uint32_t>(state.viewportHeight);
+      scene.objects.push_back({.model = state.activeRenderModel, .transform = state.modelTransform, .pose = state.activePose});
+      const auto& color = ui::themePalette().viewportBackground;
+      animationPreviewReady_ = glViewportSurface_.prepare(renderer, scene,
+          {color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, color[3] / 255.0f});
+    }
   } else {
-    state.mapViewError.clear();
+    glViewportSurface_.shutdown();
   }
 }
 
@@ -3017,7 +3028,7 @@ void ViewportPanel::renderViewport(
   SDL_RenderClear(renderer);
 
   if (state.activeMap.has_value()) {
-    mapViewSurface_.draw(renderer, state);
+    glViewportSurface_.draw(renderer, state);
 
     return;
   }
@@ -3074,6 +3085,7 @@ void ViewportPanel::renderViewport(
   eld::render::RenderObject object;
 
   object.model = state.activeRenderModel;
+  object.pose = state.activePose;
 
   object.transform = state.modelTransform;
 
@@ -3096,7 +3108,10 @@ void ViewportPanel::renderViewport(
   const std::array<std::uint8_t, 4> background =
       ui::themePalette().viewportBackground;
 
-  if (modelOptions.showSolid) {
+  if (modelOptions.showSolid && state.activePose && animationPreviewReady_) {
+    glViewportSurface_.draw(renderer, state);
+    SDL_SetRenderClipRect(renderer, &clip);
+  } else if (modelOptions.showSolid) {
     const auto frame = eld::render::SoftwareRenderer{}.render(
         scene,
         {background[0], background[1], background[2], background[3]});

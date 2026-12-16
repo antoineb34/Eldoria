@@ -153,7 +153,7 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         archive = eld::asset::AssetsTestAccess::definitionSnapshot(assets);
         REQUIRE(archive.use_count() >= 13);
 
-        CHECK(assets.animations.count() > 0);
+        CHECK(assets.frames.count() > 0);
         CHECK(assets.floors.count() > 0);
         CHECK(assets.fonts.count() > 0);
         CHECK(assets.identityKits.count() > 0);
@@ -178,7 +178,7 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         CHECK(assets.models.contains(*spot->modelId));
         const auto sequence = assets.sequences.read(*spot->sequenceId);
         REQUIRE_FALSE(sequence->frames.empty());
-        CHECK(assets.animationFrames.find(sequence->frames.front().primaryFrameId));
+        CHECK(assets.frames.findFrame(sequence->frames.front().primaryFrameId));
         CHECK(assets.regions.read(13108).id == 13108);
     }
     CHECK(archive.expired());

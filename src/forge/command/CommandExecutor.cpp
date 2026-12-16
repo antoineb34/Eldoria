@@ -1,5 +1,6 @@
 #include "command/CommandExecutor.h"
 
+#include "animation/FrameSession.h"
 #include "image/ImageSession.h"
 #include "definition/DefinitionSession.h"
 #include "model/ModelSession.h"
@@ -23,6 +24,10 @@ void CommandExecutor::execute(ModelSession& session, const CommandSequence& sequ
 }
 
 void CommandExecutor::execute(DefinitionSession& session, const CommandSequence& sequence) const {
+    session.execute(sequence);
+}
+
+void CommandExecutor::execute(animation::FrameSession& session, const CommandSequence& sequence) const {
     session.execute(sequence);
 }
 

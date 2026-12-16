@@ -5,9 +5,11 @@
 #include <limits>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "archive/ArchiveHashes.h"
+#include "animation/FrameStore.h"
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "binary/ByteReader.h"
@@ -17,6 +19,7 @@
 #include "graphics/model/ModelLibrary.h"
 #include "model/ModelSession.h"
 #include "render/backend/software/SoftwareRenderer.h"
+#include "render/model/Pose.h"
 
 namespace {
 using namespace eld::forge;
@@ -92,7 +95,7 @@ constexpr auto Watchpost = R"({
   ]
 })";
 
-std::size_t coloredPixels(const std::shared_ptr<const eld::render::Model>& model) {
+std::size_t coloredPixels(const std::shared_ptr<const eld::render::RenderModel>& model) {
     eld::render::RenderScene scene;
     scene.camera = {.position = {0, 10, -50}, .viewportWidth = 128, .viewportHeight = 128};
     scene.objects.push_back({.model = model});
@@ -433,4 +436,96 @@ TEST_CASE("Forge Boolean handles touching solids and rejects open operands witho
                         ForgeError);
         CHECK(session.draft().document.meshes.size() == 2);
     }
+}
+
+TEST_CASE("Forge generic rig and clip commands replay, preview and compile without changing native cache bytes",
+          "[forge][generic-animation]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    const auto initial = fixture.snapshot();
+    const auto recipe = CommandReader{}.read(R"({
+      "format":"eldoria.forge","version":1,"target":{"type":"new_model"},"commands":[
+        {"type":"primitive","kind":"cube","name":"Avatar"},
+        {"type":"select_geometry","save_as":"skin","mesh":"Avatar","element":"vertex","query":{"type":"all"}},
+        {"type":"animation_create_skeleton","name":"Rig"},
+        {"type":"animation_add_joint","skeleton":"Rig","name":"Root"},
+        {"type":"animation_add_joint","skeleton":"Rig","name":"Child","parent":"Root"},
+        {"type":"animation_add_joint","skeleton":"Rig","name":"Unused"},
+        {"type":"animation_remove_joint","skeleton":"Rig","joint":"Unused"},
+        {"type":"animation_bind_skin","node":"Avatar","skeleton":"Rig"},
+        {"type":"animation_assign_weights","node":"Avatar","vertices":"skin","weights":[{"joint":"Root","weight":1}]},
+        {"type":"animation_set_bind_transform","skeleton":"Rig","joint":"Child",
+         "bind":{"position":[0,4,0],"rotation":[0,0,0,1],"scale":[1,1,1]}},
+        {"type":"animation_reparent_joint","skeleton":"Rig","joint":"Child","parent":null},
+        {"type":"animation_create_clip","name":"Walk"},
+        {"type":"animation_set_duration","clip":"Walk","seconds":0.12},
+        {"type":"animation_add_track","track":{"clip":"Walk","node":"Root","property":"translation"},"interpolation":"linear"},
+        {"type":"animation_set_interpolation","track":{"clip":"Walk","node":"Root","property":"translation"},"interpolation":"step"},
+        {"type":"animation_add_keyframe","track":{"clip":"Walk","node":"Root","property":"translation"},"key":{"time":0,"value":[0,0,0,0]}},
+        {"type":"animation_add_keyframe","track":{"clip":"Walk","node":"Root","property":"translation"},"key":{"time":0.08,"value":[5,0,0,0]}},
+        {"type":"animation_move_keyframe","track":{"clip":"Walk","node":"Root","property":"translation"},"from":0.08,"to":0.04},
+        {"type":"animation_set_keyframe_value","track":{"clip":"Walk","node":"Root","property":"translation"},"key":{"time":0.04,"value":[4,0,0,0]}},
+        {"type":"animation_add_keyframe","track":{"clip":"Walk","node":"Root","property":"translation"},"key":{"time":0.1,"value":[9,0,0,0]}},
+        {"type":"animation_remove_keyframe","track":{"clip":"Walk","node":"Root","property":"translation"},"seconds":0.1},
+        {"type":"animation_duplicate_clip","clip":"Walk","name":"Copy"},
+        {"type":"animation_remove_track","track":{"clip":"Copy","node":"Root","property":"translation"}}
+      ]})");
+    const auto canonical = CommandWriter{}.write(recipe);
+    CHECK(CommandWriter{}.write(CommandReader{}.read(canonical)) == canonical);
+    ModelSession first(cache, NewModel{});
+    ModelSession replay(cache, NewModel{});
+    CommandExecutor{}.execute(first, recipe);
+    CommandExecutor{}.execute(replay, CommandReader{}.read(canonical));
+    REQUIRE(first.draft().document.skins.size() == 1);
+    REQUIRE(first.draft().document.animations.size() == 2);
+    CHECK(first.draft().document.animations[1].tracks.empty());
+    CHECK(first.draft().document.animations[0].tracks[0].keys[1].value.x == 4);
+    CHECK(first.draft().document.animations[0].id == replay.draft().document.animations[0].id);
+    CHECK(first.undo());
+    CHECK(first.draft().document.nodes.empty());
+    CHECK(first.redo());
+
+    auto a = first.previewAnimation(std::string("Walk"));
+    auto b = replay.previewAnimation(std::string("Walk"));
+    a.player.seekMilliseconds(60);
+    b.player.seekMilliseconds(60);
+    const auto firstObject = a.object();
+    const auto replayObject = b.object();
+    REQUIRE(firstObject.model);
+    REQUIRE(firstObject.pose);
+    CHECK(firstObject.pose->meshes()[0].palette[0].m[3][0] == Catch::Approx(4.0f));
+    CHECK(replayObject.pose->meshes()[0].palette[0].m[3][0] == firstObject.pose->meshes()[0].palette[0].m[3][0]);
+    CHECK(coloredPixels(eld::render::deformModel(firstObject.model, *firstObject.pose)) > 100);
+    CHECK(fixture.snapshot() == initial);
+
+    auto bind = first.draft().document;
+    bind.animations.clear();
+    const eld::graphics::ModelCompileOptions options{.quantizeColor = true};
+    native::ModelStore models(cache);
+    const auto modelId = models.create(eld::graphics::ModelCompiler{}.compile(bind, options));
+    const auto beforeCompile = fixture.snapshot();
+    const auto compiled = first.compileAnimation(std::string("Walk"), modelId, options);
+    REQUIRE(compiled.frameSet.frames.size() == 2);
+    CHECK(compiled.frameDurations == std::vector<std::uint16_t>{2, 4});
+    const auto repeated = replay.compileAnimation(std::string("Walk"), modelId, options);
+    CHECK(compiled.frameSet == repeated.frameSet);
+    CHECK(fixture.snapshot() == beforeCompile);
+
+    const auto bad = CommandReader{}.read(R"({"format":"eldoria.forge","version":1,"target":{"type":"new_model"},
+      "commands":[{"type":"animation_reparent_joint","skeleton":"Rig","joint":"Child","parent":"Root"},
+                  {"type":"animation_reparent_joint","skeleton":"Rig","joint":"Root","parent":"Child"}]})");
+    CHECK_THROWS_AS(CommandExecutor{}.execute(first, bad), ForgeError);
+    CHECK(first.compileAnimation(std::string("Walk"), modelId, options).frameSet == compiled.frameSet);
+    CHECK(fixture.snapshot() == beforeCompile);
+
+    using eld::assets::animation::FrameStore;
+    eld::assets::animation::CreatedFrameSet frames;
+    cache.editStaged([&](const auto& staged) {
+        frames = FrameStore(staged, FrameStore::Access::IsolatedStaging).createAllocatingIds(compiled.frameSet);
+    }, [&](const auto& cold) {
+        const auto saved = FrameStore(cold).read(frames.fileId);
+        REQUIRE(saved->frames.size() == 2);
+        CHECK(saved->frames[1].transforms[0].x == 4);
+    });
+    CHECK(*models.read(modelId) == eld::graphics::ModelCompiler{}.compile(bind, options));
 }

@@ -4,7 +4,7 @@ A scene describes what to draw. A renderer turns it into pixels. The application
 chooses where those pixels go.
 
 ```text
-ModelStore -> Model -> ModelBuilder -> ModelLibrary -> shared_ptr<const Model>
+ModelStore -> Model -> ModelBuilder -> ModelLibrary -> shared_ptr<const RenderModel>
                                                                    |
                                                                    v
 app camera + objects -> RenderScene -> OpenGLRenderer  -> bound GL framebuffer
@@ -19,13 +19,13 @@ buffers.
 ## Ownership and lifetime
 
 - A `RenderScene` owns its camera and object list. Each `RenderObject` shares
-  an immutable `Model` and holds its own transform and visibility.
+  an immutable `RenderModel` and holds its own transform and visibility.
 - `ModelLibrary` weakly caches built models by native ID and rebuilds them
   after their final owner releases them. Its transient build path creates a
   separate model for each modified or generated input. Scene objects and
   animation caches retain the models they use. Intermediate variants can
   expire once their geometry has been copied into a batch.
-- `Model::create` validates mesh indices and material section ranges and
+- `RenderModel::create` validates mesh indices and material section ranges and
   calculates local bounds before publishing a shared model.
 - Materials own shared immutable `Texture`s with validated dimensions and
   RGBA8 pixels. Each material supplies its own sampler. A null texture

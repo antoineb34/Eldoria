@@ -50,8 +50,8 @@ Camera camera() {
     return view;
 }
 
-Model panel(AlphaMode alpha = AlphaMode::Opaque) {
-    Model model;
+RenderModel panel(AlphaMode alpha = AlphaMode::Opaque) {
+    RenderModel model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices = {{{-0.5f, 0, 0}, {}, {0, 0}},
                      {{ 0.5f, 0, 0}, {}, {1, 0}},
@@ -78,7 +78,7 @@ eld::math::Vec2 project(const Camera& cam, Vec3 point) {
 }
 
 TEST_CASE("Scene geometry wins by rendered depth across camera rotations and viewport sizes") {
-    const auto wall = Model::create(panel());
+    const auto wall = RenderModel::create(panel());
     auto cam = camera();
     ScenePicker picker;
     const float quarterTurn = std::numbers::pi_v<float> * 0.5f;
@@ -109,10 +109,10 @@ TEST_CASE("Scene geometry wins by rendered depth across camera rotations and vie
 
 TEST_CASE("Scene picking respects visibility, missing models, clip depth, and alpha holes") {
     const ScenePicker picker;
-    const auto opaque = Model::create(panel());
+    const auto opaque = RenderModel::create(panel());
     auto maskedPanel = panel(AlphaMode::Masked);
     maskedPanel.materials.front().texture = Texture::create(2, 1, {255,255,255,0, 255,255,255,255});
-    const auto mask = Model::create(std::move(maskedPanel));
+    const auto mask = RenderModel::create(std::move(maskedPanel));
 
     RenderScene scene{camera(), {
         {opaque, {{0, -2, -8}}},
@@ -134,7 +134,7 @@ TEST_CASE("Scene picking respects visibility, missing models, clip depth, and al
 }
 
 TEST_CASE("Batched same-definition placements retain separate triangle ranges across a region seam") {
-    const auto model = Model::create(panel());
+    const auto model = RenderModel::create(panel());
     const std::vector<PlacedLocation> west = {{5, {model, {{63.5f, -2, -4}}}}};
     const std::vector<PlacedLocation> east = {
         {3, {model, {{0.5f, -2, -4}}}},
@@ -152,8 +152,8 @@ TEST_CASE("Batched same-definition placements retain separate triangle ranges ac
     CHECK(ranges[1].locationIndex == 4);
 
     RenderScene scene{camera(), {
-        {Model::create(std::move(left.batches.front().model)), {}},
-        {Model::create(std::move(right.batches.front().model)), {{64, 0, 0}}}
+        {RenderModel::create(std::move(left.batches.front().model)), {}},
+        {RenderModel::create(std::move(right.batches.front().model)), {{64, 0, 0}}}
     }};
     scene.camera.position = {64.5f, 0, 0};
     for (int i = 0; i < 3; ++i) {

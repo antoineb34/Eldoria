@@ -19,8 +19,8 @@
 #include "midi/MidiStore.h"
 #include "midi/MidiPlayer.h"
 
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+#include "graphics/animation/AnimationLibrary.h"
+#include "animation/FrameStore.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
@@ -47,7 +47,7 @@
 #include "definition/npc/NpcStore.h"
 #include "definition/parameter/ParameterStore.h"
 #include "definition/sequence/SequenceStore.h"
-#include "animation/SequenceAssembler.h"
+#include "animation/AnimationLibrary.h"
 #include "definition/spot_animation/SpotAnimationStore.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
@@ -57,6 +57,7 @@
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
+#include "animation/FrameSession.h"
 #include "image/ImageSession.h"
 #include "definition/DefinitionSession.h"
 #include "model/ModelSession.h"
@@ -84,6 +85,7 @@ private:
   void handleSelectionChanged();
   void renderImageForge();
   void renderDefinitionForge();
+  void renderAnimationForge();
   void renderModelForge();
   void resetAnimationView();
 
@@ -141,9 +143,9 @@ private:
 
   eld::audio::MidiPlayer midiPlayer_;
 
-  eld::animation::AnimationStore animationStore_;
-  eld::animation::AnimationFrameTable animationFrameTable_;
+  eld::assets::animation::FrameStore frameStore_;
   eld::graphics::AnimationPlayer animationPlayer_;
+  std::optional<std::uint16_t> animationSequenceId_;
   eld::graphics::ModelAnimator modelAnimator_;
 
   enum class AnimationTargetKind { None, Npc, Item, Location, SpotAnimation };
@@ -160,7 +162,7 @@ private:
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
-    std::shared_ptr<const eld::render::Model> model;
+    std::shared_ptr<const eld::render::RenderModel> model;
 
     std::uint64_t elapsedMilliseconds = 0;
   };
@@ -181,9 +183,9 @@ private:
 
   ItemViewMode itemViewMode_ = ItemViewMode::Inventory;
 
-  std::shared_ptr<const eld::render::Model> actionTargetModel_;
+  std::shared_ptr<const eld::render::RenderModel> actionTargetModel_;
 
-  std::shared_ptr<const eld::render::Model> actionGridModel_;
+  std::shared_ptr<const eld::render::RenderModel> actionGridModel_;
 
   eld::math::Vec3 actionTargetWorld_{220.0f, 0.0f, 0.0f};
 
@@ -206,7 +208,7 @@ private:
 
   std::optional<eld::assets::model::Model> animationSource_;
 
-  std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::Model>>
+  std::map<std::pair<std::optional<std::uint16_t>, std::size_t>, std::shared_ptr<const eld::render::RenderModel>>
       animationModels_;
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
@@ -224,7 +226,7 @@ private:
   eld::npc::NpcStore npcStore_;
   eld::item::ItemStore itemStore_;
   eld::sequence::SequenceStore sequenceStore_;
-  eld::graphics::SequenceAssembler sequencePresentation_;
+  eld::graphics::AnimationLibrary animationLibrary_;
   eld::spot_animation::SpotAnimationStore spotAnimationStore_;
   eld::varp::VarpStore varpStore_;
   eld::varbit::VarbitStore varbitStore_;
@@ -258,9 +260,15 @@ private:
   std::string definitionForgeStatus_;
   std::unique_ptr<eld::forge::DefinitionSession> definitionSession_;
   bool imageForgeOpen_ = false;
+  bool animationForgeOpen_ = false;
+  std::unique_ptr<eld::forge::animation::FrameSession> animationSession_;
+  std::array<char, 512> animationRecipePath_{};
+  std::string animationForgeStatus_;
   bool imageQuantize_ = false;
   std::string imageForgeStatus_;
   std::unique_ptr<eld::forge::ModelSession> modelSession_;
+  std::optional<eld::forge::ModelAnimationPreview> modelAnimationPreview_;
+  std::size_t modelAnimationClip_ = 0;
   std::array<char, 512> modelRecipePath_{};
   bool modelForgeOpen_ = false;
   bool modelQuantize_ = false;

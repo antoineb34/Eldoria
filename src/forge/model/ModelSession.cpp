@@ -21,6 +21,20 @@ std::optional<assets::model::ModelId> destination(const ModelTarget& target) {
     return std::nullopt;
 }
 
+GeometryId animationId(const graphics::ModelDocument& document, const NamedGeometry& clip) {
+    if (const auto* id = std::get_if<GeometryId>(&clip)) {
+        return *id;
+    }
+    const auto& name = std::get<std::string>(clip);
+    using graphics::model::AnimationClip;
+    const auto source = std::ranges::find(document.animations, name, &AnimationClip::name);
+    if (source == document.animations.end() ||
+        std::ranges::find(source + 1, document.animations.end(), name, &AnimationClip::name) != document.animations.end()) {
+        throw ForgeError(ErrorKind::Target, "Unknown or ambiguous animation clip: " + name);
+    }
+    return source->id;
+}
+
 void applyCommand(ModelDraft& draft, const ModelCommand& command) {
     try {
         std::visit([&](const auto& operation) { apply(draft, operation); }, command);
@@ -93,24 +107,28 @@ void ModelSession::rollback() {
     history_.clear();
 }
 
-assets::model::Model ModelSession::compile(const graphics::ModelCompileOptions& requested) const {
+graphics::ModelCompileOptions ModelSession::compileOptions(const graphics::ModelCompileOptions& requested) const {
     auto options = requested;
-    try {
-        for (const auto& source : draft_.document.textures) {
-            if (options.textures.contains(source.id)) {
-                continue;
-            }
-            if (const auto* id = std::get_if<assets::image::TextureId>(&source.source)) {
-                if (const auto resolved = images_.find(*id)) {
-                    const auto pixels = graphics::ImageBuilder{}.build(*resolved, graphics::ImageBounds::Canvas);
-                    const bool opaque = std::ranges::all_of(pixels.pixels, [](const auto& pixel) {
-                        return pixel.alpha == 255;
-                    });
-                    options.textures.emplace(source.id, graphics::NativeTextureBinding{*id, opaque});
-                }
+    for (const auto& source : draft_.document.textures) {
+        if (options.textures.contains(source.id)) {
+            continue;
+        }
+        if (const auto* id = std::get_if<assets::image::TextureId>(&source.source)) {
+            if (const auto resolved = images_.find(*id)) {
+                const auto pixels = graphics::ImageBuilder{}.build(*resolved, graphics::ImageBounds::Canvas);
+                const bool opaque = std::ranges::all_of(pixels.pixels, [](const auto& pixel) {
+                    return pixel.alpha == 255;
+                });
+                options.textures.emplace(source.id, graphics::NativeTextureBinding{*id, opaque});
             }
         }
-        return graphics::ModelCompiler{}.compile(draft_.document, options);
+    }
+    return options;
+}
+
+assets::model::Model ModelSession::compile(const graphics::ModelCompileOptions& requested) const {
+    try {
+        return graphics::ModelCompiler{}.compile(draft_.document, compileOptions(requested));
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Compilation, error.what());
     }
@@ -125,7 +143,7 @@ Validation ModelSession::validate(const graphics::ModelCompileOptions& options) 
     }
 }
 
-std::shared_ptr<const render::Model> ModelSession::preview(
+std::shared_ptr<const render::RenderModel> ModelSession::preview(
     ModelPreviewKind kind, const graphics::ModelCompileOptions& options
 ) {
     const graphics::ModelBuilder builder(textures_);
@@ -133,6 +151,31 @@ std::shared_ptr<const render::Model> ModelSession::preview(
         return builder.build(compile(options));
     }
     return builder.build(draft_.document);
+}
+
+render::RenderObject ModelAnimationPreview::object() const {
+    const auto& animation = player.animation();
+    return {.model = animator.model(),
+            .pose = animation ? animator.pose(*animation, player.sampleMilliseconds()) : nullptr};
+}
+
+ModelAnimationPreview ModelSession::previewAnimation(const NamedGeometry& clip) {
+    const auto id = animationId(draft_.document, clip);
+    const auto source = std::make_shared<const graphics::ModelDocument>(draft_.document);
+    auto animation = graphics::AnimationBuilder{}.build(source, id);
+    ModelAnimationPreview preview{graphics::ModelAnimator(source, graphics::ModelBuilder(textures_)), {}};
+    preview.player.setAnimation(std::move(animation));
+    return preview;
+}
+
+graphics::CompiledAnimation ModelSession::compileAnimation(
+    const NamedGeometry& clip, assets::model::ModelId binding, const graphics::ModelCompileOptions& requested) const {
+    const auto id = animationId(draft_.document, clip);
+    try {
+        return graphics::AnimationCompiler{}.compile(draft_.document, id, *models_.read(binding), compileOptions(requested));
+    } catch (const std::exception& error) {
+        throw ForgeError(ErrorKind::Compilation, error.what());
+    }
 }
 
 void ModelSession::exportModel(const std::filesystem::path& file, graphics::ModelFormat format,

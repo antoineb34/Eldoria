@@ -46,5 +46,6 @@ void apply(ModelDraft& draft, const UnwrapFaceUvs& command);
 void apply(ModelDraft& draft, const TransformFaceUvs& command);
 void apply(ModelDraft& draft, const DeformGeometry& command);
 void apply(ModelDraft& draft, const DecimateMesh& command);
+void apply(ModelDraft& draft, const AnimationCommand& command);
 
 }

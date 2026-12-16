@@ -41,7 +41,7 @@ std::uint8_t modelTypeForShape(
 
 
 eld::render::RenderObject objectFor(
-    const std::shared_ptr<const eld::render::Model>& model,
+    const std::shared_ptr<const eld::render::RenderModel>& model,
     eld::render::Transform transform
 ) {
     eld::render::RenderObject object;

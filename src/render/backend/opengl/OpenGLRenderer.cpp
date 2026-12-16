@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "camera/Projection.h"
+#include "render/model/Pose.h"
 #include "scene/Transform.h"
 
 namespace eld::render::opengl
@@ -75,8 +76,6 @@ namespace eld::render::opengl
         }
 
         constexpr const char* PreviewVertexSource = R"GLSL(
-#version 330 core
-
 layout(location = 0) in vec3 aPosition;
 layout(location = 3) in vec2 aUv;
 layout(location = 1) in vec4 aColor;
@@ -88,7 +87,7 @@ out vec2 vUv;
 out vec4 vColor;
 
 void main() {
-    gl_Position = uMvp * vec4(aPosition, 1.0);
+    gl_Position = uMvp * vec4(posePosition(aPosition), 1.0);
     gl_Position.z += uDepthBias * gl_Position.w;
 
     vUv = aUv;
@@ -215,9 +214,24 @@ void main() {
                 "Failed to load OpenGL functions");
         }
 
-        const char *litVertexSource = R"(
-        #version 330 core
+        GLint maxBlockBytes = 0;
+        GLint alignment = 0;
+        glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &maxBlockBytes);
+        glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+        if (maxBlockBytes < static_cast<GLint>(sizeof(eld::math::Mat4)) || alignment < 1) {
+            throw std::runtime_error("OpenGL context cannot supply a pose uniform block");
+        }
+        paletteLimit_ = std::min<std::size_t>(256, maxBlockBytes / sizeof(eld::math::Mat4));
+        paletteAlignment_ = static_cast<std::size_t>(alignment);
+        if (const auto* name = glGetString(GL_RENDERER)) {
+            const std::string_view driver(reinterpret_cast<const char*>(name));
+            softwareDriver_ = driver.find("llvmpipe") != std::string_view::npos ||
+                              driver.find("softpipe") != std::string_view::npos ||
+                              driver.find("SwiftShader") != std::string_view::npos ||
+                              driver.find("Software Rasterizer") != std::string_view::npos;
+        }
 
+        const char *litVertexSource = R"(
         layout(location = 0) in vec3 aPosition;
         layout(location = 1) in vec4 aColor;
         layout(location = 2) in vec3 aNormal;
@@ -237,14 +251,21 @@ void main() {
         uniform mat4 uProjection;
 
         void main() {
+            vec3 position = aPosition;
+            vec3 normal = aNormal;
+            if (uPoseMode != 0) {
+                mat4 pose = modelPose();
+                position = (pose * vec4(aPosition, 1.0)).xyz;
+                normal = poseNormal(pose, aNormal);
+            }
             vColor = aColor;
             vNormal =
                 mat3(uModel) *
-                aNormal;
+                normal;
 
             vUV = aUV;
             if (uEnhanced) {
-                vWorldPosition = (uModel * vec4(aPosition, 1.0)).xyz;
+                vWorldPosition = (uModel * vec4(position, 1.0)).xyz;
                 if (uShadowsEnabled) {
                     vShadowPosition = uShadowMatrix * vec4(vWorldPosition, 1.0);
                 }
@@ -255,7 +276,7 @@ void main() {
                 uView *
                 uModel *
                 vec4(
-                    aPosition,
+                    position,
                     1.0
                 );
         }
@@ -393,9 +414,15 @@ void main() {
     )";
 
         const bool preview = style_ == Style::UnlitPreview;
-        program_ = createProgram(preview ? PreviewVertexSource : litVertexSource,
+        const auto vertexSource = poseVertexSource(preview ? PreviewVertexSource : litVertexSource);
+        program_ = createProgram(vertexSource.c_str(),
                                  preview ? PreviewFragmentSource : litFragmentSource);
-
+        try {
+            mainPose_ = poseUniforms(program_);
+        } catch (...) {
+            glDeleteProgram(program_);
+            throw;
+        }
 
         transformLocation_ = glGetUniformLocation(program_, preview ? "uMvp" : "uModel");
         textureLocation_ = glGetUniformLocation(program_, "uTexture");
@@ -560,6 +587,9 @@ void main() {
         }
 
         destroyShadowMap();
+        if (paletteBuffer_) {
+            glDeleteBuffers(1, &paletteBuffer_);
+        }
         if (program_ != 0)
         {
             glDeleteProgram(
@@ -610,6 +640,9 @@ void main() {
             GpuMesh &mesh :
             model.meshes)
         {
+            if (mesh.influences != 0) {
+                glDeleteBuffers(1, &mesh.influences);
+            }
             if (mesh.ebo != 0)
             {
                 glDeleteBuffers(
@@ -634,7 +667,7 @@ void main() {
     }
 
     const OpenGLRenderer::GpuModel &
-    OpenGLRenderer::ensureModel(const std::shared_ptr<const Model>& model)
+    OpenGLRenderer::ensureModel(const std::shared_ptr<const RenderModel>& model)
     {
         const auto existing = modelCache_.find(model);
 
@@ -706,6 +739,20 @@ void main() {
                                       reinterpret_cast<const void *>(10 * sizeof(float)));
                 glEnableVertexAttribArray(3);
 
+                if (!mesh.influences.empty()) {
+                    glGenBuffers(1, &gpuMesh.influences);
+                    glBindBuffer(GL_ARRAY_BUFFER, gpuMesh.influences);
+                    const auto bytes = mesh.influences.size() * sizeof(SkinInfluences);
+                    glBufferData(GL_ARRAY_BUFFER, bytes, mesh.influences.data(), GL_STATIC_DRAW);
+                    glVertexAttribIPointer(4, 4, GL_UNSIGNED_SHORT, sizeof(SkinInfluences),
+                                           reinterpret_cast<const void*>(offsetof(SkinInfluences, joints)));
+                    glEnableVertexAttribArray(4);
+                    glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, sizeof(SkinInfluences),
+                                          reinterpret_cast<const void*>(offsetof(SkinInfluences, weights)));
+                    glEnableVertexAttribArray(5);
+                    gpuModel.bytes += bytes;
+                }
+
                 glBindVertexArray(0);
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
 
@@ -728,6 +775,7 @@ void main() {
         }
 
         ++stats_.modelUploads;
+        stats_.geometryUploadBytes += gpuModel.bytes;
         ++stats_.residentModels;
         stats_.residentMeshBytes += gpuModel.bytes;
         return gpuModel;
@@ -819,7 +867,7 @@ void main() {
     }
 
     OpenGLRenderer::FrameStats OpenGLRenderer::render(
-        const RenderScene &scene,
+        const RenderScene &submitted,
         const FrameOptions &options)
     {
         if (SDL_GL_GetCurrentContext() != context_)
@@ -831,11 +879,41 @@ void main() {
         stats_.shadowMapBytes = shadowMapBytes();
         frameModels_.clear();
         frameTextures_.clear();
+        paletteOffsets_.clear();
         collectRetiredResources();
+
+        std::optional<RenderScene> fallback;
+        bool hasPoses = false;
+        const bool cpuPoses = options.skinning == SkinningMode::Cpu ||
+                              (options.skinning == SkinningMode::Automatic && softwareDriver_);
+        for (std::size_t index = 0; index < submitted.objects.size(); ++index) {
+            const auto& object = submitted.objects[index];
+            if (!object.visible || !object.pose) {
+                continue;
+            }
+            object.pose->requireModel(object.model);
+            if (cpuPoses || std::ranges::any_of(object.pose->meshes(), [this](const auto& mesh) {
+                    return mesh.palette.size() > paletteLimit_;
+                })) {
+                if (!fallback) {
+                    fallback = submitted;
+                }
+                auto& draw = fallback->objects[index];
+                draw.model = deformModel(object.model, *object.pose);
+                draw.pose.reset();
+                ++stats_.poseFallbacks;
+            } else {
+                hasPoses = true;
+            }
+        }
+        const auto& scene = fallback ? *fallback : submitted;
 
         if (scene.camera.viewportWidth == 0 || scene.camera.viewportHeight == 0)
         {
             return stats_;
+        }
+        if (hasPoses) {
+            uploadPosePalettes(scene);
         }
 
         enhanced_ = style_ == Style::LitWorld && options.worldPreset == WorldPreset::EnhancedClassic;
@@ -846,6 +924,8 @@ void main() {
         }
 
         beginFrame(scene.camera, options);
+        currentPoseMode_ = 0;
+        glUniform1i(mainPose_.mode, 0);
         const auto view = style_ == Style::LitWorld
             ? std::optional{buildLitWorldCamera(scene.camera)} : std::nullopt;
 
@@ -856,10 +936,11 @@ void main() {
             const auto drawObject = [&](const RenderObject& object) {
                 if (const auto& model = object.model) {
                     const auto matrix = buildModelMatrix(object.transform);
-                    if (view && model->bounds && outsideCameraFrustum(*model->bounds, matrix, scene.camera, *view)) {
+                    const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
+                    if (view && bounds && outsideCameraFrustum(*bounds, matrix, scene.camera, *view)) {
                         return;
                     }
-                    drawModel(model, matrix);
+                    drawModel(model, matrix, object.pose.get());
                 } else {
                     ++stats_.staleModels;
                 }
@@ -1054,8 +1135,9 @@ void main() {
     }
 
     void OpenGLRenderer::drawModel(
-        const std::shared_ptr<const Model>& model,
-        const eld::math::Mat4 &modelMatrix)
+        const std::shared_ptr<const RenderModel>& model,
+        const eld::math::Mat4 &modelMatrix,
+        const Pose* pose)
     {
         ++stats_.objects;
 
@@ -1093,6 +1175,8 @@ void main() {
             const GpuMesh &gpuMesh =
                 gpuModel.meshes.at(
                     meshIndex);
+
+            bindPose(mainPose_, pose, meshIndex);
 
             glBindVertexArray(
                 gpuMesh.vao);

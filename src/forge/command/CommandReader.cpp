@@ -354,8 +354,138 @@ GeometryQuery geometryQuery(const Json& value) {
     bad("Unknown model selection query");
 }
 
+math::Vec4 animationVector(const Json& value) {
+    array(value, 4);
+    return {real32(value[0]), real32(value[1]), real32(value[2]), real32(value[3])};
+}
+
+graphics::model::Transform bindTransform(const Json& value) {
+    keys(value, {"position", "rotation", "scale"});
+    return {.position = vec3(value.at("position")), .rotation = animationVector(value.at("rotation")),
+            .scale = vec3(value.at("scale"))};
+}
+
+graphics::model::TrackProperty trackProperty(const Json& value) {
+    using graphics::model::TrackProperty;
+    const auto name = text(value);
+    if (name == "translation") return TrackProperty::Translation;
+    if (name == "rotation") return TrackProperty::Rotation;
+    if (name == "scale") return TrackProperty::Scale;
+    bad("Unsupported animation track property");
+}
+
+graphics::model::Interpolation interpolation(const Json& value) {
+    using graphics::model::Interpolation;
+    const auto name = text(value);
+    if (name == "step") return Interpolation::Step;
+    if (name == "linear") return Interpolation::Linear;
+    if (name == "cubic") return Interpolation::Cubic;
+    bad("Unsupported animation interpolation");
+}
+
+TrackTarget trackTarget(const Json& value) {
+    keys(value, {"clip", "node", "property"});
+    return {reference(value.at("clip")), reference(value.at("node")), trackProperty(value.at("property"))};
+}
+
+graphics::model::Keyframe keyframe(const Json& value) {
+    keys(value, {"time", "value", "in_tangent", "out_tangent"});
+    return {.time = real(value.at("time")), .value = animationVector(value.at("value")),
+        .inTangent = value.contains("in_tangent") ? animationVector(value.at("in_tangent")) : math::Vec4{0, 0, 0, 0},
+        .outTangent = value.contains("out_tangent") ? animationVector(value.at("out_tangent")) : math::Vec4{0, 0, 0, 0}};
+}
+
+AnimationCommand animationCommand(const Json& value, std::string_view type) {
+    const auto name = [&] { return text(value.at("name")); };
+    const auto skeleton = [&] { return reference(value.at("skeleton")); };
+    const auto joint = [&] { return reference(value.at("joint")); };
+    const auto clip = [&] { return reference(value.at("clip")); };
+    const auto target = [&] { return trackTarget(value.at("track")); };
+    const auto parent = [&]() -> std::optional<NamedGeometry> {
+        return value.contains("parent") && !value.at("parent").is_null()
+            ? std::optional{reference(value.at("parent"))} : std::nullopt;
+    };
+    if (type == "create_skeleton") {
+        keys(value, {"type", "name"});
+        return CreateSkeleton{name()};
+    }
+    if (type == "add_joint") {
+        keys(value, {"type", "skeleton", "name", "parent", "bind"});
+        return AddJoint{skeleton(), name(), parent(),
+            value.contains("bind") ? bindTransform(value.at("bind")) : graphics::model::Transform{}};
+    }
+    if (type == "remove_joint") {
+        keys(value, {"type", "skeleton", "joint"});
+        return RemoveJoint{skeleton(), joint()};
+    }
+    if (type == "reparent_joint") {
+        keys(value, {"type", "skeleton", "joint", "parent"});
+        return ReparentJoint{skeleton(), joint(), parent()};
+    }
+    if (type == "set_bind_transform") {
+        keys(value, {"type", "skeleton", "joint", "bind"});
+        return SetBindTransform{skeleton(), joint(), bindTransform(value.at("bind"))};
+    }
+    if (type == "bind_skin") {
+        keys(value, {"type", "node", "skeleton"});
+        return BindSkin{reference(value.at("node")), skeleton()};
+    }
+    if (type == "assign_weights") {
+        keys(value, {"type", "node", "vertices", "weights"});
+        AssignWeights command{reference(value.at("node")), reference(value.at("vertices")), {}};
+        const auto& weights = value.at("weights");
+        if (!weights.is_array() || weights.size() > 4) bad("A vertex accepts up to four skin weights");
+        for (const auto& weight : weights) {
+            keys(weight, {"joint", "weight"});
+            command.weights.push_back({reference(weight.at("joint")), real(weight.at("weight"))});
+        }
+        return command;
+    }
+    if (type == "create_clip") {
+        keys(value, {"type", "name"});
+        return CreateClip{name()};
+    }
+    if (type == "duplicate_clip") {
+        keys(value, {"type", "clip", "name"});
+        return DuplicateClip{clip(), name()};
+    }
+    if (type == "set_duration") {
+        keys(value, {"type", "clip", "seconds"});
+        const auto& seconds = value.at("seconds");
+        return SetClipDuration{clip(), seconds.is_null() ? std::nullopt : std::optional{real(seconds)}};
+    }
+    if (type == "add_track" || type == "set_interpolation") {
+        keys(value, {"type", "track", "interpolation"});
+        const auto mode = interpolation(value.at("interpolation"));
+        return type == "add_track" ? AnimationCommand{AddTrack{target(), mode}}
+                                   : AnimationCommand{SetInterpolation{target(), mode}};
+    }
+    if (type == "remove_track") {
+        keys(value, {"type", "track"});
+        return RemoveTrack{target()};
+    }
+    if (type == "add_keyframe" || type == "set_keyframe_value") {
+        keys(value, {"type", "track", "key"});
+        const auto key = keyframe(value.at("key"));
+        return type == "add_keyframe" ? AnimationCommand{AddKeyframe{target(), key}}
+                                      : AnimationCommand{SetKeyframeValue{target(), key}};
+    }
+    if (type == "remove_keyframe") {
+        keys(value, {"type", "track", "seconds"});
+        return RemoveKeyframe{target(), real(value.at("seconds"))};
+    }
+    if (type == "move_keyframe") {
+        keys(value, {"type", "track", "from", "to"});
+        return MoveKeyframe{target(), real(value.at("from")), real(value.at("to"))};
+    }
+    bad("Unknown generic animation command: " + std::string(type));
+}
+
 ModelCommand modelCommand(const Json& value) {
     const auto type = text(value.at("type"));
+    if (type.starts_with("animation_")) {
+        return animationCommand(value, std::string_view(type).substr(10));
+    }
     const auto selectionName = [&] { return text(value.at("selection")); };
     if (type == "primitive") {
         keys(value, {"type", "kind", "name", "size", "segments", "rings"});
@@ -512,6 +642,89 @@ ModelCommand modelCommand(const Json& value) {
     bad("Unknown model command: " + type);
 }
 
+animation::FrameTarget frameTarget(const Json& value) {
+    keys(value, {"type", "id"});
+    animation::FrameTarget target;
+    if (value.contains("id")) {
+        target.fileId = number<std::uint16_t>(value.at("id"));
+    }
+    return target;
+}
+
+assets::animation::TransformType frameTransformType(const Json& value) {
+    const auto type = number<std::uint8_t>(value);
+    if (type > static_cast<std::uint8_t>(assets::animation::TransformType::Alpha)) {
+        bad("Frame transform type must be between 0 and 5");
+    }
+    return static_cast<assets::animation::TransformType>(type);
+}
+
+std::vector<std::uint8_t> frameGroups(const Json& value) {
+    if (!value.is_array() || value.size() > 255) {
+        bad("A native animation slot may target at most 255 groups");
+    }
+    std::vector<std::uint8_t> groups;
+    for (const auto& group : value) {
+        groups.push_back(number<std::uint8_t>(group));
+    }
+    return groups;
+}
+
+animation::FrameCommand frameCommand(const Json& value, const std::string& type) {
+    using namespace animation;
+    const auto slot = [&] { return number<std::uint16_t>(value.at("slot")); };
+    const auto id = [&] { return number<std::uint16_t>(value.at("id")); };
+    const auto source = [&] { return number<std::uint16_t>(value.at("source")); };
+    const auto delay = [&] { return number<std::uint8_t>(value.at("delay")); };
+    if (type == "insert_slot") {
+        keys(value, {"type", "slot", "transform_type", "groups"});
+        return InsertSlot{slot(), {frameTransformType(value.at("transform_type")), frameGroups(value.at("groups"))}};
+    }
+    if (type == "remove_slot") {
+        keys(value, {"type", "slot"});
+        return RemoveSlot{slot()};
+    }
+    if (type == "set_transform_type") {
+        keys(value, {"type", "slot", "transform_type"});
+        return SetTransformType{slot(), frameTransformType(value.at("transform_type"))};
+    }
+    if (type == "assign_groups") {
+        keys(value, {"type", "slot", "groups"});
+        return AssignGroups{slot(), frameGroups(value.at("groups"))};
+    }
+    if (type == "create_frame") {
+        keys(value, {"type", "id", "delay"});
+        return CreateFrame{id(), delay()};
+    }
+    if (type == "duplicate_frame") {
+        keys(value, {"type", "source", "id"});
+        return animation::DuplicateFrame{source(), id()};
+    }
+    if (type == "delete_frame") {
+        keys(value, {"type", "id"});
+        return DeleteFrame{id()};
+    }
+    if (type == "set_delay") {
+        keys(value, {"type", "id", "delay"});
+        return SetDelay{id(), delay()};
+    }
+    if (type == "copy_transforms") {
+        keys(value, {"type", "source", "target"});
+        return CopyTransforms{source(), number<std::uint16_t>(value.at("target"))};
+    }
+    if (type == "set_transform") {
+        keys(value, {"type", "id", "slot", "components"});
+        const auto& components = value.at("components");
+        array(components, 3);
+        return SetTransform{id(), {slot(), number<int>(components[0]), number<int>(components[1]), number<int>(components[2])}};
+    }
+    if (type == "remove_transform") {
+        keys(value, {"type", "id", "slot"});
+        return RemoveTransform{id(), slot()};
+    }
+    bad("Unknown native animation command: " + type);
+}
+
 }
 
 CommandSequence CommandReader::read(std::string_view json) const {
@@ -545,9 +758,17 @@ CommandSequence CommandReader::read(std::string_view json) const {
             else if (recipeTarget.contains("source_id")) bad("Only a duplicate definition can specify a source ID");
             return result;
         };
-        CommandSequence result{isDefinition ? CommandTarget{readDefinitionTarget()} :
-                                       isModel ? CommandTarget{modelTarget(recipeTarget, assetType)} :
-                                       CommandTarget{target(recipeTarget)}, {}};
+        const bool isFrameSet = assetType == "frame_set";
+        CommandSequence result;
+        if (isDefinition) {
+            result.target = readDefinitionTarget();
+        } else if (isModel) {
+            result.target = modelTarget(recipeTarget, assetType);
+        } else if (isFrameSet) {
+            result.target = frameTarget(recipeTarget);
+        } else {
+            result.target = target(recipeTarget);
+        }
         const auto& commands = value.at("commands");
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
@@ -569,7 +790,9 @@ CommandSequence CommandReader::read(std::string_view json) const {
                 continue;
             }
             const auto type = text(entry.at("type"));
-            if (type.starts_with("select_")) {
+            if (isFrameSet) {
+                result.commands.emplace_back(frameCommand(entry, type));
+            } else if (type.starts_with("select_")) {
                 result.commands.emplace_back(ImageCommand{Selection{text(entry.at("save_as")), shape(entry, type)}});
             } else {
                 result.commands.emplace_back(ImageCommand{operation(entry, type)});

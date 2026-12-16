@@ -4,8 +4,7 @@
 #include <memory>
 #include <mutex>
 
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+#include "animation/FrameStore.h"
 #include "archive/Archive.h"
 #include "cache/Cache.h"
 #include "definition/floor/FloorStore.h"
@@ -51,8 +50,7 @@ public:
     Assets(Assets&&) = delete;
     Assets& operator=(Assets&&) = delete;
 
-    eld::animation::AnimationStore animations;
-    eld::animation::AnimationFrameTable animationFrames;
+    eld::assets::animation::FrameStore frames;
     eld::floor::FloorStore floors;
     eld::font::FontStore fonts;
     eld::identity_kit::IdentityKitStore identityKits;

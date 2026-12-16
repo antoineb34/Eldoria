@@ -1,6 +1,9 @@
 #include "ModelCommands.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <fstream>
 #include <iostream>
 
 #include <nlohmann/json.hpp>
@@ -8,10 +11,12 @@
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
+#include "animation/FrameEncoder.h"
 #include "graphics/image/PngWriter.h"
 #include "model/ModelSession.h"
 #include "math/Mat4.h"
 #include "render/backend/software/SoftwareRenderer.h"
+#include "render/model/Pose.h"
 
 namespace {
 
@@ -59,17 +64,22 @@ json inspect(const ModelDraft& draft) {
             selection.kind == ElementKind::Edge ? "edge" : "face";
         result["selections"][name] = {{"mesh", selection.mesh}, {"element", element}, {"ids", selection.ids}};
     }
+    for (const auto& clip : draft.document.animations) {
+        result["animation_clips"].push_back({{"id", clip.id}, {"name", clip.name}, {"tracks", clip.tracks.size()},
+            {"duration", clip.duration ? json(*clip.duration) : json()}});
+    }
     return result;
 }
 
-eld::graphics::RgbaImage frame(std::shared_ptr<const eld::render::Model> model) {
+eld::graphics::RgbaImage frame(eld::render::RenderObject object) {
     eld::render::RenderScene scene;
     auto& camera = scene.camera;
     camera.viewportWidth = 512;
     camera.viewportHeight = 512;
     camera.rotation = {0.48f, 0.63f, 0};
-    if (model->bounds) {
-        const auto& bounds = *model->bounds;
+    const auto& framedBounds = object.pose ? object.pose->bounds() : object.model->bounds;
+    if (framedBounds) {
+        const auto& bounds = *framedBounds;
         const auto center = (bounds.minimum + bounds.maximum) * 0.5f;
         const auto radius = std::max(1.0f, (bounds.maximum - bounds.minimum).length() * 0.5f);
         const auto basis = eld::math::Mat4::rotationX(camera.rotation.x) * eld::math::Mat4::rotationY(camera.rotation.y);
@@ -78,7 +88,7 @@ eld::graphics::RgbaImage frame(std::shared_ptr<const eld::render::Model> model) 
         camera.nearPlane = radius * 0.1f;
         camera.farPlane = radius * 8.0f;
     }
-    scene.objects.push_back({.model = std::move(model)});
+    scene.objects.push_back(std::move(object));
     const auto rendered = eld::render::SoftwareRenderer{}.render(scene, {23, 26, 34, 255});
     const auto& color = rendered.color();
     eld::graphics::RgbaImage image{color.width(), color.height(), {}};
@@ -86,6 +96,23 @@ eld::graphics::RgbaImage frame(std::shared_ptr<const eld::render::Model> model) 
         image.pixels.push_back({pixel.red, pixel.green, pixel.blue, pixel.alpha});
     }
     return image;
+}
+
+template<class T>
+T argument(std::string_view value) {
+    T result{};
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), result);
+    if (error != std::errc{} || end != value.data() + value.size()) {
+        throw ForgeError(ErrorKind::Recipe, "Invalid animation argument: " + std::string(value));
+    }
+    return result;
+}
+
+NamedGeometry clipReference(std::string_view text) {
+    if (text.starts_with('#')) {
+        return argument<GeometryId>(text.substr(1));
+    }
+    return std::string(text);
 }
 
 }
@@ -130,7 +157,26 @@ int runModelCommands(const std::filesystem::path& cache, std::string_view action
         if (positional[0] == "editable") kind = ModelPreviewKind::Editable;
         else if (positional[0] == "compiled") kind = ModelPreviewKind::Compiled;
         else throw ForgeError(ErrorKind::Recipe, "Model preview requires editable or compiled");
-        eld::graphics::PngWriter{}.write(positional[1], frame(session.preview(kind, compile)));
+        eld::graphics::PngWriter{}.write(positional[1], frame({.model = session.preview(kind, compile)}));
+    } else if (action == "preview-animation" && positional.size() == 3) {
+        auto preview = session.previewAnimation(clipReference(positional[0]));
+        const auto milliseconds = argument<double>(positional[1]);
+        if (!std::isfinite(milliseconds) || milliseconds < 0) {
+            throw ForgeError(ErrorKind::Recipe, "Animation preview time must be finite and nonnegative");
+        }
+        preview.player.setLooping(false);
+        preview.player.seekMilliseconds(milliseconds);
+        eld::graphics::PngWriter{}.write(positional[2], frame(preview.object()));
+    } else if (action == "compile-animation" && positional.size() == 3) {
+        const auto binding = argument<eld::assets::model::ModelId>(positional[1]);
+        const auto animation = session.compileAnimation(clipReference(positional[0]), binding, compile);
+        const auto bytes = eld::assets::animation::FrameEncoder{}.encode(animation.frameSet);
+        std::ofstream output(std::string(positional[2]), std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        if (!output) throw ForgeError(ErrorKind::Publication, "Could not write provisional native animation bytes");
+        std::cout << json{{"provisional_frame_count", animation.frameSet.frames.size()},
+                          {"cycle_durations", animation.frameDurations}}.dump(2) << '\n';
     } else if (action == "export" && positional.size() == 1) {
         session.exportModel(positional.front(), eld::graphics::ModelFormat::Obj, write);
     } else if (action == "commit" && positional.empty()) {

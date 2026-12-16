@@ -150,7 +150,7 @@ eld::graphics::RgbaImage ItemIconRenderer::renderModel(
     scene.camera.viewportWidth = IconSize;
     scene.camera.viewportHeight = IconSize;
     scene.camera.verticalFov = 2.0f * std::atan(IconSize / 1024.0f);
-    scene.objects.push_back({.model = eld::render::Model::create(std::move(model))});
+    scene.objects.push_back({.model = eld::render::RenderModel::create(std::move(model))});
 
     const auto frame = eld::render::SoftwareRenderer{}.render(scene, {0, 0, 0, 0});
     eld::graphics::RgbaImage image{IconSize, IconSize, {}};

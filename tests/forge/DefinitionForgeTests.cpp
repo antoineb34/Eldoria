@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
+#include "animation/FrameEncoder.h"
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveWriter.h"
 #include "command/CommandExecutor.h"
@@ -14,6 +15,7 @@
 #include "definition/npc/NpcStore.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/spot_animation/SpotAnimationStore.h"
+#include "definition/sequence/SequenceStore.h"
 
 namespace {
 
@@ -243,4 +245,43 @@ TEST_CASE("Widget tables remain outside indexed definition recipe dispatch", "[f
         "format":"eldoria.forge","version":1,
         "target":{"type":"new_definition","family":"widget"},"commands":[]
     })"), "Unknown definition family widget");
+}
+
+TEST_CASE("Sequence authoring validates new frame references and preserves inherited references",
+          "[forge][definition-forge]") {
+    const Fixture fixture;
+    const auto cache = fixture.cache();
+    assets::animation::FrameSet frames;
+    frames.frames = {{9, 1, {}}};
+    constexpr auto Raw = binary::CompressionType::None;
+    REQUIRE(cache.open(cache::IndexId::Animations).create({assets::animation::FrameEncoder{}.encode(frames), Raw}) == 0);
+
+    sequence::SequenceStore sequences(cache);
+    const sequence::SequenceDefinition historical{.frames = {{10, 11, 0}}};
+    REQUIRE(sequences.create(historical) == 1);
+    DefinitionSession edit(cache, {DefinitionFamily::Sequence, 1});
+    edit.execute(CommandReader{}.readDefinitionEdit(DefinitionFamily::Sequence, R"({"priority":6})"));
+    REQUIRE(edit.validate().valid());
+    REQUIRE(edit.commit().id == 1);
+    sequences.refresh();
+    CHECK(sequences.read(1)->frames == historical.frames);
+
+    auto bad = historical;
+    bad.frames = {{9, 12, 0}};
+    edit.replace(bad);
+    const auto before = fixture.nativeConfiguration();
+    const auto preview = edit.preview();
+    REQUIRE(preview.references.errors.size() == 1);
+    CHECK(preview.references.errors[0].message == "frames[0].secondaryFrameId references missing frame ID 12");
+    CHECK_THROWS_AS(edit.commit(), ForgeError);
+    CHECK(fixture.nativeConfiguration() == before);
+
+    bad.frames[0] = {12, 9, 0};
+    edit.replace(bad);
+    CHECK_FALSE(edit.validate().valid());
+    bad.frames[0] = {9, 9, 0};
+    edit.replace(bad);
+    REQUIRE(edit.validate().valid());
+    REQUIRE(edit.commit().id == 1);
+    CHECK(sequence::SequenceStore(cache).read(1)->frames == bad.frames);
 }

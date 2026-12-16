@@ -1,6 +1,9 @@
 find_package(nlohmann_json 3.11 REQUIRED)
 
 add_library(eldoria_forge STATIC
+    animation/FrameEditing.cpp
+    animation/ModelAnimationEditing.cpp
+    animation/FrameSession.cpp
     command/CommandExecutor.cpp
     command/CommandReader.cpp
     command/CommandWriter.cpp

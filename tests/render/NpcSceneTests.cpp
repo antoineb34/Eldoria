@@ -16,13 +16,13 @@
 #include "../../src/apps/StarterMining.h"
 #include "../../src/apps/OakwatchMelee.h"
 #include "../../src/apps/OakwatchWoodcutting.h"
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+
+#include "animation/FrameStore.h"
 #include "definition/npc/NpcStore.h"
 #include "world/region/RegionLoader.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "definition/sequence/SequenceStore.h"
-#include "animation/SequenceAssembler.h"
+#include "animation/AnimationLibrary.h"
 #include "image/texture/TextureStore.h"
 
 namespace {
@@ -90,10 +90,9 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
     const eld::assets::image::TextureStore textures(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore definitions(cache);
-    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
+    const eld::assets::animation::FrameStore animations(cache);
+    const eld::sequence::SequenceStore sequenceDefinitions(cache);
+    eld::graphics::AnimationLibrary sequences(sequenceDefinitions, animations);
     const eld::assets::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
@@ -152,10 +151,9 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     const eld::floor::FloorStore floors(cache);
     const eld::assets::image::TextureStore textures(cache);
     const eld::npc::NpcStore npcs(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore definitions(cache);
-    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
+    const eld::assets::animation::FrameStore animations(cache);
+    const eld::sequence::SequenceStore sequenceDefinitions(cache);
+    eld::graphics::AnimationLibrary sequences(sequenceDefinitions, animations);
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
@@ -174,7 +172,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     REQUIRE(scene.objects.size() == scenerySlots + 1);
     const auto slot = scenerySlots;
     REQUIRE(scene.objects[slot].visible);
-    const std::weak_ptr<const eld::render::Model> idle = scene.objects[slot].model;
+    const std::weak_ptr<const eld::render::RenderModel> idle = scene.objects[slot].model;
     REQUIRE_FALSE(idle.expired());
     lookAtNpc(scene, scene.objects[slot]);
     const auto firstHit = findNpcPixel(view, scene, 17, 3);
@@ -190,7 +188,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     SECTION("Foreground geometry blocks the NPC mesh hit")
     {
-        eld::render::Model cover;
+        eld::render::RenderModel cover;
         auto& mesh = cover.meshes.emplace_back();
         mesh.vertices.resize(4);
         mesh.vertices[0].position = {-2.f, -2.f, 0.f};
@@ -199,7 +197,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         mesh.vertices[3].position = {-2.f, +2.f, 0.f};
         mesh.indices = {0, 1, 2, 0, 2, 3};
         scene.objects.push_back({
-            eld::render::Model::create(std::move(cover)),
+            eld::render::RenderModel::create(std::move(cover)),
             {.position = scene.camera.position + eld::math::Vec3{0.f, 0.f, -2.f}},
         });
         CHECK_FALSE(view.pickTarget(scene, firstHit.x, firstHit.y));
@@ -216,7 +214,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         CHECK(attackFirst != idle.lock());
 
         eld::graphics::AnimationPlayer timing;
-        timing.setSequence(sequences.read(GoblinAttack));
+        timing.setAnimation(sequences.get(GoblinAttack));
         view.updateNpcs((timing.currentFrameDurationMilliseconds() + 1) / 1000.0f, world, Origin, scene);
         const auto attackNext = scene.objects[slot].model;
         CHECK(attackNext != attackFirst);
@@ -340,10 +338,9 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
     const eld::assets::image::TextureStore textures(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore definitions(cache);
-    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
+    const eld::assets::animation::FrameStore animations(cache);
+    const eld::sequence::SequenceStore sequenceDefinitions(cache);
+    eld::graphics::AnimationLibrary sequences(sequenceDefinitions, animations);
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
@@ -496,10 +493,9 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::identity_kit::IdentityKitStore kits(cache);
     const eld::item::ItemStore items(cache);
     const eld::assets::image::TextureStore textures(cache);
-    const eld::animation::AnimationStore animations(cache);
-    const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore definitions(cache);
-    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
+    const eld::assets::animation::FrameStore animations(cache);
+    const eld::sequence::SequenceStore sequenceDefinitions(cache);
+    eld::graphics::AnimationLibrary sequences(sequenceDefinitions, animations);
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
@@ -525,7 +521,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     REQUIRE(initial);
     CHECK(initial->facing == FacingDirection::East);
     eld::graphics::AnimationPlayer timeline;
-    timeline.setSequence(sequences.read(sequence));
+    timeline.setAnimation(sequences.get(sequence));
     CHECK_FALSE(initial->model->meshes.empty());
     const auto following = frames.sample(pose, 100, 600, timeline.currentFrameDurationMilliseconds());
     REQUIRE(following);

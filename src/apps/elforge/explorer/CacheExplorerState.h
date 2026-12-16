@@ -30,7 +30,7 @@
 #include "assets/model/Model.h"
 #include "definition/npc/NpcDefinition.h"
 #include "definition/parameter/ParameterDefinition.h"
-#include "animation/SequenceResource.h"
+#include "definition/sequence/SequenceDefinition.h"
 #include "definition/spot_animation/SpotAnimationDefinition.h"
 #include "definition/varbit/VarbitDefinition.h"
 #include "definition/varp/VarpDefinition.h"
@@ -43,7 +43,7 @@ namespace eld::elforge {
 enum class ViewportGizmoMode : std::uint8_t { Move, Rotate, Scale };
 
 struct PresentationRenderObject {
-  std::shared_ptr<const eld::render::Model> model;
+  std::shared_ptr<const eld::render::RenderModel> model;
   eld::render::Transform transform;
 };
 
@@ -106,7 +106,8 @@ struct CacheExplorerState {
 
   std::optional<eld::assets::model::Model> activeModel;
 
-  std::shared_ptr<const eld::render::Model> activeRenderModel;
+  std::shared_ptr<const eld::render::RenderModel> activeRenderModel;
+  std::shared_ptr<const eld::render::Pose> activePose;
 
   std::vector<PresentationRenderObject> presentationObjects;
 
@@ -124,7 +125,7 @@ struct CacheExplorerState {
 
   std::optional<eld::item::ItemDefinition> activeItem;
 
-  std::optional<eld::sequence::SequenceResource> activeSequence;
+  std::optional<eld::sequence::SequenceDefinition> activeSequence;
 
   struct SpotAnimationSelection {
     std::uint16_t id;

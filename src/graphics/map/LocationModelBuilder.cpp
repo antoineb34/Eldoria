@@ -491,7 +491,7 @@ LocationModelBuilder::LocationModelBuilder(
 }
 
 
-std::shared_ptr<const eld::render::Model>
+std::shared_ptr<const eld::render::RenderModel>
 LocationModelBuilder::build(
     const eld::world::Location& location,
     std::uint8_t modelType,

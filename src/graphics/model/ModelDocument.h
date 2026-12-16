@@ -33,6 +33,8 @@ void connectFaces(ModelDocument& document, model::Mesh& mesh);
 
 // Evaluate all nodes after validation. Child transforms compose with the parent.
 std::unordered_map<model::Id, math::Mat4> worldTransforms(const ModelDocument& document);
+std::unordered_map<model::Id, math::Mat4> worldTransforms(
+    const ModelDocument& document, const std::unordered_map<model::Id, model::Transform>& localOverrides);
 
 // Return ordered triples of corner positions in the face loop.
 std::vector<std::array<std::size_t, 3>> triangulate(const model::Mesh& mesh, const model::Face& face);

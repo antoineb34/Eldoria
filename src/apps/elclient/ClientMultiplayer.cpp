@@ -234,7 +234,7 @@ namespace eld::client
                     npcs.push_back(std::move(state));
                 }
             }
-            worldScene_.presentNpcs(npcs, npcSwings_, sequencePresentation_,
+            worldScene_.presentNpcs(npcs, npcSwings_, animations_,
                                    world_, sceneOrigin_, scene_, app::ClassicGameplayTick.count());
             npcSwings_.clear();
         }
@@ -290,7 +290,7 @@ namespace eld::client
             const auto id = static_cast<std::uint16_t>(item);
             const auto tool = assets_.items.find(id);
             if (!tool || !woodcutting_.prepareSequence(id, *tool, sequence, body, assets_.models,
-                                                       sequencePresentation_, modelLibrary_)) {
+                                                       animations_, modelLibrary_)) {
                 throw std::runtime_error("Missing native skilling pose for item " + std::to_string(id));
             }
         };
@@ -307,7 +307,7 @@ namespace eld::client
         const auto mesh = assets_.models.read(fire.models.front().id);
         try {
             woodcutting_.prepareModelSequence(FireLocation, FireLocationSequence, *mesh,
-                                              sequencePresentation_, modelLibrary_);
+                                              animations_, modelLibrary_);
         } catch (const std::runtime_error& error) {
             std::cerr << "Native fire animation unavailable: " << error.what() << '\n';
         }
@@ -606,14 +606,14 @@ namespace eld::client
                 : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
             const auto& offsets = !walking ? playerAnimationGroundOffsets_
                 : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
-            if (!remote.animation.sequence() || walking != remote.walking) {
+            if (!remote.animation.animation() || walking != remote.walking) {
                 remote.walking = walking;
                 const auto sequence = !walking ? PlayerIdleSequence
                     : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
                 if (models.empty()) {
                     remote.animation.clear();
                 } else {
-                    remote.animation.setSequence(sequencePresentation_.read(sequence));
+                    remote.animation.setAnimation(animations_.get(sequence));
                     remote.animation.play();
                 }
                 remote.animationRemainder = 0.0;

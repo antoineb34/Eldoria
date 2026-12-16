@@ -23,7 +23,7 @@ struct LocationIndexRange {
 };
 
 struct LocationBatch {
-    eld::render::Model model;
+    eld::render::RenderModel model;
     // Ranges describe triangle indices in the batch's single mesh.
     std::vector<LocationIndexRange> placements;
 };

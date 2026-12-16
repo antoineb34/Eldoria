@@ -17,7 +17,8 @@ public:
 private:
     void drawModel(
         Framebuffer& framebuffer,
-        const Model& model,
+        const RenderModel& model,
+        const Pose* pose,
         const Transform& transform,
         const Camera& camera
     ) const;

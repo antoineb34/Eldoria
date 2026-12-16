@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -69,25 +70,34 @@ struct RenderMeshSection {
     float depthBias = 0.0f;
 };
 
-struct RenderMesh {
-    std::vector<RenderVertex> vertices;
-    std::vector<std::uint32_t> indices;
-    std::vector<RenderMeshSection> sections;
-};
-
 struct ModelBounds {
     eld::math::Vec3 minimum;
     eld::math::Vec3 maximum;
 };
 
-struct Model {
+struct SkinInfluences {
+    std::array<std::uint16_t, 4> joints{};
+    std::array<float, 4> weights{};
+};
+
+struct RenderMesh {
+    std::vector<RenderVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    std::vector<RenderMeshSection> sections;
+    // Empty for a rigid mesh. A vertex with zero total weight follows the mesh transform.
+    std::vector<SkinInfluences> influences;
+    std::uint32_t jointCount = 0;
+    std::optional<ModelBounds> bounds;
+};
+
+struct RenderModel {
     std::vector<RenderMesh> meshes;
     std::vector<RenderMaterial> materials;
 
     // Computed from the mesh vertices when the model is published.
     std::optional<ModelBounds> bounds;
 
-    static std::shared_ptr<const Model> create(Model model);
+    static std::shared_ptr<const RenderModel> create(RenderModel model);
 };
 
 }

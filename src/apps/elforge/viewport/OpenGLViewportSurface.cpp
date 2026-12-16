@@ -1,4 +1,4 @@
-#include "views/map/MapViewSurface.h"
+#include "viewport/OpenGLViewportSurface.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -146,27 +146,28 @@ void drawMapSelectionOverlay(
 
 }
 
-MapViewSurface::~MapViewSurface() {
+OpenGLViewportSurface::~OpenGLViewportSurface() {
     shutdown();
 }
 
-void MapViewSurface::shutdown() {
+void OpenGLViewportSurface::shutdown() {
     destroyOutputTexture();
     destroyOpenGLContext();
     pixels_.clear();
     flippedPixels_.clear();
     width_ = 0;
     height_ = 0;
+    lastFrameWasMap_ = false;
 }
 
-bool MapViewSurface::ensureOpenGLContext(
+bool OpenGLViewportSurface::ensureOpenGLContext(
     int width,
     int height
 ) {
     if (
         gpuWindow_ != nullptr &&
         gpuContext_ != nullptr &&
-        mapRenderer_ != nullptr
+        previewRenderer_ != nullptr
     ) {
         if (
             width != width_ ||
@@ -213,7 +214,7 @@ bool MapViewSurface::ensureOpenGLContext(
 
     gpuWindow_ =
         SDL_CreateWindow(
-            "ElForge Map GPU Surface",
+            "ElForge OpenGL Preview Surface",
             std::max(width, 1),
             std::max(height, 1),
             SDL_WINDOW_OPENGL |
@@ -222,7 +223,7 @@ bool MapViewSurface::ensureOpenGLContext(
 
     if (gpuWindow_ == nullptr) {
         error_ =
-            std::string("OpenGL map window: ") +
+            std::string("OpenGL preview window: ") +
             SDL_GetError();
         return false;
     }
@@ -234,13 +235,13 @@ bool MapViewSurface::ensureOpenGLContext(
 
     if (gpuContext_ == nullptr) {
         error_ =
-            std::string("OpenGL map context: ") +
+            std::string("OpenGL preview context: ") +
             SDL_GetError();
         destroyOpenGLContext();
         return false;
     }
 
-    if (!makeMapContextCurrent()) {
+    if (!makeContextCurrent()) {
         destroyOpenGLContext();
         return false;
     }
@@ -249,7 +250,7 @@ bool MapViewSurface::ensureOpenGLContext(
 
     try {
         using eld::render::opengl::OpenGLRenderer;
-        mapRenderer_ = std::make_unique<OpenGLRenderer>(
+        previewRenderer_ = std::make_unique<OpenGLRenderer>(
             OpenGLRenderer::Style::UnlitPreview
         );
     }
@@ -262,7 +263,7 @@ bool MapViewSurface::ensureOpenGLContext(
     return true;
 }
 
-bool MapViewSurface::ensureOutputTexture(
+bool OpenGLViewportSurface::ensureOutputTexture(
     SDL_Renderer* renderer,
     int width,
     int height
@@ -311,7 +312,7 @@ bool MapViewSurface::ensureOutputTexture(
     return true;
 }
 
-bool MapViewSurface::makeMapContextCurrent() {
+bool OpenGLViewportSurface::makeContextCurrent() {
     if (
         gpuWindow_ == nullptr ||
         gpuContext_ == nullptr
@@ -326,7 +327,7 @@ bool MapViewSurface::makeMapContextCurrent() {
         )
     ) {
         error_ =
-            std::string("SDL_GL_MakeCurrent(map): ") +
+            std::string("SDL_GL_MakeCurrent(preview): ") +
             SDL_GetError();
         return false;
     }
@@ -334,7 +335,7 @@ bool MapViewSurface::makeMapContextCurrent() {
     return true;
 }
 
-bool MapViewSurface::prepare(
+bool OpenGLViewportSurface::prepareMap(
     SDL_Renderer* renderer,
     CacheExplorerState& state
 ) {
@@ -360,13 +361,30 @@ bool MapViewSurface::prepare(
         outputRenderer_ != renderer;
 
     if (
-        !state.mapViewportDirty &&
+        lastFrameWasMap_ && !state.mapViewportDirty &&
         !dimensionsChanged &&
         outputTexture_ != nullptr
     ) {
         return true;
     }
 
+    auto& view = *state.activeMap;
+    updateMapViewScene(view, state.mapPlane, state.mapShowTerrain, state.mapShowLocs,
+        state.mapYaw, state.mapPitch, state.mapDistance, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+    if (!prepare(renderer, view.scene, {0.055f, 0.063f, 0.071f, 1.0f})) {
+        return false;
+    }
+    state.mapViewportDirty = false;
+    lastFrameWasMap_ = true;
+    return true;
+}
+
+bool OpenGLViewportSurface::prepare(
+    SDL_Renderer* renderer, const eld::render::RenderScene& scene, eld::math::Vec4 background
+) {
+    lastFrameWasMap_ = false;
+    const auto width = static_cast<int>(scene.camera.viewportWidth);
+    const auto height = static_cast<int>(scene.camera.viewportHeight);
     SDL_FlushRenderer(renderer);
 
     const CurrentGlContext previous =
@@ -377,7 +395,7 @@ bool MapViewSurface::prepare(
         return false;
     }
 
-    if (!makeMapContextCurrent()) {
+    if (!makeContextCurrent()) {
         restoreGlContext(previous);
         return false;
     }
@@ -394,35 +412,22 @@ bool MapViewSurface::prepare(
         SDL_SyncWindow(gpuWindow_);
     }
 
-    MapViewState& viewState =
-        *state.activeMap;
-
-    updateMapViewScene(
-        viewState,
-        state.mapPlane,
-        state.mapShowTerrain,
-        state.mapShowLocs,
-        state.mapYaw,
-        state.mapPitch,
-        state.mapDistance,
-        static_cast<std::uint32_t>(width),
-        static_cast<std::uint32_t>(height)
-    );
-
     try {
-        const auto stats = mapRenderer_->render(
-            viewState.scene,
-            {.clearColor = {0.055f, 0.063f, 0.071f, 1.0f}}
-        );
+        const auto stats = previewRenderer_->render(scene, {.clearColor = background});
         if (stats.staleModels != 0) {
             SDL_LogWarn(SDL_LOG_CATEGORY_RENDER,
-                "Map preview skipped %llu stale models",
+                "OpenGL preview skipped %llu stale models",
                 static_cast<unsigned long long>(stats.staleModels));
         }
 
         pixels_.resize(static_cast<std::size_t>(width) * height * 4u);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels_.data());
+        if (glGetError() != GL_NO_ERROR) {
+            error_ = "OpenGL viewport readback failed";
+            restoreGlContext(previous);
+            return false;
+        }
     }
     catch (const std::exception& exception) {
         error_ = exception.what();
@@ -456,17 +461,16 @@ bool MapViewSurface::prepare(
         )
     ) {
         error_ =
-            std::string("map viewport upload: ") +
+            std::string("OpenGL viewport upload: ") +
             SDL_GetError();
         return false;
     }
 
-    state.mapViewportDirty = false;
     error_.clear();
     return true;
 }
 
-void MapViewSurface::draw(
+void OpenGLViewportSurface::draw(
     SDL_Renderer* renderer,
     const CacheExplorerState& state
 ) const {
@@ -514,11 +518,11 @@ void MapViewSurface::draw(
     );
 }
 
-const std::string& MapViewSurface::error() const {
+const std::string& OpenGLViewportSurface::error() const {
     return error_;
 }
 
-void MapViewSurface::flipReadbackRows(
+void OpenGLViewportSurface::flipReadbackRows(
     int width,
     int height
 ) {
@@ -549,7 +553,7 @@ void MapViewSurface::flipReadbackRows(
     }
 }
 
-void MapViewSurface::destroyOpenGLContext() {
+void OpenGLViewportSurface::destroyOpenGLContext() {
     if (gpuWindow_ == nullptr && gpuContext_ == nullptr) {
         return;
     }
@@ -557,10 +561,10 @@ void MapViewSurface::destroyOpenGLContext() {
     const auto previous = captureCurrentGlContext();
     const auto destroyedContext = gpuContext_;
 
-    if (mapRenderer_ && gpuContext_ != nullptr) {
-        makeMapContextCurrent();
+    if (previewRenderer_ && gpuContext_ != nullptr) {
+        makeContextCurrent();
     }
-    mapRenderer_.reset();
+    previewRenderer_.reset();
 
     if (gpuContext_ != nullptr) {
         SDL_GL_DestroyContext(gpuContext_);
@@ -579,7 +583,7 @@ void MapViewSurface::destroyOpenGLContext() {
     }
 }
 
-void MapViewSurface::destroyOutputTexture() {
+void OpenGLViewportSurface::destroyOutputTexture() {
     if (outputTexture_ != nullptr) {
         SDL_DestroyTexture(
             outputTexture_

@@ -23,7 +23,7 @@ bool isVisible(
 }
 
 SoftwareProjectedMesh SoftwareMeshProjector::project(
-    const eld::render::RenderMesh& mesh,
+    std::span<const RenderVertex> vertices,
     const Transform& transform,
     const Camera& camera
 ) const {
@@ -45,12 +45,12 @@ SoftwareProjectedMesh SoftwareMeshProjector::project(
         );
 
     result.vertices.reserve(
-        mesh.vertices.size()
+        vertices.size()
     );
 
     for (
         const eld::render::RenderVertex& vertex :
-        mesh.vertices
+        vertices
     ) {
         const eld::math::Vec3 worldPosition =
             modelMatrix.transformPoint(

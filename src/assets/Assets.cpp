@@ -8,8 +8,7 @@ Assets::Assets(const std::filesystem::path& cachePath)
     : cache_(cachePath),
       definitionSnapshot_(std::make_shared<const archive::Archive>(
           archive::ArchiveReader{}.read(cache_.open(cache::IndexId::Config), 2))),
-      animations(cache_),
-      animationFrames(animations),
+      frames(cache_),
       floors(cache_, definitionSnapshot_),
       fonts(cache_),
       identityKits(cache_, definitionSnapshot_),

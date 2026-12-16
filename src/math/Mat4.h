@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <optional>
 
 #include "Vec3.h"
 #include "Vec4.h"
@@ -196,5 +197,43 @@ struct Mat4 {
         };
     }
 };
+
+inline std::optional<Mat4> inverseAffine(const Mat4& source) {
+    if (source.m[0][3] != 0 || source.m[1][3] != 0 || source.m[2][3] != 0 || source.m[3][3] != 1) {
+        return std::nullopt;
+    }
+    double cofactors[3][3];
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            const auto a = (row + 1) % 3, b = (row + 2) % 3;
+            const auto c = (col + 1) % 3, d = (col + 2) % 3;
+            cofactors[row][col] = double{source.m[a][c]} * source.m[b][d] - double{source.m[a][d]} * source.m[b][c];
+        }
+    }
+    double determinant = 0;
+    for (int col = 0; col < 3; ++col) {
+        determinant += source.m[0][col] * cofactors[0][col];
+    }
+    if (!std::isfinite(determinant) || determinant == 0) {
+        return std::nullopt;
+    }
+    auto result = Mat4::identity();
+    for (int col = 0; col < 3; ++col) {
+        double translation = 0;
+        for (int row = 0; row < 3; ++row) {
+            const auto value = cofactors[col][row] / determinant;
+            result.m[row][col] = static_cast<float>(value);
+            translation -= source.m[3][row] * value;
+            if (!std::isfinite(result.m[row][col])) {
+                return std::nullopt;
+            }
+        }
+        result.m[3][col] = static_cast<float>(translation);
+        if (!std::isfinite(result.m[3][col])) {
+            return std::nullopt;
+        }
+    }
+    return result;
+}
 
 }

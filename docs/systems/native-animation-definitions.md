@@ -18,12 +18,10 @@ to the AnimationBuilder when it needs lookup context for diagnostics. Keep
 the immutable definition as a shared owner and resolve its frame references
 through the animation frame pipeline. When definitions are refreshed, compare
 the resolved definition's shared identity before reusing a constructed
-animation, or invalidate the AnimationLibrary at the refresh boundary.
-
-This topic's Graphics `SequenceAssembler` uses the final Store interface and
-preserves the current playback behavior pending the coordinated AnimationBuilder
-migration. Spot Animation inspection resolves the model and sequence in
-Graphics or application composition.
+animation. FrameStore revision changes invalidate resolved animations. Spot
+Animation inspection resolves the model and sequence in Graphics or application
+composition. Forge validates newly authored primary and secondary frame
+references through FrameStore while preserving untouched historical references.
 
 ## Region integration
 

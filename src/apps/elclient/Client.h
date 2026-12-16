@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "assets/Assets.h"
-#include "animation/SequenceAssembler.h"
+#include "animation/AnimationLibrary.h"
 #include "interface/ClassicInterface.h"
 #include "CameraController.h"
 #include "Player.h"
@@ -35,6 +35,7 @@
 #include "texture/TextureLibrary.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
+#include "graphics/animation/AnimationLibrary.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "render/scene/RenderScene.h"
 
@@ -150,7 +151,7 @@ private:
     std::optional<eld::protocol::PlayerState> pendingCorrection_;
     std::map<std::uint32_t, RemotePlayer> remotePlayers_;
     std::vector<std::size_t> freeRemoteSlots_;
-    std::shared_ptr<const eld::render::Model> remoteFallbackModel_;
+    std::shared_ptr<const eld::render::RenderModel> remoteFallbackModel_;
     float remoteFallbackGroundOffset_ = 0.0f;
     void syncInterfaceSize();
     void invalidateMinimapMap();
@@ -172,7 +173,7 @@ private:
     eld::asset::Assets
         assets_;
 
-    eld::graphics::SequenceAssembler sequencePresentation_;
+    eld::graphics::AnimationLibrary animations_;
 
     eld::graphics::TextureLibrary
         textureLibrary_;
@@ -213,7 +214,7 @@ private:
     eld::graphics::AnimationPlayer
         playerAnimation_;
 
-    std::vector<std::shared_ptr<const eld::render::Model>>
+    std::vector<std::shared_ptr<const eld::render::RenderModel>>
         playerAnimationModels_;
 
     std::vector<float>
@@ -222,13 +223,13 @@ private:
     double playerAnimationMillisecondRemainder_ =
         0.0;
 
-    std::vector<std::shared_ptr<const eld::render::Model>>
+    std::vector<std::shared_ptr<const eld::render::RenderModel>>
         playerWalkAnimationModels_;
 
     std::vector<float>
         playerWalkAnimationGroundOffsets_;
 
-    std::vector<std::shared_ptr<const eld::render::Model>>
+    std::vector<std::shared_ptr<const eld::render::RenderModel>>
         playerRunAnimationModels_;
 
     std::vector<float>
@@ -295,7 +296,7 @@ private:
         std::chrono::steady_clock::time_point started;
     };
     struct MeleeFrame {
-        std::shared_ptr<const eld::render::Model> model;
+        std::shared_ptr<const eld::render::RenderModel> model;
         float groundOffset;
         std::uint64_t endMilliseconds;
     };

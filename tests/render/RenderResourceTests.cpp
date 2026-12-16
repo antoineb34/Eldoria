@@ -23,8 +23,8 @@ using namespace eld::render;
 
 namespace {
 
-Model triangle() {
-    Model model;
+RenderModel triangle() {
+    RenderModel model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices.resize(3);
     mesh.indices = {0, 1, 2};
@@ -115,7 +115,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(native->bounds->maximum.x == 2);
     CHECK(native->bounds->minimum.y == -3);
     REQUIRE(shared == native);
-    const std::weak_ptr<const Model> nativeLifetime = native;
+    const std::weak_ptr<const RenderModel> nativeLifetime = native;
     RenderObject object{native, {}};
     native.reset();
     shared.reset();
@@ -213,9 +213,9 @@ TEST_CASE("Texture publication rejects invalid dimensions and RGBA byte counts",
 }
 
 TEST_CASE("Each render object keeps its shared model alive") {
-    RenderObject first{Model::create(triangle()), {}};
+    RenderObject first{RenderModel::create(triangle()), {}};
     RenderObject second = first;
-    const std::weak_ptr<const Model> model = first.model;
+    const std::weak_ptr<const RenderModel> model = first.model;
 
     first = {};
     CHECK_FALSE(model.expired());
@@ -228,33 +228,33 @@ TEST_CASE("Malformed geometry fails before model publication") {
     auto model = triangle();
 
     model.meshes[0].indices[0] = 3;
-    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
     model.meshes[0].indices[0] = 0;
 
     model.meshes[0].sections[0].indexCount = 6;
-    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
     model.meshes[0].sections[0].indexCount = 3;
 
     model.meshes[0].sections[0].materialIndex = 1;
-    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
 
     model.meshes[0].sections[0].materialIndex = 0;
     model.meshes[0].indices.push_back(0);
-    CHECK_THROWS_AS(Model::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
     model.meshes[0].indices.pop_back();
 
     model.meshes[0].vertices[0].position.x = std::numeric_limits<float>::infinity();
-    CHECK_FALSE(Model::create(model)->bounds.has_value());
+    CHECK_FALSE(RenderModel::create(model)->bounds.has_value());
 
 }
 
 TEST_CASE("Only referenced model variants survive publication of a scene") {
-    auto direct = Model::create(triangle());
-    auto batched = Model::create(triangle());
-    const std::weak_ptr<const Model> directLifetime = direct;
-    const std::weak_ptr<const Model> batchedLifetime = batched;
+    auto direct = RenderModel::create(triangle());
+    auto batched = RenderModel::create(triangle());
+    const std::weak_ptr<const RenderModel> directLifetime = direct;
+    const std::weak_ptr<const RenderModel> batchedLifetime = batched;
     RenderScene scene;
-    scene.objects = {{direct, {}}, {direct, {}}, {Model::create(*batched), {}}};
+    scene.objects = {{direct, {}}, {direct, {}}, {RenderModel::create(*batched), {}}};
 
     direct.reset();
     batched.reset();
@@ -278,7 +278,7 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
     RenderScene scene;
     scene.camera.viewportWidth = 32;
     scene.camera.viewportHeight = 32;
-    scene.objects.push_back({Model::create(std::move(model)), {}});
+    scene.objects.push_back({RenderModel::create(std::move(model)), {}});
     const SoftwareRenderer renderer;
     const ColorPixel transparent{0, 0, 0, 0};
     const std::weak_ptr<const Texture> lifetime = red;
@@ -298,7 +298,7 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
 
     auto withoutTexture = *scene.objects.front().model;
     withoutTexture.materials.front().texture.reset();
-    scene.objects.front().model = Model::create(std::move(withoutTexture));
+    scene.objects.front().model = RenderModel::create(std::move(withoutTexture));
     CHECK(lifetime.expired());
     const auto untextured = renderer.render(scene, transparent);
     const auto untexturedCenter = untextured.color().at(16, 16);

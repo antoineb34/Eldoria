@@ -17,7 +17,7 @@ namespace eld::elforge {
 
 CacheExplorer::CacheExplorer()
     : cache_("cache"), regions_(cache_), mapIndex_(eld::map::readMapIndex(cache_)), midiStore_(cache_),
-      animationStore_(cache_), animationFrameTable_(animationStore_),
+      frameStore_(cache_),
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),
       textureStore_(cache_), modelStore_(cache_),
@@ -30,7 +30,7 @@ CacheExplorer::CacheExplorer()
       floorStore_(cache_, definitionSnapshot_), identityKitStore_(cache_, definitionSnapshot_), locationStore_(cache_, definitionSnapshot_),
       npcStore_(cache_, definitionSnapshot_), itemStore_(cache_, definitionSnapshot_),
       sequenceStore_(cache_, definitionSnapshot_),
-      sequencePresentation_(sequenceStore_, animationFrameTable_),
+      animationLibrary_(sequenceStore_, frameStore_),
       spotAnimationStore_(cache_, definitionSnapshot_), varpStore_(cache_, definitionSnapshot_), varbitStore_(cache_, definitionSnapshot_),
       parameterStore_(cache_, definitionSnapshot_), messageStore_(cache_, definitionSnapshot_),
       messageAnimationStore_(cache_, definitionSnapshot_),
@@ -133,7 +133,7 @@ void CacheExplorer::update() {
 
     try {
       const AnimationInspector relations(
-          animationStore_, sequenceStore_, sequencePresentation_, npcStore_, locationStore_,
+          frameStore_, sequenceStore_, animationLibrary_, npcStore_, locationStore_,
           spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
@@ -161,6 +161,14 @@ void CacheExplorer::update() {
 
   if (animationSource_.has_value() && animationPlayer_.update(delta)) {
     rebuildAnimationFrame();
+  }
+  if (modelAnimationPreview_ && modelAnimationPreview_->player.update(delta)) {
+    try {
+      state_.activePose = modelAnimationPreview_->object().pose;
+    } catch (const std::exception& error) {
+      modelAnimationPreview_->player.pause();
+      modelForgeStatus_ = error.what();
+    }
   }
 
   updateNpcActionEffects(delta);
@@ -229,6 +237,7 @@ void CacheExplorer::renderUi() {
   if (ImGui::SmallButton("Model Forge")) modelForgeOpen_ = true;
   ImGui::SameLine();
   if (ImGui::SmallButton("Definition Forge")) definitionForgeOpen_ = true;
+  if (ImGui::SmallButton("Animation Forge")) animationForgeOpen_ = true;
 
   const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
 
@@ -373,6 +382,7 @@ void CacheExplorer::renderUi() {
   ImGui::End();
   renderImageForge();
   renderDefinitionForge();
+  renderAnimationForge();
   renderModelForge();
 }
 

@@ -671,7 +671,7 @@ void SceneryEditor::appendTerrainPreview()
     if (!terrainPreview_) {
         return;
     }
-    eld::render::Model resource;
+    eld::render::RenderModel resource;
     auto& mesh = resource.meshes.emplace_back();
     constexpr Vec4 raise{0.36f, 0.92f, 0.66f, 0.78f};
     constexpr Vec4 lower{0.33f, 0.69f, 1, 0.78f};
@@ -760,7 +760,7 @@ void SceneryEditor::appendTerrainPreview()
     if (!mesh.indices.empty()) {
         resource.materials.push_back({.alphaMode = AlphaMode::Blended, .doubleSided = true, .unlit = true});
         mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
-        overlays_.push_back({.model = eld::render::Model::create(std::move(resource)), .transform = {}, .overlay = true});
+        overlays_.push_back({.model = eld::render::RenderModel::create(std::move(resource)), .transform = {}, .overlay = true});
     }
 }
 
@@ -955,7 +955,7 @@ Vec3 SceneryEditor::surfacePoint(int x, int y, int plane, float u, float v) cons
 
 void SceneryEditor::appendFootprint(const eld::world::Location& location, int sourcePlane, const Vec4& color)
 {
-    eld::render::Model resource;
+    eld::render::RenderModel resource;
     auto& mesh = resource.meshes.emplace_back();
     const auto shape = [&](TilePosition tile, float inset, Vec4 shade) {
         quad(mesh, {surfacePoint(tile.x, tile.y, sourcePlane, inset, inset),
@@ -989,7 +989,7 @@ void SceneryEditor::appendFootprint(const eld::world::Location& location, int so
     }
     resource.materials.push_back({.alphaMode = AlphaMode::Blended, .doubleSided = true, .unlit = true});
     mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
-    overlays_.push_back({.model = eld::render::Model::create(std::move(resource)), .transform = {}, .overlay = true});
+    overlays_.push_back({.model = eld::render::RenderModel::create(std::move(resource)), .transform = {}, .overlay = true});
 }
 
 void SceneryEditor::appendPivot(LayerPosition pivot)
@@ -998,7 +998,7 @@ void SceneryEditor::appendPivot(LayerPosition pivot)
     if (!region || region->tile(pivot).scenePlane != worldScene_.plane()) {
         return;
     }
-    eld::render::Model resource;
+    eld::render::RenderModel resource;
     auto& mesh = resource.meshes.emplace_back();
     const auto center = surfacePoint(pivot.x, pivot.y, pivot.sourcePlane, 0.5f, 0.5f)
         + Vec3{0, 0.04f, 0};
@@ -1009,7 +1009,7 @@ void SceneryEditor::appendPivot(LayerPosition pivot)
     }
     resource.materials.push_back({.doubleSided = true, .unlit = true});
     mesh.sections.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
-    overlays_.push_back({.model = eld::render::Model::create(std::move(resource)), .transform = {}, .overlay = true});
+    overlays_.push_back({.model = eld::render::RenderModel::create(std::move(resource)), .transform = {}, .overlay = true});
 }
 
 void SceneryEditor::rebuildOverlays()

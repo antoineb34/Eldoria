@@ -219,6 +219,90 @@ Json transform(const GeometryTransform& command) {
     }, command);
 }
 
+Json animationVector(math::Vec4 v) {
+    return {v.x, v.y, v.z, v.w};
+}
+
+Json bindTransform(const graphics::model::Transform& value) {
+    if (value.affine) throw ForgeError(ErrorKind::Recipe, "Animation bind commands require a TRS transform");
+    return {{"position", vector(value.position)}, {"rotation", animationVector(value.rotation)}, {"scale", vector(value.scale)}};
+}
+
+std::string_view interpolation(graphics::model::Interpolation value) {
+    using graphics::model::Interpolation;
+    switch (value) {
+    case Interpolation::Step: return "step";
+    case Interpolation::Linear: return "linear";
+    case Interpolation::Cubic: return "cubic";
+    }
+    throw ForgeError(ErrorKind::Recipe, "Unsupported animation interpolation");
+}
+
+Json trackTarget(const TrackTarget& target) {
+    using graphics::model::TrackProperty;
+    std::string_view property;
+    switch (target.property) {
+    case TrackProperty::Translation: property = "translation"; break;
+    case TrackProperty::Rotation: property = "rotation"; break;
+    case TrackProperty::Scale: property = "scale"; break;
+    default: throw ForgeError(ErrorKind::Recipe, "Unsupported track property");
+    }
+    return {{"clip", geometry(target.clip)}, {"node", geometry(target.node)}, {"property", property}};
+}
+
+Json animationKey(const graphics::model::Keyframe& key) {
+    return {{"time", key.time}, {"value", animationVector(key.value)},
+        {"in_tangent", animationVector(key.inTangent)}, {"out_tangent", animationVector(key.outTangent)}};
+}
+
+Json animationCommand(const AnimationCommand& command) {
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, CreateSkeleton>) {
+            return {{"type", "animation_create_skeleton"}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, AddJoint>) {
+            return {{"type", "animation_add_joint"}, {"skeleton", geometry(value.skeleton)}, {"name", value.name},
+                {"parent", value.parent ? geometry(*value.parent) : Json()},
+                {"bind", bindTransform(value.bind)}};
+        } else if constexpr (std::is_same_v<T, RemoveJoint>) {
+            return {{"type", "animation_remove_joint"}, {"skeleton", geometry(value.skeleton)}, {"joint", geometry(value.joint)}};
+        } else if constexpr (std::is_same_v<T, ReparentJoint>) {
+            return {{"type", "animation_reparent_joint"}, {"skeleton", geometry(value.skeleton)}, {"joint", geometry(value.joint)},
+                {"parent", value.parent ? geometry(*value.parent) : Json()}};
+        } else if constexpr (std::is_same_v<T, SetBindTransform>) {
+            return {{"type", "animation_set_bind_transform"}, {"skeleton", geometry(value.skeleton)},
+                {"joint", geometry(value.joint)}, {"bind", bindTransform(value.bind)}};
+        } else if constexpr (std::is_same_v<T, BindSkin>) {
+            return {{"type", "animation_bind_skin"}, {"node", geometry(value.node)}, {"skeleton", geometry(value.skeleton)}};
+        } else if constexpr (std::is_same_v<T, AssignWeights>) {
+            Json weights = Json::array();
+            for (const auto& item : value.weights) weights.push_back({{"joint", geometry(item.joint)}, {"weight", item.weight}});
+            return {{"type", "animation_assign_weights"}, {"node", geometry(value.node)},
+                {"vertices", geometry(value.vertexOrSelection)}, {"weights", std::move(weights)}};
+        } else if constexpr (std::is_same_v<T, CreateClip>) {
+            return {{"type", "animation_create_clip"}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, DuplicateClip>) {
+            return {{"type", "animation_duplicate_clip"}, {"clip", geometry(value.clip)}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, SetClipDuration>) {
+            return {{"type", "animation_set_duration"}, {"clip", geometry(value.clip)},
+                {"seconds", value.seconds ? Json(*value.seconds) : Json()}};
+        } else if constexpr (std::is_same_v<T, AddTrack> || std::is_same_v<T, SetInterpolation>) {
+            return {{"type", std::is_same_v<T, AddTrack> ? "animation_add_track" : "animation_set_interpolation"},
+                {"track", trackTarget(value.target)}, {"interpolation", interpolation(value.interpolation)}};
+        } else if constexpr (std::is_same_v<T, RemoveTrack>) {
+            return {{"type", "animation_remove_track"}, {"track", trackTarget(value.target)}};
+        } else if constexpr (std::is_same_v<T, AddKeyframe> || std::is_same_v<T, SetKeyframeValue>) {
+            return {{"type", std::is_same_v<T, AddKeyframe> ? "animation_add_keyframe" : "animation_set_keyframe_value"},
+                {"track", trackTarget(value.target)}, {"key", animationKey(value.key)}};
+        } else if constexpr (std::is_same_v<T, RemoveKeyframe>) {
+            return {{"type", "animation_remove_keyframe"}, {"track", trackTarget(value.target)}, {"seconds", value.seconds}};
+        } else {
+            return {{"type", "animation_move_keyframe"}, {"track", trackTarget(value.target)},
+                {"from", value.fromSeconds}, {"to", value.toSeconds}};
+        }
+    }, command);
+}
+
 Json modelCommand(const ModelCommand& command) {
     return std::visit([](const auto& value) -> Json {
         using T = std::decay_t<decltype(value)>;
@@ -296,8 +380,51 @@ Json modelCommand(const ModelCommand& command) {
         } else if constexpr (std::is_same_v<T, DeformGeometry>) {
             return {{"type", "deform"}, {"selection", value.selection}, {"kind", deformName(value.kind)},
                 {"amount", value.amount}, {"axis", value.axis}};
+        } else if constexpr (std::is_same_v<T, AnimationCommand>) {
+            return animationCommand(value);
         } else {
             return {{"type", "decimate"}, {"mesh", geometry(value.mesh)}, {"maximum_faces", value.maximumFaces}};
+        }
+    }, command);
+}
+
+Json frameTarget(const animation::FrameTarget& target) {
+    Json result{{"type", "frame_set"}};
+    if (target.fileId) {
+        result["id"] = *target.fileId;
+    }
+    return result;
+}
+
+Json frameCommand(const animation::FrameCommand& command) {
+    using namespace animation;
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, InsertSlot>) {
+            return {{"type", "insert_slot"}, {"slot", value.slot}, {"groups", value.value.groups},
+                    {"transform_type", static_cast<std::uint8_t>(value.value.type)}};
+        } else if constexpr (std::is_same_v<T, RemoveSlot>) {
+            return {{"type", "remove_slot"}, {"slot", value.slot}};
+        } else if constexpr (std::is_same_v<T, SetTransformType>) {
+            return {{"type", "set_transform_type"}, {"slot", value.slot}, {"transform_type", static_cast<std::uint8_t>(value.type)}};
+        } else if constexpr (std::is_same_v<T, AssignGroups>) {
+            return {{"type", "assign_groups"}, {"slot", value.slot}, {"groups", value.groups}};
+        } else if constexpr (std::is_same_v<T, CreateFrame>) {
+            return {{"type", "create_frame"}, {"id", value.id}, {"delay", value.delay}};
+        } else if constexpr (std::is_same_v<T, animation::DuplicateFrame>) {
+            return {{"type", "duplicate_frame"}, {"source", value.source}, {"id", value.id}};
+        } else if constexpr (std::is_same_v<T, DeleteFrame>) {
+            return {{"type", "delete_frame"}, {"id", value.id}};
+        } else if constexpr (std::is_same_v<T, SetDelay>) {
+            return {{"type", "set_delay"}, {"id", value.id}, {"delay", value.delay}};
+        } else if constexpr (std::is_same_v<T, CopyTransforms>) {
+            return {{"type", "copy_transforms"}, {"source", value.source}, {"target", value.target}};
+        } else if constexpr (std::is_same_v<T, SetTransform>) {
+            const auto& transform = value.transform;
+            return {{"type", "set_transform"}, {"id", value.id}, {"slot", transform.slot},
+                    {"components", {transform.x, transform.y, transform.z}}};
+        } else {
+            return {{"type", "remove_transform"}, {"id", value.id}, {"slot", value.slot}};
         }
     }, command);
 }
@@ -306,7 +433,8 @@ Json modelCommand(const ModelCommand& command) {
 
 std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json commands = Json::array();
-    const auto isModel = std::holds_alternative<ModelTarget>(sequence.target);
+    const auto* modelSubject = std::get_if<ModelTarget>(&sequence.target);
+    const auto* frameSubject = std::get_if<animation::FrameTarget>(&sequence.target);
     const auto* definition = std::get_if<DefinitionTarget>(&sequence.target);
     for (const auto& command : sequence.commands) {
         if (definition) {
@@ -316,10 +444,14 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
                 throw ForgeError(ErrorKind::Recipe, "Definition recipe contains an edit for another definition family");
             }
             commands.push_back({{"type", "definition.set"}, {"fields", definitionFields(*edit)}});
-        } else if (isModel) {
+        } else if (modelSubject) {
             const auto* model = std::get_if<ModelCommand>(&command);
             if (!model) throw ForgeError(ErrorKind::Recipe, "Model recipe contains a command for another asset family");
             commands.push_back(modelCommand(*model));
+        } else if (frameSubject) {
+            const auto* frame = std::get_if<animation::FrameCommand>(&command);
+            if (!frame) throw ForgeError(ErrorKind::Recipe, "Frame recipe contains a command for another asset family");
+            commands.push_back(frameCommand(*frame));
         } else {
             const auto* image = std::get_if<ImageCommand>(&command);
             if (!image) throw ForgeError(ErrorKind::Recipe, "Image recipe contains a command for another asset family");
@@ -337,9 +469,12 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
                    {"family", definitionFamilyName(definition->family)}};
         if (definition->id) subject["id"] = *definition->id;
         if (definition->copyFrom) subject["source_id"] = *definition->copyFrom;
+    } else if (modelSubject) {
+        subject = modelTarget(*modelSubject);
+    } else if (frameSubject) {
+        subject = frameTarget(*frameSubject);
     } else {
-        subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
-                            target(std::get<ImageTarget>(sequence.target));
+        subject = target(std::get<ImageTarget>(sequence.target));
     }
     return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", subject},
                 {"commands", std::move(commands)}}.dump(2) + "\n";

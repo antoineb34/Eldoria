@@ -146,6 +146,11 @@ void connectFaces(ModelDocument& document, model::Mesh& mesh) {
 }
 
 std::unordered_map<model::Id, math::Mat4> worldTransforms(const ModelDocument& document) {
+    return worldTransforms(document, {});
+}
+
+std::unordered_map<model::Id, math::Mat4> worldTransforms(
+    const ModelDocument& document, const std::unordered_map<model::Id, model::Transform>& localOverrides) {
     std::unordered_set<Id> ids;
     const auto nodes = index(document.nodes, ids);
     std::unordered_map<Id, math::Mat4> result;
@@ -169,7 +174,8 @@ std::unordered_map<model::Id, math::Mat4> worldTransforms(const ModelDocument& d
             current = current->parent ? nodes.at(*current->parent) : nullptr;
         }
         for (const auto* member : chain | std::views::reverse) {
-            const auto local = member->transform.matrix();
+            const auto override = localOverrides.find(member->id);
+            const auto local = (override != localOverrides.end() ? override->second : member->transform).matrix();
             if (!finite(local) || local.m[0][3] != 0 || local.m[1][3] != 0 ||
                 local.m[2][3] != 0 || local.m[3][3] != 1) {
                 reject(Kind::Coordinate, "Model transform must be finite and affine");
@@ -293,6 +299,9 @@ void ModelDocument::validate() const {
         }
     }
     for (const auto& animation : animations) {
+        if (animation.duration && (!std::isfinite(*animation.duration) || *animation.duration < 0)) {
+            reject(Kind::Scene, "Animation duration must be finite and nonnegative");
+        }
         for (const auto& track : animation.tracks) {
             if (!nodeIds.contains(track.node)) {
                 reject(Kind::Scene, "Model animation track references a missing node");
@@ -300,6 +309,7 @@ void ModelDocument::validate() const {
             auto previous = -1.0;
             for (const auto& key : track.keys) {
                 if (!std::isfinite(key.time) || key.time < 0 || key.time <= previous ||
+                    (animation.duration && key.time > *animation.duration) ||
                     !finite(key.value) || !finite(key.inTangent) || !finite(key.outTangent)) {
                     reject(Kind::Scene, "Model animation key is nonfinite or out of order");
                 }

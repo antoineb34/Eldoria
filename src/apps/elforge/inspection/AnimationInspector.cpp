@@ -1,6 +1,4 @@
 #include "inspection/AnimationInspector.h"
-#include "animation/SequenceAssembler.h"
-#include "graphics/animation/AnimationPlayer.h"
 
 #include <algorithm>
 #include <set>
@@ -15,31 +13,6 @@ namespace eld::elforge {
 
 namespace {
 
-std::uint64_t
-sequenceDurationMilliseconds(const eld::sequence::SequenceResource &sequence) {
-  eld::graphics::AnimationPlayer player;
-
-  player.setSequence(sequence);
-
-  player.setLooping(false);
-
-  player.pause();
-
-  std::uint64_t total = 0;
-
-  const std::size_t frameCount = player.frameCount();
-
-  for (std::size_t index = 0; index < frameCount; ++index) {
-    total += player.currentFrameDurationMilliseconds();
-
-    if (index + 1 < frameCount) {
-      player.stepForward();
-    }
-  }
-
-  return total;
-}
-
 using eld::animation::presentation::AnimationAction;
 using eld::animation::presentation::AnimationBinding;
 
@@ -50,11 +23,11 @@ struct SequenceArchiveUsage {
 };
 
 SequenceArchiveUsage sequenceArchiveUsage(
-    const eld::sequence::SequenceResource &sequence,
+    const eld::sequence::SequenceDefinition &sequence,
     const std::unordered_set<std::uint16_t> &animationFrameIds) {
   SequenceArchiveUsage usage;
 
-  for (const eld::sequence::SequenceFrameReference &frame : sequence.data.frames) {
+  for (const eld::sequence::SequenceFrameReference &frame : sequence.frames) {
     ++usage.totalReferences;
 
     if (animationFrameIds.contains(frame.primaryFrameId)) {
@@ -179,9 +152,9 @@ void addPresentationBindingUses(
 } // namespace
 
 AnimationInspector::AnimationInspector(
-    const eld::animation::AnimationStore &animations,
+    const eld::assets::animation::FrameStore &animations,
     const eld::sequence::SequenceStore &sequences,
-    const eld::graphics::SequenceAssembler &presentationSequences,
+    eld::graphics::AnimationLibrary &library,
     const eld::npc::NpcStore &npcs,
     const eld::location::LocationStore &locations,
     const eld::spot_animation::SpotAnimationStore &spotAnimations,
@@ -189,30 +162,30 @@ AnimationInspector::AnimationInspector(
     const eld::interface::WidgetStore &interfaces,
     const eld::animation::presentation::AnimationPresentationCatalog
         &presentation)
-    : animations_(&animations), sequences_(&sequences),
-      presentationSequences_(&presentationSequences), npcs_(&npcs),
+    : animations_(&animations), sequences_(&sequences), library_(&library), npcs_(&npcs),
       locations_(&locations), spotAnimations_(&spotAnimations), items_(&items),
       interfaces_(&interfaces), presentation_(&presentation) {}
 
 AnimationInspection
 AnimationInspector::inspect(std::uint16_t animationId) const {
   AnimationInspection info;
-  info.animation = animations_->data(animationId);
+  info.fileId = animationId;
+  info.animation = animations_->read(animationId);
 
   std::unordered_set<std::uint16_t> animationFrameIds;
-  animationFrameIds.reserve(info.animation.frames.size());
+  animationFrameIds.reserve(info.animation->frames.size());
 
-  for (const eld::animation::AnimationFrameData &frame :
-       info.animation.frames) {
+  for (const eld::assets::animation::Frame &frame :
+       info.animation->frames) {
     animationFrameIds.insert(frame.id);
   }
 
   std::unordered_set<std::uint16_t> referencedSequenceIds;
 
   for (const auto id : sequences_->listIds()) {
-    const auto sequence = presentationSequences_->read(id);
+    const auto sequence = sequences_->read(id);
     const SequenceArchiveUsage usage =
-        sequenceArchiveUsage(sequence, animationFrameIds);
+        sequenceArchiveUsage(*sequence, animationFrameIds);
 
     if (usage.primary == 0 && usage.secondary == 0) {
       continue;
@@ -225,7 +198,7 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
          .matchingPrimaryFrames = usage.primary,
          .matchingSecondaryFrames = usage.secondary,
          .totalFrameReferences = usage.totalReferences,
-         .durationMilliseconds = sequenceDurationMilliseconds(sequence)});
+         .durationMilliseconds = library_->get(id)->duration()});
   }
 
   for (const auto id : npcs_->listIds()) {

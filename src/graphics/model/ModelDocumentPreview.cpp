@@ -1,6 +1,7 @@
 #include "model/ModelBuilder.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <unordered_map>
@@ -21,12 +22,45 @@ render::TextureAddressMode address(AddressMode mode) {
     return mode == AddressMode::Clamp ? render::TextureAddressMode::Clamp : render::TextureAddressMode::Repeat;
 }
 
+std::unordered_map<Id, render::SkinInfluences> vertexInfluences(const Skin& skin, const Skeleton& skeleton) {
+    if (skeleton.joints.empty() || skeleton.joints.size() > 65536) {
+        throw std::invalid_argument("Render skin requires between one and 65536 joints");
+    }
+    std::unordered_map<Id, std::uint16_t> joints;
+    for (std::size_t index = 0; index < skeleton.joints.size(); ++index) {
+        joints.emplace(skeleton.joints[index].id, static_cast<std::uint16_t>(index));
+    }
+    std::unordered_map<Id, render::SkinInfluences> vertices;
+    for (const auto& source : skin.weights) {
+        if (source.weight == 0) {
+            continue;
+        }
+        auto& vertex = vertices[source.vertex];
+        const auto joint = joints.at(source.joint);
+        const auto weight = static_cast<float>(source.weight);
+        if (weight == 0) {
+            throw std::invalid_argument("Render skin weight is below the storage range");
+        }
+        for (std::size_t index = 0; index < vertex.weights.size(); ++index) {
+            if (vertex.weights[index] == 0 || vertex.joints[index] == joint) {
+                vertex.joints[index] = joint;
+                vertex.weights[index] += weight;
+                break;
+            }
+            if (index + 1 == vertex.weights.size()) {
+                throw std::invalid_argument("Render skin supports up to four influences per vertex");
+            }
+        }
+    }
+    return vertices;
 }
 
-std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& document) const {
+}
+
+std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocument& document) const {
     document.validate();
     const auto world = worldTransforms(document);
-    render::Model result;
+    render::RenderModel result;
     result.materials.emplace_back();
     std::unordered_map<Id, const model::Texture*> textureSources;
     for (const auto& texture : document.textures) {
@@ -69,12 +103,27 @@ std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& do
     for (const auto& mesh : document.meshes) {
         sources.emplace(mesh.id, &mesh);
     }
+    std::unordered_map<Id, const Skin*> skins;
+    for (const auto& skin : document.skins) {
+        skins.emplace(skin.id, &skin);
+    }
+    std::unordered_map<Id, const Skeleton*> skeletons;
+    for (const auto& skeleton : document.skeletons) {
+        skeletons.emplace(skeleton.id, &skeleton);
+    }
     for (const auto& node : document.nodes) {
         if (!node.mesh) {
             continue;
         }
         render::RenderMesh mesh;
         const auto& source = *sources.at(*node.mesh);
+        std::unordered_map<Id, render::SkinInfluences> influences;
+        if (node.skin) {
+            const auto& skin = *skins.at(*node.skin);
+            const auto& skeleton = *skeletons.at(skin.skeleton);
+            influences = vertexInfluences(skin, skeleton);
+            mesh.jointCount = static_cast<std::uint32_t>(skeleton.joints.size());
+        }
         const auto& transform = world.at(node.id);
         const math::Vec3 vx{transform.m[0][0], transform.m[0][1], transform.m[0][2]};
         const math::Vec3 vy{transform.m[1][0], transform.m[1][1], transform.m[1][2]};
@@ -119,6 +168,9 @@ std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& do
         if (triangles.size() > std::numeric_limits<std::uint32_t>::max() / 3) {
             throw std::length_error("Model preview exceeds the render index width");
         }
+        if (mesh.jointCount) {
+            mesh.influences.reserve(triangles.size() * 3);
+        }
         for (const auto& triangle : triangles) {
             const auto& face = *triangle.face;
             const auto first = static_cast<std::uint32_t>(mesh.indices.size());
@@ -136,6 +188,10 @@ std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& do
                 mesh.indices.push_back(static_cast<std::uint32_t>(mesh.vertices.size()));
                 mesh.vertices.push_back({positions.at(corner.vertex), normal,
                     corner.uv.value_or(math::Vec2{}), corner.color.value_or(math::Vec4{1, 1, 1, 1})});
+                if (mesh.jointCount) {
+                    const auto weight = influences.find(corner.vertex);
+                    mesh.influences.push_back(weight == influences.end() ? render::SkinInfluences{} : weight->second);
+                }
             }
             mesh.sections.push_back({first, 3, material});
         }
@@ -143,7 +199,7 @@ std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& do
             result.meshes.push_back(std::move(mesh));
         }
     }
-    return render::Model::create(std::move(result));
+    return render::RenderModel::create(std::move(result));
 }
 
 }

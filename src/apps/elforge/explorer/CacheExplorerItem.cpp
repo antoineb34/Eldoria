@@ -270,9 +270,9 @@ void CacheExplorer::renderItemAnimationControls() {
   using Action = eld::animation::presentation::AnimationAction;
 
   const auto sequenceAvailable = [this](std::uint16_t id) {
-    const auto sequence = sequencePresentation_.find(id);
+    const auto sequence = animationLibrary_.find(id);
 
-    return sequence && !sequence->data.frames.empty();
+    return sequence && !sequence->frames.empty();
   };
 
   ImGui::TextUnformatted("MOVEMENT");

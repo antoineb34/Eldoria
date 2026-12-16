@@ -2,12 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "animation/AnimationData.h"
-#include "animation/AnimationStore.h"
+#include "animation/FrameSet.h"
+#include "animation/FrameStore.h"
+#include "graphics/animation/AnimationLibrary.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "widget/WidgetStore.h"
 #include "definition/item/ItemStore.h"
@@ -16,7 +18,7 @@
 #include "definition/sequence/SequenceStore.h"
 #include "definition/spot_animation/SpotAnimationStore.h"
 
-namespace eld::graphics { class SequenceAssembler; }
+namespace eld::graphics { class AnimationLibrary; }
 
 namespace eld::elforge {
 
@@ -39,7 +41,8 @@ struct AnimationUse {
 };
 
 struct AnimationInspection {
-  eld::animation::AnimationData animation;
+  std::uint16_t fileId = 0;
+  std::shared_ptr<const eld::assets::animation::FrameSet> animation;
   std::vector<AnimationSequenceReference> sequences;
   std::vector<AnimationUse> uses;
 };
@@ -47,9 +50,9 @@ struct AnimationInspection {
 class AnimationInspector {
 public:
   AnimationInspector(
-      const eld::animation::AnimationStore &animations,
+      const eld::assets::animation::FrameStore &animations,
       const eld::sequence::SequenceStore &sequences,
-      const eld::graphics::SequenceAssembler &presentationSequences,
+      eld::graphics::AnimationLibrary &library,
       const eld::npc::NpcStore &npcs,
       const eld::location::LocationStore &locations,
       const eld::spot_animation::SpotAnimationStore &spotAnimations,
@@ -63,9 +66,9 @@ public:
   std::vector<std::uint16_t> listIds() const;
 
 private:
-  const eld::animation::AnimationStore *animations_ = nullptr;
+  const eld::assets::animation::FrameStore *animations_ = nullptr;
   const eld::sequence::SequenceStore *sequences_ = nullptr;
-  const eld::graphics::SequenceAssembler *presentationSequences_ = nullptr;
+  eld::graphics::AnimationLibrary *library_ = nullptr;
   const eld::npc::NpcStore *npcs_ = nullptr;
   const eld::location::LocationStore *locations_ = nullptr;
   const eld::spot_animation::SpotAnimationStore *spotAnimations_ = nullptr;

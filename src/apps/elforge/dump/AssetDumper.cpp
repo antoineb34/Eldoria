@@ -727,28 +727,28 @@ bool dumpActiveAsset(
             out << "\n[Sequence]\n";
             out << "ID: " << state.selection.definitionId << "\n";
             out << "Frames: "
-                << value.data.frames.size() << "\n";
-            if (value.data.frameStep.has_value()) {
+                << value.frames.size() << "\n";
+            if (value.frameStep.has_value()) {
                 out << "Frame step: "
-                    << *value.data.frameStep << "\n";
+                    << *value.frameStep << "\n";
             }
             out << "Priority: "
-                << static_cast<unsigned int>(value.data.priority)
+                << static_cast<unsigned int>(value.priority)
                 << "\n";
             out << "Maximum loops: "
-                << static_cast<unsigned int>(value.data.maximumLoops)
+                << static_cast<unsigned int>(value.maximumLoops)
                 << "\n";
             out << "Stretches: "
-                << (value.data.stretches ? "yes" : "no")
+                << (value.stretches ? "yes" : "no")
                 << "\n";
 
             for (
                 std::size_t index = 0;
-                index < value.data.frames.size();
+                index < value.frames.size();
                 ++index
             ) {
                 const auto& frame =
-                    value.data.frames[index];
+                    value.frames[index];
 
                 out << index
                     << ": primary="

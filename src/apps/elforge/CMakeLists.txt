@@ -15,6 +15,7 @@ add_executable(elforge
     explorer/CacheExplorerImages.cpp
     explorer/CacheExplorerModels.cpp
     explorer/CacheExplorerAnimation.cpp
+    explorer/CacheExplorerAnimationForge.cpp
     explorer/CacheExplorerItem.cpp
     explorer/CacheExplorerSelection.cpp
     explorer/tree/CacheTreeBuilder.cpp
@@ -40,7 +41,7 @@ add_executable(elforge
     viewport/ViewportPanel.cpp
     viewport/ViewportSurface.cpp
     views/interface/InterfaceViewPanel.cpp
-    views/map/MapViewSurface.cpp
+    viewport/OpenGLViewportSurface.cpp
     views/model/ModelViewPanel.cpp
     views/texture/TextureViewPanel.cpp
     viewport/ViewportWorkspaceRouter.cpp

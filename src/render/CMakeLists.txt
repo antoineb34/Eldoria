@@ -1,6 +1,7 @@
 add_library(eldoria_render STATIC
     backend/software/SoftwareRenderer.cpp
-    model/Model.cpp
+    model/RenderModel.cpp
+    model/Pose.cpp
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp
@@ -10,6 +11,7 @@ add_library(eldoria_render STATIC
 
     backend/opengl/OpenGLRenderer.cpp
     backend/opengl/OpenGLShadows.cpp
+    backend/opengl/OpenGLPose.cpp
 )
 
 add_library(Eldoria::Render ALIAS eldoria_render)

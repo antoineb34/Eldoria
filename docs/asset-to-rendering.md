@@ -52,7 +52,7 @@ explicit publication. Runtime rendering starts from the native representation.
 
 ```text
 assets::model::Model -> ModelLibrary / ModelBuilder
-                    -> shared_ptr<const render::Model> -> RenderObject
+                    -> shared_ptr<const render::RenderModel> -> RenderObject
                     -> RenderScene -> Renderer
 ```
 
@@ -110,8 +110,6 @@ This path requires an idle, isolated cache on a supported local Linux
 filesystem. It offers no live multi-record or crash-durable transaction.
 [Storage](../src/storage/README.md)
 
-`eld::render::Model` remains the renderer name in this revision. The
-`eld::render::RenderModel` rename needs a separately approved revision.
 The command discovery catalogue, tool-specific instructions, and any wider
 tools-to-scripts migration remain separate tasks.
 

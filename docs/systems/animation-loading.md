@@ -1,100 +1,65 @@
-# Animation Loading
+# Native animation frames
 
-## Status
-
-Initial production data-loading implementation.
-
-The binary layout was validated against all 582 files in cache Index 2.
-The probe decoded 16,926 unique frame IDs covering exactly 0 through 16,925
-with no duplicates.
-
-## Cache Location
-
-Animation archives are stored in cache Index 2 (`IndexId::Animations`).
-
-All 582 tested files were gzip-compressed at the cache layer.
-
-## File Layout
-
-After cache decompression:
+## Ownership
 
 ```text
-u16 frameCount
-
-frame-header section
-    repeated frameCount times:
-        u16 globalFrameId
-        u8  slotCount
-
-flag section
-    one u8 flag per referenced skeleton slot per frame
-
-transform-value section
-    signed-smart values selected by flag bits
-
-delay section
-    one u8 delay per frame
-
-skeleton section
-    u8 slotCount
-    u8 transformType[slotCount]
-
-    repeated slotCount times:
-        u8 groupCount
-        u8 groups[groupCount]
-
-8-byte footer
-    u16 frameHeaderBytes
-    u16 flagBytes
-    u16 transformValueBytes
-    u16 delayBytes
+Cache index 2 -> FrameStore -> FrameDecoder -> shared_ptr<const FrameSet>
+FrameSet -> FrameEncoder -> validated native payload -> FrameStore -> isolated cache
 ```
 
-The leading `frameCount` is not included in `frameHeaderBytes`.
+An `eld::assets::animation::FrameSet` owns its native `Skeleton` and ordered
+`Frame`s. A frame ID is global and a file ID identifies the containing cache
+record. `FrameStore::findFrame` returns a reference that retains the complete
+set. Store refresh and publication replace the lookup snapshot. Existing
+owners keep their original frames and skeleton until they release them.
 
-## Transform Flags
+Graphics resolves the shared native `SequenceDefinition` returned by
+`SequenceStore::read(id)` through `AnimationBuilder` and `FrameStore`. Each
+reference retains its FrameSet and skeleton. AnimationLibrary observes changes
+to the definition's immutable identity and the FrameStore revision. Existing
+playback keeps its owned animation snapshot until explicitly replaced.
 
-```text
-bit 0 = X encoded
-bit 1 = Y encoded
-bit 2 = Z encoded
-```
+## Index 2 payload
 
-Values use the RS signed-smart convention.
+After decompression the payload has a two-byte frame count, followed by
+three-byte frame headers containing the global frame ID and declared slot
+count. Separate streams hold one flag byte per slot, the selected signed
+smart components, one delay byte per frame, and a shared skeleton. The
+skeleton holds a slot count, one transform type per slot, and a list of
+skin group IDs per slot. The final eight bytes are four unsigned 16-bit
+lengths for the frame headers, flags, values and delays. The leading count
+is outside the header-length field.
 
-Missing components default to 128 for scale transforms and 0 otherwise.
+The low three flag bits select X, Y and Z. A zero flag omits the slot.
+Missing components default to 128 for scale and 0 for other transforms.
+An explicit default-valued transform has at least one encoded component.
+It still participates in ordered evaluation and in deciding whether an
+implicit pivot is needed. The encoder preserves those transforms and can
+canonicalize redundant component flags or trailing omitted slots.
+Transform types 0 through 5 are preserved, including uninterpreted type 4.
 
-## Transform Types
+## Isolated native publication
 
-```text
-0 = pivot/origin
-1 = translation
-2 = rotation
-3 = scale
-4 = unknown
-5 = alpha
-```
+FrameStore opens read-only by default. The authoring caller must supply a
+disposable cache and choose `Access::IsolatedStaging` for writes. This is
+a caller contract. The Store does not copy a live cache or publish a
+workspace pointer.
 
-Type 4 remains intentionally uninterpreted.
+In the native review cache, all 16,926 entries of `anim_index` were equal
+to the owning cache file ID plus one. All 582 records had a two-byte
+version trailer matching `anim_version` and a CRC32 of the gzip stream,
+excluding that trailer, matching `anim_crc`. The staged writer validates
+the table lengths and index against the decoded frame sets before editing.
+It preserves unrelated archive members, appends a cache file ID for
+creation, and updates the existing cache file ID for replacement. It never
+renumbers unrelated global frame IDs. Its input frame IDs are explicit.
+Global ID collisions and removal of existing published frame IDs are
+rejected before writing.
 
-## Production Boundary
-
-Sequence and Spot Animation configuration records use the separate
-[native animation definition codecs and Stores](native-animation-definitions.md).
-
-```text
-AnimationRepository
-    -> cache Index 2
-    -> AnimationDecoder
-    -> Animation (frames + skeleton)
-```
-
-Model deformation, playback, interpolation and ElForge animation UI are not
-part of this initial data-loading step.
-
-## Open Questions
-
-- Exact behavior of transform type 4.
-- Exact semantic role of `anim_index`.
-- Whether implicit pivot transforms should be materialized during decode or
-  resolved later while applying a frame to a model.
+FrameStore checks the candidate payload with FrameDecoder before writing
+and reads the saved payload and metadata directly from Storage to verify
+the result. A staging cache without animation metadata uses single-record
+publication. A staged metadata-bearing cache writes both the Index 2 file
+and the configuration archive. Discard the stage if either write or cold
+read fails. This operation provides no cross-record transaction or live
+concurrent-write guarantee.

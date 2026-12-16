@@ -1,8 +1,8 @@
 add_library(eldoria_assets STATIC
     Assets.cpp
-    animation/AnimationDecoder.cpp
-    animation/AnimationStore.cpp
-    animation/AnimationFrameTable.cpp
+    animation/FrameDecoder.cpp
+    animation/FrameEncoder.cpp
+    animation/FrameStore.cpp
     content/animation/AnimationPresentationCatalog.cpp
     widget/WidgetDecoder.cpp
     widget/WidgetEncoder.cpp

@@ -2,7 +2,7 @@
 
 #include "Framebuffer.h"
 #include "SoftwareMeshProjector.h"
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 
 namespace eld::render {
 

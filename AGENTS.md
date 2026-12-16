@@ -36,7 +36,7 @@
   Updates preserve the logical file ID while replacing the sector chain.
   [Cache source](src/storage/cache/)
 - **Models.**
-  `ModelStore → Model → ModelBuilder → ModelLibrary → shared_ptr<const render::Model> → RenderObject`.
+  `ModelStore → Model → ModelBuilder → ModelLibrary → shared_ptr<const render::RenderModel> → RenderObject`.
   `ModelLibrary` shares immutable models, and each `RenderObject` holds its
   own transform and visibility. [Model assets](src/assets/model/) ·
   [Graphics model pipeline](src/graphics/model/) · [Render objects](src/render/scene/)

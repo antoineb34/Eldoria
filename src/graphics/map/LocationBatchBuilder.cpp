@@ -88,7 +88,7 @@ bool sameMaterial(
 
 
 bool containsBlendedMaterial(
-    const eld::render::Model& model
+    const eld::render::RenderModel& model
 ) {
     for (
         const auto& material :
@@ -299,7 +299,7 @@ void appendObject(
 
     const PlacedLocation& placed,
 
-    const eld::render::Model& model
+    const eld::render::RenderModel& model
 ) {
     const auto transform =
         eld::render::buildModelMatrix(

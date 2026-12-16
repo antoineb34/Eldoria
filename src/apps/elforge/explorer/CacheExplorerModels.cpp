@@ -7,6 +7,7 @@
 
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
+#include "render/model/Pose.h"
 
 namespace eld::elforge {
 
@@ -89,6 +90,54 @@ void CacheExplorer::renderModelForge() {
         if (ImGui::Button("Show editable preview")) perform([&] { show(ModelPreviewKind::Editable); });
         ImGui::SameLine();
         if (ImGui::Button("Show compiled preview")) perform([&] { show(ModelPreviewKind::Compiled); });
+        if (!document.animations.empty()) {
+            modelAnimationClip_ = std::min(modelAnimationClip_, document.animations.size() - 1);
+            if (ImGui::BeginCombo("Animation clip", document.animations[modelAnimationClip_].name.c_str())) {
+                for (std::size_t index = 0; index < document.animations.size(); ++index) {
+                    ImGui::PushID(static_cast<int>(index));
+                    const auto& clip = document.animations[index];
+                    const auto label = clip.name.empty() ? std::to_string(clip.id) : clip.name;
+                    if (ImGui::Selectable(label.c_str(), index == modelAnimationClip_)) {
+                        modelAnimationClip_ = index;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::Button("Play animation preview")) perform([&] {
+                auto preview = session.previewAnimation(document.animations[modelAnimationClip_].id);
+                auto object = preview.object();
+                state_.selection = {.type = CacheTreeNodeType::Model, .label = "Animation preview",
+                                    .key = "forge/animation-preview"};
+                lastSelectedKey_ = state_.selection.key;
+                handleSelectionChanged();
+                state_.activeRenderModel = std::move(object.model);
+                state_.activePose = std::move(object.pose);
+                state_.modelTransform = {};
+                if (const auto& bounds = state_.activePose->bounds()) {
+                    state_.viewportCameraPivot = (bounds->minimum + bounds->maximum) * 0.5f;
+                    state_.viewportCameraDistance = std::max(8.0f, (bounds->maximum - bounds->minimum).length() * 2);
+                }
+                modelAnimationPreview_ = std::move(preview);
+                modelForgeStatus_ = "Animation preview running";
+            });
+        }
+        if (modelAnimationPreview_) {
+            auto& preview = *modelAnimationPreview_;
+            if (ImGui::Button(preview.player.isPlaying() ? "Pause clip" : "Resume clip")) {
+                preview.player.setPlaying(!preview.player.isPlaying());
+            }
+            double time = preview.player.sampleMilliseconds();
+            const double first = 0;
+            const double last = preview.player.animation()->durationMilliseconds();
+            if (last > first && ImGui::SliderScalar("Time (ms)", ImGuiDataType_Double, &time, &first, &last, "%.1f")) {
+                perform([&] {
+                    preview.player.pause();
+                    preview.player.seekMilliseconds(time);
+                    state_.activePose = preview.object().pose;
+                });
+            }
+        }
         if (ImGui::Button("Validate")) perform([&] {
             const auto validation = session.validate(options);
             modelForgeStatus_ = validation.valid() ? "Draft is representable" : validation.errors.front().message;

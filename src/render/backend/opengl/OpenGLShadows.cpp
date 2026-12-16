@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include "render/model/Pose.h"
+
 namespace eld::render::opengl {
 
 namespace {
@@ -32,8 +34,6 @@ bool outsideLightVolume(const ModelBounds& bounds, const eld::math::Mat4& lightT
 }
 
 constexpr const char* ShadowVertexSource = R"GLSL(
-#version 330 core
-
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec4 aColor;
 layout(location = 3) in vec2 aUv;
@@ -43,7 +43,7 @@ out vec2 vUv;
 out float vAlpha;
 
 void main() {
-    gl_Position = uShadowMvp * vec4(aPosition, 1.0);
+    gl_Position = uShadowMvp * vec4(posePosition(aPosition), 1.0);
     vUv = aUv;
     vAlpha = aColor.a;
 }
@@ -75,7 +75,7 @@ void main() {
 }
 
 void OpenGLRenderer::prepareShadowMesh(
-    GpuMesh& gpuMesh, const RenderMesh& mesh, const Model& model
+    GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model
 ) {
     for (const auto& section : mesh.sections) {
         const auto& material = model.materials[section.materialIndex];
@@ -102,23 +102,18 @@ void OpenGLRenderer::prepareShadowMesh(
         return;
     }
 
-    auto minimum = mesh.vertices.front().position;
-    auto maximum = minimum;
-    for (const auto& vertex : mesh.vertices) {
-        const auto& position = vertex.position;
-        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
-            return;
-        }
-        minimum = {std::min(minimum.x, position.x), std::min(minimum.y, position.y),
-                   std::min(minimum.z, position.z)};
-        maximum = {std::max(maximum.x, position.x), std::max(maximum.y, position.y),
-                   std::max(maximum.z, position.z)};
-    }
-    gpuMesh.shadowBounds = ModelBounds{minimum, maximum};
+    gpuMesh.shadowBounds = mesh.bounds;
 }
 
 void OpenGLRenderer::initializeShadowMap() {
-    shadowProgram_ = createProgram(ShadowVertexSource, ShadowFragmentSource);
+    const auto vertexSource = poseVertexSource(ShadowVertexSource);
+    shadowProgram_ = createProgram(vertexSource.c_str(), ShadowFragmentSource);
+    try {
+        shadowPose_ = poseUniforms(shadowProgram_);
+    } catch (...) {
+        destroyShadowMap();
+        throw;
+    }
     shadowMvpLocation_ = glGetUniformLocation(shadowProgram_, "uShadowMvp");
     casterMaskedLocation_ = glGetUniformLocation(shadowProgram_, "uMasked");
     casterHasTextureLocation_ = glGetUniformLocation(shadowProgram_, "uHasTexture");
@@ -208,6 +203,8 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
     glDepthMask(GL_TRUE);
     glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(shadowProgram_);
+    currentPoseMode_ = 0;
+    glUniform1i(shadowPose_.mode, 0);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(casterTextureLocation_, 0);
 
@@ -232,21 +229,25 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
 
             const auto matrix = buildModelMatrix(object.transform);
             const auto mvp = matrix * shadowViewProjection_;
-            if (model->bounds && outsideLightVolume(*model->bounds, mvp)) {
+            const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
+            if (bounds && outsideLightVolume(*bounds, mvp)) {
                 continue;
             }
 
             const auto& gpuModel = ensureModel(model);
             bool modelMatrixSet = false;
 
-            for (const auto& mesh : gpuModel.meshes) {
-                if (mesh.shadowRanges.empty() || (mesh.shadowBounds && outsideLightVolume(*mesh.shadowBounds, mvp))) {
+            for (std::size_t index = 0; index < gpuModel.meshes.size(); ++index) {
+                const auto& mesh = gpuModel.meshes[index];
+                if (mesh.shadowRanges.empty() ||
+                    (!object.pose && mesh.shadowBounds && outsideLightVolume(*mesh.shadowBounds, mvp))) {
                     continue;
                 }
                 if (!modelMatrixSet) {
                     glUniformMatrix4fv(shadowMvpLocation_, 1, GL_FALSE, &mvp.m[0][0]);
                     modelMatrixSet = true;
                 }
+                bindPose(shadowPose_, object.pose.get(), index);
                 glBindVertexArray(mesh.vao);
                 for (const auto& range : mesh.shadowRanges) {
                     glUniform1i(casterMaskedLocation_, range.maskMaterial.has_value());

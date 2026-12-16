@@ -6,7 +6,7 @@
 
 #include "render/camera/Camera.h"
 #include "render/camera/LitWorldCamera.h"
-#include "render/model/Model.h"
+#include "render/model/RenderModel.h"
 
 namespace eld::graphics {
 

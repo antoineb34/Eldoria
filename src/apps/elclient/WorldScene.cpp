@@ -429,7 +429,7 @@ namespace eld::client
                     vertex.color = {tint.x, tint.y, tint.z, vertex.color.w * tint.w};
                 }
             }
-            instance.object.model = eld::render::Model::create(std::move(resource));
+            instance.object.model = eld::render::RenderModel::create(std::move(resource));
             instance.object.overlay = true;
             result.push_back(std::move(instance.object));
         }
@@ -594,7 +594,7 @@ namespace eld::client
         treeBindings_ = std::move(byKey);
     }
 
-    void WorldScene::setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::Model> model,
+    void WorldScene::setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::RenderModel> model,
                                   eld::render::RenderScene& scene)
     {
         if (plane == effectivePlane_) {

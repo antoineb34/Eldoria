@@ -12,15 +12,16 @@
 #include "definition/varbit/VarbitStore.h"
 #include "definition/varp/VarpStore.h"
 #include "image/texture/TextureStore.h"
+#include "animation/FrameStore.h"
 #include "model/ModelStore.h"
 
 namespace eld::forge {
 namespace {
 
-enum class Asset : std::uint8_t { Model, Texture, IdentityKit, Item, Location, Npc, Sequence, Varbit, Varp, Count };
+enum class Asset : std::uint8_t { Model, Texture, IdentityKit, Item, Location, Npc, Sequence, Frame, Varbit, Varp, Count };
 
 constexpr std::array Names{"model", "texture", "identity kit", "item", "location", "NPC",
-                           "sequence", "varbit", "varp"};
+                           "sequence", "frame", "varbit", "varp"};
 
 struct Reference {
     Asset asset;
@@ -109,6 +110,11 @@ References references(const npc::NpcDefinition& value) {
 
 References references(const sequence::SequenceDefinition& value) {
     References result;
+    for (std::size_t index = 0; index < value.frames.size(); ++index) {
+        const auto field = "frames[" + std::to_string(index) + "]";
+        add(result, field + ".primaryFrameId", Asset::Frame, value.frames[index].primaryFrameId);
+        add(result, field + ".secondaryFrameId", Asset::Frame, value.frames[index].secondaryFrameId);
+    }
     // The two hand overrides store appearance slots. Zero clears the hand.
     // Appearance values start at 256 for kits and at 512 for items.
     const auto hand = [&](std::string field, std::optional<std::uint16_t> slot) {
@@ -154,6 +160,9 @@ public:
         case Asset::Location: return contains<location::LocationStore>(reference);
         case Asset::Npc: return contains<npc::NpcStore>(reference);
         case Asset::Sequence: return contains<sequence::SequenceStore>(reference);
+        case Asset::Frame:
+            if (!frames_) frames_.emplace(cache_);
+            return frames_->findFrame(reference.id).has_value();
         case Asset::Varbit: return contains<varbit::VarbitStore>(reference);
         case Asset::Varp: return contains<varp::VarpStore>(reference);
         case Asset::Count: return false;
@@ -176,6 +185,7 @@ private:
     const cache::Cache& cache_;
     std::shared_ptr<const archive::Archive> configuration_;
     std::optional<assets::model::ModelStore> models_;
+    std::optional<assets::animation::FrameStore> frames_;
     std::array<std::optional<std::size_t>, static_cast<std::size_t>(Asset::Count)> counts_;
 };
 
