@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
-#include "location/LocationData.h"
-#include "npc/NpcData.h"
+#include "definition/location/LocationDefinition.h"
+#include "definition/npc/NpcDefinition.h"
 #include "map/LocationBuilder.h"
 #include "map/LocationModelBuilder.h"
 #include "map/ScenePicker.h"
@@ -26,24 +26,24 @@ namespace eld::client
                 (location.shape == 10 || location.shape == 11);
         }
 
-        const eld::item::ItemData* pileDefinition(
+        std::pair<std::uint16_t, std::shared_ptr<const eld::item::ItemDefinition>> pileDefinition(
             const eld::item::ItemStore& items, std::uint16_t nativeItem, std::uint32_t quantity
         ) {
             if (!items.contains(nativeItem)) {
-                return nullptr;
+                return {};
             }
 
-            const auto& base = items.data(nativeItem);
-            const auto* selected = &base;
+            const auto base = items.read(nativeItem);
+            auto selected = nativeItem;
             std::uint32_t amount = 0;
-            for (const auto& variant : base.stackVariants) {
+            for (const auto& variant : base->stackVariants) {
                 if (variant.itemId && variant.amount > amount && quantity >= variant.amount &&
                     items.contains(*variant.itemId)) {
-                    selected = &items.data(*variant.itemId);
+                    selected = *variant.itemId;
                     amount = variant.amount;
                 }
             }
-            return selected;
+            return {selected, selected == nativeItem ? base : items.read(selected)};
         }
     }
 
@@ -605,7 +605,7 @@ namespace eld::client
     }
 
     void WorldScene::presentFires(std::span<const VisibleFire> fires,
-                                  const std::shared_ptr<const eld::location::LocationData>& definition,
+                                  const std::shared_ptr<const eld::location::LocationDefinition>& definition,
                                   const eld::world::World& world, const eld::world::TerrainOrigin& origin,
                                   eld::render::RenderScene& scene)
     {
@@ -684,7 +684,7 @@ namespace eld::client
         return result;
     }
 
-    std::shared_ptr<const eld::location::LocationData> WorldScene::sceneryDefinition(WorldObjectRef placement) const
+    std::shared_ptr<const eld::location::LocationDefinition> WorldScene::sceneryDefinition(WorldObjectRef placement) const
     {
         const auto found = trees_.find(placement.id);
         return found != trees_.end() && found->second.ref.revision == placement.revision
@@ -789,13 +789,12 @@ namespace eld::client
                     0.1f + (static_cast<float>(i / columns) + 0.5f) * spacing};
                 const auto height = supportHeight(*region, pile.tile, local);
                 const auto binding = itemBindings_.find(pile.itemId);
-                const auto* definition = binding == itemBindings_.end()
-                    ? nullptr : pileDefinition(items, binding->second, pile.quantity);
+                if (binding == itemBindings_.end()) continue;
+                const auto [variant, definition] = pileDefinition(items, binding->second, pile.quantity);
                 if (!height || !definition || !definition->inventoryModelId) {
                     continue;
                 }
 
-                const auto variant = definition->id;
                 auto cached = pileModels_.find(variant);
                 if (cached == pileModels_.end()) {
                     const auto appearance = eld::graphics::prepareInventoryModel(*definition, models_);

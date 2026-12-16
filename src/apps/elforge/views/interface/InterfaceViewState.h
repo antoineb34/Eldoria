@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-#include "interface/WidgetData.h"
+#include "widget/WidgetDefinition.h"
 #include "math/Vec3.h"
 
 namespace eld::elforge {
@@ -18,7 +18,7 @@ struct InterfaceViewModel {
 };
 
 struct InterfaceViewNode {
-  eld::interface::WidgetData widget;
+  eld::interface::WidgetDefinition widget;
 
   int x = 0;
   int y = 0;

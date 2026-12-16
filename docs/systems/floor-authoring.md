@@ -3,7 +3,7 @@
 `FloorStore` reads config archive 2 and validates the complete `flo.dat` and
 `flo.idx` pair with `DefinitionIndex`. It decodes each requested record from
 its indexed span and caches the result. The zero-based table position
-identifies the floor. Keep that position separately from `FloorData`.
+identifies the floor. Keep that position separately from `FloorDefinition`.
 Native terrain uses one-based references to those positions, with zero
 meaning no floor.
 
@@ -42,14 +42,14 @@ members and any cache compression wrapper.
 
 Before publication, `ArchiveReader` reads the candidate archive, the floor
 index is validated, and `FloorDecoder` verifies the edited definition.
-`Store::update` publishes config archive 2. The Store then reads that archive
-again from the cache, verifies the affected floor, and refreshes its lookup
-snapshot. Publication invalidates previously borrowed floor data references.
-Other `FloorStore` instances can reopen the cache to refresh their snapshots.
+Storage conditionally replaces the config archive using the file read before
+preparation. The Store verifies the cold read and installs the new snapshot.
+Earlier owners retain their immutable definitions. Independently opened Stores
+use `refresh()` to check for published changes.
 
-Callers serialize writes to the cache. A floor write publishes one logical
-file. Staging and transactions that span floor definitions, terrain or other
-cache files belong to higher-level publication. [Storage guarantees](../../src/storage/README.md)
+A floor edit publishes one logical cache file. Changes spanning floor
+definitions, terrain or other files need a higher-level publication workflow.
+[Native definition Store](native-definitions.md)
 
 ## Asset pipeline bridge
 

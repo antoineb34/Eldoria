@@ -6,7 +6,7 @@
 
 namespace eld::client {
 
-const eld::identity_kit::IdentityKitData*
+const eld::identity_kit::IdentityKitDefinition*
 PlayerAppearanceBuilder::defaultKit(
     std::uint8_t bodyPartId,
     const eld::identity_kit::IdentityKitStore& identityKits
@@ -15,8 +15,9 @@ PlayerAppearanceBuilder::defaultKit(
         const std::uint16_t id :
         identityKits.listIds()
     ) {
+        const auto kitOwner = identityKits.read(id);
         const auto& kit =
-            identityKits.data(id);
+            *kitOwner;
 
         if (
             kit.selectable &&
@@ -34,7 +35,7 @@ PlayerAppearanceBuilder::defaultKit(
 
 void PlayerAppearanceBuilder::applyRecolors(
     eld::assets::model::Model& model,
-    const eld::identity_kit::IdentityKitData& kit
+    const eld::identity_kit::IdentityKitDefinition& kit
 ) const {
     for (
         auto& face :

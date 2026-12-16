@@ -14,7 +14,7 @@ bool WoodcuttingPresentation::prepare(
     std::uint32_t itemId, std::uint16_t nativeItem, const eld::assets::model::Model& body,
     const eld::animation::presentation::AnimationPresentationCatalog& catalog,
     const eld::item::ItemStore& items, const eld::assets::model::ModelStore& assets,
-    const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
+    const eld::graphics::SequenceAssembler& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -28,7 +28,7 @@ bool WoodcuttingPresentation::prepare(
     }
 
     using eld::animation::presentation::AnimationAction;
-    const auto profile = catalog.resolveItem(*item);
+    const auto profile = catalog.resolveItem(nativeItem, *item);
     const auto binding = std::ranges::find_if(profile.bindings, [](const auto& entry) {
         return entry.action == AnimationAction::Use && entry.variant == "Woodcut";
     });
@@ -39,9 +39,9 @@ bool WoodcuttingPresentation::prepare(
 }
 
 bool WoodcuttingPresentation::prepareSequence(
-    std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
+    std::uint32_t itemId, const eld::item::ItemDefinition& tool, std::uint16_t sequenceId,
     const eld::assets::model::Model& body, const eld::assets::model::ModelStore& assets,
-    const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
+    const eld::graphics::SequenceAssembler& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -55,7 +55,7 @@ bool WoodcuttingPresentation::prepareSequence(
 
 bool WoodcuttingPresentation::prepareModelSequence(
     std::uint32_t bindingId, std::uint16_t sequenceId, const eld::assets::model::Model& model,
-    const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
+    const eld::graphics::SequenceAssembler& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(bindingId)) {
         return true;

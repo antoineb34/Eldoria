@@ -10,11 +10,11 @@
 
 #include "../OakwatchMelee.h"
 #include "model/NpcModel.h"
-#include "npc/NpcData.h"
+#include "definition/npc/NpcDefinition.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
 #include "render/camera/LitWorldCamera.h"
-#include "sequence/SequenceStore.h"
+#include "animation/SequenceAssembler.h"
 
 namespace eld::client
 {
@@ -35,7 +35,7 @@ namespace eld::client
 
     const WorldScene::NpcAppearance* WorldScene::prepareNpcAppearance(
         const ConfirmedNpc& npc,
-        const eld::sequence::SequenceStore& sequences
+        const eld::graphics::SequenceAssembler& sequences
     ) {
         const auto cacheDefinition = npc.cacheDefinition;
         const auto [entry, inserted] = npcAppearances_.try_emplace(cacheDefinition);
@@ -74,7 +74,7 @@ namespace eld::client
                 std::vector<NpcFrame> frames;
                 try {
                     if (sequences.contains(*id)) {
-                        const auto& sequence = sequences.resource(*id);
+                        const auto& sequence = sequences.read(*id);
                         if (!sequence.resolvedFrames.empty()) {
                             eld::graphics::AnimationPlayer timing;
                             timing.setSequence(sequence);
@@ -118,7 +118,7 @@ namespace eld::client
 
     void WorldScene::presentNpcs(
         std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-        const eld::sequence::SequenceStore& sequences,
+        const eld::graphics::SequenceAssembler& sequences,
         const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
         eld::render::RenderScene& scene, std::uint16_t tickMilliseconds
     ) {
@@ -320,10 +320,11 @@ namespace eld::client
         return actorViewportAnchor(scene, npc->second.slot);
     }
 
-    std::shared_ptr<const eld::npc::NpcData> WorldScene::npcDefinition(std::uint32_t id, std::uint32_t generation) const
+    std::shared_ptr<const eld::npc::NpcDefinition> WorldScene::npcDefinition(std::uint32_t id, std::uint32_t generation, std::uint16_t definitionId) const
     {
         const auto found = npcs_.find(id);
-        return found != npcs_.end() && found->second.confirmed.generation == generation
+        return found != npcs_.end() && found->second.confirmed.generation == generation &&
+            found->second.confirmed.cacheDefinition == definitionId
             ? found->second.confirmed.definition : nullptr;
     }
 

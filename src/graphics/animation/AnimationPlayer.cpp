@@ -26,7 +26,7 @@ AnimationPlayer::sequence() const {
             : nullptr;
 }
 
-const eld::sequence::SequenceFrameData*
+const eld::sequence::SequenceFrameReference*
 AnimationPlayer::currentSequenceFrame() const {
     if (
         !sequence_.has_value() ||

@@ -23,10 +23,10 @@
 #include "archive/ArchiveWriter.h"
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
-#include "content/definition/DefinitionIndex.h"
-#include "floor/FloorDecoder.h"
-#include "floor/FloorEncoder.h"
-#include "floor/FloorStore.h"
+#include "definition/DefinitionIndex.h"
+#include "definition/floor/FloorDecoder.h"
+#include "definition/floor/FloorEncoder.h"
+#include "definition/floor/FloorStore.h"
 
 namespace {
 
@@ -42,7 +42,7 @@ using eld::binary::CompressionType;
 using eld::cache::Cache;
 using eld::cache::IndexId;
 using eld::definition::DefinitionIndex;
-using eld::floor::FloorData;
+using eld::floor::FloorDefinition;
 using eld::floor::FloorDecoder;
 using eld::floor::FloorEncoder;
 using eld::floor::FloorStore;
@@ -150,7 +150,7 @@ void checkMembersPreserved(const Archive &original, const Archive &saved) {
 } // namespace
 
 TEST_CASE("FloorEncoder writes every native field in canonical order", "[floor]") {
-  const FloorData floor{.rgb = 0, .textureId = 255, .secondaryRgb = 0xffffff,
+  const FloorDefinition floor{.rgb = 0, .textureId = 255, .secondaryRgb = 0xffffff,
                         .overlay = true, .occlude = false, .name = std::string("A\0B", 3)};
   const Bytes expected{3, 1, 0, 0, 0, 2, 255, 5, 6, 'A', 0, 'B', 10,
                        7, 255, 255, 255, 0};
@@ -162,15 +162,15 @@ TEST_CASE("FloorEncoder writes every native field in canonical order", "[floor]"
   CHECK(encoder.encode(floor) == expected);
 
   CHECK(encoder.encode({}) == Bytes{0});
-  CHECK(decoder.decode(Bytes{0}) == FloorData{});
+  CHECK(decoder.decode(Bytes{0}) == FloorDefinition{});
   CHECK(encoder.encode(decoder.decode(Bytes{6, 10, 0})) == Bytes{0});
   CHECK(encoder.encode(decoder.decode(Bytes{5, 3, 0})) == Bytes{3, 5, 0});
-  const FloorData boundary{.rgb = 0xffffff, .textureId = 0, .secondaryRgb = 0};
+  const FloorDefinition boundary{.rgb = 0xffffff, .textureId = 0, .secondaryRgb = 0};
   CHECK(decoder.decode(encoder.encode(boundary)) == boundary);
 }
 
 TEST_CASE("FloorEncoder validates field widths and the indexed record length", "[floor]") {
-  FloorData longest{.name = std::string(65532, 'a')};
+  FloorDefinition longest{.name = std::string(65532, 'a')};
   const FloorEncoder encoder;
   const auto record = encoder.encode(longest);
   REQUIRE(record.size() == 65535);
@@ -178,7 +178,7 @@ TEST_CASE("FloorEncoder validates field widths and the indexed record length", "
   longest.overlay = true;
   CHECK_THROWS_AS(encoder.encode(longest), std::invalid_argument);
 
-  FloorData invalid;
+  FloorDefinition invalid;
   SECTION("primary RGB") { invalid.rgb = 0x1000000; }
   SECTION("secondary RGB") { invalid.secondaryRgb = 0x1000000; }
   SECTION("texture ID") { invalid.textureId = 256; }
@@ -227,17 +227,17 @@ TEST_CASE("FloorStore creates and replaces definitions with cold archive verific
   const auto neighbor = configs.get(1).storedBytes();
   FloorStore floors(cache);
   REQUIRE(floors.listIds() == std::vector<std::uint16_t>{0, 1, 2});
-  CHECK(floors.data(0) == FloorDecoder{}.decode(OriginalRecords[0]));
-  CHECK(floors.data(2) == FloorDecoder{}.decode(OriginalRecords[2]));
+  CHECK(*floors.read(0) == FloorDecoder{}.decode(OriginalRecords[0]));
+  CHECK(*floors.read(2) == FloorDecoder{}.decode(OriginalRecords[2]));
   CHECK_FALSE(floors.find(3));
-  CHECK_THROWS_AS(floors.data(3), std::out_of_range);
+  CHECK_THROWS_AS(*floors.read(3), std::out_of_range);
 
-  const FloorData newFloor{.rgb = 0x010203, .overlay = true, .occlude = false,
+  const FloorDefinition newFloor{.rgb = 0x010203, .overlay = true, .occlude = false,
                            .name = "New paving"};
   const auto newId = floors.create(newFloor);
   REQUIRE(newId == 3);
   CHECK(floors.count() == 4);
-  CHECK(floors.data(newId) == newFloor);
+  CHECK(*floors.read(newId) == newFloor);
   const auto appended = reader.read(Cache(fixture.root).open(IndexId::Config), ConfigId);
   checkMembersPreserved(original, appended);
   const auto &appendedData = appended.get("flo.dat").payload;
@@ -247,18 +247,18 @@ TEST_CASE("FloorStore creates and replaces definitions with cold archive verific
     CHECK(std::ranges::equal(appendedIndex.record(id, appendedData), OriginalRecords[id]));
   }
 
-  const FloorData replacement{.textureId = 0, .secondaryRgb = 0x445566,
+  const FloorDefinition replacement{.textureId = 0, .secondaryRgb = 0x445566,
                               .name = "Replacement"};
-  const auto cached = floors.data(0);
+  const auto cached = *floors.read(0);
   floors.update(0, replacement);
   CHECK(floors.count() == 4);
-  CHECK(floors.data(0) == replacement);
-  CHECK(floors.data(0) != cached);
+  CHECK(*floors.read(0) == replacement);
+  CHECK(*floors.read(0) != cached);
   // A caller can also supply a reference borrowed from the store itself.
-  floors.update(3, floors.data(0));
-  CHECK(floors.data(3) == replacement);
+  floors.update(3, *floors.read(0));
+  CHECK(*floors.read(3) == replacement);
   const auto coldCache = fixture.cache();
-  CHECK(FloorStore(coldCache).data(0) == replacement);
+  CHECK(*FloorStore(coldCache).read(0) == replacement);
   const auto file = coldCache.open(IndexId::Config).get(ConfigId);
   CHECK(file.compression() == outer);
   CHECK(file.entry().firstSector != originalFile.entry().firstSector);
@@ -281,13 +281,13 @@ TEST_CASE("FloorStore composes successive serialized writes against the current 
   const auto cache = fixture.cache();
   FloorStore earlier(cache);
   FloorStore later(cache);
-  const auto cached = earlier.data(0);
-  const FloorData replacement{.name = "Updated by another authoring operation"};
+  const auto cached = earlier.read(0);
+  const FloorDefinition replacement{.name = "Updated by another authoring operation"};
   later.update(0, replacement);
-  CHECK(earlier.data(0) == cached);
+  CHECK(earlier.read(0) == cached);
   CHECK(earlier.create({.rgb = 53}) == 3);
-  CHECK(earlier.data(0) == replacement);
-  CHECK(FloorStore(cache).data(0) == replacement);
+  CHECK(*earlier.read(0) == replacement);
+  CHECK(*FloorStore(cache).read(0) == replacement);
 }
 
 TEST_CASE("FloorStore failures leave the complete disposable cache unchanged", "[floor]") {
@@ -300,7 +300,7 @@ TEST_CASE("FloorStore failures leave the complete disposable cache unchanged", "
   CHECK_THROWS_AS(floors.update(0, {.rgb = 0x1000000}), std::invalid_argument);
   CHECK_THROWS_AS(floors.update(3, {}), std::out_of_range);
   CHECK(fixture.snapshot() == original);
-  CHECK(floors.data(0) == FloorDecoder{}.decode(OriginalRecords[0]));
+  CHECK(*floors.read(0) == FloorDecoder{}.decode(OriginalRecords[0]));
 
   // An older Store must revalidate a later writer's source tables.
   fixture.write(makeArchive({0, 1, 0}, {0, 1, 0, 2}));
@@ -324,19 +324,19 @@ TEST_CASE("FloorStore distinguishes native archive headers from cache wrappers",
   const auto id = floors.create({.name = "Native body"});
   const auto published = ArchiveReader{}.read(config.get(ConfigId).storedBytes());
   CHECK(published.header().compressed());
-  CHECK(floors.data(id).name == "Native body");
+  CHECK(floors.read(id)->name == "Native body");
 }
 
 TEST_CASE("FloorStore allocates the final native ID and rejects a full table", "[floor]") {
   const CacheFixture fixture;
   fixture.write(makeArchive(std::vector<Bytes>(65534, Bytes{0})));
   FloorStore floors(fixture.cache());
-  CHECK(floors.data(0) == FloorData{});
-  CHECK(floors.data(65533) == FloorData{});
-  const FloorData last{.rgb = 0xffffff, .name = "Final floor"};
+  CHECK(*floors.read(0) == FloorDefinition{});
+  CHECK(*floors.read(65533) == FloorDefinition{});
+  const FloorDefinition last{.rgb = 0xffffff, .name = "Final floor"};
   CHECK(floors.create(last) == 65534);
   CHECK(floors.count() == 65535);
-  CHECK(floors.data(65534) == last);
+  CHECK(*floors.read(65534) == last);
   const auto full = fixture.snapshot();
   CHECK_THROWS_AS(floors.create({}), std::out_of_range);
   CHECK_THROWS_AS(floors.update(65535, {}), std::out_of_range);
@@ -367,7 +367,7 @@ TEST_CASE("Every floor in the native cache fixture round trips deterministically
     const auto original = decoder.decode(input);
     const auto output = encoder.encode(original);
     const auto saved = decoder.decode(output);
-    CHECK(floors.data(id) == original);
+    CHECK(*floors.read(id) == original);
     CHECK(saved == original);
     CHECK(encoder.encode(original) == output);
     CHECK(encoder.encode(saved) == output);

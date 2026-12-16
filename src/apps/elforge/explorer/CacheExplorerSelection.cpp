@@ -76,7 +76,7 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       const AnimationInspector relations(
-          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          animationStore_, sequenceStore_, sequencePresentation_, npcStore_, locationStore_,
           spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
@@ -263,7 +263,7 @@ void CacheExplorer::handleSelectionChanged() {
       const auto definition = messageStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
-      if (definition.has_value()) {
+      if (static_cast<bool>(definition)) {
         state_.activeMessage = *definition;
       }
     }
@@ -276,7 +276,7 @@ void CacheExplorer::handleSelectionChanged() {
       const auto definition = messageAnimationStore_.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
-      if (definition.has_value()) {
+      if (static_cast<bool>(definition)) {
         state_.activeMessageAnimation = *definition;
       }
     }
@@ -330,11 +330,11 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = spotAnimationStore_.find(
-        static_cast<std::uint16_t>(state_.selection.definitionId));
+    const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
+    const auto definition = spotAnimationStore_.find(id);
 
     if (definition) {
-      state_.activeSpotAnimation = *definition;
+      state_.activeSpotAnimation = CacheExplorerState::SpotAnimationSelection{id, *definition};
 
       const SpotAnimationView view;
 
@@ -368,7 +368,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = sequenceStore_.find(
+    const auto definition = sequencePresentation_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
@@ -388,7 +388,7 @@ void CacheExplorer::handleSelectionChanged() {
     const auto definition = itemStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
-    if (definition.has_value()) {
+    if (static_cast<bool>(definition)) {
       state_.activeItem = *definition;
       showItemInventoryView();
     }
@@ -483,7 +483,7 @@ void CacheExplorer::handleSelectionChanged() {
     const auto definition = identityKitStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
-    if (definition.has_value()) {
+    if (static_cast<bool>(definition)) {
       state_.activeIdentityKit = *definition;
 
       const IdentityKitView view;
@@ -511,7 +511,7 @@ void CacheExplorer::handleSelectionChanged() {
     const auto floor = floorStore_.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
-    if (floor.has_value()) {
+    if (static_cast<bool>(floor)) {
       state_.activeFloor = *floor;
 
       if (floor->textureId.has_value()) {

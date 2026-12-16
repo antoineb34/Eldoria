@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "floor/FloorStore.h"
+#include "definition/floor/FloorStore.h"
 #include "math/Vec4.h"
 #include "world/region/Region.h"
 

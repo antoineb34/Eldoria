@@ -6,10 +6,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "binary/ByteWriter.h"
-#include "content/definition/DefinitionIndex.h"
-#include "content/definition/DefinitionWriter.h"
-#include "location/LocationDecoder.h"
-#include "location/LocationEncoder.h"
+#include "definition/DefinitionIndex.h"
+#include "definition/DefinitionWriter.h"
+#include "definition/location/LocationDecoder.h"
+#include "definition/location/LocationEncoder.h"
 
 using eld::definition::DefinitionIndex;
 using eld::definition::DefinitionWriter;
@@ -19,7 +19,7 @@ TEST_CASE(
     "[definition]") {
   const std::vector<std::uint8_t> data{0, 2, 98, 255, 0, 19, 0, 0};
   const std::vector<std::uint8_t> index{0, 2, 0, 3, 0, 3};
-  eld::location::LocationData location;
+  eld::location::LocationDefinition location;
   location.name = "Gate";
   const auto record = eld::location::LocationEncoder{}.encode(location);
 

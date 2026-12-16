@@ -16,7 +16,7 @@ eld::graphics::Rgba makeColorPixel(std::uint32_t rgb) {
 } // namespace
 
 eld::graphics::RgbaImage
-FloorView::build(const eld::floor::FloorData &floor) const {
+FloorView::build(const eld::floor::FloorDefinition &floor) const {
   constexpr std::uint16_t Size = 256;
 
   eld::graphics::RgbaImage image;

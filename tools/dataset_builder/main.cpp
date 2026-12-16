@@ -81,15 +81,16 @@ static ReferenceIndex buildReferenceIndex(
     // Items
     // -------------------------------------------------
     for (const std::uint16_t itemId : assets.items.listIds()) {
+        const auto itemOwner = assets.items.read(itemId);
         const auto& item =
-            assets.items.data(itemId);
+            *itemOwner;
 
         if (item.inventoryModelId) {
             addReference(
                 index,
                 *item.inventoryModelId,
                 "item",
-                item.id,
+                itemId,
                 item.name,
                 "inventory"
             );
@@ -103,7 +104,7 @@ static ReferenceIndex buildReferenceIndex(
                     index,
                     *item.maleModelIds[i],
                     "item",
-                    item.id,
+                    itemId,
                     item.name,
                     "male_worn_" + std::to_string(i)
                 );
@@ -118,7 +119,7 @@ static ReferenceIndex buildReferenceIndex(
                     index,
                     *item.femaleModelIds[i],
                     "item",
-                    item.id,
+                    itemId,
                     item.name,
                     "female_worn_" + std::to_string(i)
                 );
@@ -133,7 +134,7 @@ static ReferenceIndex buildReferenceIndex(
                     index,
                     *item.maleHeadModelIds[i],
                     "item",
-                    item.id,
+                    itemId,
                     item.name,
                     "male_head_" + std::to_string(i)
                 );
@@ -148,7 +149,7 @@ static ReferenceIndex buildReferenceIndex(
                     index,
                     *item.femaleHeadModelIds[i],
                     "item",
-                    item.id,
+                    itemId,
                     item.name,
                     "female_head_" + std::to_string(i)
                 );
@@ -160,15 +161,16 @@ static ReferenceIndex buildReferenceIndex(
     // NPCs
     // -------------------------------------------------
     for (const std::uint16_t npcId : assets.npcs.listIds()) {
+        const auto npcOwner = assets.npcs.read(npcId);
         const auto& npc =
-            *assets.npcs.data(npcId);
+            *npcOwner;
 
         for (const std::uint16_t modelId : npc.modelIds) {
             addReference(
                 index,
                 modelId,
                 "npc",
-                npc.id,
+                npcId,
                 npc.name,
                 "body"
             );
@@ -179,7 +181,7 @@ static ReferenceIndex buildReferenceIndex(
                 index,
                 modelId,
                 "npc",
-                npc.id,
+                npcId,
                 npc.name,
                 "head"
             );
@@ -193,7 +195,7 @@ static ReferenceIndex buildReferenceIndex(
                     index,
                     *npc.additionalModelIds[i],
                     "npc",
-                    npc.id,
+                    npcId,
                     npc.name,
                     "additional_" + std::to_string(i)
                 );
@@ -207,15 +209,16 @@ static ReferenceIndex buildReferenceIndex(
     for (const std::uint16_t locationId :
          assets.locations.listIds()) {
 
+        const auto locationOwner = assets.locations.read(locationId);
         const auto& location =
-            *assets.locations.data(locationId);
+            *locationOwner;
 
         for (const auto& model : location.models) {
             addReference(
                 index,
                 model.id,
                 "location",
-                location.id,
+                locationId,
                 location.name,
                 "model",
                 model.type
@@ -230,8 +233,9 @@ static ReferenceIndex buildReferenceIndex(
     for (const std::uint16_t kitId :
          assets.identityKits.listIds()) {
 
+        const auto kitOwner = assets.identityKits.read(kitId);
         const auto& kit =
-            assets.identityKits.data(kitId);
+            *kitOwner;
 
         for (std::size_t i = 0;
              i < kit.modelIds.size();
@@ -250,7 +254,7 @@ static ReferenceIndex buildReferenceIndex(
                 index,
                 kit.modelIds[i],
                 "identity_kit",
-                kit.id,
+                kitId,
                 "IdentityKit",
                 std::move(usage)
             );
@@ -265,7 +269,7 @@ static ReferenceIndex buildReferenceIndex(
                     index,
                     *kit.headModelIds[i],
                     "identity_kit",
-                    kit.id,
+                    kitId,
                     "IdentityKit",
                     "head_" + std::to_string(i)
                 );
@@ -279,15 +283,16 @@ static ReferenceIndex buildReferenceIndex(
     for (const std::uint16_t spotId :
          assets.spotAnimations.listIds()) {
 
+        const auto spotOwner = assets.spotAnimations.read(spotId);
         const auto& spot =
-            assets.spotAnimations.data(spotId);
+            *spotOwner;
 
         if (spot.modelId) {
             addReference(
                 index,
                 *spot.modelId,
                 "spot_animation",
-                spot.id,
+                spotId,
                 "SpotAnimation",
                 "effect_model"
             );
@@ -302,7 +307,7 @@ static ReferenceIndex buildReferenceIndex(
          assets.widgets.listIds()) {
 
         const auto& widget =
-            assets.widgets.data(widgetId);
+            *assets.widgets.read(widgetId);
 
         if (widget.modelId) {
             addReference(

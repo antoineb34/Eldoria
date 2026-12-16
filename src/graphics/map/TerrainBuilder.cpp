@@ -75,7 +75,7 @@ namespace eld::graphics::terrain
 
         std::optional<eld::math::Vec4>
         floorColor(
-            const eld::floor::FloorData *floor)
+            const eld::floor::FloorDefinition *floor)
         {
             if (floor == nullptr)
             {
@@ -98,30 +98,13 @@ namespace eld::graphics::terrain
             return std::nullopt;
         }
 
-        const eld::floor::FloorData *
-        floorFor(
-            const std::optional<
-                eld::world::FloorId> &floorId,
-
-            const eld::floor::FloorStore &floors)
+        std::shared_ptr<const eld::floor::FloorDefinition> floorFor(
+            std::optional<eld::world::FloorId> floorId, const eld::floor::FloorStore& floors)
         {
-            if (!floorId.has_value())
-            {
-                return nullptr;
-            }
-
-            if (
-                !floors.contains(
-                    *floorId))
-            {
-                return nullptr;
-            }
-
-            return &floors.data(
-                *floorId);
+            return floorId ? floors.find(*floorId) : nullptr;
         }
 
-        eld::render::MaterialSurface surfaceFor(const eld::floor::FloorData *floor)
+        eld::render::MaterialSurface surfaceFor(const eld::floor::FloorDefinition *floor)
         {
             using Surface = eld::render::MaterialSurface;
             if (floor == nullptr || !floor->textureId)
@@ -143,7 +126,7 @@ namespace eld::graphics::terrain
 
         std::shared_ptr<const eld::render::Texture>
         textureFor(
-            const eld::floor::FloorData *floor,
+            const eld::floor::FloorDefinition *floor,
             eld::graphics::TextureLibrary &textures)
         {
             if (
@@ -165,12 +148,12 @@ namespace eld::graphics::terrain
         const eld::floor::FloorStore &floors,
         eld::graphics::TextureLibrary &textures)
     {
-        const auto *underlay =
+        const auto underlay =
             floorFor(
                 tile.surface.underlay,
                 floors);
 
-        const auto *overlay =
+        const auto overlay =
             floorFor(
                 tile.surface.overlay,
                 floors);
@@ -179,23 +162,23 @@ namespace eld::graphics::terrain
 
         appearance.underlay.color =
             floorColor(
-                underlay);
+                underlay.get());
 
         appearance.underlay.texture =
             textureFor(
-                underlay,
+                underlay.get(),
                 textures);
-        appearance.underlay.surface = surfaceFor(underlay);
+        appearance.underlay.surface = surfaceFor(underlay.get());
 
         appearance.overlay.color =
             floorColor(
-                overlay);
+                overlay.get());
 
         appearance.overlay.texture =
             textureFor(
-                overlay,
+                overlay.get(),
                 textures);
-        appearance.overlay.surface = surfaceFor(overlay);
+        appearance.overlay.surface = surfaceFor(overlay.get());
 
         if (
             tile.surface.overlay

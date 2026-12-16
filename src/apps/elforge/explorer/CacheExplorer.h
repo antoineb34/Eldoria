@@ -35,28 +35,30 @@
 #include "viewport/ViewportPanel.h"
 
 #include "archive/Archive.h"
-#include "floor/FloorStore.h"
+#include "definition/floor/FloorStore.h"
 #include "font/FontStore.h"
-#include "identity_kit/IdentityKitStore.h"
-#include "interface/WidgetStore.h"
-#include "item/ItemStore.h"
-#include "location/LocationStore.h"
-#include "message/MessageStore.h"
-#include "message_animation/MessageAnimationStore.h"
+#include "definition/identity_kit/IdentityKitStore.h"
+#include "widget/WidgetStore.h"
+#include "definition/item/ItemStore.h"
+#include "definition/location/LocationStore.h"
+#include "definition/message/MessageStore.h"
+#include "definition/message_animation/MessageAnimationStore.h"
 #include "model/ModelStore.h"
-#include "npc/NpcStore.h"
-#include "parameter/ParameterStore.h"
-#include "sequence/SequenceStore.h"
-#include "spot_animation/SpotAnimationStore.h"
+#include "definition/npc/NpcStore.h"
+#include "definition/parameter/ParameterStore.h"
+#include "definition/sequence/SequenceStore.h"
+#include "animation/SequenceAssembler.h"
+#include "definition/spot_animation/SpotAnimationStore.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
 #include "image/title/TitleStore.h"
-#include "varbit/VarbitStore.h"
-#include "varp/VarpStore.h"
+#include "definition/varbit/VarbitStore.h"
+#include "definition/varp/VarpStore.h"
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
 #include "image/ImageSession.h"
+#include "definition/DefinitionSession.h"
 #include "model/ModelSession.h"
 
 
@@ -81,6 +83,7 @@ public:
 private:
   void handleSelectionChanged();
   void renderImageForge();
+  void renderDefinitionForge();
   void renderModelForge();
   void resetAnimationView();
 
@@ -152,7 +155,7 @@ private:
 
   struct NpcActionEffectState {
     eld::animation::presentation::AnimationEffectBinding binding;
-    eld::spot_animation::SpotAnimationData definition;
+    eld::spot_animation::SpotAnimationDefinition definition;
     eld::assets::model::Model sourceMesh;
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
@@ -214,13 +217,14 @@ private:
   eld::assets::image::SpriteStore mediaSpriteStore_;
   eld::assets::image::TitleStore titleStore_;
   eld::font::FontStore titleFontStore_;
-  std::shared_ptr<const eld::archive::Archive> definitionArchive_;
+  std::shared_ptr<const eld::archive::Archive> definitionSnapshot_;
   eld::floor::FloorStore floorStore_;
   eld::identity_kit::IdentityKitStore identityKitStore_;
   eld::location::LocationStore locationStore_;
   eld::npc::NpcStore npcStore_;
   eld::item::ItemStore itemStore_;
   eld::sequence::SequenceStore sequenceStore_;
+  eld::graphics::SequenceAssembler sequencePresentation_;
   eld::spot_animation::SpotAnimationStore spotAnimationStore_;
   eld::varp::VarpStore varpStore_;
   eld::varbit::VarbitStore varbitStore_;
@@ -247,6 +251,12 @@ private:
   std::array<float, 4> imageFillColour_{1, 1, 1, 1};
   float imageBrightness_ = 0;
   int imagePreviewKind_ = 1;
+  bool definitionForgeOpen_ = false;
+  int definitionNewFamily_ = 0;
+  std::array<char, 1024> definitionRecipePath_{};
+  std::vector<char> definitionFields_;
+  std::string definitionForgeStatus_;
+  std::unique_ptr<eld::forge::DefinitionSession> definitionSession_;
   bool imageForgeOpen_ = false;
   bool imageQuantize_ = false;
   std::string imageForgeStatus_;

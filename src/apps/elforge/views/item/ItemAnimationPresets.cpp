@@ -4,7 +4,7 @@
 #include <cctype>
 #include <string>
 
-#include "item/ItemData.h"
+#include "definition/item/ItemDefinition.h"
 
 namespace eld::elforge {
 
@@ -18,7 +18,7 @@ std::string lowerAscii(std::string value) {
   return value;
 }
 
-bool itemHasInventoryAction(const eld::item::ItemData &definition,
+bool itemHasInventoryAction(const eld::item::ItemDefinition &definition,
                             const std::string &wanted) {
   const std::string wantedLower = lowerAscii(wanted);
 
@@ -29,14 +29,14 @@ bool itemHasInventoryAction(const eld::item::ItemData &definition,
                      });
 }
 
-bool itemHasWearPosition(const eld::item::ItemData &definition,
+bool itemHasWearPosition(const eld::item::ItemDefinition &definition,
                          eld::item::ItemWearPosition wanted) {
   return definition.wearPosition == wanted ||
          definition.wearPosition2 == wanted ||
          definition.wearPosition3 == wanted;
 }
 
-bool itemLooksLikeShield(const eld::item::ItemData &definition) {
+bool itemLooksLikeShield(const eld::item::ItemDefinition &definition) {
   if (itemHasWearPosition(definition, eld::item::ItemWearPosition::LeftHand)) {
     return true;
   }
@@ -47,7 +47,7 @@ bool itemLooksLikeShield(const eld::item::ItemData &definition) {
          name.find("defender") != std::string::npos;
 }
 
-bool itemLooksLikeWeapon(const eld::item::ItemData &definition) {
+bool itemLooksLikeWeapon(const eld::item::ItemDefinition &definition) {
   if (itemLooksLikeShield(definition)) {
     return false;
   }
@@ -72,7 +72,7 @@ makeItemActionBinding(eld::animation::presentation::AnimationAction action,
 }
 
 std::vector<eld::animation::presentation::AnimationBinding>
-genericItemActionBindings(const eld::item::ItemData &definition) {
+genericItemActionBindings(const eld::item::ItemDefinition &definition) {
   using Action = eld::animation::presentation::AnimationAction;
   using Binding = eld::animation::presentation::AnimationBinding;
 
@@ -207,7 +207,7 @@ genericItemActionBindings(const eld::item::ItemData &definition) {
 }
 
 std::optional<std::uint16_t>
-genericItemDefendSequence(const eld::item::ItemData &definition) {
+genericItemDefendSequence(const eld::item::ItemDefinition &definition) {
   const std::string name = lowerAscii(definition.name);
 
   // Match the classic human weapon block families when possible. Shields
@@ -260,12 +260,12 @@ genericItemDefendSequence(const eld::item::ItemData &definition) {
 } // namespace
 
 std::vector<eld::animation::presentation::AnimationBinding>
-ItemAnimationPresets::actions(const eld::item::ItemData &definition) {
+ItemAnimationPresets::actions(const eld::item::ItemDefinition &definition) {
   return genericItemActionBindings(definition);
 }
 
 std::optional<std::uint16_t>
-ItemAnimationPresets::defendSequence(const eld::item::ItemData &definition) {
+ItemAnimationPresets::defendSequence(const eld::item::ItemDefinition &definition) {
   return genericItemDefendSequence(definition);
 }
 

@@ -69,7 +69,8 @@ ItemIconRenderer::ItemIconRenderer(const eld::item::ItemStore& items,
     : items_(items), models_(models), textures_(textures) {}
 
 std::uint16_t ItemIconRenderer::visualItem(std::uint16_t itemId, std::uint32_t quantity) const {
-    const auto& item = items_.data(itemId);
+    const auto itemOwner = items_.read(itemId);
+    const auto& item = *itemOwner;
     std::uint16_t visualId = itemId;
     if (quantity > 1) {
         for (const auto& variant : item.stackVariants) {
@@ -82,13 +83,15 @@ std::uint16_t ItemIconRenderer::visualItem(std::uint16_t itemId, std::uint32_t q
 }
 
 eld::graphics::RgbaImage ItemIconRenderer::render(std::uint16_t visualId) const {
-    const auto& item = items_.data(visualId);
-    const auto& modelItem = item.noteTemplateId ? items_.data(*item.noteTemplateId) : item;
-    auto image = renderModel(modelItem, 1.0f);
+    const auto itemOwner = items_.read(visualId);
+    const auto& item = *itemOwner;
+    const auto modelItem = item.noteTemplateId ? items_.read(*item.noteTemplateId) : itemOwner;
+    auto image = renderModel(*modelItem, 1.0f);
     drawOutline(image);
     drawShadow(image);
     if (!image.pixels.empty() && item.noteTemplateId && item.noteItemId) {
-        const auto& base = items_.data(visualItem(*item.noteItemId, 10));
+        const auto baseOwner = items_.read(visualItem(*item.noteItemId, 10));
+        const auto& base = *baseOwner;
         auto overlay = renderModel(base, 1.5f);
         drawOutline(overlay);
         for (std::size_t index = 0; index < overlay.pixels.size(); ++index) {
@@ -101,7 +104,7 @@ eld::graphics::RgbaImage ItemIconRenderer::render(std::uint16_t visualId) const 
 }
 
 eld::graphics::RgbaImage ItemIconRenderer::renderModel(
-    const eld::item::ItemData& item, float zoomScale) const {
+    const eld::item::ItemDefinition& item, float zoomScale) const {
     const auto source = eld::graphics::prepareInventoryModel(item, models_);
     if (!source || source->vertices.empty()) {
         return {};

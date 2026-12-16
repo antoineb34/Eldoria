@@ -11,7 +11,7 @@ namespace eld::elforge {
 namespace {
 
 void appendInterfaceDump(std::ostringstream &stream,
-                         const eld::interface::WidgetData &widget,
+                         const eld::interface::WidgetDefinition &widget,
                          const eld::interface::WidgetStore &repository,
                          int depth, int x, int y) {
   const std::string indent(static_cast<std::size_t>(depth) * 2, ' ');
@@ -61,18 +61,9 @@ void appendInterfaceDump(std::ostringstream &stream,
            << "\n";
   }
 
-  if (!widget.itemIds.empty()) {
-    std::size_t nonEmpty = 0;
-
-    for (const std::uint16_t itemId : widget.itemIds) {
-      if (itemId != 0) {
-        ++nonEmpty;
-      }
-    }
-
-    stream << indent << "  items=" << widget.itemIds.size()
-           << " nonEmpty=" << nonEmpty
-           << " padding=" << static_cast<int>(widget.inventoryPaddingX) << ","
+  if ((widget.type == 2 || widget.type == 7) && widget.width && widget.height) {
+    stream << indent << "  items=" << static_cast<std::size_t>(widget.width) * widget.height
+           << " nonEmpty=0 padding=" << static_cast<int>(widget.inventoryPaddingX) << ","
            << static_cast<int>(widget.inventoryPaddingY) << "\n";
   }
 
@@ -89,10 +80,10 @@ void appendInterfaceDump(std::ostringstream &stream,
   }
 
   for (const eld::interface::WidgetChild &child : widget.children) {
-    const std::optional<eld::interface::WidgetData> childWidget =
+    const auto childWidget =
         repository.find(child.id);
 
-    if (!childWidget.has_value()) {
+    if (!childWidget) {
       stream << indent << "  missing-child id=" << child.id
              << " pos=" << child.x << "," << child.y << "\n";
 
@@ -107,7 +98,7 @@ void appendInterfaceDump(std::ostringstream &stream,
 } // namespace
 
 std::string
-InterfaceInspector::inspect(const eld::interface::WidgetData &root,
+InterfaceInspector::inspect(const eld::interface::WidgetDefinition &root,
                             const eld::interface::WidgetStore &repository) {
   std::ostringstream stream;
 

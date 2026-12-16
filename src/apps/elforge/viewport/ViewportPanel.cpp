@@ -33,7 +33,7 @@
 #include "explorer/CacheExplorerState.h"
 #include "views/interface/InterfaceView.h"
 
-#include "interface/WidgetStore.h"
+#include "widget/WidgetStore.h"
 #include "model/ModelLibrary.h"
 #include "image/sprite/SpriteStore.h"
 
@@ -64,7 +64,7 @@ struct SpriteTexture {
   int height = 0;
 };
 
-PixelSize widgetPixelSize(const eld::interface::WidgetData &widget) {
+PixelSize widgetPixelSize(const eld::interface::WidgetDefinition &widget) {
   if (widget.type == 2) {
     const int columns = static_cast<int>(widget.width);
 
@@ -1724,7 +1724,7 @@ void renderModelOverlays(SDL_Renderer *renderer,
 }
 
 void renderInterfaceText(SDL_Renderer *renderer,
-                         const eld::interface::WidgetData &widget, int x, int y,
+                         const eld::interface::WidgetDefinition &widget, int x, int y,
                          int width) {
   const std::string &text =
       widget.text.empty() ? widget.secondaryText : widget.text;
@@ -1761,7 +1761,7 @@ void renderInterfaceText(SDL_Renderer *renderer,
 }
 
 void renderInterfaceSprite(SDL_Renderer *renderer,
-                           const eld::interface::WidgetData &widget, int x,
+                           const eld::interface::WidgetDefinition &widget, int x,
                            int y, InterfaceSpriteCache &spriteCache) {
   const std::string &spriteText =
       widget.sprite.empty() ? widget.secondarySprite : widget.sprite;
@@ -1780,7 +1780,7 @@ void renderInterfaceSprite(SDL_Renderer *renderer,
 }
 
 void renderInterfaceInventory(SDL_Renderer *renderer,
-                              const eld::interface::WidgetData &widget, int x,
+                              const eld::interface::WidgetDefinition &widget, int x,
                               int y, InterfaceSpriteCache &spriteCache) {
   for (const eld::interface::WidgetSpriteSlot &slot : widget.inventorySprites) {
     SpriteTexture *texture = spriteCache.find(slot.sprite);
@@ -1797,76 +1797,6 @@ void renderInterfaceInventory(SDL_Renderer *renderer,
     SDL_RenderTexture(renderer, texture->texture, nullptr, &destination);
   }
 
-  const int columns = static_cast<int>(widget.width);
-
-  const int rows = static_cast<int>(widget.height);
-
-  for (int row = 0; row < rows; ++row) {
-    for (int column = 0; column < columns; ++column) {
-      const int slot = row * columns + column;
-
-      if (slot < 0 || static_cast<std::size_t>(slot) >= widget.itemIds.size() ||
-          widget.itemIds[static_cast<std::size_t>(slot)] == 0) {
-        continue;
-      }
-
-      const int slotX =
-          x + column * (InterfaceSlotSize +
-                        static_cast<int>(widget.inventoryPaddingX));
-
-      const int slotY = y + row * (InterfaceSlotSize +
-                                   static_cast<int>(widget.inventoryPaddingY));
-
-      SDL_SetRenderDrawColor(renderer, 255, 170, 55, 80);
-
-      const SDL_FRect rect{static_cast<float>(slotX), static_cast<float>(slotY),
-                           static_cast<float>(InterfaceSlotSize),
-                           static_cast<float>(InterfaceSlotSize)};
-
-      SDL_RenderRect(renderer, &rect);
-
-      const std::string itemText =
-          std::to_string(widget.itemIds[static_cast<std::size_t>(slot)]);
-
-      SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-
-      SDL_RenderDebugText(renderer, static_cast<float>(slotX + 2),
-                          static_cast<float>(slotY + 2), itemText.c_str());
-    }
-  }
-}
-
-void renderInterfaceItemList(SDL_Renderer *renderer,
-                             const eld::interface::WidgetData &widget, int x,
-                             int y) {
-  const int columns = static_cast<int>(widget.width);
-
-  const int rows = static_cast<int>(widget.height);
-
-  for (int row = 0; row < rows; ++row) {
-    for (int column = 0; column < columns; ++column) {
-      const int slot = row * columns + column;
-
-      if (slot < 0 || static_cast<std::size_t>(slot) >= widget.itemIds.size() ||
-          widget.itemIds[static_cast<std::size_t>(slot)] == 0) {
-        continue;
-      }
-
-      const int itemX = x + column * (InterfaceSlotSize +
-                                      static_cast<int>(widget.itemPaddingX));
-
-      const int itemY =
-          y + row * (InterfaceSlotSize + static_cast<int>(widget.itemPaddingY));
-
-      const std::string text =
-          std::to_string(widget.itemIds[static_cast<std::size_t>(slot)]);
-
-      setInterfaceDrawColor(renderer, widget.color);
-
-      SDL_RenderDebugText(renderer, static_cast<float>(itemX),
-                          static_cast<float>(itemY), text.c_str());
-    }
-  }
 }
 
 void drawSoftwarePixels(SDL_Renderer *renderer, const eld::render::ColorBuffer &pixels,
@@ -2051,12 +1981,6 @@ void renderInterfaceNode(SDL_Renderer *renderer,
   case 6:
     if (options.showModels) {
       renderInterfaceModel(renderer, viewState, node, x, y, modelLibrary);
-    }
-    break;
-
-  case 7:
-    if (options.showItemLists) {
-      renderInterfaceItemList(renderer, node.widget, x, y);
     }
     break;
 

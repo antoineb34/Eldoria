@@ -8,7 +8,7 @@ namespace eld::graphics {
 namespace {
 
 void prepareMesh(eld::assets::model::Model &mesh,
-                 const eld::npc::NpcData &definition) {
+                 const eld::npc::NpcDefinition &definition) {
   for (eld::assets::model::Vertex &vertex : mesh.vertices) {
     vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f;
 
@@ -65,7 +65,7 @@ void appendMesh(eld::assets::model::Model &destination,
 } // namespace
 
 std::optional<eld::assets::model::Model>
-prepareNpcModel(const eld::npc::NpcData &definition,
+prepareNpcModel(const eld::npc::NpcDefinition &definition,
                 const eld::assets::model::ModelStore &repository) {
   eld::assets::model::Model combined;
 

@@ -103,12 +103,12 @@ TEST_CASE("Placed Locations retain shared definitions with independent placement
     const Fixture fixture;
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
-    std::weak_ptr<const eld::location::LocationData> definition;
+    std::weak_ptr<const eld::location::LocationDefinition> definition;
     {
         World world;
         {
             const eld::location::LocationStore definitions(cache);
-            definition = definitions.data(0);
+            definition = definitions.read(0);
             auto data = maps.read(West);
             data.locations[1].position.y += 1;
             data.locations[1].rotation = 1;
@@ -189,9 +189,9 @@ TEST_CASE("Editor seam collision matches cold loads and undo preserves overlappi
     const eld::cache::Cache cache(fixture.root / "base");
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore definitions(cache);
-    REQUIRE(definitions.data(1)->width == 3);
-    REQUIRE(definitions.data(1)->length == 4);
-    REQUIRE(definitions.data(0)->width == 2);
+    REQUIRE(definitions.read(1)->width == 3);
+    REQUIRE(definitions.read(1)->length == 4);
+    REQUIRE(definitions.read(0)->width == 2);
     const eld::world::RegionLoader loader(maps, definitions);
     World world;
     world.insertRegion(loader.load(maps.read(West)));

@@ -17,23 +17,23 @@
 #include "views/animation/AnimationViewState.h"
 #include "views/midi/MidiViewState.h"
 
-#include "floor/FloorData.h"
+#include "definition/floor/FloorDefinition.h"
 #include "font/BitmapFont.h"
-#include "identity_kit/IdentityKitData.h"
+#include "definition/identity_kit/IdentityKitDefinition.h"
 #include "image/RgbaImage.h"
 #include "render/texture/Texture.h"
-#include "interface/WidgetData.h"
-#include "item/ItemData.h"
-#include "location/LocationData.h"
-#include "message/MessageData.h"
-#include "message_animation/MessageAnimationData.h"
+#include "widget/WidgetDefinition.h"
+#include "definition/item/ItemDefinition.h"
+#include "definition/location/LocationDefinition.h"
+#include "definition/message/MessageDefinition.h"
+#include "definition/message_animation/MessageAnimationDefinition.h"
 #include "assets/model/Model.h"
-#include "npc/NpcData.h"
-#include "parameter/ParameterData.h"
-#include "sequence/SequenceResource.h"
-#include "spot_animation/SpotAnimationData.h"
-#include "varbit/VarbitData.h"
-#include "varp/VarpData.h"
+#include "definition/npc/NpcDefinition.h"
+#include "definition/parameter/ParameterDefinition.h"
+#include "animation/SequenceResource.h"
+#include "definition/spot_animation/SpotAnimationDefinition.h"
+#include "definition/varbit/VarbitDefinition.h"
+#include "definition/varp/VarpDefinition.h"
 
 #include "render/camera/Camera.h"
 #include "render/scene/Transform.h"
@@ -115,31 +115,35 @@ struct CacheExplorerState {
   std::optional<eld::graphics::RgbaImage> activeSpritePreview;
   std::optional<eld::graphics::RgbaImage> activeImage;
   std::optional<eld::font::BitmapFont> activeFont;
-  std::optional<eld::floor::FloorData> activeFloor;
-  std::optional<eld::identity_kit::IdentityKitData> activeIdentityKit;
+  std::optional<eld::floor::FloorDefinition> activeFloor;
+  std::optional<eld::identity_kit::IdentityKitDefinition> activeIdentityKit;
 
-  std::shared_ptr<const eld::location::LocationData> activeLocation;
+  std::shared_ptr<const eld::location::LocationDefinition> activeLocation;
 
-  std::shared_ptr<const eld::npc::NpcData> activeNpc;
+  std::shared_ptr<const eld::npc::NpcDefinition> activeNpc;
 
-  std::optional<eld::item::ItemData> activeItem;
+  std::optional<eld::item::ItemDefinition> activeItem;
 
   std::optional<eld::sequence::SequenceResource> activeSequence;
 
-  std::optional<eld::spot_animation::SpotAnimationData> activeSpotAnimation;
+  struct SpotAnimationSelection {
+    std::uint16_t id;
+    eld::spot_animation::SpotAnimationDefinition definition;
+  };
+  std::optional<SpotAnimationSelection> activeSpotAnimation;
 
-  std::optional<eld::varp::VarpData> activeVarp;
+  std::optional<eld::varp::VarpDefinition> activeVarp;
 
-  std::optional<eld::varbit::VarbitData> activeVarbit;
+  std::optional<eld::varbit::VarbitDefinition> activeVarbit;
 
-  std::optional<eld::parameter::ParameterData> activeParameter;
+  std::optional<eld::parameter::ParameterDefinition> activeParameter;
 
-  std::optional<eld::message::MessageData> activeMessage;
+  std::optional<eld::message::MessageDefinition> activeMessage;
 
-  std::optional<eld::message_animation::MessageAnimationData>
+  std::optional<eld::message_animation::MessageAnimationDefinition>
       activeMessageAnimation;
 
-  std::optional<eld::interface::WidgetData> activeInterface;
+  std::optional<eld::interface::WidgetDefinition> activeInterface;
 
   std::string activeInterfaceDump;
 

@@ -7,23 +7,21 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "location/LocationDecoder.h"
-#include "location/LocationEncoder.h"
+#include "definition/location/LocationDecoder.h"
+#include "definition/location/LocationEncoder.h"
 
-using eld::location::LocationData;
+using eld::location::LocationDefinition;
 using eld::location::LocationDecoder;
 using eld::location::LocationEncoder;
 
 TEST_CASE("Location encoder omits native defaults and the table ID",
           "[location]") {
-  LocationData source;
-  source.id = 123;
+  LocationDefinition source;
 
   const auto record = LocationEncoder{}.encode(source);
   REQUIRE(record == std::vector<std::uint8_t>{0});
 
   const auto result = LocationDecoder{}.decode(record);
-  CHECK(result.id == 0);
   CHECK(result.name == "null");
   CHECK(result.width == 1);
   CHECK(result.length == 1);
@@ -38,7 +36,7 @@ TEST_CASE("Location encoder omits native defaults and the table ID",
 }
 
 TEST_CASE("Location encoding round trips all native fields", "[location]") {
-  const LocationData source{
+  const LocationDefinition source{
       .name = "Gate",
       .description = std::string("A\0gate", 6),
       .models = {{0, 0}, {65535, 22}},
@@ -127,7 +125,7 @@ TEST_CASE("Location encoding round trips all native fields", "[location]") {
 TEST_CASE(
     "Location encoding uses untyped models and the no-fallback morph opcode",
     "[location]") {
-  LocationData source;
+  LocationDefinition source;
   source.models = {{258, std::nullopt}};
   source.morphIds = {std::nullopt};
 
@@ -144,7 +142,7 @@ TEST_CASE(
 
 TEST_CASE("Location encoding preserves the full native list widths",
           "[location]") {
-  LocationData source;
+  LocationDefinition source;
   source.models.resize(255, {1, 10});
   source.recolors.resize(255, {2, 3});
   source.morphIds.resize(256);
@@ -159,7 +157,7 @@ TEST_CASE("Location encoding preserves the full native list widths",
 
 TEST_CASE("Location encoder rejects definitions that cannot round trip",
           "[location]") {
-  LocationData location;
+  LocationDefinition location;
 
   SECTION("model count") { location.models.resize(256); }
   SECTION("mixed model formats") {

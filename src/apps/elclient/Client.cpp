@@ -275,6 +275,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           ClassicLayout::Height
       ),
       assets_(cache),
+      sequencePresentation_(assets_.sequences, assets_.animationFrames),
       textureLibrary_(
           assets_.textures
       ),
@@ -839,7 +840,7 @@ void Client::buildPlayerIdleAnimation(
         )
     {
         if (
-            !assets_.sequences.contains(
+            !sequencePresentation_.contains(
                 sequenceId
             )
         ) {
@@ -854,7 +855,7 @@ void Client::buildPlayerIdleAnimation(
 
 
         const auto sequence =
-            assets_.sequences.find(
+            sequencePresentation_.find(
                 sequenceId
             );
 
@@ -968,7 +969,7 @@ void Client::buildPlayerIdleAnimation(
 
     if (idleReady) {
         playerAnimation_.setSequence(
-            assets_.sequences.resource(
+            sequencePresentation_.read(
                 idleSequenceId
             )
         );
@@ -995,7 +996,7 @@ void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
 
     const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
                                 const eld::assets::model::Model& appearance) {
-        const auto sequence = assets_.sequences.find(sequenceId);
+        const auto sequence = sequencePresentation_.find(sequenceId);
         if (!sequence || sequence->resolvedFrames.empty() ||
             sequence->resolvedFrames.size() != sequence->data.frames.size()) {
             throw std::runtime_error("Missing Oakwatch player sequence " + std::to_string(sequenceId));
@@ -1179,12 +1180,12 @@ void Client::setPlayerWalking(bool moving)
         : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
     const auto& groundOffsets = !moving ? playerAnimationGroundOffsets_
         : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
-    if (models.empty() || groundOffsets.empty() || !assets_.sequences.contains(sequenceId)) {
+    if (models.empty() || groundOffsets.empty() || !sequencePresentation_.contains(sequenceId)) {
         return;
     }
 
     playerWalking_ = moving;
-    playerAnimation_.setSequence(assets_.sequences.resource(sequenceId));
+    playerAnimation_.setSequence(sequencePresentation_.read(sequenceId));
     playerAnimation_.setLooping(true);
     playerAnimation_.restart();
     playerAnimation_.play();
@@ -1922,7 +1923,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             woodcutting_.clear();
             for (const auto& axe : eld::app::oakwatch::NativeAxes) {
                 if (!woodcutting_.prepare(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
-                                         assets_.models, assets_.sequences, modelLibrary_)) {
+                                         assets_.models, sequencePresentation_, modelLibrary_)) {
                     throw std::runtime_error("Missing Oakwatch axe presentation for item "
                                              + std::to_string(axe.nativeItem));
                 }

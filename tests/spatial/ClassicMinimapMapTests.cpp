@@ -6,8 +6,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "cache/Cache.h"
-#include "floor/FloorStore.h"
-#include "location/LocationStore.h"
+#include "definition/floor/FloorStore.h"
+#include "definition/location/LocationStore.h"
 #include "map/ClassicMinimapMap.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
@@ -59,7 +59,7 @@ Region::Terrains floorTiles(eld::world::FloorId floor) {
 void addRegion(const NativeAssets& assets, World& world, RegionCoord region, Region::Terrains terrains,
                std::vector<Location> locations = {}) {
     for (auto& location : locations) {
-        location.definition = assets.locations.data(location.id);
+        location.definition = assets.locations.read(location.id);
     }
     world.insertRegion({World::regionId(region).value(), std::move(terrains), std::move(locations)});
 }
@@ -167,7 +167,7 @@ TEST_CASE("Classic minimap paints native scenery across regions and honors confi
     REQUIRE(stampedOnEast > 0);
 
     const std::array replacements{
-        ClassicMinimapSceneryOverride{World::regionId({50, 50}).value(), 0, assets.locations.data(2733)},
+        ClassicMinimapSceneryOverride{World::regionId({50, 50}).value(), 0, assets.locations.read(2733)},
         ClassicMinimapSceneryOverride{World::regionId({51, 50}).value(), 0, nullptr},
     };
     const auto changed = assets.build(world, 0, replacements);

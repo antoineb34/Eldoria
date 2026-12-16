@@ -221,7 +221,7 @@ void inspectCatalog(Arguments& args, std::ostream& out, const SceneryEditor& edi
             if (id >= 255) {
                 continue;
             }
-            const auto label = std::to_string(id + 1) + ',' + cleanText(floors.data(id).name);
+            const auto label = std::to_string(id + 1) + ',' + cleanText(floors.read(id)->name);
             if (lower(label).find(query) != std::string::npos && onPage()) {
                 out << " floor=" << std::quoted(label);
             }

@@ -10,7 +10,7 @@ namespace eld::elforge {
 namespace {
 
 void applyRecolors(eld::assets::model::Model &mesh,
-                   const eld::identity_kit::IdentityKitData &definition) {
+                   const eld::identity_kit::IdentityKitDefinition &definition) {
   for (eld::assets::model::Face &face : mesh.faces) {
     for (std::size_t index = 0; index < definition.recolorSources.size();
          ++index) {
@@ -63,7 +63,7 @@ void appendMesh(eld::assets::model::Model &destination,
 } // namespace
 
 std::optional<eld::assets::model::Model>
-IdentityKitView::build(const eld::identity_kit::IdentityKitData &definition,
+IdentityKitView::build(const eld::identity_kit::IdentityKitDefinition &definition,
                        const eld::assets::model::ModelStore &repository) const {
   std::vector<std::uint16_t> modelIds = definition.modelIds;
 

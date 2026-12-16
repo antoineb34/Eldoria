@@ -20,7 +20,7 @@ void rotate90Degrees(
 
 std::optional<eld::assets::model::Model>
 SpotAnimationView::buildAnimationSource(
-    const eld::spot_animation::SpotAnimationData& definition,
+    const eld::spot_animation::SpotAnimationDefinition& definition,
     const eld::assets::model::ModelStore& repository
 ) const {
     if (!definition.modelId.has_value()) {
@@ -32,7 +32,7 @@ SpotAnimationView::buildAnimationSource(
 }
 
 void SpotAnimationView::prepareAnimatedMesh(
-    const eld::spot_animation::SpotAnimationData& definition,
+    const eld::spot_animation::SpotAnimationDefinition& definition,
     eld::assets::model::Model& mesh
 ) const {
     for (eld::assets::model::Vertex& vertex : mesh.vertices) {
@@ -87,7 +87,7 @@ void SpotAnimationView::prepareAnimatedMesh(
 
 std::optional<eld::assets::model::Model>
 SpotAnimationView::build(
-    const eld::spot_animation::SpotAnimationData& definition,
+    const eld::spot_animation::SpotAnimationDefinition& definition,
     const eld::assets::model::ModelStore& repository
 ) const {
     std::optional<eld::assets::model::Model> model =
