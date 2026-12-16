@@ -4,6 +4,8 @@ add_library(eldoria_forge STATIC
     command/CommandExecutor.cpp
     command/CommandReader.cpp
     command/CommandWriter.cpp
+    definition/DefinitionFields.cpp
+    definition/DefinitionSession.cpp
     image/ImageAnalysis.cpp
     image/ImageOperation.cpp
     image/ImagePreview.cpp

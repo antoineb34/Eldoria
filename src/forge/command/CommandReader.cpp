@@ -533,11 +533,28 @@ CommandSequence CommandReader::read(std::string_view json) const {
         const auto& recipeTarget = value.at("target");
         const auto assetType = text(recipeTarget.at("type"));
         const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model";
-        CommandSequence result{isModel ? CommandTarget{modelTarget(recipeTarget, assetType)} :
+        const bool isDefinition = assetType == "definition" || assetType == "new_definition";
+        const auto readDefinitionTarget = [&] {
+            keys(recipeTarget, {"type", "family", "id"});
+            DefinitionTarget result{definitionFamily(text(recipeTarget.at("family"))), std::nullopt};
+            if (assetType == "definition") result.id = number<std::uint16_t>(recipeTarget.at("id"));
+            else if (recipeTarget.contains("id")) bad("A new definition cannot specify an ID");
+            return result;
+        };
+        CommandSequence result{isDefinition ? CommandTarget{readDefinitionTarget()} :
+                                       isModel ? CommandTarget{modelTarget(recipeTarget, assetType)} :
                                        CommandTarget{target(recipeTarget)}, {}};
         const auto& commands = value.at("commands");
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
+            if (isDefinition) {
+                keys(entry, {"type", "fields"});
+                if (text(entry.at("type")) != "definition.set" || !entry.at("fields").is_object()) {
+                    bad("Expected a definition.set command with a fields object");
+                }
+                result.commands.emplace_back(DefinitionCommand{entry.at("fields").dump()});
+                continue;
+            }
             if (isModel) {
                 result.commands.emplace_back(modelCommand(entry));
                 continue;
@@ -573,8 +590,8 @@ CommandSequence CommandReader::load(const std::filesystem::path& file) const {
     };
     if (auto* model = std::get_if<ModelTarget>(&sequence.target)) {
         resolve(std::get_if<ImportedModel>(model));
-    } else {
-        resolve(std::get_if<ImportedImage>(&std::get<ImageTarget>(sequence.target)));
+    } else if (auto* image = std::get_if<ImageTarget>(&sequence.target)) {
+        resolve(std::get_if<ImportedImage>(image));
     }
     return sequence;
 }

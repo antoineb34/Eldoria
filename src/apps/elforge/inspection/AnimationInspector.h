@@ -9,12 +9,14 @@
 #include "animation/AnimationData.h"
 #include "animation/AnimationStore.h"
 #include "animation/AnimationPresentationCatalog.h"
-#include "interface/WidgetStore.h"
-#include "item/ItemStore.h"
-#include "location/LocationStore.h"
-#include "npc/NpcStore.h"
-#include "sequence/SequenceStore.h"
-#include "spot_animation/SpotAnimationStore.h"
+#include "definition/widget/WidgetStore.h"
+#include "definition/item/ItemStore.h"
+#include "definition/location/LocationStore.h"
+#include "definition/npc/NpcStore.h"
+#include "definition/sequence/SequenceStore.h"
+#include "definition/spot_animation/SpotAnimationStore.h"
+
+namespace eld::graphics { class SequenceAssembler; }
 
 namespace eld::elforge {
 
@@ -47,6 +49,7 @@ public:
   AnimationInspector(
       const eld::animation::AnimationStore &animations,
       const eld::sequence::SequenceStore &sequences,
+      const eld::graphics::SequenceAssembler &presentationSequences,
       const eld::npc::NpcStore &npcs,
       const eld::location::LocationStore &locations,
       const eld::spot_animation::SpotAnimationStore &spotAnimations,
@@ -62,6 +65,7 @@ public:
 private:
   const eld::animation::AnimationStore *animations_ = nullptr;
   const eld::sequence::SequenceStore *sequences_ = nullptr;
+  const eld::graphics::SequenceAssembler *presentationSequences_ = nullptr;
   const eld::npc::NpcStore *npcs_ = nullptr;
   const eld::location::LocationStore *locations_ = nullptr;
   const eld::spot_animation::SpotAnimationStore *spotAnimations_ = nullptr;

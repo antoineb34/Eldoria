@@ -5,7 +5,7 @@
 #include <memory>
 #include <unordered_map>
 
-#include "location/LocationData.h"
+#include "definition/location/LocationDefinition.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
 #include "world/location/Location.h"

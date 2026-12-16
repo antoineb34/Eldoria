@@ -10,13 +10,13 @@
 
 #include "archive/ArchiveReader.h"
 #include "cache/Cache.h"
-#include "content/definition/DefinitionIndex.h"
-#include "sequence/SequenceDecoder.h"
-#include "sequence/SequenceEncoder.h"
-#include "sequence/SequenceStore.h"
-#include "spot_animation/SpotAnimationDecoder.h"
-#include "spot_animation/SpotAnimationEncoder.h"
-#include "spot_animation/SpotAnimationStore.h"
+#include "definition/DefinitionIndex.h"
+#include "definition/sequence/SequenceDecoder.h"
+#include "definition/sequence/SequenceEncoder.h"
+#include "definition/sequence/SequenceStore.h"
+#include "definition/spot_animation/SpotAnimationDecoder.h"
+#include "definition/spot_animation/SpotAnimationEncoder.h"
+#include "definition/spot_animation/SpotAnimationStore.h"
 
 namespace {
 using Bytes = std::vector<std::uint8_t>;
@@ -47,8 +47,8 @@ std::size_t checkNativeTable(const eld::archive::Archive& archive, std::string_v
         CAPTURE(dataName, i);
         REQUIRE(ids[i] == i);
         const auto record = decoder.decode(index.record(ids[i], data));
-        CHECK(record == store.data(ids[i]));
-        CHECK(&store.data(ids[i]) == &store.data(ids[i]));
+        CHECK(record == *store.read(ids[i]));
+        CHECK(store.read(ids[i]) == store.read(ids[i]));
         checkRoundTrip(record, encoder, decoder);
     }
     CHECK_FALSE(store.contains(static_cast<std::uint16_t>(ids.size())));

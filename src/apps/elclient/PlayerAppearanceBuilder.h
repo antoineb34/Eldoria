@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "identity_kit/IdentityKitStore.h"
+#include "definition/identity_kit/IdentityKitStore.h"
 #include "assets/model/Model.h"
 #include "model/ModelStore.h"
 
@@ -17,7 +17,7 @@ public:
     ) const;
 
 private:
-    const eld::identity_kit::IdentityKitData*
+    const eld::identity_kit::IdentityKitDefinition*
     defaultKit(
         std::uint8_t bodyPartId,
         const eld::identity_kit::IdentityKitStore& identityKits
@@ -25,7 +25,7 @@ private:
 
     void applyRecolors(
         eld::assets::model::Model& model,
-        const eld::identity_kit::IdentityKitData& kit
+        const eld::identity_kit::IdentityKitDefinition& kit
     ) const;
 
     void appendModel(

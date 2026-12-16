@@ -6,8 +6,8 @@
 #include <string>
 
 #include "AnimationPresentation.h"
-#include "item/ItemData.h"
-#include "npc/NpcData.h"
+#include "definition/item/ItemDefinition.h"
+#include "definition/npc/NpcDefinition.h"
 
 namespace eld::animation::presentation {
 
@@ -19,9 +19,9 @@ public:
 
   void load(const std::filesystem::path &path);
 
-  NpcAnimationProfile resolveNpc(const eld::npc::NpcData &definition) const;
+  NpcAnimationProfile resolveNpc(std::uint16_t id, const eld::npc::NpcDefinition &definition) const;
 
-  ItemAnimationProfile resolveItem(const eld::item::ItemData &definition) const;
+  ItemAnimationProfile resolveItem(std::uint16_t id, const eld::item::ItemDefinition &definition) const;
 
 private:
   enum class EntityKind : std::uint8_t { Npc, Item };

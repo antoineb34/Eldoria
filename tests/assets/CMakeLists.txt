@@ -1,6 +1,7 @@
 add_executable(eldoria_asset_tests
     AnimationDefinitionCodecTests.cpp
     AssetsTests.cpp
+    DefinitionCodecTests.cpp
     DefinitionIndexTests.cpp
     DefinitionWriterTests.cpp
     FloorAuthoringTests.cpp

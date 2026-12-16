@@ -7,7 +7,7 @@
 
 namespace eld::forge {
 
-using CommandTarget = std::variant<ImageTarget, ModelTarget>;
+using CommandTarget = std::variant<ImageTarget, ModelTarget, DefinitionTarget>;
 
 struct CommandSequence {
     CommandTarget target;

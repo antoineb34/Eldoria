@@ -1,4 +1,5 @@
 #include "inspection/AnimationInspector.h"
+#include "animation/SequenceAssembler.h"
 #include "graphics/animation/AnimationPlayer.h"
 
 #include <algorithm>
@@ -73,7 +74,7 @@ SequenceArchiveUsage sequenceArchiveUsage(
 }
 
 std::optional<std::uint16_t>
-cacheNpcSequenceForAction(const eld::npc::NpcData &npc,
+cacheNpcSequenceForAction(const eld::npc::NpcDefinition &npc,
                           AnimationAction action) {
   switch (action) {
   case AnimationAction::Idle:
@@ -117,7 +118,7 @@ void addUse(std::vector<AnimationUse> &uses, AnimationUse use) {
 
 void addNpcCacheUse(std::vector<AnimationUse> &uses,
                     const std::unordered_set<std::uint16_t> &sequenceIds,
-                    const eld::npc::NpcData &npc,
+                    std::uint16_t id, const eld::npc::NpcDefinition &npc,
                     const std::optional<std::uint16_t> &sequenceId,
                     const char *role) {
   if (!sequenceMatches(sequenceIds, sequenceId)) {
@@ -125,7 +126,7 @@ void addNpcCacheUse(std::vector<AnimationUse> &uses,
   }
 
   addUse(uses, AnimationUse{.source = "NPC",
-                            .sourceId = npc.id,
+                            .sourceId = id,
                             .sourceName = usableName(npc.name),
                             .role = role,
                             .sequenceId = *sequenceId,
@@ -180,6 +181,7 @@ void addPresentationBindingUses(
 AnimationInspector::AnimationInspector(
     const eld::animation::AnimationStore &animations,
     const eld::sequence::SequenceStore &sequences,
+    const eld::graphics::SequenceAssembler &presentationSequences,
     const eld::npc::NpcStore &npcs,
     const eld::location::LocationStore &locations,
     const eld::spot_animation::SpotAnimationStore &spotAnimations,
@@ -187,7 +189,8 @@ AnimationInspector::AnimationInspector(
     const eld::interface::WidgetStore &interfaces,
     const eld::animation::presentation::AnimationPresentationCatalog
         &presentation)
-    : animations_(&animations), sequences_(&sequences), npcs_(&npcs),
+    : animations_(&animations), sequences_(&sequences),
+      presentationSequences_(&presentationSequences), npcs_(&npcs),
       locations_(&locations), spotAnimations_(&spotAnimations), items_(&items),
       interfaces_(&interfaces), presentation_(&presentation) {}
 
@@ -207,7 +210,7 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   std::unordered_set<std::uint16_t> referencedSequenceIds;
 
   for (const auto id : sequences_->listIds()) {
-    const eld::sequence::SequenceResource sequence = sequences_->resource(id);
+    const auto sequence = presentationSequences_->read(id);
     const SequenceArchiveUsage usage =
         sequenceArchiveUsage(sequence, animationFrameIds);
 
@@ -226,41 +229,43 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   }
 
   for (const auto id : npcs_->listIds()) {
-    const eld::npc::NpcData &npc = *npcs_->data(id);
-    addNpcCacheUse(info.uses, referencedSequenceIds, npc, npc.idleAnimationId,
+    const auto npcOwner = npcs_->read(id);
+    const eld::npc::NpcDefinition &npc = *npcOwner;
+    addNpcCacheUse(info.uses, referencedSequenceIds, id, npc, npc.idleAnimationId,
                    "Idle");
 
-    addNpcCacheUse(info.uses, referencedSequenceIds, npc, npc.walkAnimationId,
+    addNpcCacheUse(info.uses, referencedSequenceIds, id, npc, npc.walkAnimationId,
                    "Walk");
 
-    addNpcCacheUse(info.uses, referencedSequenceIds, npc,
+    addNpcCacheUse(info.uses, referencedSequenceIds, id, npc,
                    npc.turnAroundAnimationId, "Turn around");
 
-    addNpcCacheUse(info.uses, referencedSequenceIds, npc,
+    addNpcCacheUse(info.uses, referencedSequenceIds, id, npc,
                    npc.turnLeftAnimationId, "Turn left");
 
-    addNpcCacheUse(info.uses, referencedSequenceIds, npc,
+    addNpcCacheUse(info.uses, referencedSequenceIds, id, npc,
                    npc.turnRightAnimationId, "Turn right");
 
     const eld::animation::presentation::NpcAnimationProfile profile =
-        presentation_->resolveNpc(npc);
+        presentation_->resolveNpc(id, npc);
 
     for (const AnimationBinding &binding : profile.bindings) {
       addPresentationBindingUses(
-          info.uses, referencedSequenceIds, *spotAnimations_, "NPC", npc.id,
+          info.uses, referencedSequenceIds, *spotAnimations_, "NPC", id,
           usableName(npc.name), binding,
           cacheNpcSequenceForAction(npc, binding.action));
     }
   }
 
   for (const auto id : locations_->listIds()) {
-    const eld::location::LocationData &location = *locations_->data(id);
+    const auto locationOwner = locations_->read(id);
+    const eld::location::LocationDefinition &location = *locationOwner;
     if (!sequenceMatches(referencedSequenceIds, location.animationId)) {
       continue;
     }
 
     addUse(info.uses, AnimationUse{.source = "Location",
-                                   .sourceId = location.id,
+                                   .sourceId = id,
                                    .sourceName = usableName(location.name),
                                    .role = "Animation",
                                    .sequenceId = *location.animationId,
@@ -270,7 +275,7 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
 
   for (const auto id : spotAnimations_->listIds()) {
     const eld::spot_animation::SpotAnimationDefinition spot =
-        spotAnimations_->data(id);
+        *spotAnimations_->read(id);
     if (!sequenceMatches(referencedSequenceIds, spot.sequenceId)) {
       continue;
     }
@@ -284,7 +289,9 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
                                    .provenance = "cache"});
   }
 
-  for (const eld::interface::WidgetData &widget : interfaces_->list()) {
+  for (const auto id : interfaces_->listIds()) {
+    const auto widgetOwner = interfaces_->read(id);
+    const auto& widget = *widgetOwner;
     if (sequenceMatches(referencedSequenceIds, widget.animationId)) {
       addUse(info.uses, AnimationUse{.source = "Interface",
                                      .sourceId = widget.id,
@@ -307,13 +314,13 @@ AnimationInspector::inspect(std::uint16_t animationId) const {
   }
 
   for (const auto id : items_->listIds()) {
-    const eld::item::ItemData item = items_->data(id);
+    const eld::item::ItemDefinition item = *items_->read(id);
     const eld::animation::presentation::ItemAnimationProfile profile =
-        presentation_->resolveItem(item);
+        presentation_->resolveItem(id, item);
 
     for (const AnimationBinding &binding : profile.bindings) {
       addPresentationBindingUses(info.uses, referencedSequenceIds,
-                                 *spotAnimations_, "Item", item.id,
+                                 *spotAnimations_, "Item", id,
                                  usableName(item.name), binding, std::nullopt);
     }
   }

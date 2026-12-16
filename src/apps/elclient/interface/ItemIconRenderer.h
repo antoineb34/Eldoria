@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "image/RgbaImage.h"
-#include "item/ItemStore.h"
+#include "definition/item/ItemStore.h"
 #include "model/ModelStore.h"
 #include "texture/TextureLibrary.h"
 
@@ -18,7 +18,7 @@ public:
     eld::graphics::RgbaImage render(std::uint16_t visualId) const;
 
 private:
-    eld::graphics::RgbaImage renderModel(const eld::item::ItemData& item, float zoomScale) const;
+    eld::graphics::RgbaImage renderModel(const eld::item::ItemDefinition& item, float zoomScale) const;
 
     const eld::item::ItemStore& items_;
     const eld::assets::model::ModelStore& models_;

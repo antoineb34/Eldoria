@@ -14,6 +14,7 @@
 #include "ItemIconRenderer.h"
 #include "NativeCanvasAssets.h"
 #include "assets/Assets.h"
+#include "graphics/interface/WidgetResource.h"
 
 namespace eld::client {
 
@@ -68,7 +69,7 @@ private:
         InterfaceRect bounds;
         const eld::interface::WidgetSpriteSlot* decoration = nullptr;
     };
-    const eld::item::ItemData& displayItem(std::uint16_t id) const;
+    std::shared_ptr<const eld::item::ItemDefinition> displayItem(std::uint16_t id) const;
     bool equipmentAvailable() const;
     void drawItem(CanvasRenderer& canvas, const InterfaceRect& slot, const InventoryStack& stack);
     void drawInventory(CanvasRenderer& canvas);
@@ -86,8 +87,8 @@ private:
     ClassicMinimap minimap_;
     GLuint minimapTexture_ = 0;
     ItemIconRenderer icons_;
-    const eld::interface::WidgetResource& skills_;
-    const eld::interface::WidgetResource* equipment_ = nullptr;
+    eld::interface::WidgetResource skills_;
+    std::optional<eld::interface::WidgetResource> equipment_;
     std::array<InterfaceRect, 28> slots_{};
     std::array<EquipmentSlotVisual, static_cast<std::size_t>(EquipmentSlot::Count)> equipmentSlots_{};
     Tab tab_ = Tab::Inventory;

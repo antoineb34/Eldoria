@@ -109,7 +109,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   // every frame.
   viewState.activePreviewUseIndex = previewIndex;
 
-  const auto sequence = sequenceStore_.find(use.sequenceId);
+  const auto sequence = sequencePresentation_.find(use.sequenceId);
 
   if (!sequence || sequence->data.frames.empty()) {
     viewState.previewStatus = "Sequence " + std::to_string(use.sequenceId) +
@@ -254,7 +254,7 @@ void CacheExplorer::startAnimationView(
     return;
   }
 
-  const auto sequence = sequenceStore_.find(*sequenceId);
+  const auto sequence = sequencePresentation_.find(*sequenceId);
 
   if (!sequence || sequence->data.frames.empty()) {
     return;
@@ -585,7 +585,7 @@ void CacheExplorer::appendActionEffects(
     effect.sourceMesh = std::move(*source);
 
     if (definition->sequenceId.has_value()) {
-      const auto sequence = sequenceStore_.find(*definition->sequenceId);
+      const auto sequence = sequencePresentation_.find(*definition->sequenceId);
 
       if (sequence && !sequence->data.frames.empty()) {
         effect.player = std::make_unique<eld::graphics::AnimationPlayer>();
@@ -849,7 +849,7 @@ void CacheExplorer::renderManualNpcActionComposer() {
   ImGui::SeparatorText("PRESETS");
 
   const eld::animation::presentation::NpcAnimationProfile presetProfile =
-      animationPresentationCatalog_.resolveNpc(*state_.activeNpc);
+      animationPresentationCatalog_.resolveNpc(static_cast<std::uint16_t>(state_.selection.definitionId), *state_.activeNpc);
 
   const auto isMovementPreset =
       [](eld::animation::presentation::AnimationAction action) {
@@ -1490,11 +1490,11 @@ void CacheExplorer::selectNextNpcWithProjectile() {
     return;
   }
 
-  const std::uint16_t currentId = state_.activeNpc->id;
+  const std::uint16_t currentId = static_cast<std::uint16_t>(state_.selection.definitionId);
 
-  const auto hasProjectile = [this](const eld::npc::NpcData &npc) {
+  const auto hasProjectile = [this](std::uint16_t id, const eld::npc::NpcDefinition &npc) {
     const eld::animation::presentation::NpcAnimationProfile profile =
-        animationPresentationCatalog_.resolveNpc(npc);
+        animationPresentationCatalog_.resolveNpc(id, npc);
 
     return std::any_of(
         profile.bindings.begin(), profile.bindings.end(),
@@ -1509,13 +1509,13 @@ void CacheExplorer::selectNextNpcWithProjectile() {
         });
   };
 
-  const auto selectNpc = [this](const eld::npc::NpcData &npc) {
+  const auto selectNpc = [this](std::uint16_t id, const eld::npc::NpcDefinition &npc) {
     state_.selection.type = CacheTreeNodeType::Npc;
 
-    state_.selection.definitionId = static_cast<int>(npc.id);
+    state_.selection.definitionId = static_cast<int>(id);
 
     state_.selection.name = "npc";
-    state_.selection.label = "NPC " + std::to_string(npc.id);
+    state_.selection.label = "NPC " + std::to_string(id);
 
     if (!npc.name.empty() && npc.name != "null") {
       state_.selection.label += " - " + npc.name;
@@ -1529,30 +1529,32 @@ void CacheExplorer::selectNextNpcWithProjectile() {
       const std::size_t idStart = marker + NpcKeyMarker.size();
 
       state_.selection.key =
-          state_.selection.key.substr(0, idStart) + std::to_string(npc.id);
+          state_.selection.key.substr(0, idStart) + std::to_string(id);
     } else {
       // Still force a selection-key change if this NPC was reached
       // from a non-tree code path. handleSelectionChanged() only
       // needs the type + definition id.
-      state_.selection.key = "npc/" + std::to_string(npc.id);
+      state_.selection.key = "npc/" + std::to_string(id);
     }
   };
 
   const auto npcIds = npcStore_.listIds();
 
   for (const auto id : npcIds) {
-    const eld::npc::NpcData &npc = *npcStore_.data(id);
-    if (npc.id > currentId && hasProjectile(npc)) {
-      selectNpc(npc);
+    const auto npcOwner = npcStore_.read(id);
+    const eld::npc::NpcDefinition &npc = *npcOwner;
+    if (id > currentId && hasProjectile(id, npc)) {
+      selectNpc(id, npc);
       return;
     }
   }
 
   // Wrap so the button can be hammered continuously while reviewing NPCs.
   for (const auto id : npcIds) {
-    const eld::npc::NpcData &npc = *npcStore_.data(id);
-    if (npc.id <= currentId && hasProjectile(npc)) {
-      selectNpc(npc);
+    const auto npcOwner = npcStore_.read(id);
+    const eld::npc::NpcDefinition &npc = *npcOwner;
+    if (id <= currentId && hasProjectile(id, npc)) {
+      selectNpc(id, npc);
       return;
     }
   }
@@ -1567,11 +1569,12 @@ void CacheExplorer::renderNpcAnimationControls() {
     selectNextNpcWithProjectile();
   }
 
+  const auto npcId = static_cast<std::uint16_t>(state_.selection.definitionId);
   ImGui::SameLine();
-  ImGui::Text("NPC %u", static_cast<unsigned int>(state_.activeNpc->id));
+  ImGui::Text("NPC %u", static_cast<unsigned int>(npcId));
 
   const eld::animation::presentation::NpcAnimationProfile profile =
-      animationPresentationCatalog_.resolveNpc(*state_.activeNpc);
+      animationPresentationCatalog_.resolveNpc(npcId, *state_.activeNpc);
 
   const auto isMovementAction =
       [](eld::animation::presentation::AnimationAction action) {

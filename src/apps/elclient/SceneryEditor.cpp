@@ -43,7 +43,7 @@ void quad(RenderMesh& mesh, const std::array<Vec3, 4>& corners, Vec4 color)
     mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + 2, start, start + 2, start + 3});
 }
 
-Vec4 floorColor(const eld::floor::FloorData& floor, float alpha)
+Vec4 floorColor(const eld::floor::FloorDefinition& floor, float alpha)
 {
     const auto rgb = floor.rgb.value_or(0x808080u);
     return {float((rgb >> 16) & 255u) / 255.0f, float((rgb >> 8) & 255u) / 255.0f,
@@ -711,7 +711,7 @@ void SceneryEditor::appendTerrainPreview()
             || change.before.turn != change.after.turn;
         const auto rawId = change.after.overlay ? change.after.overlay : change.after.underlay;
         markTile(change.position, materialChanged && rawId && floors_.contains(rawId - 1)
-            ? floorColor(floors_.data(rawId - 1), 0.55f) : cell);
+            ? floorColor(*floors_.read(rawId - 1), 0.55f) : cell);
     }
     for (const auto& grade : terrainPreview_->steep) {
         markTile(grade.position, steep);
@@ -777,7 +777,8 @@ void SceneryEditor::paintSwatch(const char* label, std::optional<std::uint8_t>& 
         if (unsigned{id} >= limit) {
             continue;
         }
-        const auto& definition = floors_.data(id);
+        const auto definitionOwner = floors_.read(id);
+        const auto& definition = *definitionOwner;
         const auto color = floorColor(definition, 1);
         ImGui::PushID(static_cast<int>(id));
         ImGui::ColorButton("##swatch", {color.x, color.y, color.z, color.w}, ImGuiColorEditFlags_NoTooltip, {14, 14});

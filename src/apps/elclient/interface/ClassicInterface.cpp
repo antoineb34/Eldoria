@@ -1,3 +1,4 @@
+#include "graphics/interface/WidgetAssembler.h"
 #include "ClassicInterface.h"
 
 #include <algorithm>
@@ -123,9 +124,9 @@ ClassicInterface::ClassicInterface(const eld::asset::Assets& assets,
                                    eld::graphics::TextureLibrary& textures)
     : assets_(assets), native_(assets.fonts, assets.sprites), minimap_(assets.sprites),
       icons_(assets.items, assets.models, textures),
-      skills_(assets.widgets.resource(SkillsRoot)) {
+      skills_(eld::interface::WidgetAssembler(assets.widgets).assemble(SkillsRoot)) {
     if (assets.widgets.contains(EquipmentRoot)) {
-        equipment_ = &assets.widgets.resource(EquipmentRoot);
+        equipment_ = eld::interface::WidgetAssembler(assets.widgets).assemble(EquipmentRoot);
         for (const auto& child : equipment_->root.children) {
             const auto& widget = child.data;
             if (widget.id != EquipmentGrid || widget.type != 2 || widget.width == 0) {
@@ -147,7 +148,8 @@ ClassicInterface::ClassicInterface(const eld::asset::Assets& assets,
             break;
         }
     }
-    const auto& children = assets.widgets.resource(InventoryRoot).root.children;
+    const auto inventory = eld::interface::WidgetAssembler(assets.widgets).assemble(InventoryRoot);
+    const auto& children = inventory.root.children;
     const auto grid = std::ranges::find_if(children, [](const auto& node) {
         return node.data.id == InventoryGrid && node.data.type == 2;
     });
@@ -230,9 +232,9 @@ void ClassicInterface::apply(const ConfirmedGameplayUpdate& update) {
     const auto newWeapon = weapon(after);
     if (oldWeapon != newWeapon) {
         if (newWeapon && assets_.items.contains(*newWeapon)) {
-            message("You wield the " + displayItem(*newWeapon).name + ".");
+            message("You wield the " + displayItem(*newWeapon)->name + ".");
         } else if (oldWeapon && assets_.items.contains(*oldWeapon)) {
-            message("You remove the " + displayItem(*oldWeapon).name + ".");
+            message("You remove the " + displayItem(*oldWeapon)->name + ".");
         }
     }
     skillChange("Attack", before.attack, after.attack);
@@ -365,9 +367,9 @@ InterfaceAction ClassicInterface::click(const CanvasTransform& transform, Interf
     return {};
 }
 
-const eld::item::ItemData& ClassicInterface::displayItem(std::uint16_t id) const {
-    const auto& item = assets_.items.data(id);
-    return item.noteTemplateId && item.noteItemId ? assets_.items.data(*item.noteItemId) : item;
+std::shared_ptr<const eld::item::ItemDefinition> ClassicInterface::displayItem(std::uint16_t id) const {
+    const auto item = assets_.items.read(id);
+    return item->noteTemplateId && item->noteItemId ? assets_.items.read(*item->noteItemId) : item;
 }
 
 InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transform,
@@ -409,7 +411,7 @@ InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transfor
         std::vector<MenuEntry> entries;
         const auto id = stack->cacheItemId;
         const bool known = id && assets_.items.contains(*id);
-        const std::string name = known ? displayItem(*id).name : "item";
+        const std::string name = known ? displayItem(*id)->name : "item";
         if (equip) {
             entries.push_back({"Wield", GameplayIntent{*equip}, name, ItemNameColor});
         }
@@ -420,7 +422,7 @@ InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transfor
         entries.push_back({"Drop", GameplayIntent{DropIntent{slot, player_->inventoryRevision, stack->quantity}},
                            name, ItemNameColor});
         entries.push_back({"Examine", ExamineSelection{
-            examine(name, known ? displayItem(*id).description : std::string_view{})},
+            examine(name, known ? displayItem(*id)->description : std::string_view{})},
             name, ItemNameColor});
         appendCancel(entries);
         openMenu(transform.drawableToCanvas(point), layout_.sidebar, std::move(entries));
@@ -446,10 +448,10 @@ InterfaceAction ClassicInterface::clickEquipment(const CanvasTransform& transfor
     }
     const auto id = stack->cacheItemId;
     const bool known = id && assets_.items.contains(*id);
-    const std::string name = known ? displayItem(*id).name : "item";
+    const std::string name = known ? displayItem(*id)->name : "item";
     std::vector<MenuEntry> entries{
         {"Remove", GameplayIntent{remove}, name, ItemNameColor},
-        {"Examine", ExamineSelection{examine(name, known ? displayItem(*id).description : std::string_view{})},
+        {"Examine", ExamineSelection{examine(name, known ? displayItem(*id)->description : std::string_view{})},
          name, ItemNameColor}
     };
     appendCancel(entries);
@@ -486,10 +488,10 @@ std::vector<MenuEntry> ClassicInterface::worldEntries(const WorldSelection& sele
                     name, LocationNameColor};
             } else if constexpr (std::is_same_v<Target, PileTarget>) {
                 const bool known = target.cacheItemId && assets_.items.contains(*target.cacheItemId);
-                const std::string name = known ? displayItem(*target.cacheItemId).name : "item";
+                const std::string name = known ? displayItem(*target.cacheItemId)->name : "item";
                 entries.push_back({"Take", GameplayIntent{TakeIntent{target.id}}, name, ItemNameColor});
                 description = MenuEntry{"Examine", ExamineSelection{
-                    examine(name, known ? displayItem(*target.cacheItemId).description : std::string_view{})},
+                    examine(name, known ? displayItem(*target.cacheItemId)->description : std::string_view{})},
                     name, ItemNameColor};
             } else {
                 const auto& npc = target.definition;
@@ -555,7 +557,7 @@ void ClassicInterface::drawItem(CanvasRenderer& canvas, const InterfaceRect& slo
     } else {
         native_.text(canvas, NativeFace::Bold, slot.x + 13, slot.y + 10, "?", TextColor);
     }
-    const auto* item = known ? &assets_.items.data(*stack.cacheItemId) : nullptr;
+    const auto item = known ? assets_.items.read(*stack.cacheItemId) : nullptr;
     if (stack.quantity != 1 || (item && (item->stackable || item->noteTemplateId))) {
         const int top = slot.y + 9 - native_.lineHeight(NativeFace::Small);
         native_.text(canvas, NativeFace::Small, slot.x, top, quantityText(stack.quantity),

@@ -633,7 +633,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Separator();
     ImGui::TextUnformatted("MESSAGE");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(state.activeMessage->id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::TextUnformatted("This cache contains no message fields.");
   }
@@ -644,7 +644,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::TextUnformatted("MESSAGE ANIMATION");
 
     ImGui::Text("ID: %u",
-                static_cast<unsigned int>(state.activeMessageAnimation->id));
+                static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::TextUnformatted("This cache contains no animation fields.");
   }
@@ -656,7 +656,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Separator();
     ImGui::TextUnformatted("PARAMETER");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(parameter.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     if (parameter.type.has_value()) {
       ImGui::Text("Type: %c", *parameter.type);
@@ -680,7 +680,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Separator();
     ImGui::TextUnformatted("VARBIT");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(varbit.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::Text("Name: %s",
                 varbit.name.empty() ? "(none)" : varbit.name.c_str());
@@ -713,7 +713,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Separator();
     ImGui::TextUnformatted("VARP");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(varp.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::Text("Name: %s", varp.name.empty() ? "(none)" : varp.name.c_str());
 
@@ -828,13 +828,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeItem.has_value()) {
-    const eld::item::ItemData &item = *state.activeItem;
+    const eld::item::ItemDefinition &item = *state.activeItem;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("ITEM");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(item.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::Text("Name: %s", item.name.c_str());
 
@@ -893,13 +893,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeNpc) {
-    const eld::npc::NpcData &npc = *state.activeNpc;
+    const eld::npc::NpcDefinition &npc = *state.activeNpc;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("NPC");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(npc.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::Text("Name: %s", npc.name.c_str());
 
@@ -950,13 +950,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeLocation) {
-    const eld::location::LocationData &location = *state.activeLocation;
+    const eld::location::LocationDefinition &location = *state.activeLocation;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("LOCATION");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(location.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     ImGui::Text("Name: %s", location.name.c_str());
 
@@ -1011,13 +1011,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeIdentityKit.has_value()) {
-    const eld::identity_kit::IdentityKitData &kit = *state.activeIdentityKit;
+    const eld::identity_kit::IdentityKitDefinition &kit = *state.activeIdentityKit;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("IDENTITY KIT");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(kit.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.definitionId));
 
     if (kit.bodyPartId.has_value()) {
       ImGui::Text("Body part: %u", static_cast<unsigned int>(*kit.bodyPartId));
@@ -1070,7 +1070,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeFloor.has_value()) {
-    const eld::floor::FloorData &floor = *state.activeFloor;
+    const eld::floor::FloorDefinition &floor = *state.activeFloor;
 
     ImGui::Spacing();
     ImGui::Separator();

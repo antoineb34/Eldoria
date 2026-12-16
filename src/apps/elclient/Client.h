@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "assets/Assets.h"
+#include "animation/SequenceAssembler.h"
 #include "interface/ClassicInterface.h"
 #include "CameraController.h"
 #include "Player.h"
@@ -171,6 +172,8 @@ private:
     eld::asset::Assets
         assets_;
 
+    eld::graphics::SequenceAssembler sequencePresentation_;
+
     eld::graphics::TextureLibrary
         textureLibrary_;
 
@@ -279,7 +282,7 @@ private:
     ClassicInterface interface_;
     eld::graphics::ClassicMinimapMap minimapMap_;
     std::optional<int> minimapPlane_;
-    std::shared_ptr<const eld::location::LocationData> fireDefinition_;
+    std::shared_ptr<const eld::location::LocationDefinition> fireDefinition_;
     std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery_;
     GameplayInput gameplay_;
     eld::graphics::WoodcuttingPresentation woodcutting_;

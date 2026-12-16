@@ -58,7 +58,7 @@ std::uint32_t floorRgb(
     const auto floor =
         floors.find(id);
 
-    if (!floor.has_value())
+    if (!floor)
     {
         return fallbackFloorRgb(id);
     }
@@ -907,7 +907,7 @@ ClassicTileLighting buildClassicTerrainLighting(
         );
 
     if (
-        overlay.has_value() &&
+        static_cast<bool>(overlay) &&
         overlay->rgb.has_value() &&
         *overlay->rgb ==
             0xFF00FFu
@@ -922,7 +922,7 @@ ClassicTileLighting buildClassicTerrainLighting(
         true;
 
     if (
-        overlay.has_value() &&
+        static_cast<bool>(overlay) &&
         overlay
             ->textureId
             .has_value()

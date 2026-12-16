@@ -9,14 +9,14 @@
 
 #include "views/interface/InterfaceViewState.h"
 
-#include "interface/WidgetStore.h"
+#include "definition/widget/WidgetStore.h"
 
 namespace eld::elforge {
 
 class InterfaceView {
 public:
   std::optional<InterfaceViewState>
-  build(const eld::interface::WidgetData &root,
+  build(const eld::interface::WidgetDefinition &root,
         const eld::interface::WidgetStore &repository) const {
     std::unordered_set<std::uint16_t> stack;
 
@@ -44,7 +44,7 @@ public:
 
 private:
   static std::pair<int, int>
-  viewSize(const eld::interface::WidgetData &widget) {
+  viewSize(const eld::interface::WidgetDefinition &widget) {
     constexpr int SlotSize = 32;
 
     if (widget.type == 2) {
@@ -116,7 +116,7 @@ private:
   }
 
   static std::optional<InterfaceViewModel>
-  buildModel(const eld::interface::WidgetData &widget) {
+  buildModel(const eld::interface::WidgetDefinition &widget) {
     if (widget.type != 6 || !widget.modelId.has_value()) {
       return std::nullopt;
     }
@@ -134,7 +134,7 @@ private:
   }
 
   std::optional<InterfaceViewNode>
-  buildNode(const eld::interface::WidgetData &widget,
+  buildNode(const eld::interface::WidgetDefinition &widget,
             const eld::interface::WidgetStore &repository, int x, int y,
             std::unordered_set<std::uint16_t> &stack) const {
     if (stack.contains(widget.id)) {
@@ -155,10 +155,10 @@ private:
     node.children.reserve(widget.children.size());
 
     for (const eld::interface::WidgetChild &child : widget.children) {
-      const std::optional<eld::interface::WidgetData> childWidget =
+      const auto childWidget =
           repository.find(child.id);
 
-      if (!childWidget.has_value()) {
+      if (!childWidget) {
         continue;
       }
 

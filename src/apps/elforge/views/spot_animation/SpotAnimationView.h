@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "spot_animation/SpotAnimationDefinition.h"
+#include "definition/spot_animation/SpotAnimationDefinition.h"
 #include "assets/model/Model.h"
 #include "model/ModelStore.h"
 

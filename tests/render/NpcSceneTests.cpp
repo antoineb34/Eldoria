@@ -18,10 +18,11 @@
 #include "../../src/apps/OakwatchWoodcutting.h"
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationStore.h"
-#include "npc/NpcStore.h"
+#include "definition/npc/NpcStore.h"
 #include "world/region/RegionLoader.h"
 #include "graphics/animation/AnimationPlayer.h"
-#include "sequence/SequenceStore.h"
+#include "definition/sequence/SequenceStore.h"
+#include "animation/SequenceAssembler.h"
 #include "image/texture/TextureStore.h"
 
 namespace {
@@ -91,7 +92,8 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore definitions(cache);
+    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
     const eld::assets::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
@@ -102,14 +104,14 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     view.buildLoadedRegions(world, Origin, scene);
     const auto firstSlot = scene.objects.size();
 
-    std::weak_ptr<const eld::npc::NpcData> definition;
+    std::weak_ptr<const eld::npc::NpcDefinition> definition;
     std::array visible{
         ConfirmedNpc{17, 1, NativeGoblin, Home, FacingDirection::South, false, {}, {}},
         ConfirmedNpc{18, 1, NativeGoblin, {Home.x + 2, Home.y, Home.plane}, FacingDirection::South, false, {}, {}},
     };
     {
         const eld::npc::NpcStore store(cache);
-        visible[0].definition = store.data(NativeGoblin);
+        visible[0].definition = store.read(NativeGoblin);
         visible[1].definition = store.find(NativeGoblin);
         definition = visible[0].definition;
         view.presentNpcs(visible, {}, sequences, world, Origin, scene);
@@ -120,13 +122,13 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
 
     REQUIRE(scene.objects.size() == firstSlot + 2);
     REQUIRE_FALSE(definition.expired());
-    CHECK(view.npcDefinition(17, 1) == definition.lock());
-    CHECK(view.npcDefinition(18, 1) == definition.lock());
+    CHECK(view.npcDefinition(17, 1, NativeGoblin) == definition.lock());
+    CHECK(view.npcDefinition(18, 1, NativeGoblin) == definition.lock());
     const auto firstStart = scene.objects[firstSlot].transform.position.x;
     const auto secondStart = scene.objects[firstSlot + 1].transform.position.x;
     ++visible[0].tile.x;
-    visible[0].definition = view.npcDefinition(17, 1);
-    visible[1].definition = view.npcDefinition(18, 1);
+    visible[0].definition = view.npcDefinition(17, 1, NativeGoblin);
+    visible[1].definition = view.npcDefinition(18, 1, NativeGoblin);
     view.presentNpcs(visible, {}, sequences, world, Origin, scene);
     view.updateNpcs(0.3f, world, Origin, scene);
     CHECK(scene.objects[firstSlot].transform.position.x == Catch::Approx(firstStart + 0.5f));
@@ -152,7 +154,8 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     const eld::npc::NpcStore npcs(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore definitions(cache);
+    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
@@ -163,7 +166,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     view.buildLoadedRegions(world, Origin, scene);
     const auto scenerySlots = scene.objects.size();
 
-    std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false, npcs.data(NativeGoblin), {}}};
+    std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false, npcs.read(NativeGoblin), {}}};
     const auto present = [&](std::span<const NpcSwing> swings = {}) {
         view.presentNpcs(visible, swings, sequences, world, Origin, scene, 600);
     };
@@ -213,7 +216,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         CHECK(attackFirst != idle.lock());
 
         eld::graphics::AnimationPlayer timing;
-        timing.setSequence(sequences.resource(GoblinAttack));
+        timing.setSequence(sequences.read(GoblinAttack));
         view.updateNpcs((timing.currentFrameDurationMilliseconds() + 1) / 1000.0f, world, Origin, scene);
         const auto attackNext = scene.objects[slot].model;
         CHECK(attackNext != attackFirst);
@@ -252,7 +255,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
         CHECK_FALSE(scene.objects[slot].model);
         CHECK_FALSE(idle.expired());
-        visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false, npcs.data(NativeGoblin), {}};
+        visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false, npcs.read(NativeGoblin), {}};
         present(swing); // An older generation's event cannot animate a respawn.
         REQUIRE(scene.objects.size() == scenerySlots + 1);
         CHECK(scene.objects[slot].model == idle.lock());
@@ -339,12 +342,13 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore definitions(cache);
+    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
     eld::graphics::WoodcuttingPresentation frames;
-    const auto fireDefinition = locations.data(FireLocation);
+    const auto fireDefinition = locations.read(FireLocation);
     const auto& fire = *fireDefinition;
     REQUIRE(fire.animationId == FireLocationSequence);
     REQUIRE(fire.models.size() == 1);
@@ -494,7 +498,8 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
-    const eld::sequence::SequenceStore sequences(cache, animationFrames);
+    const eld::sequence::SequenceStore definitions(cache);
+    const eld::graphics::SequenceAssembler sequences(definitions, animationFrames);
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
@@ -504,7 +509,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const auto tool = GENERATE(BronzePickaxe, Tinderbox);
     const auto item = static_cast<std::uint16_t>(tool);
     const auto sequence = tool == BronzePickaxe ? BronzeMiningSequence : LightLogSequence;
-    REQUIRE(frames.prepareSequence(item, items.data(item), sequence, *body, meshes, sequences, modelLibrary));
+    REQUIRE(frames.prepareSequence(item, *items.read(item), sequence, *body, meshes, sequences, modelLibrary));
 
     using namespace eld::protocol;
     GameplayTick tick;
@@ -520,7 +525,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     REQUIRE(initial);
     CHECK(initial->facing == FacingDirection::East);
     eld::graphics::AnimationPlayer timeline;
-    timeline.setSequence(sequences.resource(sequence));
+    timeline.setSequence(sequences.read(sequence));
     CHECK_FALSE(initial->model->meshes.empty());
     const auto following = frames.sample(pose, 100, 600, timeline.currentFrameDurationMilliseconds());
     REQUIRE(following);

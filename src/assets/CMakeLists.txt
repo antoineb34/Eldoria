@@ -4,9 +4,9 @@ add_library(eldoria_assets STATIC
     animation/AnimationStore.cpp
     animation/AnimationFrameTable.cpp
     content/animation/AnimationPresentationCatalog.cpp
-    interface/WidgetDecoder.cpp
-    interface/WidgetAssembler.cpp
-    interface/WidgetStore.cpp
+    definition/widget/WidgetDecoder.cpp
+    definition/widget/WidgetEncoder.cpp
+    definition/widget/WidgetStore.cpp
     map/MapIndexDecoder.cpp
     map/MapIndexEncoder.cpp
     map/TerrainDecoder.cpp
@@ -24,38 +24,33 @@ add_library(eldoria_assets STATIC
     model/ModelStore.cpp
     font/FontDecoder.cpp
     font/FontStore.cpp
-    floor/FloorDecoder.cpp
-    floor/FloorEncoder.cpp
-    floor/FloorStore.cpp
-    identity_kit/IdentityKitDecoder.cpp
-    identity_kit/IdentityKitStore.cpp
-    content/definition/DefinitionIndex.cpp
-    content/definition/DefinitionWriter.cpp
-    location/LocationDecoder.cpp
-    location/LocationEncoder.cpp
-    location/LocationStore.cpp
-    npc/NpcDecoder.cpp
-    npc/NpcStore.cpp
-    item/ItemDecoder.cpp
-    item/ItemStore.cpp
-    sequence/SequenceDecoder.cpp
-    sequence/SequenceEncoder.cpp
-    sequence/SequenceAssembler.cpp
-    sequence/SequenceStore.cpp
-    spot_animation/SpotAnimationDecoder.cpp
-    spot_animation/SpotAnimationEncoder.cpp
-    spot_animation/SpotAnimationAssembler.cpp
-    spot_animation/SpotAnimationStore.cpp
-    varp/VarpDecoder.cpp
-    varp/VarpStore.cpp
-    varbit/VarbitDecoder.cpp
-    varbit/VarbitStore.cpp
-    parameter/ParameterDecoder.cpp
-    parameter/ParameterStore.cpp
-    message/MessageDecoder.cpp
-    message/MessageStore.cpp
-    message_animation/MessageAnimationDecoder.cpp
-    message_animation/MessageAnimationStore.cpp
+    definition/floor/FloorDecoder.cpp
+    definition/floor/FloorEncoder.cpp
+    definition/identity_kit/IdentityKitDecoder.cpp
+    definition/identity_kit/IdentityKitEncoder.cpp
+    definition/DefinitionArchive.cpp
+    definition/DefinitionIndex.cpp
+    definition/DefinitionWriter.cpp
+    definition/location/LocationDecoder.cpp
+    definition/location/LocationEncoder.cpp
+    definition/npc/NpcDecoder.cpp
+    definition/npc/NpcEncoder.cpp
+    definition/item/ItemDecoder.cpp
+    definition/item/ItemEncoder.cpp
+    definition/sequence/SequenceDecoder.cpp
+    definition/sequence/SequenceEncoder.cpp
+    definition/spot_animation/SpotAnimationDecoder.cpp
+    definition/spot_animation/SpotAnimationEncoder.cpp
+    definition/varp/VarpDecoder.cpp
+    definition/varp/VarpEncoder.cpp
+    definition/varbit/VarbitDecoder.cpp
+    definition/varbit/VarbitEncoder.cpp
+    definition/parameter/ParameterDecoder.cpp
+    definition/parameter/ParameterEncoder.cpp
+    definition/message/MessageDecoder.cpp
+    definition/message/MessageEncoder.cpp
+    definition/message_animation/MessageAnimationDecoder.cpp
+    definition/message_animation/MessageAnimationEncoder.cpp
     image/IndexedImageDecoder.cpp
     image/IndexedImageEncoder.cpp
     image/texture/TextureStore.cpp

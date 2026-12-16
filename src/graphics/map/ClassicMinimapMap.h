@@ -10,7 +10,7 @@
 #include "world/Position.h"
 
 namespace eld::floor { class FloorStore; }
-namespace eld::location { struct LocationData; }
+namespace eld::location { struct LocationDefinition; }
 namespace eld::assets::image { class SpriteStore; }
 namespace eld::assets::image { class TextureStore; }
 namespace eld::world { class World; }
@@ -23,7 +23,7 @@ struct ClassicMinimapSceneryOverride {
     std::uint16_t regionId;
     std::size_t locationIndex;
     // An empty definition hides the authored placement.
-    std::shared_ptr<const eld::location::LocationData> definition;
+    std::shared_ptr<const eld::location::LocationDefinition> definition;
 
     bool operator==(const ClassicMinimapSceneryOverride&) const = default;
 };

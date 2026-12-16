@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "floor/FloorStore.h"
+#include "definition/floor/FloorStore.h"
 #include "render/model/Model.h"
 #include "texture/TextureLibrary.h"
 #include "world/region/Region.h"

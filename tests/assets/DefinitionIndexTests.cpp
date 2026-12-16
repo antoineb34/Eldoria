@@ -4,7 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "content/definition/DefinitionIndex.h"
+#include "definition/DefinitionIndex.h"
 
 using eld::definition::DefinitionIndex;
 

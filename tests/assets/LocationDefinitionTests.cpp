@@ -4,7 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "location/LocationDecoder.h"
+#include "definition/location/LocationDecoder.h"
 
 TEST_CASE("Location morph tables keep fallback and indexed IDs separate",
           "[location]") {

@@ -25,14 +25,15 @@ CacheExplorer::CacheExplorer()
       mediaSpriteStore_(cache_, eld::assets::image::SpriteArchive::Media),
 
       titleStore_(cache_), titleFontStore_(cache_),
-      definitionArchive_(std::make_shared<const eld::archive::Archive>(
-          eld::archive::ArchiveReader{}.read(cache_.open(eld::cache::IndexId::Config), 2))),
-      floorStore_(cache_), identityKitStore_(cache_), locationStore_(definitionArchive_),
+      definitionArchive_(std::make_shared<eld::definition::DefinitionArchive>(cache_)),
+      floorStore_(definitionArchive_), identityKitStore_(definitionArchive_), locationStore_(definitionArchive_),
       npcStore_(definitionArchive_), itemStore_(definitionArchive_),
-      sequenceStore_(cache_, animationFrameTable_),
-      spotAnimationStore_(cache_), varpStore_(cache_), varbitStore_(cache_),
-      parameterStore_(cache_), messageStore_(cache_),
-      messageAnimationStore_(cache_), widgetStore_(cache_),
+      sequenceStore_(definitionArchive_),
+      sequencePresentation_(sequenceStore_, animationFrameTable_),
+      spotAnimationStore_(definitionArchive_), varpStore_(definitionArchive_), varbitStore_(definitionArchive_),
+      parameterStore_(definitionArchive_), messageStore_(definitionArchive_),
+      messageAnimationStore_(definitionArchive_),
+      widgetArchive_(std::make_shared<eld::definition::DefinitionArchive>(cache_, 3)), widgetStore_(widgetArchive_),
       textureLibrary_(textureStore_),
       modelLibrary_(modelStore_, textureLibrary_) {}
 
@@ -131,7 +132,7 @@ void CacheExplorer::update() {
 
     try {
       const AnimationInspector relations(
-          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          animationStore_, sequenceStore_, sequencePresentation_, npcStore_, locationStore_,
           spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
@@ -225,6 +226,8 @@ void CacheExplorer::renderUi() {
   if (ImGui::SmallButton("Image Forge")) imageForgeOpen_ = true;
   ImGui::SameLine();
   if (ImGui::SmallButton("Model Forge")) modelForgeOpen_ = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Definition Forge")) definitionForgeOpen_ = true;
 
   const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
 
@@ -368,6 +371,7 @@ void CacheExplorer::renderUi() {
 
   ImGui::End();
   renderImageForge();
+  renderDefinitionForge();
   renderModelForge();
 }
 

@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "floor/FloorStore.h"
+#include "definition/floor/FloorStore.h"
 #include "image/ImageBuilder.h"
 #include "image/JpegReader.h"
 #include "image/PngReader.h"
@@ -153,7 +153,7 @@ ImageAnalysis ImageSession::inspect() const {
             floor::FloorStore floors(cache_);
             std::vector<std::uint16_t> references;
             for (auto id : floors.listIds()) {
-                if (floors.data(id).textureId == texture->id) references.push_back(id);
+                if (floors.read(id)->textureId == texture->id) references.push_back(id);
             }
             analysis.floorReferences = std::move(references);
         } catch (const std::exception&) {

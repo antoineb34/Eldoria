@@ -1,4 +1,5 @@
 #include "command/CommandWriter.h"
+#include "definition/DefinitionFields.h"
 
 #include <fstream>
 #include <type_traits>
@@ -306,8 +307,13 @@ Json modelCommand(const ModelCommand& command) {
 std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json commands = Json::array();
     const auto isModel = std::holds_alternative<ModelTarget>(sequence.target);
+    const auto* definition = std::get_if<DefinitionTarget>(&sequence.target);
     for (const auto& command : sequence.commands) {
-        if (isModel) {
+        if (definition) {
+            const auto* edit = std::get_if<DefinitionCommand>(&command);
+            if (!edit) throw ForgeError(ErrorKind::Recipe, "Definition recipe contains a command for another asset family");
+            commands.push_back({{"type", "definition.set"}, {"fields", readDefinitionFields(edit->fields)}});
+        } else if (isModel) {
             const auto* model = std::get_if<ModelCommand>(&command);
             if (!model) throw ForgeError(ErrorKind::Recipe, "Model recipe contains a command for another asset family");
             commands.push_back(modelCommand(*model));
@@ -318,8 +324,15 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
             else commands.push_back(operation(std::get<ImageOperation>(image->action)));
         }
     }
-    const auto subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
-                                   target(std::get<ImageTarget>(sequence.target));
+    Json subject;
+    if (definition) {
+        subject = {{"type", definition->id ? "definition" : "new_definition"},
+                   {"family", definitionFamilyName(definition->family)}};
+        if (definition->id) subject["id"] = *definition->id;
+    } else {
+        subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
+                            target(std::get<ImageTarget>(sequence.target));
+    }
     return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", subject},
                 {"commands", std::move(commands)}}.dump(2) + "\n";
 }

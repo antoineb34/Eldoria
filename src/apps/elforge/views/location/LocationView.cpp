@@ -10,7 +10,7 @@ namespace eld::elforge {
 namespace {
 
 void prepareMesh(eld::assets::model::Model &mesh,
-                 const eld::location::LocationData &definition) {
+                 const eld::location::LocationDefinition &definition) {
   for (eld::assets::model::Vertex &vertex : mesh.vertices) {
     vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f +
                static_cast<float>(definition.offsetX);
@@ -68,7 +68,7 @@ void appendMesh(eld::assets::model::Model &destination,
 }
 
 std::vector<std::uint16_t>
-selectModels(const eld::location::LocationData &definition) {
+selectModels(const eld::location::LocationDefinition &definition) {
   std::vector<std::uint16_t> ids;
 
   bool hasTypedModels = false;
@@ -105,7 +105,7 @@ selectModels(const eld::location::LocationData &definition) {
 } // namespace
 
 std::optional<eld::assets::model::Model> LocationView::buildAnimationSource(
-    const eld::location::LocationData &definition,
+    const eld::location::LocationDefinition &definition,
     const eld::assets::model::ModelStore &repository) const {
   eld::assets::model::Model combined;
 
@@ -128,13 +128,13 @@ std::optional<eld::assets::model::Model> LocationView::buildAnimationSource(
 }
 
 void LocationView::prepareAnimatedMesh(
-    const eld::location::LocationData &definition,
+    const eld::location::LocationDefinition &definition,
     eld::assets::model::Model &mesh) const {
   prepareMesh(mesh, definition);
 }
 
 std::optional<eld::assets::model::Model>
-LocationView::build(const eld::location::LocationData &definition,
+LocationView::build(const eld::location::LocationDefinition &definition,
                     const eld::assets::model::ModelStore &repository) const {
   std::optional<eld::assets::model::Model> model =
       buildAnimationSource(definition, repository);

@@ -2,8 +2,8 @@
 
 #include <cstdint>
 
-#include "floor/FloorStore.h"
-#include "location/LocationStore.h"
+#include "definition/floor/FloorStore.h"
+#include "definition/location/LocationStore.h"
 #include "region/RegionStore.h"
 #include "region/RegionBuilder.h"
 #include "world/region/RegionLoader.h"

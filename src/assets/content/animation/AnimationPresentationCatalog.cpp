@@ -225,9 +225,9 @@ void AnimationPresentationCatalog::load(const std::filesystem::path &path) {
 }
 
 NpcAnimationProfile AnimationPresentationCatalog::resolveNpc(
-    const eld::npc::NpcData &definition) const {
+    std::uint16_t id, const eld::npc::NpcDefinition &definition) const {
   NpcAnimationProfile profile;
-  profile.npcId = definition.id;
+  profile.npcId = id;
 
   addDefinitionBinding(profile.bindings, AnimationAction::Idle,
                        definition.idleAnimationId);
@@ -245,7 +245,7 @@ NpcAnimationProfile AnimationPresentationCatalog::resolveNpc(
                        definition.turnRightAnimationId);
 
   for (const auto &[key, binding] : authored_) {
-    if (key.kind == EntityKind::Npc && key.id == definition.id) {
+    if (key.kind == EntityKind::Npc && key.id == id) {
       mergeBinding(profile.bindings, binding);
     }
   }
@@ -254,12 +254,12 @@ NpcAnimationProfile AnimationPresentationCatalog::resolveNpc(
 }
 
 ItemAnimationProfile AnimationPresentationCatalog::resolveItem(
-    const eld::item::ItemData &definition) const {
+    std::uint16_t id, const eld::item::ItemDefinition &definition) const {
   ItemAnimationProfile profile;
-  profile.itemId = definition.id;
+  profile.itemId = id;
 
   for (const auto &[key, binding] : authored_) {
-    if (key.kind == EntityKind::Item && key.id == definition.id) {
+    if (key.kind == EntityKind::Item && key.id == id) {
       mergeBinding(profile.bindings, binding);
     }
   }

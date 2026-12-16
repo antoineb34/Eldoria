@@ -5,6 +5,8 @@ target_link_libraries(eldoria_spng PRIVATE ZLIB::ZLIB)
 
 add_library(eldoria_graphics STATIC
     animation/AnimationPlayer.cpp
+    animation/SequenceAssembler.cpp
+    interface/WidgetAssembler.cpp
     animation/ModelSkinGroups.cpp
     animation/ModelAnimator.cpp
     region/RegionBuilder.cpp

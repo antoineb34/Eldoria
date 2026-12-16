@@ -1,18 +1,18 @@
 #include "explorer/tree/CacheTreeBuilder.h"
 
-#include "identity_kit/IdentityKitStore.h"
-#include "interface/WidgetStore.h"
-#include "item/ItemStore.h"
-#include "location/LocationStore.h"
+#include "definition/identity_kit/IdentityKitStore.h"
+#include "definition/widget/WidgetStore.h"
+#include "definition/item/ItemStore.h"
+#include "definition/location/LocationStore.h"
 #include "map/MapIndexData.h"
-#include "message/MessageStore.h"
-#include "message_animation/MessageAnimationStore.h"
-#include "npc/NpcStore.h"
-#include "parameter/ParameterStore.h"
-#include "sequence/SequenceStore.h"
-#include "spot_animation/SpotAnimationStore.h"
-#include "varbit/VarbitStore.h"
-#include "varp/VarpStore.h"
+#include "definition/message/MessageStore.h"
+#include "definition/message_animation/MessageAnimationStore.h"
+#include "definition/npc/NpcStore.h"
+#include "definition/parameter/ParameterStore.h"
+#include "definition/sequence/SequenceStore.h"
+#include "definition/spot_animation/SpotAnimationStore.h"
+#include "definition/varbit/VarbitStore.h"
+#include "definition/varp/VarpStore.h"
 
 #include <array>
 #include <cstdint>
@@ -27,7 +27,7 @@
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveReader.h"
 #include "cache/Store.h"
-#include "floor/FloorStore.h"
+#include "definition/floor/FloorStore.h"
 #include "image/sprite/SpriteStore.h"
 
 namespace eld::elforge {
@@ -131,7 +131,7 @@ CacheTreeNode makeSpriteNode(eld::cache::IndexId index,
 
 CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
                                 std::uint16_t archiveId, std::uint16_t fileId,
-                                const eld::interface::WidgetData &definition,
+                                const eld::interface::WidgetDefinition &definition,
                                 const eld::interface::WidgetStore &repository,
                                 std::unordered_set<std::uint16_t> &visited) {
   CacheTreeNode node;
@@ -162,7 +162,7 @@ CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
   for (const eld::interface::WidgetChild &child : definition.children) {
     const auto childDefinition = repository.find(child.id);
 
-    if (childDefinition.has_value() && !visited.contains(child.id)) {
+    if (static_cast<bool>(childDefinition) && !visited.contains(child.id)) {
       node.children.push_back(makeInterfaceNode(
           index, archiveId, fileId, *childDefinition, repository, visited));
     }
@@ -192,7 +192,9 @@ makeInterfaceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
 
   std::unordered_set<std::uint16_t> referenced;
 
-  for (const auto &definition : repository.list()) {
+  for (const auto id : repository.listIds()) {
+    const auto owner = repository.read(id);
+    const auto& definition = *owner;
     for (const auto &child : definition.children) {
       referenced.insert(child.id);
     }
@@ -200,14 +202,18 @@ makeInterfaceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
 
   std::unordered_set<std::uint16_t> visited;
 
-  for (const auto &definition : repository.list()) {
+  for (const auto id : repository.listIds()) {
+    const auto owner = repository.read(id);
+    const auto& definition = *owner;
     if (!referenced.contains(definition.id)) {
       node.children.push_back(makeInterfaceNode(
           index, archiveId, file.id, definition, repository, visited));
     }
   }
 
-  for (const auto &definition : repository.list()) {
+  for (const auto id : repository.listIds()) {
+    const auto owner = repository.read(id);
+    const auto& definition = *owner;
     if (!visited.contains(definition.id)) {
       node.children.push_back(makeInterfaceNode(
           index, archiveId, file.id, definition, repository, visited));
@@ -340,27 +346,26 @@ CacheTreeNode makeSpriteFrameNode(eld::cache::IndexId index,
   return node;
 }
 
-template <typename Definition>
 CacheTreeNode
 makeEmptyDefinitionNode(eld::cache::IndexId index, std::uint16_t archiveId,
                         std::uint16_t fileId, CacheTreeNodeType type,
                         std::string_view keyName, std::string_view labelName,
-                        const Definition &definition) {
+                        std::uint16_t id) {
   CacheTreeNode node;
 
   node.type = type;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/" +
-             std::string(keyName) + "/" + std::to_string(definition.id);
+             std::string(keyName) + "/" + std::to_string(id);
 
-  node.label = std::string(labelName) + " " + std::to_string(definition.id);
+  node.label = std::string(labelName) + " " + std::to_string(id);
 
   node.name = std::string(keyName);
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -386,20 +391,10 @@ CacheTreeNode makeEmptyDefinitionGroupNode(
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(file.id);
 
-  if constexpr (requires { repository.listIds(); }) {
-    for (const auto id : repository.listIds()) {
-      const auto definition = repository.data(id);
-
-      node.children.push_back(makeEmptyDefinitionNode(index, archiveId, file.id,
-                                                      childType, keyName,
-                                                      childLabel, definition));
-    }
-  } else {
-    for (const auto &definition : repository.list()) {
-      node.children.push_back(makeEmptyDefinitionNode(index, archiveId, file.id,
-                                                      childType, keyName,
-                                                      childLabel, definition));
-    }
+  for (const auto id : repository.listIds()) {
+    (void)repository.read(id); // Validate the native record before displaying it.
+    node.children.push_back(makeEmptyDefinitionNode(index, archiveId, file.id, childType,
+                                                    keyName, childLabel, id));
   }
 
   return node;
@@ -408,16 +403,16 @@ CacheTreeNode makeEmptyDefinitionGroupNode(
 CacheTreeNode
 makeParameterNode(eld::cache::IndexId index, std::uint16_t archiveId,
                   std::uint16_t fileId,
-                  const eld::parameter::ParameterData &definition) {
+                  std::uint16_t id, const eld::parameter::ParameterDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Parameter;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/param/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Parameter " + std::to_string(definition.id);
+  node.label = "Parameter " + std::to_string(id);
 
   if (definition.type.has_value()) {
     node.label += " (" + std::string(1, *definition.type) + ")";
@@ -427,7 +422,7 @@ makeParameterNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -452,9 +447,9 @@ makeParameterGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::parameter::ParameterData definition = repository.data(id);
+    const eld::parameter::ParameterDefinition definition = *repository.read(id);
     node.children.push_back(
-        makeParameterNode(index, archiveId, file.id, definition));
+        makeParameterNode(index, archiveId, file.id, id, definition));
   }
 
   return node;
@@ -465,16 +460,16 @@ CacheTreeNode makeVariableNode(eld::cache::IndexId index,
                                std::uint16_t archiveId, std::uint16_t fileId,
                                CacheTreeNodeType type, std::string_view keyName,
                                std::string_view labelName,
-                               const Definition &definition) {
+                               std::uint16_t id, const Definition &definition) {
   CacheTreeNode node;
 
   node.type = type;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/" +
-             std::string(keyName) + "/" + std::to_string(definition.id);
+             std::string(keyName) + "/" + std::to_string(id);
 
-  node.label = std::string(labelName) + " " + std::to_string(definition.id);
+  node.label = std::string(labelName) + " " + std::to_string(id);
 
   if (!definition.name.empty()) {
     node.label += " - " + definition.name;
@@ -484,7 +479,7 @@ CacheTreeNode makeVariableNode(eld::cache::IndexId index,
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -512,9 +507,9 @@ makeVariableGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const auto definition = repository.data(id);
+    const auto definition = *repository.read(id);
     node.children.push_back(makeVariableNode(
-        index, archiveId, file.id, childType, keyName, childLabel, definition));
+        index, archiveId, file.id, childType, keyName, childLabel, id, definition));
   }
 
   return node;
@@ -613,7 +608,8 @@ makeSequenceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::sequence::SequenceDefinition &definition = repository.data(id);
+    const auto definitionOwner = repository.read(id);
+    const eld::sequence::SequenceDefinition &definition = *definitionOwner;
     node.children.push_back(
         makeSequenceNode(index, archiveId, file.id, id, definition));
   }
@@ -623,16 +619,16 @@ makeSequenceGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
 
 CacheTreeNode makeItemNode(eld::cache::IndexId index, std::uint16_t archiveId,
                            std::uint16_t fileId,
-                           const eld::item::ItemData &definition) {
+                           std::uint16_t id, const eld::item::ItemDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Item;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/obj/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Item " + std::to_string(definition.id);
+  node.label = "Item " + std::to_string(id);
 
   if (!definition.name.empty() && definition.name != "null") {
     node.label += " - " + definition.name;
@@ -642,7 +638,7 @@ CacheTreeNode makeItemNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -666,9 +662,9 @@ CacheTreeNode makeItemGroupNode(eld::cache::IndexId index,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::item::ItemData definition = repository.data(id);
+    const eld::item::ItemDefinition definition = *repository.read(id);
     node.children.push_back(
-        makeItemNode(index, archiveId, file.id, definition));
+        makeItemNode(index, archiveId, file.id, id, definition));
   }
 
   return node;
@@ -676,16 +672,16 @@ CacheTreeNode makeItemGroupNode(eld::cache::IndexId index,
 
 CacheTreeNode makeNpcNode(eld::cache::IndexId index, std::uint16_t archiveId,
                           std::uint16_t fileId,
-                          const eld::npc::NpcData &definition) {
+                          std::uint16_t id, const eld::npc::NpcDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Npc;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/npc/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "NPC " + std::to_string(definition.id);
+  node.label = "NPC " + std::to_string(id);
 
   if (!definition.name.empty() && definition.name != "null") {
     node.label += " - " + definition.name;
@@ -695,7 +691,7 @@ CacheTreeNode makeNpcNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -719,8 +715,9 @@ CacheTreeNode makeNpcGroupNode(eld::cache::IndexId index,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::npc::NpcData &definition = *repository.data(id);
-    node.children.push_back(makeNpcNode(index, archiveId, file.id, definition));
+    const auto definitionOwner = repository.read(id);
+    const eld::npc::NpcDefinition &definition = *definitionOwner;
+    node.children.push_back(makeNpcNode(index, archiveId, file.id, id, definition));
   }
 
   return node;
@@ -728,16 +725,16 @@ CacheTreeNode makeNpcGroupNode(eld::cache::IndexId index,
 
 CacheTreeNode makeLocationNode(eld::cache::IndexId index,
                                std::uint16_t archiveId, std::uint16_t fileId,
-                               const eld::location::LocationData &definition) {
+                               std::uint16_t id, const eld::location::LocationDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Location;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/loc/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Location " + std::to_string(definition.id);
+  node.label = "Location " + std::to_string(id);
 
   if (!definition.name.empty() && definition.name != "null") {
     node.label += " - " + definition.name;
@@ -747,7 +744,7 @@ CacheTreeNode makeLocationNode(eld::cache::IndexId index,
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -772,9 +769,10 @@ makeLocationGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.fileId = static_cast<int>(file.id);
 
   for (const auto id : repository.listIds()) {
-    const eld::location::LocationData &definition = *repository.data(id);
+    const auto definitionOwner = repository.read(id);
+    const eld::location::LocationDefinition &definition = *definitionOwner;
     node.children.push_back(
-        makeLocationNode(index, archiveId, file.id, definition));
+        makeLocationNode(index, archiveId, file.id, id, definition));
   }
 
   return node;
@@ -783,16 +781,16 @@ makeLocationGroupNode(eld::cache::IndexId index, std::uint16_t archiveId,
 CacheTreeNode
 makeIdentityKitNode(eld::cache::IndexId index, std::uint16_t archiveId,
                     std::uint16_t fileId,
-                    const eld::identity_kit::IdentityKitData &definition) {
+                    std::uint16_t id, const eld::identity_kit::IdentityKitDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::IdentityKit;
 
   node.key = "index/" + std::to_string(static_cast<int>(index)) + "/archive/" +
              std::to_string(archiveId) + "/definitions/idk/" +
-             std::to_string(definition.id);
+             std::to_string(id);
 
-  node.label = "Identity Kit " + std::to_string(definition.id);
+  node.label = "Identity Kit " + std::to_string(id);
 
   if (definition.bodyPartId.has_value()) {
     node.label += " (body part " + std::to_string(*definition.bodyPartId) + ")";
@@ -802,7 +800,7 @@ makeIdentityKitNode(eld::cache::IndexId index, std::uint16_t archiveId,
   node.indexId = static_cast<int>(index);
   node.archiveId = static_cast<int>(archiveId);
   node.fileId = static_cast<int>(fileId);
-  node.definitionId = static_cast<int>(definition.id);
+  node.definitionId = static_cast<int>(id);
 
   return node;
 }
@@ -827,9 +825,10 @@ CacheTreeNode makeIdentityKitGroupNode(
   node.fileId = static_cast<int>(file.id);
 
   for (std::uint16_t id : repository.listIds()) {
-    const eld::identity_kit::IdentityKitData &definition = repository.data(id);
+    const auto definitionOwner = repository.read(id);
+    const eld::identity_kit::IdentityKitDefinition &definition = *definitionOwner;
     node.children.push_back(
-        makeIdentityKitNode(index, archiveId, file.id, definition));
+        makeIdentityKitNode(index, archiveId, file.id, id, definition));
   }
 
   return node;
@@ -837,7 +836,7 @@ CacheTreeNode makeIdentityKitGroupNode(
 
 CacheTreeNode makeFloorNode(eld::cache::IndexId index, std::uint16_t archiveId,
                             std::uint16_t fileId, std::uint16_t id,
-                            const eld::floor::FloorData &definition) {
+                            const eld::floor::FloorDefinition &definition) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Floor;
@@ -881,7 +880,8 @@ CacheTreeNode makeFloorGroupNode(eld::cache::IndexId index,
   node.fileId = static_cast<int>(file.id);
 
   for (std::uint16_t id : repository.listIds()) {
-    const eld::floor::FloorData &floor = repository.data(id);
+    const auto floorOwner = repository.read(id);
+    const eld::floor::FloorDefinition &floor = *floorOwner;
 
     node.children.push_back(makeFloorNode(index, archiveId, file.id, id, floor));
   }
@@ -954,30 +954,31 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       messageAnimationStore;
 
   if (entry.fileId == 2) {
+    const auto definitions = std::make_shared<eld::definition::DefinitionArchive>(cache);
 
-    floorStore.emplace(cache);
+    floorStore.emplace(definitions);
 
-    identityKitStore.emplace(cache);
+    identityKitStore.emplace(definitions);
 
-    locationStore.emplace(archive);
+    locationStore.emplace(definitions);
 
-    npcStore.emplace(archive);
+    npcStore.emplace(definitions);
 
-    itemStore.emplace(archive);
+    itemStore.emplace(definitions);
 
-    sequenceStore.emplace(cache);
+    sequenceStore.emplace(definitions);
 
-    spotAnimationStore.emplace(cache);
+    spotAnimationStore.emplace(definitions);
 
-    varpStore.emplace(cache);
+    varpStore.emplace(definitions);
 
-    varbitStore.emplace(cache);
+    varbitStore.emplace(definitions);
 
-    parameterStore.emplace(cache);
+    parameterStore.emplace(definitions);
 
-    messageStore.emplace(cache);
+    messageStore.emplace(definitions);
 
-    messageAnimationStore.emplace(cache);
+    messageAnimationStore.emplace(definitions);
   }
 
   for (const eld::archive::ArchiveFile &file : archive->list()) {

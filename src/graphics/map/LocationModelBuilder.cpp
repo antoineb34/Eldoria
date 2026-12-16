@@ -10,7 +10,7 @@ namespace {
 
 std::vector<std::uint16_t>
 modelIdsForType(
-    const eld::location::LocationData& definition,
+    const eld::location::LocationDefinition& definition,
     std::uint8_t modelType
 ) {
     const bool typed =
@@ -224,7 +224,7 @@ void rotateY90(
 
 void recolor(
     eld::assets::model::Model& mesh,
-    const eld::location::LocationData& definition
+    const eld::location::LocationDefinition& definition
 ) {
     for (
         const auto& recolor :
@@ -247,7 +247,7 @@ void recolor(
 
 void scaleAndTranslate(
     eld::assets::model::Model& mesh,
-    const eld::location::LocationData& definition
+    const eld::location::LocationDefinition& definition
 ) {
     constexpr int BaseScale =
         128;
@@ -400,7 +400,7 @@ void contourToGround(
 eld::assets::model::Model transformModel(
     eld::assets::model::Model mesh,
 
-    const eld::location::LocationData& definition,
+    const eld::location::LocationDefinition& definition,
 
     int modelRotation,
 
@@ -502,7 +502,7 @@ LocationModelBuilder::build(
     }
     const auto& definition = *location.definition;
     const VariantKey key{
-        definition.id,
+        location.id,
         modelType,
         static_cast<std::uint8_t>(
             modelRotation & 7

@@ -593,13 +593,13 @@ bool dumpActiveAsset(
 
         if (state.activeMessage.has_value()) {
             out << "\n[Message]\nID: "
-                << state.activeMessage->id
+                << state.selection.definitionId
                 << "\n";
         }
 
         if (state.activeMessageAnimation.has_value()) {
             out << "\n[Message Animation]\nID: "
-                << state.activeMessageAnimation->id
+                << state.selection.definitionId
                 << "\n";
         }
 
@@ -608,7 +608,7 @@ bool dumpActiveAsset(
                 *state.activeParameter;
 
             out << "\n[Parameter]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Type: "
                 << (
                     value.type.has_value()
@@ -634,7 +634,7 @@ bool dumpActiveAsset(
                 *state.activeVarbit;
 
             out << "\n[Varbit]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Name: " << value.name << "\n";
             if (value.varpId.has_value()) {
                 out << "Varp: " << *value.varpId << "\n";
@@ -659,7 +659,7 @@ bool dumpActiveAsset(
                 *state.activeVarp;
 
             out << "\n[Varp]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Name: " << value.name << "\n";
             if (value.clientCode.has_value()) {
                 out << "Client code: "
@@ -725,7 +725,7 @@ bool dumpActiveAsset(
                 *state.activeSequence;
 
             out << "\n[Sequence]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Frames: "
                 << value.data.frames.size() << "\n";
             if (value.data.frameStep.has_value()) {
@@ -770,7 +770,7 @@ bool dumpActiveAsset(
                 *state.activeItem;
 
             out << "\n[Item]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Name: " << value.name << "\n";
             if (value.inventoryModelId.has_value()) {
                 out << "Inventory model: "
@@ -811,7 +811,7 @@ bool dumpActiveAsset(
                 *state.activeNpc;
 
             out << "\n[NPC]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Name: " << value.name << "\n";
             if (value.combatLevel.has_value()) {
                 out << "Combat level: "
@@ -854,7 +854,7 @@ bool dumpActiveAsset(
                 *state.activeLocation;
 
             out << "\n[Location]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             out << "Name: " << value.name << "\n";
             out << "Size: "
                 << value.width << " x "
@@ -898,7 +898,7 @@ bool dumpActiveAsset(
                 *state.activeIdentityKit;
 
             out << "\n[Identity Kit]\n";
-            out << "ID: " << value.id << "\n";
+            out << "ID: " << state.selection.definitionId << "\n";
             if (value.bodyPartId.has_value()) {
                 out << "Body part: "
                     << *value.bodyPartId << "\n";

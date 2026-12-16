@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "location/LocationStore.h"
+#include "definition/location/LocationStore.h"
 #include "region/RegionStore.h"
 #include "world/region/Region.h"
 

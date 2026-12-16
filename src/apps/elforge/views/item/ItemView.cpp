@@ -52,7 +52,7 @@ void appendMesh(eld::assets::model::Model &destination,
 
 void applyIdentityKitRecolors(
     eld::assets::model::Model &mesh,
-    const eld::identity_kit::IdentityKitData &definition) {
+    const eld::identity_kit::IdentityKitDefinition &definition) {
   for (eld::assets::model::Face &face : mesh.faces) {
     for (std::size_t index = 0; index < definition.recolorSources.size();
          ++index) {
@@ -127,7 +127,7 @@ void hideWearPosition(HiddenBobParts &hidden,
   }
 }
 
-HiddenBobParts hiddenBodyParts(const eld::item::ItemData &definition) {
+HiddenBobParts hiddenBodyParts(const eld::item::ItemDefinition &definition) {
   HiddenBobParts hidden{};
 
   bool hasExactWearData = false;
@@ -181,11 +181,12 @@ HiddenBobParts hiddenBodyParts(const eld::item::ItemData &definition) {
   return hidden;
 }
 
-const eld::identity_kit::IdentityKitData *
+const eld::identity_kit::IdentityKitDefinition *
 defaultIdentityKit(std::uint8_t bodyPartId,
                    const eld::identity_kit::IdentityKitStore &repository) {
   for (std::uint16_t id : repository.listIds()) {
-    const eld::identity_kit::IdentityKitData &kit = repository.data(id);
+    const auto kitOwner = repository.read(id);
+    const eld::identity_kit::IdentityKitDefinition &kit = *kitOwner;
     if (kit.selectable && kit.bodyPartId.has_value() &&
         *kit.bodyPartId == bodyPartId && !kit.modelIds.empty()) {
       return &kit;
@@ -198,12 +199,12 @@ defaultIdentityKit(std::uint8_t bodyPartId,
 } // namespace
 
 std::optional<eld::assets::model::Model>
-ItemView::build(const eld::item::ItemData &definition,
+ItemView::build(const eld::item::ItemDefinition &definition,
                 const eld::assets::model::ModelStore &repository) const {
   return eld::graphics::prepareInventoryModel(definition, repository);
 }
 
-bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
+bool ItemView::hasEquippedModel(const eld::item::ItemDefinition &definition,
                                 ItemViewGender gender) const {
   const auto &ids = gender == ItemViewGender::Male ? definition.maleModelIds
                                                    : definition.femaleModelIds;
@@ -214,7 +215,7 @@ bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
 }
 
 std::optional<eld::assets::model::Model> ItemView::buildEquipped(
-    const eld::item::ItemData &definition, ItemViewGender gender,
+    const eld::item::ItemDefinition &definition, ItemViewGender gender,
     const eld::identity_kit::IdentityKitStore &identityKits,
     const eld::assets::model::ModelStore &repository) const {
   if (!hasEquippedModel(definition, gender)) {

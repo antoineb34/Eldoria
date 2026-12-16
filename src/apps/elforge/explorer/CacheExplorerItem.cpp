@@ -114,25 +114,25 @@ void CacheExplorer::selectNextWearableItem() {
     return;
   }
 
-  const std::uint16_t currentId = state_.activeItem->id;
+  const std::uint16_t currentId = static_cast<std::uint16_t>(state_.selection.definitionId);
 
   const ItemViewMode previousMode = itemViewMode_;
 
   const ItemView view;
 
-  const auto isWearable = [&view](const eld::item::ItemData &item) {
+  const auto isWearable = [&view]( const eld::item::ItemDefinition &item) {
     return view.hasEquippedModel(item, ItemViewGender::Male) ||
            view.hasEquippedModel(item, ItemViewGender::Female);
   };
 
   const auto selectItem = [this, previousMode,
-                           &view](const eld::item::ItemData &item) {
+                           &view](std::uint16_t id, const eld::item::ItemDefinition &item) {
     state_.selection.type = CacheTreeNodeType::Item;
 
-    state_.selection.definitionId = static_cast<int>(item.id);
+    state_.selection.definitionId = static_cast<int>(id);
 
     state_.selection.name = "obj";
-    state_.selection.label = "Item " + std::to_string(item.id);
+    state_.selection.label = "Item " + std::to_string(id);
 
     if (!item.name.empty() && item.name != "null") {
       state_.selection.label += " - " + item.name;
@@ -146,9 +146,9 @@ void CacheExplorer::selectNextWearableItem() {
       const std::size_t idStart = marker + ItemKeyMarker.size();
 
       state_.selection.key =
-          state_.selection.key.substr(0, idStart) + std::to_string(item.id);
+          state_.selection.key.substr(0, idStart) + std::to_string(id);
     } else {
-      state_.selection.key = "obj/" + std::to_string(item.id);
+      state_.selection.key = "obj/" + std::to_string(id);
     }
 
     // Apply the new selection immediately so hammering Next wearable
@@ -189,18 +189,18 @@ void CacheExplorer::selectNextWearableItem() {
   const auto ids = itemStore_.listIds();
 
   for (const auto id : ids) {
-    const eld::item::ItemData item = itemStore_.data(id);
-    if (item.id > currentId && isWearable(item)) {
-      selectItem(item);
+    const eld::item::ItemDefinition item = *itemStore_.read(id);
+    if (id > currentId && isWearable(item)) {
+      selectItem(id, item);
       return;
     }
   }
 
   // Wrap so the button can be used continuously while reviewing equipment.
   for (const auto id : ids) {
-    const eld::item::ItemData item = itemStore_.data(id);
-    if (item.id <= currentId && isWearable(item)) {
-      selectItem(item);
+    const eld::item::ItemDefinition item = *itemStore_.read(id);
+    if (id <= currentId && isWearable(item)) {
+      selectItem(id, item);
       return;
     }
   }
@@ -211,7 +211,8 @@ void CacheExplorer::renderItemAnimationControls() {
     return;
   }
 
-  const eld::item::ItemData &item = *state_.activeItem;
+  const eld::item::ItemDefinition &item = *state_.activeItem;
+  const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
 
   const ItemView view;
   const bool hasMale = view.hasEquippedModel(item, ItemViewGender::Male);
@@ -223,7 +224,7 @@ void CacheExplorer::renderItemAnimationControls() {
   }
 
   ImGui::SameLine();
-  ImGui::Text("Item %u", static_cast<unsigned int>(item.id));
+  ImGui::Text("Item %u", static_cast<unsigned int>(id));
 
   ImGui::TextUnformatted("ITEM VIEW");
 
@@ -269,7 +270,7 @@ void CacheExplorer::renderItemAnimationControls() {
   using Action = eld::animation::presentation::AnimationAction;
 
   const auto sequenceAvailable = [this](std::uint16_t id) {
-    const auto sequence = sequenceStore_.find(id);
+    const auto sequence = sequencePresentation_.find(id);
 
     return sequence && !sequence->data.frames.empty();
   };
@@ -292,7 +293,7 @@ void CacheExplorer::renderItemAnimationControls() {
   }
 
   const eld::animation::presentation::ItemAnimationProfile profile =
-      animationPresentationCatalog_.resolveItem(item);
+      animationPresentationCatalog_.resolveItem(static_cast<std::uint16_t>(state_.selection.definitionId), item);
 
   const auto hasAuthoredAction = [&](Action action) {
     return std::any_of(

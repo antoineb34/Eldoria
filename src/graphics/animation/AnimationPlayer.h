@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "sequence/SequenceResource.h"
+#include "animation/SequenceResource.h"
 
 namespace eld::graphics {
 

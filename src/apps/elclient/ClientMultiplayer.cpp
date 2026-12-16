@@ -211,7 +211,7 @@ namespace eld::client
             }
         }
         if (!fires.empty() && !fireDefinition_) {
-            fireDefinition_ = assets_.locations.data(app::starter::FireLocation);
+            fireDefinition_ = assets_.locations.read(app::starter::FireLocation);
         }
         worldScene_.presentFires(fires, fireDefinition_, world_, sceneOrigin_, scene_);
         if (meleeEnabled() && confirmedGameplay_ && confirmedGameplay_->combat) {
@@ -222,8 +222,8 @@ namespace eld::client
                     ConfirmedNpc state{npc.ref.id, npc.ref.generation, *id, tilePosition(npc.tile),
                                        static_cast<FacingDirection>(npc.facing),
                                        npc.phase == protocol::LifePhase::Dying, {}, {}};
-                    state.definition = worldScene_.npcDefinition(state.id, state.generation);
-                    if (!state.definition || state.definition->id != *id) {
+                    state.definition = worldScene_.npcDefinition(state.id, state.generation, *id);
+                    if (!state.definition) {
                         try {
                             state.definition = assets_.npcs.find(*id);
                         } catch (const std::exception&) {
@@ -234,7 +234,7 @@ namespace eld::client
                     npcs.push_back(std::move(state));
                 }
             }
-            worldScene_.presentNpcs(npcs, npcSwings_, assets_.sequences,
+            worldScene_.presentNpcs(npcs, npcSwings_, sequencePresentation_,
                                    world_, sceneOrigin_, scene_, app::ClassicGameplayTick.count());
             npcSwings_.clear();
         }
@@ -290,7 +290,7 @@ namespace eld::client
             const auto id = static_cast<std::uint16_t>(item);
             const auto tool = assets_.items.find(id);
             if (!tool || !woodcutting_.prepareSequence(id, *tool, sequence, body, assets_.models,
-                                                       assets_.sequences, modelLibrary_)) {
+                                                       sequencePresentation_, modelLibrary_)) {
                 throw std::runtime_error("Missing native skilling pose for item " + std::to_string(id));
             }
         };
@@ -298,7 +298,7 @@ namespace eld::client
         prepare(Tinderbox, LightLogSequence);
 
         if (!fireDefinition_) {
-            fireDefinition_ = assets_.locations.data(FireLocation);
+            fireDefinition_ = assets_.locations.read(FireLocation);
         }
         const auto& fire = *fireDefinition_;
         if (fire.animationId != FireLocationSequence || fire.models.size() != 1) {
@@ -307,7 +307,7 @@ namespace eld::client
         const auto mesh = assets_.models.read(fire.models.front().id);
         try {
             woodcutting_.prepareModelSequence(FireLocation, FireLocationSequence, *mesh,
-                                              assets_.sequences, modelLibrary_);
+                                              sequencePresentation_, modelLibrary_);
         } catch (const std::runtime_error& error) {
             std::cerr << "Native fire animation unavailable: " << error.what() << '\n';
         }
@@ -613,7 +613,7 @@ namespace eld::client
                 if (models.empty()) {
                     remote.animation.clear();
                 } else {
-                    remote.animation.setSequence(assets_.sequences.resource(sequence));
+                    remote.animation.setSequence(sequencePresentation_.read(sequence));
                     remote.animation.play();
                 }
                 remote.animationRemainder = 0.0;

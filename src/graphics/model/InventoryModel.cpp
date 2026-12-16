@@ -34,7 +34,7 @@ void appendWornModel(
 
 } // namespace
 
-void applyItemRecolors(eld::assets::model::Model& model, const eld::item::ItemData& item) {
+void applyItemRecolors(eld::assets::model::Model& model, const eld::item::ItemDefinition& item) {
     for (auto& face : model.faces) {
         for (const auto& recolor : item.recolors) {
             if (face.color == recolor.source) {
@@ -46,7 +46,7 @@ void applyItemRecolors(eld::assets::model::Model& model, const eld::item::ItemDa
 }
 
 std::optional<eld::assets::model::Model> prepareInventoryModel(
-    const eld::item::ItemData& item, const eld::assets::model::ModelStore& models) {
+    const eld::item::ItemDefinition& item, const eld::assets::model::ModelStore& models) {
     const auto source = item.inventoryModelId ? models.find(*item.inventoryModelId) : nullptr;
     if (!source) {
         return std::nullopt;
@@ -63,7 +63,7 @@ std::optional<eld::assets::model::Model> prepareInventoryModel(
 }
 
 std::optional<eld::assets::model::Model> prepareWornMaleModel(
-    const eld::assets::model::Model& body, const eld::item::ItemData& item,
+    const eld::assets::model::Model& body, const eld::item::ItemDefinition& item,
     const eld::assets::model::ModelStore& models) {
     auto appearance = body;
     bool attached = false;

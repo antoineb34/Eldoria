@@ -2,13 +2,14 @@
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationStore.h"
 #include "cache/Cache.h"
-#include "identity_kit/IdentityKitStore.h"
-#include "item/ItemStore.h"
-#include "location/LocationStore.h"
+#include "definition/identity_kit/IdentityKitStore.h"
+#include "definition/item/ItemStore.h"
+#include "definition/location/LocationStore.h"
 #include "model/ModelStore.h"
 #include "region/RegionStore.h"
 #include "graphics/animation/ModelAnimator.h"
-#include "sequence/SequenceStore.h"
+#include "definition/sequence/SequenceStore.h"
+#include "animation/SequenceAssembler.h"
 #include "views/item/ItemAnimationPresets.h"
 #include "views/item/ItemView.h"
 
@@ -37,7 +38,7 @@ std::string lowercase(std::string text) {
     return text;
 }
 
-bool hasChopAction(const eld::location::LocationData& definition) {
+bool hasChopAction(const eld::location::LocationDefinition& definition) {
     return std::ranges::any_of(definition.actions, [](const auto& action) {
         return lowercase(action).starts_with("chop");
     });
@@ -48,7 +49,8 @@ void listScenery(const eld::cache::Cache& cache, const eld::assets::model::Model
     const eld::location::LocationStore locations(cache);
     std::set<std::uint16_t> presented;
     for (const auto& spawn : maps.read(region).locations) {
-        const auto& definition = *locations.data(spawn.definitionId);
+        const auto definitionOwner = locations.read(spawn.definitionId);
+        const auto& definition = *definitionOwner;
         if (!hasChopAction(definition) && lowercase(definition.name).find("stump") == std::string::npos) {
             continue;
         }
@@ -58,7 +60,8 @@ void listScenery(const eld::cache::Cache& cache, const eld::assets::model::Model
                   << '\n';
     }
     for (const auto locId : locations.listIds()) {
-        const auto& definition = *locations.data(locId);
+        const auto definitionOwner = locations.read(locId);
+        const auto& definition = *definitionOwner;
         if (lowercase(definition.name).find("stump") == std::string::npos && !presented.contains(locId)) {
             continue;
         }
@@ -81,8 +84,10 @@ void checkAxe(const eld::cache::Cache& cache, const eld::assets::model::ModelSto
     const eld::identity_kit::IdentityKitStore kits(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable table(animations);
-    const eld::sequence::SequenceStore sequences(cache, table);
-    const auto& item = items.data(itemId);
+    const eld::sequence::SequenceStore definitions(cache);
+    const eld::graphics::SequenceAssembler sequences(definitions, table);
+    const auto itemOwner = items.read(itemId);
+    const auto& item = *itemOwner;
     if (!item.inventoryModelId || models.read(*item.inventoryModelId)->faces.empty()) {
         throw std::runtime_error("Missing native inventory model for " + item.name);
     }
@@ -93,7 +98,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::assets::model::ModelSto
     if (woodcut == axeBindings.end() || !woodcut->sequenceId) {
         throw std::runtime_error("Existing presentation presets have no Woodcut binding for " + item.name);
     }
-    const auto& sequence = sequences.resource(*woodcut->sequenceId);
+    const auto& sequence = sequences.read(*woodcut->sequenceId);
     if (sequence.resolvedFrames.empty() || sequence.resolvedFrames.size() != sequence.data.frames.size()) {
         throw std::runtime_error("Missing native frames for " + item.name);
     }
@@ -138,7 +143,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::assets::model::ModelSto
         if (poses.size() < 2 || axePoses.size() < 2) {
             throw std::runtime_error("Native animation did not move the axe for " + item.name);
         }
-        std::cout << "axe\t" << item.id << '\t' << item.name << '\t' << *woodcut->sequenceId << '\t'
+        std::cout << "axe\t" << itemId << '\t' << item.name << '\t' << *woodcut->sequenceId << '\t'
                   << (male ? "male" : "female") << '\t' << *item.inventoryModelId << '\t'
                   << modelIds.str() << '\t' << sequence.resolvedFrames.size() << '\t'
                   << poses.size() << '\t' << axePoses.size() << '\t' << translated << '\t' << rotated << '\n';

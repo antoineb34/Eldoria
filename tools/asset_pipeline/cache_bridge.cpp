@@ -1,6 +1,6 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
-#include "assets/floor/FloorStore.h"
-#include "assets/location/LocationStore.h"
+#include "assets/definition/floor/FloorStore.h"
+#include "assets/definition/location/LocationStore.h"
 #include "map/MapIndexData.h"
 #include "region/RegionStore.h"
 #include "assets/map/LocationSpawnDecoder.h"
@@ -59,7 +59,8 @@ std::optional<std::uint32_t> floorRgb(std::string_view input) {
 
 void inspectFloor(const eld::cache::Cache& cache, std::uint16_t floorId) {
     const eld::floor::FloorStore floors(cache);
-    const auto& floor = floors.data(floorId);
+    const auto floorOwner = floors.read(floorId);
+    const auto& floor = *floorOwner;
     const auto printRgb = [](std::optional<std::uint32_t> rgb) {
         if (rgb) {
             std::cout << std::hex << std::setw(6) << std::setfill('0') << *rgb << std::dec;
@@ -86,7 +87,7 @@ std::uint16_t authorFloor(const eld::cache::Cache& cache, const fs::path& path,
     if (!fs::is_regular_file(path / ".asset-pipeline-copy")) {
         throw std::runtime_error("Native writes require a marked staging copy");
     }
-    eld::floor::FloorData data;
+    eld::floor::FloorDefinition data;
     data.rgb = floorRgb(fields[0]);
     const std::string_view texture = fields[1];
     if (texture != "-") {
@@ -157,7 +158,7 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
     const eld::location::LocationStore locations(cache);
     const auto loaded = eld::world::RegionLoader(maps, locations).load(maps.read(regionId));
     const auto& origin = loaded.origin();
-    std::shared_ptr<const eld::location::LocationData> definition;
+    std::shared_ptr<const eld::location::LocationDefinition> definition;
     for (const auto& place : loaded.locations()) {
         if (place.id != locationId) {
             continue;
@@ -181,7 +182,7 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
                   << loaded.collision.blocked(place.tile) << ',' << blockedTiles << '\n';
     }
     if (!definition) {
-        definition = locations.data(locationId);
+        definition = locations.read(locationId);
     }
     for (const auto& model : definition->models) {
         std::cout << "model-id," << model.id << '\n';

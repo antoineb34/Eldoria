@@ -9,8 +9,8 @@
 #include <unordered_map>
 
 #include "ClassicTerrainShape.h"
-#include "floor/FloorStore.h"
-#include "location/LocationData.h"
+#include "definition/floor/FloorStore.h"
+#include "definition/location/LocationDefinition.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
 #include "world/World.h"
@@ -79,7 +79,7 @@ Rgba meanTextureColour(const RgbaImage& texture) {
     };
 }
 
-Rgba floorColour(const eld::floor::FloorData& floor,
+Rgba floorColour(const eld::floor::FloorDefinition& floor,
                       const eld::assets::image::TextureStore& textures) {
     constexpr std::uint32_t InvisibleFloor = 0xff00ff;
     if (floor.rgb == InvisibleFloor) {
@@ -118,7 +118,7 @@ public:
         if (found != colours_.end()) {
             return found->second;
         }
-        return colours_.emplace(*floor, floorColour(floors_.data(*floor), textures_)).first->second;
+        return colours_.emplace(*floor, floorColour(*floors_.read(*floor), textures_)).first->second;
     }
 
 private:
