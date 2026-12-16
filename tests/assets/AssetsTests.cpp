@@ -15,6 +15,7 @@
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "graphics/interface/WidgetAssembler.h"
+#include "graphics/appearance/PlayerAppearanceBuilder.h"
 
 namespace eld::asset {
 
@@ -323,4 +324,36 @@ TEST_CASE("Assets refreshes all indexed Stores from one native configuration sna
     const auto updatedFloor = assets.floors.read(0);
     assets.refreshDefinitions();
     CHECK(assets.floors.read(0) == updatedFloor);
+}
+
+TEST_CASE("Player appearance selection retains the original identity kit across refresh", "[appearance][ownership]") {
+    const DefinitionFixture fixture;
+    const eld::cache::Cache cache(fixture.path);
+    eld::archive::ArchiveWriter archive;
+    using eld::archive::hashName;
+    // Two eligible body-part-zero kits in native ID order.
+    archive.add({hashName("idk.dat"), {0, 2, 1, 0, 2, 1, 0, 42, 0, 1, 0, 2, 1, 0, 7, 0}});
+    archive.add({hashName("idk.idx"), {0, 2, 0, 7, 0, 7}});
+    auto config = cache.open(eld::cache::IndexId::Config);
+    REQUIRE(config.create({{0}, eld::binary::CompressionType::None}) == 0);
+    REQUIRE(config.create({{0}, eld::binary::CompressionType::None}) == 1);
+    REQUIRE(config.create({archive.serialize(), eld::binary::CompressionType::None}) == 2);
+
+    const eld::identity_kit::IdentityKitStore reader(cache);
+    const eld::graphics::PlayerAppearanceBuilder builder;
+    auto selected = builder.defaultKit(0, reader);
+    REQUIRE(selected);
+    CHECK(selected == reader.read(0));
+    auto replacement = *selected;
+    replacement.selectable = false;
+    eld::identity_kit::IdentityKitStore(cache).update(0, replacement);
+    reader.refresh();
+
+    CHECK_FALSE(reader.read(0)->selectable);
+    CHECK(builder.defaultKit(0, reader) == reader.read(1));
+    CHECK(selected->selectable);
+    CHECK(selected->modelIds == std::vector<std::uint16_t>{42});
+    const std::weak_ptr<const eld::identity_kit::IdentityKitDefinition> oldKit = selected;
+    selected.reset();
+    CHECK(oldKit.expired());
 }

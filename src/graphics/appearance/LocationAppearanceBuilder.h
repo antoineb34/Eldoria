@@ -2,28 +2,38 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <memory>
 #include <unordered_map>
 
 #include "definition/location/LocationDefinition.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
-#include "world/location/Location.h"
 
 namespace eld::graphics {
 
-class LocationModelBuilder {
+class LocationAppearanceBuilder {
 public:
-    LocationModelBuilder(
+    LocationAppearanceBuilder(
         const eld::assets::model::ModelStore& models,
         ModelLibrary& modelLibrary
     );
 
     std::shared_ptr<const eld::render::RenderModel> build(
-        const eld::world::Location& location,
+        std::uint16_t locationId,
+        const location::LocationDefinition& definition,
         std::uint8_t modelType,
-        int modelRotation
+        int modelRotation,
+        const std::function<void(assets::model::Model&)>& placement = {}
     );
+
+    // The inspector uses unrotated, floating-point scaling and its native model-type fallback.
+    static std::optional<assets::model::Model> buildPreview(
+        const location::LocationDefinition& definition, const assets::model::ModelStore& models);
+    static std::optional<assets::model::Model> buildAnimationSource(
+        const location::LocationDefinition& definition, const assets::model::ModelStore& models);
+    static void prepareAnimatedMesh(const location::LocationDefinition& definition, assets::model::Model& mesh);
 
     std::size_t createdVariants() const;
     std::size_t missingModels() const;

@@ -14,7 +14,6 @@ add_executable(elclient
     Client.cpp
     ClientMultiplayer.cpp
     OnlineMovement.cpp
-    PlayerAppearanceBuilder.cpp
     PlayerController.cpp
     PlayerWorkPose.cpp
     WorldScene.cpp

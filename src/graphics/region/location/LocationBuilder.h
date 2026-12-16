@@ -14,6 +14,12 @@
 
 namespace eld::graphics {
 
+class LocationAppearanceBuilder;
+
+std::shared_ptr<const render::RenderModel> buildPlacedLocationModel(
+    LocationAppearanceBuilder& appearances, const world::Location& location,
+    std::uint8_t modelType, int modelRotation);
+
 eld::render::Transform locationRenderTransform(const eld::world::Region& region, const eld::world::Location& location);
 
 struct CameraDependentLocation {

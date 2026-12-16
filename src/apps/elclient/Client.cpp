@@ -8,12 +8,12 @@
 #include "../OakwatchMelee.h"
 #include "../StarterMining.h"
 #include "../StarterFiremaking.h"
-#include "model/InventoryModel.h"
+#include "appearance/ItemAppearanceBuilder.h"
 #include "network/ClientSession.h"
 #include <filesystem>
 #include <optional>
 #include "graphics/animation/ModelAnimator.h"
-#include "PlayerAppearanceBuilder.h"
+#include "appearance/PlayerAppearanceBuilder.h"
 
 #include "model/ModelLibrary.h"
 #include <array>
@@ -988,7 +988,7 @@ void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
 {
     using namespace eld::app::oakwatch::melee;
     const auto sword = assets_.items.find(NativeBronzeSword);
-    const auto armed = sword ? eld::graphics::prepareWornMaleModel(body, *sword, assets_.models) : std::nullopt;
+    const auto armed = sword ? eld::graphics::ItemAppearanceBuilder{}.attachWornMale(body, *sword, assets_.models) : std::nullopt;
     if (!armed) {
         throw std::runtime_error("Missing native worn Bronze sword for Oakwatch melee");
     }
@@ -1884,11 +1884,11 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
         sceneOrigin_;
 
 
-    PlayerAppearanceBuilder
+    eld::graphics::PlayerAppearanceBuilder
         appearanceBuilder;
 
     const auto appearance =
-        appearanceBuilder.buildDefaultMale(
+        appearanceBuilder.buildDefault(
             assets_.identityKits,
             assets_.models
         );

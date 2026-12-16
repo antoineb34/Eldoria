@@ -11,10 +11,10 @@
 #include "inspection/InterfaceInspector.h"
 #include "views/floor/FloorView.h"
 #include "views/font/FontView.h"
-#include "views/identity_kit/IdentityKitView.h"
-#include "views/location/LocationView.h"
+#include "appearance/PlayerAppearanceBuilder.h"
+#include "appearance/LocationAppearanceBuilder.h"
 #include "views/map/MapView.h"
-#include "views/npc/NpcView.h"
+#include "appearance/NpcAppearanceBuilder.h"
 #include "views/spot_animation/SpotAnimationView.h"
 
 namespace eld::elforge {
@@ -409,7 +409,7 @@ void CacheExplorer::handleSelectionChanged() {
     if (definition) {
       state_.activeNpc = definition;
 
-      const NpcView view;
+      const eld::graphics::NpcAppearanceBuilder view;
 
       std::optional<eld::assets::model::Model> model =
           view.build(*definition, modelStore_);
@@ -448,10 +448,9 @@ void CacheExplorer::handleSelectionChanged() {
     if (definition) {
       state_.activeLocation = definition;
 
-      const LocationView view;
 
       std::optional<eld::assets::model::Model> model =
-          view.build(*definition, modelStore_);
+          eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, modelStore_);
 
       if (model.has_value()) {
         state_.activeRenderModel = modelLibrary_.create(*model);
@@ -459,7 +458,7 @@ void CacheExplorer::handleSelectionChanged() {
         state_.activeModel = std::move(*model);
 
         std::optional<eld::assets::model::Model> animationSource =
-            view.buildAnimationSource(*definition, modelStore_);
+            eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
           animationSource_ = *animationSource;
@@ -486,10 +485,10 @@ void CacheExplorer::handleSelectionChanged() {
     if (static_cast<bool>(definition)) {
       state_.activeIdentityKit = *definition;
 
-      const IdentityKitView view;
+      const eld::graphics::PlayerAppearanceBuilder view;
 
       std::optional<eld::assets::model::Model> model =
-          view.build(*definition, modelStore_);
+          view.buildKit(*definition, modelStore_);
 
       if (model.has_value()) {
         state_.activeRenderModel = modelLibrary_.create(*model);

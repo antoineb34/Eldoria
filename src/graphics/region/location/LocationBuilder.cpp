@@ -1,5 +1,5 @@
 #include "LocationBuilder.h"
-#include "LocationModelBuilder.h"
+#include "appearance/LocationAppearanceBuilder.h"
 
 #include <array>
 #include <cmath>
@@ -21,6 +21,92 @@ constexpr float QuarterTurnRadians =
 constexpr float EighthTurnRadians =
     0.78539816339f;
 
+
+float sourceContourDelta(
+    const eld::world::Location& location,
+    float modelX,
+    float modelZ
+) {
+    // World heights are source terrain heights * (-1 / 128).
+    // Convert the classic hillskew delta back into source-model units.
+    const float southwest =
+        location.groundHeights[0];
+
+    const float southeast =
+        location.groundHeights[1];
+
+    const float northeast =
+        location.groundHeights[2];
+
+    const float northwest =
+        location.groundHeights[3];
+
+
+    const float x =
+        (modelX + 64.0f) /
+        128.0f;
+
+    const float z =
+        (modelZ + 64.0f) /
+        128.0f;
+
+
+    const float south =
+        southwest +
+        (
+            southeast -
+            southwest
+        ) *
+        x;
+
+    const float north =
+        northwest +
+        (
+            northeast -
+            northwest
+        ) *
+        x;
+
+    const float height =
+        south +
+        (
+            north -
+            south
+        ) *
+        z;
+
+
+    const float average =
+        (
+            southwest +
+            southeast +
+            northeast +
+            northwest
+        ) *
+        0.25f;
+
+
+    return
+        -(height - average) *
+        128.0f;
+}
+
+void contourToGround(
+    eld::assets::model::Model& mesh,
+    const eld::world::Location& location
+) {
+    for (
+        auto& vertex :
+        mesh.vertices
+    ) {
+        vertex.y +=
+            sourceContourDelta(
+                location,
+                vertex.x,
+                vertex.z
+            );
+    }
+}
 
 std::uint8_t modelTypeForShape(
     std::uint8_t shape
@@ -89,6 +175,17 @@ void applySceneOffset(
 }
 
 
+std::shared_ptr<const render::RenderModel> buildPlacedLocationModel(
+    LocationAppearanceBuilder& appearances, const world::Location& location, std::uint8_t modelType, int modelRotation
+) {
+    if (!location.definition) return {};
+    if (!location.definition->contouredGround) {
+        return appearances.build(location.id, *location.definition, modelType, modelRotation);
+    }
+    return appearances.build(location.id, *location.definition, modelType, modelRotation,
+        [&](assets::model::Model& mesh) { contourToGround(mesh, location); });
+}
+
 namespace {
 
 eld::render::Transform locationRenderTransform(
@@ -147,7 +244,7 @@ LocationBuildResult buildLocations(
     LocationBuildResult result;
 
 
-    LocationModelBuilder modelBuilder(
+    LocationAppearanceBuilder modelBuilder(
         models,
         modelLibrary
     );
@@ -200,7 +297,7 @@ LocationBuildResult buildLocations(
 
 
             const auto first =
-                modelBuilder.build(
+                buildPlacedLocationModel(modelBuilder,
                     location,
                     2,
                     rotation + 4
@@ -221,7 +318,7 @@ LocationBuildResult buildLocations(
 
 
             const auto second =
-                modelBuilder.build(
+                buildPlacedLocationModel(modelBuilder,
                     location,
                     2,
                     nextRotation
@@ -255,7 +352,7 @@ LocationBuildResult buildLocations(
             shape <= 8
         ) {
             const auto variant =
-                modelBuilder.build(
+                buildPlacedLocationModel(modelBuilder,
                     location,
                     4,
                     0
@@ -420,7 +517,7 @@ LocationBuildResult buildLocations(
         // ----------------------------------------------------
 
         const auto variant =
-            modelBuilder.build(
+            buildPlacedLocationModel(modelBuilder,
                 location,
                 modelTypeForShape(
                     shape

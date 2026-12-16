@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-#include "InventoryModel.h"
+#include "appearance/ItemAppearanceBuilder.h"
 
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
@@ -49,7 +49,7 @@ bool WoodcuttingPresentation::prepareSequence(
     if (body.vertices.empty()) {
         return false;
     }
-    const auto appearance = prepareWornMaleModel(body, tool, assets);
+    const auto appearance = ItemAppearanceBuilder{}.attachWornMale(body, tool, assets);
     return appearance && prepareModelSequence(itemId, sequenceId, *appearance, animations, modelLibrary);
 }
 

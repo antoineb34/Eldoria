@@ -15,8 +15,8 @@
 #include <imgui.h>
 
 #include "ui/IconButton.h"
-#include "views/location/LocationView.h"
-#include "views/npc/NpcView.h"
+#include "appearance/LocationAppearanceBuilder.h"
+#include "appearance/NpcAppearanceBuilder.h"
 #include "views/spot_animation/SpotAnimationView.h"
 
 namespace eld::elforge {
@@ -141,7 +141,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
       return false;
     }
 
-    const NpcView view;
+    const eld::graphics::NpcAppearanceBuilder view;
 
     std::optional<eld::assets::model::Model> model =
         view.build(*definition, modelStore_);
@@ -170,13 +170,11 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
       return false;
     }
 
-    const LocationView view;
-
     std::optional<eld::assets::model::Model> model =
-        view.build(*definition, modelStore_);
+        eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, modelStore_);
 
     std::optional<eld::assets::model::Model> animationSource =
-        view.buildAnimationSource(*definition, modelStore_);
+        eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -289,8 +287,7 @@ void CacheExplorer::rebuildAnimationFrame() {
 
   if (animationTargetKind_ == AnimationTargetKind::Location &&
       state_.activeLocation) {
-    const LocationView view;
-    view.prepareAnimatedMesh(*state_.activeLocation, displayMesh);
+    eld::graphics::LocationAppearanceBuilder::prepareAnimatedMesh(*state_.activeLocation, displayMesh);
   } else if (animationTargetKind_ == AnimationTargetKind::SpotAnimation &&
              state_.activeSpotAnimation.has_value()) {
     const SpotAnimationView view;

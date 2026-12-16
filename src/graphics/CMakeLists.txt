@@ -23,10 +23,13 @@ add_library(eldoria_graphics STATIC
     map/ClassicMinimapMap.cpp
     region/location/LocationBuilder.cpp
     region/location/LocationBatchBuilder.cpp
-    region/location/LocationModelBuilder.cpp
     region/location/DeduplicateVertices.cpp
 
-    model/InventoryModel.cpp
+    appearance/ModelAssembly.cpp
+    appearance/ItemAppearanceBuilder.cpp
+    appearance/PlayerAppearanceBuilder.cpp
+    appearance/NpcAppearanceBuilder.cpp
+    appearance/LocationAppearanceBuilder.cpp
     model/ModelBuilder.cpp
     model/ModelCompileError.cpp
     model/ModelCompiler.cpp
@@ -39,7 +42,6 @@ add_library(eldoria_graphics STATIC
     model/format/ObjWriter.cpp
     ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
     model/ModelLibrary.cpp
-    model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
 
     image/ImageBuilder.cpp

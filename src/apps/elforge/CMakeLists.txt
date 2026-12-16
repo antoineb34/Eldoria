@@ -23,18 +23,14 @@ add_executable(elforge
     views/animation/AnimationViewPanel.cpp
     views/floor/FloorView.cpp
     views/font/FontView.cpp
-    views/identity_kit/IdentityKitView.cpp
     inspection/InterfaceInspector.cpp
     views/item/ItemAnimationPresets.cpp
-    views/item/ItemView.cpp
-    views/location/LocationView.cpp
     views/map/MapViewState.cpp
     views/map/MapView.cpp
     views/map/MapViewPanel.cpp
     views/midi/MidiView.cpp
     views/midi/MidiViewPanel.cpp
     export/MidiExporter.cpp
-    views/npc/NpcView.cpp
     views/spot_animation/SpotAnimationView.cpp
 
     inspection/AssetDetailsPanel.cpp

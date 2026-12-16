@@ -1,4 +1,6 @@
-#include "LocationModelBuilder.h"
+#include "appearance/LocationAppearanceBuilder.h"
+
+#include "appearance/ModelAssembly.h"
 
 #include <algorithm>
 #include <utility>
@@ -111,71 +113,9 @@ eld::assets::model::Model combineMeshes(
     );
 
 
-    for (
-        const auto& mesh :
-        meshes
-    ) {
-        const auto vertexOffset =
-            static_cast<std::uint32_t>(
-                result.vertices.size()
-            );
-
-        const auto mappingOffset =
-            static_cast<std::uint32_t>(
-                result.textureMappings.size()
-            );
-
-
-        result.vertices.insert(
-            result.vertices.end(),
-            mesh.vertices.begin(),
-            mesh.vertices.end()
-        );
-
-
-        for (
-            auto mapping :
-            mesh.textureMappings
-        ) {
-            mapping.originVertex +=
-                vertexOffset;
-
-            mapping.uVertex +=
-                vertexOffset;
-
-            mapping.vVertex +=
-                vertexOffset;
-
-            result.textureMappings.push_back(
-                mapping
-            );
-        }
-
-
-        for (
-            auto face :
-            mesh.faces
-        ) {
-            face.a += vertexOffset;
-            face.b += vertexOffset;
-            face.c += vertexOffset;
-
-
-            if (
-                face.textureMappingIndex
-                    .has_value()
-            ) {
-                *face.textureMappingIndex +=
-                    mappingOffset;
-            }
-
-
-            result.faces.push_back(
-                face
-            );
-        }
+    for (const auto& mesh : meshes) {
+        appendModelPart(result, mesh);
     }
-
 
     return result;
 }
@@ -311,100 +251,12 @@ void scaleAndTranslate(
     }
 }
 
-float sourceContourDelta(
-    const eld::world::Location& location,
-    float modelX,
-    float modelZ
-) {
-    // World heights are source terrain heights * (-1 / 128).
-    // Convert the classic hillskew delta back into source-model units.
-    const float southwest =
-        location.groundHeights[0];
-
-    const float southeast =
-        location.groundHeights[1];
-
-    const float northeast =
-        location.groundHeights[2];
-
-    const float northwest =
-        location.groundHeights[3];
-
-
-    const float x =
-        (modelX + 64.0f) /
-        128.0f;
-
-    const float z =
-        (modelZ + 64.0f) /
-        128.0f;
-
-
-    const float south =
-        southwest +
-        (
-            southeast -
-            southwest
-        ) *
-        x;
-
-    const float north =
-        northwest +
-        (
-            northeast -
-            northwest
-        ) *
-        x;
-
-    const float height =
-        south +
-        (
-            north -
-            south
-        ) *
-        z;
-
-
-    const float average =
-        (
-            southwest +
-            southeast +
-            northeast +
-            northwest
-        ) *
-        0.25f;
-
-
-    return
-        -(height - average) *
-        128.0f;
-}
-
-void contourToGround(
-    eld::assets::model::Model& mesh,
-    const eld::world::Location& location
-) {
-    for (
-        auto& vertex :
-        mesh.vertices
-    ) {
-        vertex.y +=
-            sourceContourDelta(
-                location,
-                vertex.x,
-                vertex.z
-            );
-    }
-}
-
 eld::assets::model::Model transformModel(
     eld::assets::model::Model mesh,
 
     const eld::location::LocationDefinition& definition,
 
-    int modelRotation,
-
-    const eld::world::Location& location
+    int modelRotation
 ) {
     const bool mirrored =
         definition.rotated ^
@@ -445,24 +297,73 @@ eld::assets::model::Model transformModel(
     );
 
 
-    if (
-        definition.contouredGround
-    ) {
-        contourToGround(
-            mesh,
-            location
-        );
-    }
-
-
     return mesh;
 }
+
+void prepareInspectorMesh(eld::assets::model::Model &mesh,
+                 const eld::location::LocationDefinition &definition) {
+  for (eld::assets::model::Vertex &vertex : mesh.vertices) {
+    vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f +
+               static_cast<float>(definition.offsetX);
+
+    vertex.y = vertex.y * static_cast<float>(definition.scaleY) / 128.0f +
+               static_cast<float>(definition.offsetY);
+
+    vertex.z = vertex.z * static_cast<float>(definition.scaleZ) / 128.0f +
+               static_cast<float>(definition.offsetZ);
+  }
+
+  for (eld::assets::model::Face &face : mesh.faces) {
+    for (const eld::location::LocationRecolor &recolor : definition.recolors) {
+      if (face.color == recolor.source) {
+        face.color = recolor.destination;
+        break;
+      }
+    }
+  }
+}
+
+std::vector<std::uint16_t>
+selectModels(const eld::location::LocationDefinition &definition) {
+  std::vector<std::uint16_t> ids;
+
+  bool hasTypedModels = false;
+
+  for (const eld::location::LocationModel &model : definition.models) {
+    if (model.type.has_value()) {
+      hasTypedModels = true;
+      break;
+    }
+  }
+
+  if (!hasTypedModels) {
+    for (const eld::location::LocationModel &model : definition.models) {
+      ids.push_back(model.id);
+    }
+
+    return ids;
+  }
+
+  for (const eld::location::LocationModel &model : definition.models) {
+    if (model.type.has_value() && *model.type == 10) {
+      ids.push_back(model.id);
+      return ids;
+    }
+  }
+
+  if (!definition.models.empty()) {
+    ids.push_back(definition.models.front().id);
+  }
+
+  return ids;
+}
+
 
 }
 
 
 std::size_t
-LocationModelBuilder::VariantKeyHash::operator()(
+LocationAppearanceBuilder::VariantKeyHash::operator()(
     const VariantKey& key
 ) const {
     return
@@ -482,7 +383,7 @@ LocationModelBuilder::VariantKeyHash::operator()(
 }
 
 
-LocationModelBuilder::LocationModelBuilder(
+LocationAppearanceBuilder::LocationAppearanceBuilder(
     const eld::assets::model::ModelStore& models,
     ModelLibrary& modelLibrary
 )
@@ -492,17 +393,15 @@ LocationModelBuilder::LocationModelBuilder(
 
 
 std::shared_ptr<const eld::render::RenderModel>
-LocationModelBuilder::build(
-    const eld::world::Location& location,
+LocationAppearanceBuilder::build(
+    std::uint16_t locationId,
+    const location::LocationDefinition& definition,
     std::uint8_t modelType,
-    int modelRotation
+    int modelRotation,
+    const std::function<void(assets::model::Model&)>& placement
 ) {
-    if (!location.definition) {
-        return {};
-    }
-    const auto& definition = *location.definition;
     const VariantKey key{
-        location.id,
+        locationId,
         modelType,
         static_cast<std::uint8_t>(
             modelRotation & 7
@@ -510,9 +409,8 @@ LocationModelBuilder::build(
     };
 
 
-    // Contoured geometry depends on this particular
-    // location's terrain heights.
-    if (!definition.contouredGround) {
+    // Placement-specific geometry is built for the caller and does not enter the definition cache.
+    if (!placement) {
         const auto cached =
             variants_.find(
                 key
@@ -575,15 +473,15 @@ LocationModelBuilder::build(
         transformModel(
             std::move(mesh),
             definition,
-            modelRotation,
-            location
+            modelRotation
         );
 
 
+    if (placement) placement(mesh);
     const auto model = modelLibrary_.create(mesh);
 
 
-    if (!definition.contouredGround) {
+    if (!placement) {
         variants_.emplace(
             key,
             model
@@ -598,14 +496,57 @@ LocationModelBuilder::build(
 
 
 std::size_t
-LocationModelBuilder::createdVariants() const {
+LocationAppearanceBuilder::createdVariants() const {
     return createdVariants_;
 }
 
 
 std::size_t
-LocationModelBuilder::missingModels() const {
+LocationAppearanceBuilder::missingModels() const {
     return missingModels_;
 }
+
+std::optional<eld::assets::model::Model> LocationAppearanceBuilder::buildAnimationSource(
+    const eld::location::LocationDefinition &definition,
+    const eld::assets::model::ModelStore &repository) {
+  eld::assets::model::Model combined;
+
+  bool found = false;
+
+  for (const std::uint16_t modelId : selectModels(definition)) {
+    const auto source = repository.find(modelId);
+
+    if (!source) {
+      continue;
+    }
+    appendModelPart(combined, *source);
+
+    found = true;
+  }
+
+  return found ? std::optional{std::move(combined)} : std::nullopt;
+}
+
+void LocationAppearanceBuilder::prepareAnimatedMesh(
+    const eld::location::LocationDefinition &definition,
+    eld::assets::model::Model &mesh) {
+  prepareInspectorMesh(mesh, definition);
+}
+
+std::optional<eld::assets::model::Model>
+LocationAppearanceBuilder::buildPreview(const eld::location::LocationDefinition &definition,
+                    const eld::assets::model::ModelStore &repository) {
+  std::optional<eld::assets::model::Model> model =
+      buildAnimationSource(definition, repository);
+
+  if (!model.has_value()) {
+    return std::nullopt;
+  }
+
+  prepareAnimatedMesh(definition, *model);
+
+  return model;
+}
+
 
 }

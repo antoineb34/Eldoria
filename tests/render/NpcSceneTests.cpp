@@ -8,7 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "PlayerAppearanceBuilder.h"
+#include "appearance/PlayerAppearanceBuilder.h"
 #include "PlayerWorkPose.h"
 #include "WorldScene.h"
 #include "model/WoodcuttingPresentation.h"
@@ -500,7 +500,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
     eld::graphics::WoodcuttingPresentation frames;
-    const auto body = eld::client::PlayerAppearanceBuilder{}.buildDefaultMale(kits, meshes);
+    const auto body = eld::graphics::PlayerAppearanceBuilder{}.buildDefault(kits, meshes);
     REQUIRE(body);
     const auto tool = GENERATE(BronzePickaxe, Tinderbox);
     const auto item = static_cast<std::uint16_t>(tool);

@@ -9,10 +9,10 @@
 #include "definition/location/LocationDefinition.h"
 #include "definition/npc/NpcDefinition.h"
 #include "region/location/LocationBuilder.h"
-#include "region/location/LocationModelBuilder.h"
+#include "appearance/LocationAppearanceBuilder.h"
 #include "region/picking/ScenePicker.h"
 #include "region/picking/TerrainPicker.h"
-#include "model/InventoryModel.h"
+#include "appearance/ItemAppearanceBuilder.h"
 #include "render/scene/RenderObject.h"
 
 
@@ -731,9 +731,9 @@ namespace eld::client
             if (tree.depleted) {
                 displayed.definition = binding->second.depletedDefinition;
             }
-            eld::graphics::LocationModelBuilder builder(models_, modelLibrary_);
+            eld::graphics::LocationAppearanceBuilder builder(models_, modelLibrary_);
             const auto shape = location.shape == 11 ? 10 : location.shape;
-            const auto model = builder.build(displayed, shape, eld::world::quarterTurns(location.rotation));
+            const auto model = eld::graphics::buildPlacedLocationModel(builder, displayed, shape, eld::world::quarterTurns(location.rotation));
             if (!model) {
                 continue;
             }
@@ -797,7 +797,7 @@ namespace eld::client
 
                 auto cached = pileModels_.find(variant);
                 if (cached == pileModels_.end()) {
-                    const auto appearance = eld::graphics::prepareInventoryModel(*definition, models_);
+                    const auto appearance = eld::graphics::ItemAppearanceBuilder{}.buildInventory(*definition, models_);
                     if (!appearance) {
                         continue;
                     }
