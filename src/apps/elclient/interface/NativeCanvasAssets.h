@@ -39,11 +39,12 @@ private:
 
     struct FontAtlas {
         GLuint texture = 0;
+        std::shared_ptr<const eld::font::BitmapFont> font;
         std::array<TextureRegion, 256> glyphs{};
     };
 
-    const eld::font::BitmapFont& font(NativeFace face) const;
-    void buildAtlas(CanvasRenderer& canvas, NativeFace face);
+    std::shared_ptr<const eld::font::BitmapFont> font(NativeFace face) const;
+    void buildAtlas(CanvasRenderer& canvas, NativeFace face, std::shared_ptr<const eld::font::BitmapFont> font);
     void drawLine(CanvasRenderer& canvas, NativeFace face, int x, int y,
                   std::string_view text, std::uint32_t color);
 

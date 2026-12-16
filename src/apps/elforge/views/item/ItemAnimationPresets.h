@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-#include "animation/AnimationPresentation.h"
+#include "apps/content/animation/AnimationPresentation.h"
 
 namespace eld::item {
 struct ItemDefinition;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <tuple>
+
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -100,6 +102,10 @@ namespace eld::client
         bool dying;
         std::shared_ptr<const eld::npc::NpcDefinition> definition;
         std::exception_ptr definitionError;
+        std::optional<std::uint16_t> attackSequence;
+        std::optional<std::uint16_t> deathSequence;
+
+        auto appearanceKey() const { return std::tuple{cacheDefinition, attackSequence, deathSequence}; }
     };
 
     struct NpcSwing
@@ -359,7 +365,7 @@ namespace eld::client
         std::map<std::uint16_t, std::shared_ptr<const eld::render::RenderModel>> pileModels_;
         std::map<std::uint32_t, LivePile> piles_;
         std::map<std::uint32_t, LiveFire> fires_;
-        std::map<std::uint16_t, std::optional<NpcAppearance>> npcAppearances_;
+        std::map<decltype(std::declval<ConfirmedNpc>().appearanceKey()), std::optional<NpcAppearance>> npcAppearances_;
         std::map<std::uint32_t, LiveNpc> npcs_;
     };
 

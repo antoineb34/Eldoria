@@ -40,9 +40,15 @@ struct ConfirmedCombatView {
     ConfirmedSkillView hitpoints;
 };
 
+struct FiremakingItems {
+    std::uint16_t ignition;
+    std::uint16_t fuel;
+};
+
 struct ConfirmedSkillingView {
     ConfirmedSkillView mining;
     ConfirmedSkillView firemaking;
+    std::optional<FiremakingItems> firemakingItems;
 };
 
 struct ConfirmedPlayerView {

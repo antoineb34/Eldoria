@@ -19,7 +19,7 @@ Graphics turns native asset Models and constructed World Regions into immutable 
 - `PlayerAppearanceBuilder` shares identity-kit choice, recoloring, and body assembly between ElClient and ElForge. A selected `shared_ptr<const IdentityKitDefinition>` keeps its definition alive while the model parts are read, including after a Store refresh.
 - `LocationAppearanceBuilder` prepares rotated definition variants and retains its variant and missing-model counters. The inspector keeps its native model fallback and floating-point preview scaling. Region placement supplies hillskew for contoured geometry and leaves that geometry outside the definition variant cache.
 
-[Graphics animation](../../src/graphics/animation/) builds and samples animations and applies native deformation. ElClient's `PlayerActionPresentation` owns activity bindings, server-tick age, wraparound, facing, and grounding. The existing CPU path and `AnimationPresentationCatalog` are retained. Catalog content ownership remains a separate migration.
+[Graphics animation](../../src/graphics/animation/) builds and samples animations and applies native deformation. ElClient's `PlayerActionPresentation` owns activity bindings, server-tick age, wraparound, facing, and grounding. The CPU path uses project-owned animation bindings through `AnimationPresentationCatalog`. The content catalog and provenance stay with the applications.
 
 ## Regions and minimaps
 

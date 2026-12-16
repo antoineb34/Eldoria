@@ -7,7 +7,7 @@
 
 namespace eld::elforge {
 
-std::filesystem::path defaultMidiExportPath(const eld::midi::MidiData &file);
+std::filesystem::path defaultMidiExportPath(int id);
 
 bool exportMidi(const eld::midi::MidiData &file,
                 const std::filesystem::path &path, std::string &error);

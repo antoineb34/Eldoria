@@ -2715,7 +2715,7 @@ void ViewportPanel::render(
 
   workspaceRouter_.update(state, viewKind);
 
-  midiView_.update(state.activeMidi.has_value() ? &*state.activeMidi : nullptr,
+  midiView_.update(state.activeMidi.get(), state.selection.fileId,
                    state.midiView);
 
   const bool workspaceActive = viewKind != ViewportViewKind::None;
@@ -2904,7 +2904,7 @@ void ViewportPanel::render(
     switch (viewKind) {
     case ViewportViewKind::Midi:
       midiViewPanel_.renderWorkspace(
-          state, state.activeMidi.has_value() ? &*state.activeMidi : nullptr,
+          state, state.activeMidi.get(),
           state.midiView, midiPlayer, controlsPosition, controlsSize);
       break;
 

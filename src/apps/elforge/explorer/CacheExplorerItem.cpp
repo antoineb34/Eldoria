@@ -68,7 +68,7 @@ void CacheExplorer::showItemInventoryView() {
 
   const eld::graphics::ItemAppearanceBuilder view;
   std::optional<eld::assets::model::Model> model =
-      view.buildInventory(*state_.activeItem, modelStore_);
+      view.buildInventory(*state_.activeItem, assets_.models);
 
   if (!model.has_value()) {
     return;
@@ -88,7 +88,7 @@ void CacheExplorer::showItemEquippedView(eld::graphics::AppearanceGender gender)
 
   const eld::graphics::ItemAppearanceBuilder view;
   std::optional<eld::assets::model::Model> model = view.buildEquipped(
-      *state_.activeItem, gender, identityKitStore_, modelStore_);
+      *state_.activeItem, gender, assets_.identityKits, assets_.models);
 
   if (!model.has_value()) {
     return;
@@ -186,10 +186,10 @@ void CacheExplorer::selectNextWearableItem() {
     }
   };
 
-  const auto ids = itemStore_.listIds();
+  const auto ids = assets_.items.listIds();
 
   for (const auto id : ids) {
-    const eld::item::ItemDefinition item = *itemStore_.read(id);
+    const eld::item::ItemDefinition item = *assets_.items.read(id);
     if (id > currentId && isWearable(item)) {
       selectItem(id, item);
       return;
@@ -198,7 +198,7 @@ void CacheExplorer::selectNextWearableItem() {
 
   // Wrap so the button can be used continuously while reviewing equipment.
   for (const auto id : ids) {
-    const eld::item::ItemDefinition item = *itemStore_.read(id);
+    const eld::item::ItemDefinition item = *assets_.items.read(id);
     if (id <= currentId && isWearable(item)) {
       selectItem(id, item);
       return;

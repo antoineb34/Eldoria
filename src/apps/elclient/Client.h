@@ -1,5 +1,7 @@
 #pragma once
 
+#include "apps/content/ProjectContent.h"
+
 #include <chrono>
 #include <cstdint>
 
@@ -53,10 +55,10 @@ struct GameplayInput {
 
 class Client {
 public:
-    Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay = {},
+    Client(ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay = {},
            const std::filesystem::path& cache = "cache",
            std::optional<eld::forge::WorldRevisions> workspace = std::nullopt,
-           std::optional<eld::world::TilePosition> launchSpawn = std::nullopt);
+           std::optional<eld::world::TilePosition> launchSpawn = std::nullopt, bool logRegions = true);
     ~Client();
 
     int run(AuthoringStdio* authoring = nullptr);
@@ -129,6 +131,7 @@ private:
     void prepareMeleePlayerModels(const eld::assets::model::Model& body);
     std::optional<eld::client::PlayerActionFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
     void presentGameplayScene();
+    void bindGameplayScene();
     std::optional<WorldTarget> pickGameplayTarget(
         const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
     std::optional<eld::client::PlayerActionFrame> workFrame(std::uint32_t playerId) const;
@@ -145,6 +148,8 @@ private:
 
     bool online_;
     std::string windowTitle_;
+    app::content::ProjectContent project_;
+    bool logRegions_;
     bool disconnected_ = false;
     std::optional<eld::protocol::WorldJoined> joined_;
     OnlineMovement onlineMovement_;

@@ -41,7 +41,7 @@ void CacheExplorer::renderAnimationForge() {
         if (!state_.activeAnimation) {
             throw ForgeError(ErrorKind::Target, "Select a frame set in the cache explorer");
         }
-        animationSession_ = std::make_unique<FrameSession>(frameStore_, FrameTarget{state_.activeAnimation->fileId});
+        animationSession_ = std::make_unique<FrameSession>(assets_.frames, FrameTarget{state_.activeAnimation->fileId});
         animationForgeStatus_ = "Frame set draft opened";
     });
 
@@ -52,7 +52,7 @@ void CacheExplorer::renderAnimationForge() {
         if (!target) {
             throw ForgeError(ErrorKind::Target, "Choose a frame set recipe");
         }
-        auto session = std::make_unique<FrameSession>(frameStore_, *target);
+        auto session = std::make_unique<FrameSession>(assets_.frames, *target);
         CommandExecutor{}.execute(*session, sequence);
         animationSession_ = std::move(session);
         animationForgeStatus_ = "Recipe applied to draft";
@@ -78,7 +78,7 @@ void CacheExplorer::renderAnimationForge() {
                 throw ForgeError(ErrorKind::Operation, "Create a frame before previewing the draft");
             }
             auto animation = graphics::AnimationBuilder{}.build(draft);
-            const auto source = modelStore_.read(static_cast<assets::model::ModelId>(fileId));
+            const auto source = assets_.models.read(static_cast<assets::model::ModelId>(fileId));
             resetAnimationView();
             animationSource_ = *source;
             state_.activeModel = *source;
@@ -106,10 +106,10 @@ void CacheExplorer::renderAnimationForge() {
             }
         }
         if (ImGui::Button("Commit to isolated cache copy")) perform([&] {
-            const auto fileId = animationSession_->commit(cache_);
-            frameStore_.refresh();
+            const auto fileId = animationSession_->commit(assets_.cache());
+            assets_.frames.refresh();
             animationLibrary_.invalidate();
-            state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             handleSelectionChanged();
             animationForgeStatus_ = "Frame set " + std::to_string(fileId) + " published and reloaded";
         });

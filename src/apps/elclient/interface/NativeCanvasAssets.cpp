@@ -1,3 +1,4 @@
+#include "image/title/TitleArchive.h"
 #include "NativeCanvasAssets.h"
 
 #include <algorithm>
@@ -21,13 +22,13 @@ NativeCanvasAssets::NativeCanvasAssets(const eld::font::FontStore& fonts,
                                        const eld::assets::image::SpriteStore& sprites)
     : fonts_(fonts), sprites_(sprites) {}
 
-const eld::font::BitmapFont& NativeCanvasAssets::font(NativeFace face) const {
-    // Archive order for the 317 faces p11_full, p12_full, b12_full and q8_full.
-    return fonts_.data(static_cast<std::uint16_t>(face));
+std::shared_ptr<const eld::font::BitmapFont> NativeCanvasAssets::font(NativeFace face) const {
+    return fonts_.read(eld::assets::image::TitleFontNames.at(static_cast<std::size_t>(face)));
 }
 
 int NativeCanvasAssets::textWidth(NativeFace face, std::string_view text) const {
-    const auto& glyphs = font(face).glyphs;
+    const auto snapshot = font(face);
+    const auto& glyphs = snapshot->glyphs;
     int width = 0;
     for (const unsigned char character : text) {
         width += glyphs[spacingGlyph(face, character)].advance;
@@ -36,11 +37,12 @@ int NativeCanvasAssets::textWidth(NativeFace face, std::string_view text) const 
 }
 
 int NativeCanvasAssets::lineHeight(NativeFace face) const {
-    return font(face).lineHeight;
+    return font(face)->lineHeight;
 }
 
-void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face) {
-    const auto& glyphs = font(face).glyphs;
+void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face,
+                                    std::shared_ptr<const eld::font::BitmapFont> snapshot) {
+    const auto& glyphs = snapshot->glyphs;
     auto& atlas = atlases_[static_cast<std::size_t>(face)];
     constexpr int Columns = 16;
     int cellWidth = 1;
@@ -66,16 +68,18 @@ void NativeCanvasAssets::buildAtlas(CanvasRenderer& canvas, NativeFace face) {
         atlas.glyphs[index] = {static_cast<float>(x) / width, static_cast<float>(y) / height,
             static_cast<float>(x + glyph.width) / width, static_cast<float>(y + glyph.height) / height};
     }
-    atlas.texture = canvas.upload(image);
+    const auto texture = canvas.upload(image);
+    if (atlas.texture) canvas.release(atlas.texture);
+    atlas.texture = texture;
+    atlas.font = std::move(snapshot);
 }
 
 void NativeCanvasAssets::drawLine(CanvasRenderer& canvas, NativeFace face, int x, int y,
                                   std::string_view text, std::uint32_t color) {
     auto& atlas = atlases_[static_cast<std::size_t>(face)];
-    if (atlas.texture == 0) {
-        buildAtlas(canvas, face);
-    }
-    const auto& glyphs = font(face).glyphs;
+    const auto snapshot = font(face);
+    if (atlas.font != snapshot) buildAtlas(canvas, face, snapshot);
+    const auto& glyphs = snapshot->glyphs;
     for (const unsigned char character : text) {
         const auto& glyph = glyphs[character];
         if (character != ' ' && glyph.width > 0 && glyph.height > 0) {

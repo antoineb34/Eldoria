@@ -50,6 +50,6 @@ if(TARGET Eldoria::Graphics)
         ${PROJECT_SOURCE_DIR}/src/apps
         ${PROJECT_SOURCE_DIR}/src/apps/elclient
     )
-    target_link_libraries(eldoria_interface_tests PRIVATE Catch2::Catch2WithMain Eldoria::Graphics Eldoria::Network)
+    target_link_libraries(eldoria_interface_tests PRIVATE Catch2::Catch2WithMain Eldoria::Graphics Eldoria::Network eldoria_project_content)
     eldoria_discover_tests(eldoria_interface_tests)
 endif()

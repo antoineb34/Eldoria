@@ -10,6 +10,7 @@ add_executable(eldoria_asset_tests
     LocationEncoderTests.cpp
     ModelEncoderTests.cpp
     IndexedImageTests.cpp
+    LegacyMediaStoreTests.cpp
     RegionStoreTests.cpp
     TextureStoreTests.cpp
 )

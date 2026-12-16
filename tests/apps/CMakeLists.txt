@@ -1,0 +1,4 @@
+add_executable(eldoria_project_content_tests ProjectContentTests.cpp)
+target_link_libraries(eldoria_project_content_tests PRIVATE
+    eldoria_project_content eldoria_server Catch2::Catch2WithMain)
+eldoria_discover_tests(eldoria_project_content_tests)

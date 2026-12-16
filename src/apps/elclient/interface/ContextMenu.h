@@ -61,7 +61,7 @@ private:
 };
 
 bool isCurrent(const DropIntent& drop, const std::optional<ConfirmedPlayerView>& view);
-bool isFiremakingItem(std::optional<std::uint16_t> cacheItemId);
+bool isFiremakingItem(std::optional<std::uint16_t> cacheItemId, const ConfirmedSkillingView& skilling);
 bool isCurrent(const UseItemSelection& use, const std::optional<ConfirmedPlayerView>& view);
 bool isCurrent(const LightLogIntent& light, const std::optional<ConfirmedPlayerView>& view);
 std::optional<LightLogIntent> lightLogWith(const UseItemSelection& first, std::uint8_t secondSlot,

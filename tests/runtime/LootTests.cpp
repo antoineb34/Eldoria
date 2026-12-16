@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include "../../src/apps/elserver/app/OakwatchMeleeContent.h"
+#include "../support/legacy_gameplay/OakwatchMeleeContent.h"
 #include "CombatFixture.h"
 
 namespace

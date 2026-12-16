@@ -310,7 +310,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Spacing();
 
     const std::filesystem::path dumpPath =
-        defaultAnimationDumpPath(info.fileId);
+        state.exportPath(defaultAnimationDumpPath(info.fileId));
 
     if (ImGui::Button("Dump Full Asset")) {
       std::string error;
@@ -327,14 +327,14 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     }
   }
 
-  if (state.activeMidi.has_value()) {
+  if (state.activeMidi) {
     const eld::midi::MidiData &midi = *state.activeMidi;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("MIDI");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(midi.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(state.selection.fileId));
 
     ImGui::Text("Tracks: %zu", midi.tracks.size());
 
@@ -354,7 +354,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
 
     ImGui::TextUnformatted("Normalized stream: Standard MIDI (MThd at byte 0)");
 
-    const std::filesystem::path exportPath = defaultMidiExportPath(midi);
+    const std::filesystem::path exportPath = state.exportPath(defaultMidiExportPath(state.selection.fileId));
 
     if (ImGui::Button("Export normalized .mid")) {
       std::string error;
@@ -1160,7 +1160,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Decoded pixels: %zu", image.pixels.size());
   }
 
-  if (state.activeFont.has_value()) {
+  if (state.activeFont) {
     const auto &font = *state.activeFont;
 
     ImGui::Spacing();

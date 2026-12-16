@@ -415,7 +415,7 @@ InterfaceAction ClassicInterface::clickInventory(const CanvasTransform& transfor
         if (equip) {
             entries.push_back({"Wield", GameplayIntent{*equip}, name, ItemNameColor});
         }
-        if (player_->skilling && isFiremakingItem(id)) {
+        if (player_->skilling && isFiremakingItem(id, *player_->skilling)) {
             entries.push_back({"Use", UseItemSelection{slot, player_->inventoryRevision, *id},
                                name, ItemNameColor});
         }

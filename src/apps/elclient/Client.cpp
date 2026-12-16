@@ -2,12 +2,8 @@
 #include "AuthoringStdio.h"
 
 #include "world/region/RegionLoader.h"
-#include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 #include "SceneryEditor.h"
-#include "../OakwatchMelee.h"
-#include "../StarterMining.h"
-#include "../StarterFiremaking.h"
 #include "appearance/ItemAppearanceBuilder.h"
 #include "network/ClientSession.h"
 #include <filesystem>
@@ -162,10 +158,6 @@ constexpr float PlayerModelScale =
     1.0f / 128.0f;
 
 
-constexpr std::uint16_t InitialRegionId =
-    12850;
-
-
 float playerGroundOffset(
     const eld::assets::model::Model& model
 )
@@ -263,12 +255,14 @@ std::optional<float> playerSupportHeight(
 }
 
 
-Client::Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay,
+Client::Client(ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay,
                const std::filesystem::path& cache,
                std::optional<eld::forge::WorldRevisions> workspace,
-               std::optional<eld::world::TilePosition> launchSpawn)
+               std::optional<eld::world::TilePosition> launchSpawn, bool logRegions)
     : online_(online),
       windowTitle_(title),
+      project_(std::move(project)),
+      logRegions_(logRegions),
       server_(server),
       sdl_(
           title.c_str(),
@@ -313,6 +307,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
       gameplay_(std::move(gameplay)),
       launchSpawn_(launchSpawn)
 {
+    if (online_) project_.validateAssets(assets_);
     if (online_ && !gameplay_.pickWorldTarget) {
         gameplay_.pickWorldTarget = [this](const WorldScene& worldScene,
                                            const eld::render::RenderScene& scene,
@@ -371,18 +366,7 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
         eld::world::World{};
 
 
-    const auto centerCoord =
-        eld::world::World::
-            regionCoordFromId(
-                InitialRegionId
-            );
-
-
-    const auto initialPlayerTile = spawn.value_or(eld::world::TilePosition{
-        centerCoord.x * eld::world::World::RegionSize + 32,
-        centerCoord.y * eld::world::World::RegionSize + 32,
-        0
-    });
+    const auto initialPlayerTile = spawn.value_or(project_.initialTile);
 
     const auto initialStreaming =
         worldStreamer_.update(
@@ -427,62 +411,7 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
     // Runtime World -> RenderScene bridge
     // --------------------------------------------------------
 
-    std::vector<TreeSceneBinding> bindings;
-    std::vector<GroundItemSceneBinding> piles;
-    if (skillingEnabled()) {
-        using namespace eld::app::starter;
-        const auto* copperRegion = world_.regionAt(CopperAnchor);
-        std::optional<eld::world::Region> unloaded;
-        if (!copperRegion) {
-            const auto id = eld::world::World::regionId(eld::world::World::regionCoordAt(CopperAnchor));
-            if (!id) {
-                throw std::logic_error("Copper binding has no native region");
-            }
-            unloaded.emplace(eld::world::RegionLoader(assets_.regions, assets_.locations).load(*assets_.regions.read(*id)));
-            copperRegion = &*unloaded;
-        }
-        const auto locations = copperRegion->locations();
-        for (const auto& site : CopperSites) {
-            const auto matches = [&site](const auto& location) {
-                return location.id == site.readyLocation && location.tile == site.anchor &&
-                    (location.shape == 10 || location.shape == 11);
-            };
-            const auto placement = std::ranges::find_if(locations, matches);
-            if (placement == locations.end() ||
-                std::ranges::find_if(placement + 1, locations.end(), matches) !=
-                    locations.end()) {
-                throw std::runtime_error(std::string("Expected one native placement for ") + site.key);
-            }
-            bindings.push_back({site.key,
-                {copperRegion->id, (*placement).ordinal},
-                site.anchor, site.readyLocation, assets_.locations.find(site.depletedLocation)});
-        }
-        piles = {
-            {static_cast<std::uint32_t>(OrdinaryLogs), 1511},
-            {static_cast<std::uint32_t>(Ashes), 592},
-            {static_cast<std::uint32_t>(CopperOre), 436},
-            {static_cast<std::uint32_t>(Tinderbox), 590},
-            {static_cast<std::uint32_t>(BronzePickaxe), 1265},
-        };
-    }
-    if (online_ && (!skillingEnabled() || meleeEnabled())) {
-        using namespace eld::app::oakwatch;
-        const auto* oakwatch = world_.region(RegionId);
-        const auto stump = oakwatch ? assets_.locations.find(StumpLocation) : nullptr;
-        if (!stump) {
-            throw std::runtime_error("Oakwatch tree and stump bindings are unavailable in this cache");
-        }
-        bindings.push_back({std::string(TreePlacementKey), {RegionId, treePlacement(*oakwatch)},
-                            TreeAnchor, ReadyLocation, stump});
-        if (!skillingEnabled()) {
-            piles.push_back({Logs, NativeLogs.nativeItem});
-        }
-        if (meleeEnabled()) {
-            piles.push_back({melee::Bones, melee::NativeBones});
-        }
-    }
-    worldScene_.setTreeBindings(std::move(bindings));
-    worldScene_.setGroundItemBindings(piles);
+    bindGameplayScene();
     worldScene_.buildLoadedRegions(world_, sceneOrigin_, scene_, initialPlayerTile.plane);
 
 
@@ -707,12 +636,12 @@ void Client::processEvents(
 
 void Client::showGraphicsPreset() const
 {
-    std::string title = "Eldoria - Classic";
+    std::string title = windowTitle_ + " - Classic";
     if (worldPreset_ == WorldPreset::EnhancedClassic)
     {
-        title = worldTextureFilter_ == WorldTextureFilter::PixelMipmaps
-            ? "Eldoria - Enhanced Classic | pixel mipmaps"
-            : "Eldoria - Enhanced Classic | original filtering";
+        title = windowTitle_ + (worldTextureFilter_ == WorldTextureFilter::PixelMipmaps
+            ? " - Enhanced Classic | pixel mipmaps"
+            : " - Enhanced Classic | original filtering");
         title += worldShadows_ ? " | shadows on" : " | shadows off";
     }
     SDL_SetWindowTitle(sdl_.window(), title.c_str());
@@ -937,11 +866,11 @@ void Client::buildPlayerIdleAnimation(
     };
 
 
-    constexpr std::uint16_t idleSequenceId =
-        PlayerIdleSequence;
+    const std::uint16_t idleSequenceId =
+        project_.movement.idle;
 
-    constexpr std::uint16_t walkSequenceId =
-        PlayerWalkSequence;
+    const std::uint16_t walkSequenceId =
+        project_.movement.walk;
 
 
     const bool idleReady =
@@ -962,7 +891,7 @@ void Client::buildPlayerIdleAnimation(
 
 
     buildSequence(
-        PlayerRunSequence,
+        project_.movement.run,
         playerRunAnimationModels_,
         playerRunAnimationGroundOffsets_,
         "run"
@@ -992,18 +921,18 @@ void Client::buildPlayerIdleAnimation(
 
 void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
 {
-    using namespace eld::app::oakwatch::melee;
-    const auto sword = assets_.items.find(NativeBronzeSword);
+    const auto& melee = *project_.melee;
+    const auto sword = assets_.items.find(project_.item(melee.weapon)->nativeItem);
     const auto armed = sword ? eld::graphics::ItemAppearanceBuilder{}.attachWornMale(body, *sword, assets_.models) : std::nullopt;
     if (!armed) {
-        throw std::runtime_error("Missing native worn Bronze sword for Oakwatch melee");
+        throw std::runtime_error("Missing native worn weapon for melee");
     }
 
     const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
                                 const eld::assets::model::Model& appearance) {
         const auto sequence = animations_.find(sequenceId);
         if (!sequence || sequence->frames.empty()) {
-            throw std::runtime_error("Missing Oakwatch player sequence " + std::to_string(sequenceId));
+            throw std::runtime_error("Missing melee player sequence " + std::to_string(sequenceId));
         }
         auto& frames = meleeAnimations_[{weapon, sequenceId}];
         frames.reserve(sequence->frames.size());
@@ -1020,11 +949,11 @@ void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
             timeline.stepForward();
         }
     };
-    prepare(BronzeSword, PlayerIdleSequence, *armed);
-    prepare(BronzeSword, playerRunAnimationModels_.empty() ? PlayerWalkSequence : PlayerRunSequence, *armed);
-    prepare(BronzeSword, SwordStab, *armed);
-    prepare(BronzeSword, PlayerDeath, *armed);
-    prepare(0, PlayerDeath, body);
+    prepare(melee.weapon, project_.movement.idle, *armed);
+    prepare(melee.weapon, playerRunAnimationModels_.empty() ? project_.movement.walk : project_.movement.run, *armed);
+    prepare(melee.weapon, melee.attack, *armed);
+    prepare(melee.weapon, melee.death, *armed);
+    prepare(0, melee.death, body);
 }
 
 void Client::updatePlayerAnimation(
@@ -1178,8 +1107,8 @@ void Client::setPlayerWalking(bool moving)
     }
 
     const bool hasRunAnimation = !playerRunAnimationModels_.empty();
-    const auto sequenceId = !moving ? PlayerIdleSequence
-        : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
+    const auto sequenceId = !moving ? project_.movement.idle
+        : hasRunAnimation ? project_.movement.run : project_.movement.walk;
     const auto& models = !moving ? playerAnimationModels_
         : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
     const auto& groundOffsets = !moving ? playerAnimationGroundOffsets_
@@ -1501,7 +1430,7 @@ WorldSelection Client::selectWorld(InterfacePoint pixel)
                 return rock.anchor.x == tile.x && rock.anchor.y == tile.y && rock.anchor.plane == tile.plane;
             });
             if (found != rocks.end()) {
-                if (const auto rock = copperRockTarget(*found)) {
+                if (const auto rock = configuredRockTarget(project_, *found)) {
                     selection.target = *rock;
                 }
             }
@@ -1918,18 +1847,13 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             *appearance
         );
         if (online_) {
-            const auto* dataDirectory = SDL_GetBasePath();
-            if (!dataDirectory) {
-                throw std::runtime_error("Could not locate ElClient data: " + std::string{SDL_GetError()});
-            }
-            const auto bindings = std::filesystem::path{dataDirectory} / "animation_bindings.csv";
-            const eld::animation::presentation::AnimationPresentationCatalog catalog(bindings);
+            const eld::animation::presentation::AnimationPresentationCatalog catalog(project_.animationBindings);
             actionPresentation_.clear();
-            for (const auto& axe : eld::app::oakwatch::NativeAxes) {
-                if (!actionPresentation_.prepareWoodcutting(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
-                                         assets_.models, animations_, modelLibrary_)) {
-                    throw std::runtime_error("Missing Oakwatch axe presentation for item "
-                                             + std::to_string(axe.nativeItem));
+            for (const auto& item : project_.items) {
+                if (!item.woodcuttingTool) continue;
+                if (!actionPresentation_.prepareWoodcutting(item.item, item.nativeItem, *appearance, catalog,
+                                         assets_.items, assets_.models, animations_, modelLibrary_)) {
+                    throw std::runtime_error("Missing axe presentation for item " + std::to_string(item.nativeItem));
                 }
             }
         }
@@ -2152,6 +2076,7 @@ int Client::run(AuthoringStdio* authoring)
             const auto& failure :
             streaming.failures
         ) {
+            if (!logRegions_) break;
             std::cout
                 << "world load failed | region="
                 << failure.regionId

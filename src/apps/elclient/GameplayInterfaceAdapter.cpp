@@ -1,9 +1,5 @@
 #include "GameplayInterfaceAdapter.h"
 
-#include "../OakwatchMelee.h"
-#include "../OakwatchWoodcutting.h"
-#include "../StarterMining.h"
-#include "../StarterFiremaking.h"
 
 #include <algorithm>
 
@@ -60,56 +56,32 @@ namespace eld::client
         }
     }
 
-    bool hasMeleeContent(std::uint32_t compatibilityId)
+    std::optional<std::uint16_t> nativeGameplayItem(const app::content::ProjectContent& project, std::uint32_t itemId)
     {
-        return compatibilityId == app::oakwatch::melee::CompatibilityId ||
-            compatibilityId == protocol::CombinedReviewContentId;
+        if (const auto* binding = project.item(itemId)) return binding->nativeItem;
+        return std::nullopt;
     }
 
-    std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee, bool skilling)
+    std::optional<RockTarget> configuredRockTarget(const app::content::ProjectContent& project,
+                                                   const protocol::RockState& state)
     {
-        if (skilling) {
-            using namespace app::starter;
-            for (auto item : {BronzePickaxe, CopperOre, Tinderbox, OrdinaryLogs, Ashes}) {
-                if (itemId == static_cast<std::uint32_t>(item)) {
-                    return static_cast<std::uint16_t>(item);
-                }
-            }
-        }
-        if (melee) {
-            switch (itemId) {
-                case app::oakwatch::melee::BronzeSword: return app::oakwatch::melee::NativeBronzeSword;
-                case app::oakwatch::melee::Bones: return app::oakwatch::melee::NativeBones;
-            }
-        }
-        return app::oakwatch::nativeItem(itemId);
-    }
-
-    std::optional<RockTarget> copperRockTarget(const protocol::RockState& state)
-    {
-        using namespace app::starter;
-        if (state.definitionId != static_cast<std::uint32_t>(CopperRock) ||
-            state.width != 1 || state.length != 1) {
-            return std::nullopt;
-        }
-        const auto site = std::ranges::find_if(CopperSites, [&state](const CopperSite& candidate) {
-            return state.placementKey == candidate.key && state.anchor.x == candidate.anchor.x &&
-                state.anchor.y == candidate.anchor.y && state.anchor.plane == candidate.anchor.plane;
-        });
-        if (site == CopperSites.end()) {
+        const auto* site = project.placement(state.placementKey);
+        if (!site || !site->rock || state.definitionId != site->definition ||
+            state.width != site->width || state.length != site->length ||
+            state.anchor.x != site->tile.x || state.anchor.y != site->tile.y || state.anchor.plane != site->tile.plane) {
             return std::nullopt;
         }
         const bool ready = state.stage == protocol::ObjectStage::Ready;
-        return RockTarget{{state.ref.id, state.ref.revision},
-                          ready ? site->readyLocation : site->depletedLocation, ready};
+        return RockTarget{{state.ref.id, state.ref.revision}, ready ? site->ready : site->depleted, ready};
     }
 
-    std::optional<RockTarget> pickConfirmedRock(const protocol::SkillingView& view, ObjectRef picked)
+    std::optional<RockTarget> pickConfirmedRock(const app::content::ProjectContent& project,
+                                               const protocol::SkillingView& view, ObjectRef picked)
     {
         const auto rock = std::ranges::find_if(view.rocks, [picked](const auto& item) {
             return item.ref.id == picked.id && item.ref.revision == picked.revision;
         });
-        return rock == view.rocks.end() ? std::nullopt : copperRockTarget(*rock);
+        return rock == view.rocks.end() ? std::nullopt : configuredRockTarget(project, *rock);
     }
 
     void SkillingRequests::sent(std::uint32_t sequence, const GameplayIntent& intent)
@@ -126,11 +98,9 @@ namespace eld::client
         requests.emplace(sequence, request);
     }
 
-    std::optional<std::uint16_t> nativeNpc(std::uint32_t definitionId)
+    std::optional<std::uint16_t> nativeNpc(const app::content::ProjectContent& project, std::uint32_t definitionId)
     {
-        if (definitionId == app::oakwatch::melee::Goblin) {
-            return app::oakwatch::melee::NativeGoblin;
-        }
+        if (const auto* binding = project.npc(definitionId)) return binding->nativeNpc;
         return std::nullopt;
     }
 
@@ -166,17 +136,20 @@ namespace eld::client
 
     ConfirmedGameplayUpdate toGameplayUpdate(
         const protocol::GameplayTick& tick,
-        bool melee, SkillingRequests* skilling)
+        const app::content::ProjectContent& project, SkillingRequests* skilling)
     {
         ConfirmedGameplayUpdate update;
-        const auto* skills = skilling && tick.skilling && tick.skilling->ownerId == tick.owner.playerId
+        const auto& melee = project.melee;
+        const auto* skills = skilling && project.skilling && tick.skilling && tick.skilling->ownerId == tick.owner.playerId
             ? &*tick.skilling : nullptr;
         if (skills) {
             update.player.skilling = ConfirmedSkillingView{
                 {skills->miningLevel, skills->miningExperience},
-                {skills->firemakingLevel, skills->firemakingExperience}};
+                {skills->firemakingLevel, skills->firemakingExperience},
+                FiremakingItems{project.item(project.skilling->ignitionTool)->nativeItem,
+                                project.item(project.skilling->fuelItem)->nativeItem}};
             for (const auto& state : skills->rocks) {
-                if (const auto rock = copperRockTarget(state)) {
+                if (const auto rock = configuredRockTarget(project, state)) {
                     update.copperRocks.push_back(*rock);
                 }
             }
@@ -192,8 +165,8 @@ namespace eld::client
         for (std::size_t index = 0; index < protocol::InventorySlots; ++index) {
             if (const auto& slot = tick.owner.inventory[index]) {
                 update.player.inventory[index] = InventoryStack{
-                    nativeGameplayItem(slot->itemId, melee, skills != nullptr), slot->quantity,
-                    melee && tick.combat && slot->itemId == app::oakwatch::melee::BronzeSword};
+                    nativeGameplayItem(project, slot->itemId), slot->quantity,
+                    melee && tick.combat && slot->itemId == melee->weapon};
             }
         }
         const bool consumeSkillingEvents = skills && tick.owner.tick > skilling->lastTick;
@@ -253,7 +226,7 @@ namespace eld::client
         static_assert(protocol::EquipmentSlotCount == std::tuple_size_v<decltype(view.equipment)>);
         for (std::size_t index = 0; index < owner.equipment.size(); ++index) {
             if (const auto& slot = owner.equipment[index]) {
-                view.equipment[index] = InventoryStack{nativeGameplayItem(slot->itemId, melee), slot->quantity};
+                view.equipment[index] = InventoryStack{nativeGameplayItem(project, slot->itemId), slot->quantity};
             }
         }
 
@@ -261,11 +234,11 @@ namespace eld::client
         const auto isLocal = [&owner](const protocol::CombatActorRef& actor) {
             return actor.kind == protocol::CombatActorKind::Player && actor.id == owner.playerId;
         };
-        const auto npcDefinition = [&combat](const protocol::CombatActorRef& actor) {
+        const auto npcDefinition = [&combat, &project](const protocol::CombatActorRef& actor) {
             const auto npc = std::ranges::find_if(combat.npcs, [&actor](const auto& npc) {
                 return npc.ref.id == actor.id && npc.ref.generation == actor.generation;
             });
-            return npc == combat.npcs.end() ? std::nullopt : nativeNpc(npc->definitionId);
+            return npc == combat.npcs.end() ? std::nullopt : nativeNpc(project, npc->definitionId);
         };
         for (const auto& event : tick.combatEvents) {
             if (const auto* swing = std::get_if<protocol::MeleeSwing>(&event)) {

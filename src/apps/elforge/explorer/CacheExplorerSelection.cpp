@@ -78,8 +78,8 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       const AnimationInspector relations(
-          frameStore_, sequenceStore_, animationLibrary_, npcStore_, locationStore_,
-          spotAnimationStore_, itemStore_, widgetStore_,
+          assets_.frames, assets_.sequences, animationLibrary_, assets_.npcs, assets_.locations,
+          assets_.spotAnimations, assets_.items, assets_.widgets,
           animationPresentationCatalog_);
 
       state_.activeAnimation = relations.inspect(
@@ -103,7 +103,7 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       state_.activeMidi =
-          midiStore_.data(static_cast<std::uint16_t>(state_.selection.fileId));
+          assets_.midi.read(static_cast<std::uint16_t>(state_.selection.fileId));
 
       if (midiPlayer_.isAvailable()) {
         if (midiPlayer_.load(state_.activeMidi->bytes)) {
@@ -133,12 +133,13 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     try {
-      const MapView view(regions_, floorStore_, locationStore_,
-                         modelStore_, modelLibrary_,
+      const MapView view(assets_.regions, assets_.floors, assets_.locations,
+                         assets_.models, modelLibrary_,
                          textureLibrary_);
 
       const auto id = static_cast<std::uint16_t>(state_.selection.regionId);
-      const auto* entry = mapIndex_.find(id);
+      const auto index = assets_.regions.index();
+      const auto* entry = index.find(id);
       if (!entry) {
         throw std::out_of_range("map_index has no region " + std::to_string(id));
       }
@@ -168,7 +169,7 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.fileId);
 
     try {
-      const auto model = modelStore_.find(modelId);
+      const auto model = assets_.models.find(modelId);
 
       if (model) {
         const auto renderModel =
@@ -210,10 +211,10 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    state_.activeFont = titleFontStore_.find(
+    state_.activeFont = assets_.fonts.find(
         static_cast<std::uint16_t>(state_.selection.fileId));
 
-    if (state_.activeFont.has_value()) {
+    if (state_.activeFont) {
       const FontView view;
 
       state_.activeImage = view.build(*state_.activeFont);
@@ -227,18 +228,18 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Widget: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = widgetStore_.find(
+      const auto definition = assets_.widgets.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
         state_.activeInterface = *definition;
 
         state_.activeInterfaceDump =
-            InterfaceInspector::inspect(*definition, widgetStore_);
+            InterfaceInspector::inspect(*definition, assets_.widgets);
 
         if (definition->type == 6 && definition->modelId.has_value()) {
           try {
-            const auto model = modelStore_.find(*definition->modelId);
+            const auto model = assets_.models.find(*definition->modelId);
 
             if (model) {
               state_.activeModel = *model;
@@ -262,7 +263,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Message: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = messageStore_.find(
+      const auto definition = assets_.messages.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (static_cast<bool>(definition)) {
@@ -275,7 +276,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::MessageAnimation: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = messageAnimationStore_.find(
+      const auto definition = assets_.messageAnimations.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (static_cast<bool>(definition)) {
@@ -288,7 +289,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Parameter: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = parameterStore_.find(
+      const auto definition = assets_.parameters.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
@@ -301,7 +302,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Varp: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = varpStore_.find(
+      const auto definition = assets_.varps.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
@@ -314,7 +315,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Varbit: {
     if (state_.selection.definitionId >= 0) {
-      const auto definition = varbitStore_.find(
+      const auto definition = assets_.varbits.find(
           static_cast<std::uint16_t>(state_.selection.definitionId));
 
       if (definition) {
@@ -333,7 +334,7 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
-    const auto definition = spotAnimationStore_.find(id);
+    const auto definition = assets_.spotAnimations.find(id);
 
     if (definition) {
       state_.activeSpotAnimation = CacheExplorerState::SpotAnimationSelection{id, *definition};
@@ -341,7 +342,7 @@ void CacheExplorer::handleSelectionChanged() {
       const SpotAnimationView view;
 
       std::optional<eld::assets::model::Model> model =
-          view.build(*definition, modelStore_);
+          view.build(*definition, assets_.models);
 
       if (model.has_value()) {
         state_.activeRenderModel = modelLibrary_.create(*model);
@@ -349,7 +350,7 @@ void CacheExplorer::handleSelectionChanged() {
         state_.activeModel = std::move(*model);
 
         std::optional<eld::assets::model::Model> animationSource =
-            view.buildAnimationSource(*definition, modelStore_);
+            view.buildAnimationSource(*definition, assets_.models);
 
         if (animationSource.has_value()) {
           animationSource_ = *animationSource;
@@ -371,7 +372,7 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
-    if (const auto definition = sequenceStore_.find(id)) {
+    if (const auto definition = assets_.sequences.find(id)) {
       state_.activeSequence = *definition;
     }
 
@@ -385,7 +386,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = itemStore_.find(
+    const auto definition = assets_.items.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (static_cast<bool>(definition)) {
@@ -403,7 +404,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = npcStore_.find(
+    const auto definition = assets_.npcs.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
@@ -412,7 +413,7 @@ void CacheExplorer::handleSelectionChanged() {
       const eld::graphics::NpcAppearanceBuilder view;
 
       std::optional<eld::assets::model::Model> model =
-          view.build(*definition, modelStore_);
+          view.build(*definition, assets_.models);
 
       if (model.has_value()) {
         state_.activeRenderModel = modelLibrary_.create(*model);
@@ -442,7 +443,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = locationStore_.find(
+    const auto definition = assets_.locations.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (definition) {
@@ -450,7 +451,7 @@ void CacheExplorer::handleSelectionChanged() {
 
 
       std::optional<eld::assets::model::Model> model =
-          eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, modelStore_);
+          eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, assets_.models);
 
       if (model.has_value()) {
         state_.activeRenderModel = modelLibrary_.create(*model);
@@ -458,7 +459,7 @@ void CacheExplorer::handleSelectionChanged() {
         state_.activeModel = std::move(*model);
 
         std::optional<eld::assets::model::Model> animationSource =
-            eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, modelStore_);
+            eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, assets_.models);
 
         if (animationSource.has_value()) {
           animationSource_ = *animationSource;
@@ -479,7 +480,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = identityKitStore_.find(
+    const auto definition = assets_.identityKits.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (static_cast<bool>(definition)) {
@@ -488,7 +489,7 @@ void CacheExplorer::handleSelectionChanged() {
       const eld::graphics::PlayerAppearanceBuilder view;
 
       std::optional<eld::assets::model::Model> model =
-          view.buildKit(*definition, modelStore_);
+          view.buildKit(*definition, assets_.models);
 
       if (model.has_value()) {
         state_.activeRenderModel = modelLibrary_.create(*model);
@@ -507,7 +508,7 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto floor = floorStore_.find(
+    const auto floor = assets_.floors.find(
         static_cast<std::uint16_t>(state_.selection.definitionId));
 
     if (static_cast<bool>(floor)) {
@@ -528,7 +529,7 @@ void CacheExplorer::handleSelectionChanged() {
 
   case CacheTreeNodeType::Image: {
     if (state_.selection.archiveId == 1 && state_.selection.name == "title.dat") {
-      state_.activeImage = eld::graphics::JpegReader{}.read(titleStore_.jpegBytes());
+      state_.activeImage = eld::graphics::JpegReader{}.read(*assets_.title.jpegBytes());
     }
 
     break;
@@ -546,7 +547,7 @@ void CacheExplorer::handleSelectionChanged() {
     const auto frameId = static_cast<std::uint16_t>(selectedFrame);
     const int member = state_.selection.fileId;
     if (member >= 0 && member <= std::numeric_limits<std::uint16_t>::max()) {
-      const auto& store = state_.selection.archiveId == 1 ? titleSpriteStore_ : mediaSpriteStore_;
+      const auto& store = state_.selection.archiveId == 1 ? assets_.titleSprites : assets_.sprites;
       if (const auto group = store.find(static_cast<std::uint16_t>(member), frameId)) {
         state_.activeSpritePreview = eld::graphics::SpriteBuilder{}.build(*group, frameId);
       }

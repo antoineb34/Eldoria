@@ -413,7 +413,7 @@ int main(int argc, char** argv) {
         }
         if (command == "title" && argc == 4) {
             const eld::assets::image::TitleStore store(cache);
-            const auto image = eld::graphics::JpegReader{}.read(store.jpegBytes());
+            const auto image = eld::graphics::JpegReader{}.read(*store.jpegBytes());
             writePixels(image.width, image.height, image.bytes(), argv[3]);
             return 0;
         }

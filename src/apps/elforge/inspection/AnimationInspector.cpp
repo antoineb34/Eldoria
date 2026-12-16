@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include "animation/AnimationAction.h"
+#include "apps/content/animation/AnimationAction.h"
 
 namespace eld::elforge {
 

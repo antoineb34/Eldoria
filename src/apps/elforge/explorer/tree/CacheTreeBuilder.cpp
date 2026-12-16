@@ -1,4 +1,6 @@
 #include "explorer/tree/CacheTreeBuilder.h"
+#include "assets/Assets.h"
+#include "image/title/TitleArchive.h"
 #include "region/RegionStore.h"
 
 #include "definition/identity_kit/IdentityKitStore.h"
@@ -298,8 +300,7 @@ CacheTreeNode makeArchiveFileNode(eld::cache::IndexId index,
       node.type = CacheTreeNodeType::Image;
     }
 
-    if (archiveId == 1 && (*name == "p11_full.dat" || *name == "p12_full.dat" ||
-                           *name == "b12_full.dat" || *name == "q8_full.dat")) {
+    if (archiveId == assets::image::TitleArchiveId && assets::image::isTitleFont(file.nameHash)) {
       node.type = CacheTreeNodeType::Font;
     }
 
@@ -891,13 +892,12 @@ CacheTreeNode makeFloorGroupNode(eld::cache::IndexId index,
 }
 
 std::optional<CacheTreeNode>
-makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
+makeArchiveNode(eld::cache::IndexId index, const eld::asset::Assets &assets,
                 const eld::cache::Store &store,
                 const eld::cache::FileEntry &entry) {
-  std::shared_ptr<const eld::archive::Archive> archive;
+  std::optional<eld::archive::Archive> archive;
   try {
-    archive = std::make_shared<const eld::archive::Archive>(
-        eld::archive::ArchiveReader{}.read(store, entry.fileId));
+    archive.emplace(eld::archive::ArchiveReader{}.read(store, entry.fileId));
   } catch (const eld::archive::ArchiveReadError &) {
     return std::nullopt;
   }
@@ -916,77 +916,18 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
 
   node.archiveId = static_cast<int>(entry.fileId);
 
-  std::optional<eld::assets::image::SpriteStore> spriteStore;
-
-  if (entry.fileId == 1 || entry.fileId == 4) {
-    spriteStore.emplace(cache,
-                         static_cast<eld::assets::image::SpriteArchive>(entry.fileId));
-  }
-
-  std::optional<eld::interface::WidgetStore> widgetStore;
-
-  if (entry.fileId == 3) {
-    widgetStore.emplace(cache);
-  }
-
-  std::optional<eld::floor::FloorStore> floorStore;
-
-  std::optional<eld::identity_kit::IdentityKitStore> identityKitStore;
-
-  std::optional<eld::location::LocationStore> locationStore;
-
-  std::optional<eld::npc::NpcStore> npcStore;
-
-  std::optional<eld::item::ItemStore> itemStore;
-
-  std::optional<eld::sequence::SequenceStore> sequenceStore;
-
-  std::optional<eld::spot_animation::SpotAnimationStore> spotAnimationStore;
-
-  std::optional<eld::varp::VarpStore> varpStore;
-
-  std::optional<eld::varbit::VarbitStore> varbitStore;
-
-  std::optional<eld::parameter::ParameterStore> parameterStore;
-
-  std::optional<eld::message::MessageStore> messageStore;
-
-  std::optional<eld::message_animation::MessageAnimationStore>
-      messageAnimationStore;
-
-  if (entry.fileId == 2) {
-    floorStore.emplace(cache, archive);
-
-    identityKitStore.emplace(cache, archive);
-
-    locationStore.emplace(cache, archive);
-
-    npcStore.emplace(cache, archive);
-
-    itemStore.emplace(cache, archive);
-
-    sequenceStore.emplace(cache, archive);
-
-    spotAnimationStore.emplace(cache, archive);
-
-    varpStore.emplace(cache, archive);
-
-    varbitStore.emplace(cache, archive);
-
-    parameterStore.emplace(cache, archive);
-
-    messageStore.emplace(cache, archive);
-
-    messageAnimationStore.emplace(cache, archive);
-  }
+  const auto* sprites = entry.fileId == 1 ? &assets.titleSprites
+                      : entry.fileId == 4 ? &assets.sprites : nullptr;
+  const bool definitions = entry.fileId == 2;
+  const bool widgets = entry.fileId == 3;
 
   for (const eld::archive::ArchiveFile &file : archive->list()) {
     const std::optional<std::string_view> name =
         eld::archive::findName(file.nameHash);
 
-    if (spriteStore.has_value()) {
+    if (sprites) {
       const std::vector<std::uint16_t> frameIds =
-          spriteStore->listFrameIds(file.id);
+          sprites->listFrameIds(file.id);
 
       if (!frameIds.empty()) {
         node.children.push_back(makeSpriteNode(index, entry.fileId, file,
@@ -996,19 +937,19 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (widgetStore.has_value() && name.has_value() && *name == "data") {
+    if (widgets && name.has_value() && *name == "data") {
       node.children.push_back(
-          makeInterfaceGroupNode(index, entry.fileId, file, *widgetStore));
+          makeInterfaceGroupNode(index, entry.fileId, file, assets.widgets));
 
       continue;
     }
 
-    if (messageAnimationStore.has_value() && name.has_value() &&
+    if (definitions && name.has_value() &&
         *name == "mesanim.dat") {
       node.children.push_back(makeEmptyDefinitionGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::MessageAnimation,
           "mesanim", "Message Animations", "Message Animation",
-          *messageAnimationStore));
+          assets.messageAnimations));
 
       continue;
     }
@@ -1017,10 +958,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (messageStore.has_value() && name.has_value() && *name == "mes.dat") {
+    if (definitions && name.has_value() && *name == "mes.dat") {
       node.children.push_back(makeEmptyDefinitionGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::Message, "mes",
-          "Messages", "Message", *messageStore));
+          "Messages", "Message", assets.messages));
 
       continue;
     }
@@ -1029,10 +970,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (parameterStore.has_value() && name.has_value() &&
+    if (definitions && name.has_value() &&
         *name == "param.dat") {
       node.children.push_back(
-          makeParameterGroupNode(index, entry.fileId, file, *parameterStore));
+          makeParameterGroupNode(index, entry.fileId, file, assets.parameters));
 
       continue;
     }
@@ -1041,10 +982,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (varpStore.has_value() && name.has_value() && *name == "varp.dat") {
+    if (definitions && name.has_value() && *name == "varp.dat") {
       node.children.push_back(makeVariableGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::Varp, "varp", "Varps",
-          "Varp", *varpStore));
+          "Varp", assets.varps));
 
       continue;
     }
@@ -1053,10 +994,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (varbitStore.has_value() && name.has_value() && *name == "varbit.dat") {
+    if (definitions && name.has_value() && *name == "varbit.dat") {
       node.children.push_back(makeVariableGroupNode(
           index, entry.fileId, file, CacheTreeNodeType::Varbit, "varbit",
-          "Varbits", "Varbit", *varbitStore));
+          "Varbits", "Varbit", assets.varbits));
 
       continue;
     }
@@ -1065,10 +1006,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       continue;
     }
 
-    if (spotAnimationStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "spotanim.dat") {
         node.children.push_back(makeSpotAnimationGroupNode(
-            index, entry.fileId, file, *spotAnimationStore));
+            index, entry.fileId, file, assets.spotAnimations));
 
         continue;
       }
@@ -1078,10 +1019,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (sequenceStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "seq.dat") {
         node.children.push_back(
-            makeSequenceGroupNode(index, entry.fileId, file, *sequenceStore));
+            makeSequenceGroupNode(index, entry.fileId, file, assets.sequences));
 
         continue;
       }
@@ -1091,10 +1032,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (itemStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "obj.dat") {
         node.children.push_back(
-            makeItemGroupNode(index, entry.fileId, file, *itemStore));
+            makeItemGroupNode(index, entry.fileId, file, assets.items));
 
         continue;
       }
@@ -1104,10 +1045,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (npcStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "npc.dat") {
         node.children.push_back(
-            makeNpcGroupNode(index, entry.fileId, file, *npcStore));
+            makeNpcGroupNode(index, entry.fileId, file, assets.npcs));
 
         continue;
       }
@@ -1117,10 +1058,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (locationStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "loc.dat") {
         node.children.push_back(
-            makeLocationGroupNode(index, entry.fileId, file, *locationStore));
+            makeLocationGroupNode(index, entry.fileId, file, assets.locations));
 
         continue;
       }
@@ -1130,10 +1071,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (identityKitStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "idk.dat") {
         node.children.push_back(makeIdentityKitGroupNode(
-            index, entry.fileId, file, *identityKitStore));
+            index, entry.fileId, file, assets.identityKits));
 
         continue;
       }
@@ -1143,10 +1084,10 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       }
     }
 
-    if (floorStore.has_value() && name.has_value()) {
+    if (definitions && name.has_value()) {
       if (*name == "flo.dat") {
         node.children.push_back(
-            makeFloorGroupNode(index, entry.fileId, file, *floorStore));
+            makeFloorGroupNode(index, entry.fileId, file, assets.floors));
 
         continue;
       }
@@ -1162,18 +1103,18 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
   return node;
 }
 
-CacheTreeNode makeMidiNode(const eld::cache::FileEntry &entry) {
+CacheTreeNode makeMidiNode(std::uint16_t id) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Midi;
 
-  node.key = "index/3/midi/" + std::to_string(entry.fileId);
+  node.key = "index/3/midi/" + std::to_string(id);
 
-  node.label = "MIDI " + std::to_string(entry.fileId);
+  node.label = "MIDI " + std::to_string(id);
 
   node.name = "midi";
   node.indexId = static_cast<int>(eld::cache::IndexId::Midi);
-  node.fileId = static_cast<int>(entry.fileId);
+  node.fileId = static_cast<int>(id);
 
   return node;
 }
@@ -1224,17 +1165,13 @@ CacheTreeNode makeMapRegionNode(const eld::assets::metadata::RegionIndexEntry &e
   return node;
 }
 
-void addIndex(CacheTreeNode &root, const eld::cache::Cache &cache,
+void addIndex(CacheTreeNode &root, const eld::asset::Assets &assets,
               const eld::cache::Index &index) {
   CacheTreeNode indexNode = makeIndexNode(index.id);
 
   if (index.id == eld::cache::IndexId::Midi) {
-    const eld::cache::Store store = cache.open(index.id);
-
-    const std::vector<eld::cache::FileEntry> entries = store.list();
-
-    for (const eld::cache::FileEntry &entry : entries) {
-      indexNode.children.push_back(makeMidiNode(entry));
+    for (const auto id : assets.midi.listIds()) {
+      indexNode.children.push_back(makeMidiNode(id));
     }
 
     root.children.push_back(std::move(indexNode));
@@ -1243,7 +1180,7 @@ void addIndex(CacheTreeNode &root, const eld::cache::Cache &cache,
   }
 
   if (index.id == eld::cache::IndexId::Maps) {
-    const auto mapIndex = eld::assets::region::RegionStore(cache).index();
+    const auto mapIndex = assets.regions.index();
 
     for (const eld::assets::metadata::RegionIndexEntry &entry : mapIndex.entries) {
       indexNode.children.push_back(makeMapRegionNode(entry));
@@ -1254,14 +1191,14 @@ void addIndex(CacheTreeNode &root, const eld::cache::Cache &cache,
     return;
   }
 
-  const eld::cache::Store store = cache.open(index.id);
+  const eld::cache::Store store = assets.cache().open(index.id);
 
   const std::vector<eld::cache::FileEntry> entries = store.list();
 
   for (const eld::cache::FileEntry &entry : entries) {
     if (index.id == eld::cache::IndexId::Config) {
       const std::optional<CacheTreeNode> archive =
-          makeArchiveNode(index.id, cache, store, entry);
+          makeArchiveNode(index.id, assets, store, entry);
 
       if (archive.has_value()) {
         indexNode.children.push_back(*archive);
@@ -1322,15 +1259,14 @@ bool populateTextureArchive(CacheTreeNode &node,
 } // namespace
 
 CacheTreeNode
-CacheTreeBuilder::build(const eld::cache::Cache &cache,
-                        const std::vector<std::uint16_t> &textureIds) const {
+CacheTreeBuilder::build(const eld::asset::Assets &assets) const {
   CacheTreeNode root = makeRoot();
 
-  for (const eld::cache::Index &index : cache.list()) {
-    addIndex(root, cache, index);
+  for (const eld::cache::Index &index : assets.cache().list()) {
+    addIndex(root, assets, index);
   }
 
-  populateTextureArchive(root, textureIds);
+  populateTextureArchive(root, assets.textures.listIds());
 
   return root;
 }

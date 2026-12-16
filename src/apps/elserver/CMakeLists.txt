@@ -3,6 +3,7 @@ add_library(eldoria_server STATIC
     session/Session.cpp
     session/GameplayIngress.cpp
     app/GameplayGateway.cpp
+    app/GameplayContentLoader.cpp
 )
 
 target_include_directories(eldoria_server PUBLIC
@@ -12,6 +13,7 @@ target_include_directories(eldoria_server PUBLIC
 target_link_libraries(eldoria_server PUBLIC
     Eldoria::Network
     Eldoria::Game
+    PRIVATE eldoria_project_content
 )
 
 add_executable(elserver
@@ -21,6 +23,7 @@ add_executable(elserver
 )
 
 target_link_libraries(elserver PRIVATE
+    eldoria_project_content
     eldoria_server
     Eldoria::Assets
 )

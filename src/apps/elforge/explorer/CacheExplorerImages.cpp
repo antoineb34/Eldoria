@@ -20,7 +20,7 @@ void CacheExplorer::renderImageForge() {
         ImGui::End();
         return;
     }
-    const ImageStores stores{&textureStore_, &mediaSpriteStore_, &titleSpriteStore_};
+    const ImageStores stores{&assets_.textures, &assets_.sprites, &assets_.titleSprites};
     const auto perform = [&](auto action) {
         try {
             action();
@@ -48,7 +48,7 @@ void CacheExplorer::renderImageForge() {
         throw ForgeError(ErrorKind::Target, "Select a texture, sprite, or title image in the explorer");
     };
     if (ImGui::Button("Open selected image")) perform([&] {
-        imageSession_ = std::make_unique<ImageSession>(cache_, selectedTarget(), stores);
+        imageSession_ = std::make_unique<ImageSession>(assets_.cache(), selectedTarget(), stores);
         imageForgeStatus_ = "Draft opened";
     });
     ImGui::SameLine();
@@ -58,9 +58,14 @@ void CacheExplorer::renderImageForge() {
             textureLibrary_.reload(texture->id);
             modelLibrary_.invalidateMaterials();
         } else if (const auto* sprite = std::get_if<SpriteTarget>(&target)) {
-            (sprite->archive == SpriteArchive::Title ? titleSpriteStore_ : mediaSpriteStore_).refresh();
+            (sprite->archive == SpriteArchive::Title ? assets_.titleSprites : assets_.sprites).refresh();
+        } else {
+            assets_.title.refresh();
         }
         handleSelectionChanged();
+        if (std::holds_alternative<TitleBackground>(target) && !state_.activeImage) {
+            throw ForgeError(ErrorKind::Target, "The refreshed title JPEG is unavailable");
+        }
         imageForgeStatus_ = "Cache image reloaded";
     });
 
@@ -69,7 +74,7 @@ void CacheExplorer::renderImageForge() {
         const auto sequence = CommandReader{}.load(imageRecipePath_.data());
         const auto* target = std::get_if<ImageTarget>(&sequence.target);
         if (!target) throw ForgeError(ErrorKind::Target, "Open this recipe in Model Forge");
-        auto session = std::make_unique<ImageSession>(cache_, *target, stores);
+        auto session = std::make_unique<ImageSession>(assets_.cache(), *target, stores);
         CommandExecutor{}.execute(*session, sequence);
         imageSession_ = std::move(session);
         imageForgeStatus_ = "Recipe applied to draft";
@@ -143,7 +148,7 @@ void CacheExplorer::renderImageForge() {
                 textureLibrary_.invalidate(*result.invalidateTexture);
                 modelLibrary_.invalidateMaterials();
             }
-            state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             handleSelectionChanged();
             imageForgeStatus_ = "Image published and reloaded";
         });

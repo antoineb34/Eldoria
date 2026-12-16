@@ -4,6 +4,7 @@
 #include <charconv>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -118,17 +119,22 @@ AnimationPresentationCatalog::AnimationPresentationCatalog(
 }
 
 void AnimationPresentationCatalog::load(const std::filesystem::path &path) {
-  authored_.clear();
-
+  decltype(authored_) pending;
   std::ifstream input(path);
 
   if (!input.is_open()) {
-    return;
+    throw std::runtime_error("Could not open animation bindings " + path.string());
   }
 
+  std::size_t lineNumber = 0;
+  const auto reject = [&](std::string_view field) {
+    throw std::invalid_argument(path.string() + ":" + std::to_string(lineNumber) +
+                                ": invalid animation binding " + std::string(field));
+  };
   std::string line;
 
   while (std::getline(input, line)) {
+    ++lineNumber;
     line = trim(line);
 
     if (line.empty() || line.front() == '#' || line.rfind("kind,", 0) == 0) {
@@ -142,23 +148,27 @@ void AnimationPresentationCatalog::load(const std::filesystem::path &path) {
     const std::optional<AnimationAction> action =
         animationActionFromString(fields[2]);
 
-    if (!entityId.has_value() || !action.has_value()) {
-      continue;
+    if (!entityId || !action || fields.size() != 14) reject("entity, action or column count");
+    for (const auto column : {3, 4, 10, 11, 12, 13}) {
+      if (!fields[column].empty() && !parseU16(fields[column])) reject("native field");
+    }
+    for (const auto column : {6, 7}) {
+      if (!fields[column].empty() && !parseU32(fields[column])) reject("effect timing");
     }
 
-    EntityKind kind;
+    EntityKind kind = EntityKind::Npc;
 
     if (fields[0] == "npc") {
       kind = EntityKind::Npc;
     } else if (fields[0] == "item") {
       kind = EntityKind::Item;
     } else {
-      continue;
+      reject("entity kind");
     }
 
     const Key key{kind, *entityId, *action, fields[8]};
 
-    AnimationBinding &binding = authored_[key];
+    AnimationBinding &binding = pending[key];
 
     binding.action = *action;
     binding.variant = fields[8];
@@ -222,6 +232,7 @@ void AnimationPresentationCatalog::load(const std::filesystem::path &path) {
       binding.effects.push_back(effect);
     }
   }
+  authored_ = std::move(pending);
 }
 
 NpcAnimationProfile AnimationPresentationCatalog::resolveNpc(

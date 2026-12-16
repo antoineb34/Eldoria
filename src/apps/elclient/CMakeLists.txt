@@ -1,5 +1,6 @@
 add_executable(elclient
     main.cpp
+    app/ClientOptions.cpp
     AuthoringStdio.cpp
     interface/CanvasRenderer.cpp
     interface/ClassicInterface.cpp
@@ -28,6 +29,7 @@ target_include_directories(elclient PRIVATE
 )
 
 target_link_libraries(elclient PRIVATE
+    eldoria_project_content
     Eldoria::Host
     Eldoria::HostImGui
     Eldoria::Render

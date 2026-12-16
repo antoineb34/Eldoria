@@ -1,6 +1,9 @@
 #pragma once
 
 #include "../../GameplayTiming.h"
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
 #include "game/GameplayContent.h"
 
 namespace eld::elserver
@@ -8,34 +11,41 @@ namespace eld::elserver
     inline void useRunningTick(game::GameplayContent& content)
     {
         constexpr auto TicksPerClassicTick = app::ClassicGameplayTick / app::PlayerRunStep;
+        const auto scale = [](auto& ticks) {
+            using T = std::remove_reference_t<decltype(ticks)>;
+            if (ticks > std::numeric_limits<T>::max() / TicksPerClassicTick) {
+                throw std::invalid_argument("Gameplay duration exceeds the running tick range");
+            }
+            ticks = static_cast<T>(ticks * TicksPerClassicTick);
+        };
         for (auto& tree : content.trees) {
-            tree.attemptTicks *= TicksPerClassicTick;
-            tree.minimumRespawnTicks *= TicksPerClassicTick;
-            tree.maximumRespawnTicks *= TicksPerClassicTick;
+            scale(tree.attemptTicks);
+            scale(tree.minimumRespawnTicks);
+            scale(tree.maximumRespawnTicks);
         }
         if (content.pickaxe) {
-            content.pickaxe->attemptTicks *= TicksPerClassicTick;
+            scale(content.pickaxe->attemptTicks);
         }
         for (auto& rock : content.rocks) {
-            rock.respawnTicks *= TicksPerClassicTick;
+            scale(rock.respawnTicks);
         }
         if (auto& firemaking = content.firemaking) {
-            firemaking->ignitionTicks *= TicksPerClassicTick;
-            firemaking->lifetimeTicks *= TicksPerClassicTick;
+            scale(firemaking->ignitionTicks);
+            scale(firemaking->lifetimeTicks);
         }
         for (auto& equipment : content.equipment) {
-            equipment.attackTicks *= TicksPerClassicTick;
+            scale(equipment.attackTicks);
         }
         for (auto& npc : content.npcDefinitions) {
-            npc.attackTicks *= TicksPerClassicTick;
-            npc.retaliationDelayTicks *= TicksPerClassicTick;
-            npc.wanderTicks *= TicksPerClassicTick;
-            npc.deathTicks *= TicksPerClassicTick;
-            npc.respawnTicks *= TicksPerClassicTick;
+            scale(npc.attackTicks);
+            scale(npc.retaliationDelayTicks);
+            scale(npc.wanderTicks);
+            scale(npc.deathTicks);
+            scale(npc.respawnTicks);
         }
         content.npcMovementInterval = TicksPerClassicTick;
-        content.playerDeath.deathTicks *= TicksPerClassicTick;
-        content.groundItems.privateTicks *= TicksPerClassicTick;
-        content.groundItems.lifetimeTicks *= TicksPerClassicTick;
+        scale(content.playerDeath.deathTicks);
+        scale(content.groundItems.privateTicks);
+        scale(content.groundItems.lifetimeTicks);
     }
 }

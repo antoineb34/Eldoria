@@ -2,7 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "GameplayFixture.h"
-#include "../../src/apps/StarterFiremaking.h"
+#include "../support/legacy_gameplay/StarterFiremaking.h"
 #include "../../src/apps/elserver/app/LiveGameplayTiming.h"
 
 using namespace eld::game;

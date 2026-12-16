@@ -72,41 +72,40 @@ bool isCurrentEquipment(const UnequipIntent& unequip, const std::optional<Confir
 }
 
 namespace {
-constexpr std::uint16_t Tinderbox = 590;
-constexpr std::uint16_t Logs = 1511;
-
 bool containsItem(const ConfirmedPlayerView& view, std::uint8_t slot, std::uint16_t cacheItemId) {
     return slot < view.inventory.size() && view.inventory[slot] &&
            view.inventory[slot]->quantity != 0 && view.inventory[slot]->cacheItemId == cacheItemId;
 }
 }
 
-bool isFiremakingItem(std::optional<std::uint16_t> cacheItemId) {
-    return cacheItemId == Tinderbox || cacheItemId == Logs;
+bool isFiremakingItem(std::optional<std::uint16_t> cacheItemId, const ConfirmedSkillingView& skilling) {
+    return skilling.firemakingItems &&
+           (cacheItemId == skilling.firemakingItems->ignition || cacheItemId == skilling.firemakingItems->fuel);
 }
 
 bool isCurrent(const UseItemSelection& use, const std::optional<ConfirmedPlayerView>& view) {
     return view && view->skilling && use.inventoryRevision == view->inventoryRevision &&
-           isFiremakingItem(use.cacheItemId) && containsItem(*view, use.slot, use.cacheItemId);
+           isFiremakingItem(use.cacheItemId, *view->skilling) && containsItem(*view, use.slot, use.cacheItemId);
 }
 
 bool isCurrent(const LightLogIntent& light, const std::optional<ConfirmedPlayerView>& view) {
-    return view && view->skilling && light.inventoryRevision == view->inventoryRevision &&
-           light.tinderboxSlot != light.logSlot && containsItem(*view, light.tinderboxSlot, Tinderbox) &&
-           containsItem(*view, light.logSlot, Logs);
+    return view && view->skilling && view->skilling->firemakingItems && light.inventoryRevision == view->inventoryRevision &&
+           light.tinderboxSlot != light.logSlot && containsItem(*view, light.tinderboxSlot, view->skilling->firemakingItems->ignition) &&
+           containsItem(*view, light.logSlot, view->skilling->firemakingItems->fuel);
 }
 
 std::optional<LightLogIntent> lightLogWith(const UseItemSelection& first, std::uint8_t secondSlot,
                                            const ConfirmedPlayerView& view) {
     if (!view.skilling || first.inventoryRevision != view.inventoryRevision || first.slot == secondSlot ||
-        !isFiremakingItem(first.cacheItemId) || !containsItem(view, first.slot, first.cacheItemId)) {
+        !isFiremakingItem(first.cacheItemId, *view.skilling) || !containsItem(view, first.slot, first.cacheItemId)) {
         return std::nullopt;
     }
-    const auto other = first.cacheItemId == Tinderbox ? Logs : Tinderbox;
+    const auto& items = *view.skilling->firemakingItems;
+    const auto other = first.cacheItemId == items.ignition ? items.fuel : items.ignition;
     if (!containsItem(view, secondSlot, other)) {
         return std::nullopt;
     }
-    return first.cacheItemId == Tinderbox
+    return first.cacheItemId == items.ignition
         ? LightLogIntent{first.slot, secondSlot, view.inventoryRevision}
         : LightLogIntent{secondSlot, first.slot, view.inventoryRevision};
 }

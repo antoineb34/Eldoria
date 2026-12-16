@@ -24,6 +24,7 @@
 #include "definition/spot_animation/SpotAnimationStore.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
+#include "image/title/TitleStore.h"
 #include "definition/varbit/VarbitStore.h"
 #include "definition/varp/VarpStore.h"
 
@@ -41,7 +42,11 @@ private:
 public:
     explicit Assets(const std::filesystem::path& cachePath = "cache");
 
-    // Share a fresh configuration snapshot across the twelve indexed Stores.
+    const eld::cache::Cache& cache() const { return cache_; }
+
+    // Call at an application boundary with its composition readers quiescent.
+    // Refresh is sequential. A changed archive entry triggers a retry, and a
+    // second conflict leaves readers responsible for retrying at their boundary.
     void refreshDefinitions();
 
     // Stores and lookup tables retain references to other members.
@@ -67,6 +72,8 @@ public:
     eld::sequence::SequenceStore sequences;
     eld::spot_animation::SpotAnimationStore spotAnimations;
     eld::assets::image::SpriteStore sprites;
+    eld::assets::image::SpriteStore titleSprites;
+    eld::assets::image::TitleStore title;
     eld::varbit::VarbitStore varbits;
     eld::varp::VarpStore varps;
     eld::interface::WidgetStore widgets;

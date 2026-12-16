@@ -15,6 +15,7 @@ if(TARGET Eldoria::Network)
 endif()
 if(TARGET eldoria_server)
     add_subdirectory(gameplay-network)
+    add_subdirectory(apps)
 endif()
 add_subdirectory(architecture)
 

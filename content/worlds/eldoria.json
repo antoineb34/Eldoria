@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "animation_bindings": "animation_bindings.csv",
+  "animation_provenance": "animation_binding_provenance.csv",
+  "profiles": {
+    "oakwatch": {
+      "compatibility_id": 1329679105,
+      "start": [
+        3232,
+        3232,
+        0
+      ],
+      "regions": [
+        12850
+      ],
+      "optional_region_windows": [
+        [
+          3232,
+          3232,
+          0
+        ]
+      ],
+      "filter_blocked_spawns": true,
+      "gameplay": "gameplay/oakwatch.json",
+      "appearance": "presentation/oakwatch.json",
+      "spawn_radius": 2
+    },
+    "melee": {
+      "compatibility_id": 1329679106,
+      "start": [
+        3232,
+        3232,
+        0
+      ],
+      "regions": [
+        12850
+      ],
+      "optional_region_windows": [
+        [
+          3232,
+          3232,
+          0
+        ]
+      ],
+      "filter_blocked_spawns": true,
+      "gameplay": "gameplay/melee.json",
+      "appearance": "presentation/melee.json",
+      "spawn_radius": 2
+    },
+    "skilling-draft": {
+      "compatibility_id": 1397443585,
+      "start": [
+        3286,
+        3362,
+        0
+      ],
+      "regions": [
+        13108
+      ],
+      "optional_region_windows": [
+        [
+          3286,
+          3362,
+          0
+        ]
+      ],
+      "filter_blocked_spawns": true,
+      "gameplay": "gameplay/skilling-draft.json",
+      "appearance": "presentation/skilling-draft.json",
+      "spawns": [
+        [
+          3286,
+          3363,
+          0
+        ],
+        [
+          3286,
+          3362,
+          0
+        ],
+        [
+          3287,
+          3364,
+          0
+        ]
+      ]
+    },
+    "combined-review": {
+      "compatibility_id": 1380275713,
+      "start": [
+        3232,
+        3232,
+        0
+      ],
+      "regions": [
+        12850,
+        13108
+      ],
+      "optional_region_windows": [
+        [
+          3232,
+          3232,
+          0
+        ],
+        [
+          3286,
+          3362,
+          0
+        ]
+      ],
+      "filter_blocked_spawns": true,
+      "gameplay": "gameplay/combined-review.json",
+      "appearance": "presentation/combined-review.json",
+      "spawn_radius": 2
+    },
+    "orchard": {
+      "compatibility_id": 1330791169,
+      "start": [
+        3234,
+        3232,
+        0
+      ],
+      "regions": [
+        12850
+      ],
+      "optional_region_windows": [
+        [
+          3234,
+          3232,
+          0
+        ]
+      ],
+      "filter_blocked_spawns": false,
+      "gameplay": "gameplay/orchard.json",
+      "appearance": "presentation/orchard.json",
+      "spawns": [
+        [
+          3234,
+          3232,
+          0
+        ]
+      ]
+    }
+  },
+  "movement_sequences": {
+    "idle": 808,
+    "walk": 819,
+    "run": 824
+  }
+}

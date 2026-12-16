@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 1,
+      "native": 1351,
+      "woodcutting_tool": true
+    },
+    {
+      "id": 2,
+      "native": 1349,
+      "woodcutting_tool": true
+    },
+    {
+      "id": 3,
+      "native": 1353,
+      "woodcutting_tool": true
+    },
+    {
+      "id": 4,
+      "native": 1511,
+      "ground_model": true
+    }
+  ],
+  "placements": [
+    {
+      "key": "oakwatch.east-road.tree",
+      "kind": "tree",
+      "definition": 1,
+      "tile": [
+        3235,
+        3230,
+        0
+      ],
+      "width": 2,
+      "length": 2,
+      "ready": 1278,
+      "depleted": 1342,
+      "shapes": [
+        10
+      ],
+      "turn": 1,
+      "solid": true
+    }
+  ]
+}

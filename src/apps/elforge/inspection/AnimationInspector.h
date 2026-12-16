@@ -10,7 +10,7 @@
 #include "animation/FrameSet.h"
 #include "animation/FrameStore.h"
 #include "graphics/animation/AnimationLibrary.h"
-#include "animation/AnimationPresentationCatalog.h"
+#include "apps/content/animation/AnimationPresentationCatalog.h"
 #include "widget/WidgetStore.h"
 #include "definition/item/ItemStore.h"
 #include "definition/location/LocationStore.h"

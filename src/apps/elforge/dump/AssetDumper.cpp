@@ -422,12 +422,12 @@ bool dumpActiveAsset(
 
         out << "[Decoded Data]\n";
 
-        if (state.activeMidi.has_value()) {
+        if (state.activeMidi) {
             const auto& midi =
                 *state.activeMidi;
 
             out << "\n[MIDI]\n";
-            out << "ID: " << midi.id << "\n";
+            out << "ID: " << state.selection.fileId << "\n";
             out << "Tracks: "
                 << midi.tracks.size()
                 << "\n";
@@ -962,7 +962,7 @@ bool dumpActiveAsset(
                 << "\n";
         }
 
-        if (state.activeFont.has_value()) {
+        if (state.activeFont) {
             const auto& font =
                 *state.activeFont;
 
@@ -1041,7 +1041,7 @@ bool dumpActiveAsset(
 
         if (
             !state.activeAnimation.has_value() &&
-            !state.activeMidi.has_value() &&
+            !state.activeMidi &&
             !state.activeMap.has_value() &&
             !state.activeInterface.has_value() &&
             !state.activeMessage.has_value() &&
@@ -1056,7 +1056,7 @@ bool dumpActiveAsset(
             !state.activeLocation &&
             !state.activeIdentityKit.has_value() &&
             !state.activeFloor.has_value() &&
-            !state.activeFont.has_value() &&
+            !state.activeFont &&
             !static_cast<bool>(state.activeTexture) &&
             !state.activeSpritePreview &&
             !state.activeImage.has_value() &&

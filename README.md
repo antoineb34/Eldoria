@@ -101,6 +101,9 @@ and coordination across worktrees.
 
 ## Launch
 
+See [application content](docs/systems/application-content.md) for explicit
+cache, world, profile, and workspace selection.
+
 Place your cache's `main_file_cache.dat` and `main_file_cache.idx0` through
 `main_file_cache.idx4` under `cache/`. Run the commands from the checkout
 root so the applications can find it. The GUI applications need a display,
