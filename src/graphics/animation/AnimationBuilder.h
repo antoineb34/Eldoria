@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "animation/Animation.h"
+#include "model/mesh/Mesh.h"
 #include "sequence/SequenceData.h"
 
 namespace eld::assets::animation { class FrameStore; }
@@ -22,6 +23,8 @@ public:
     std::shared_ptr<const Animation> build(const eld::assets::animation::FrameSet& draft) const;
     std::shared_ptr<const Animation> build(const eld::sequence::SequenceData& definition,
                                             const eld::assets::animation::FrameSet& draft) const;
+
+    std::shared_ptr<const Animation> build(std::shared_ptr<const ModelDocument> document, model::Id clip) const;
 };
 
 }

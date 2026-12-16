@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "camera/Camera.h"
@@ -27,7 +28,7 @@ struct SoftwareProjectedMesh {
 class SoftwareMeshProjector {
 public:
     SoftwareProjectedMesh project(
-        const eld::render::RenderMesh& mesh,
+        std::span<const RenderVertex> vertices,
         const Transform& transform,
         const Camera& camera
     ) const;

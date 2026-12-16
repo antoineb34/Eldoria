@@ -1,11 +1,15 @@
 #include "animation/AnimationBuilder.h"
 
+#include <algorithm>
+#include <cmath>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "animation/FrameEncoder.h"
 #include "animation/FrameStore.h"
+#include "model/ModelDocument.h"
 
 namespace eld::graphics {
 namespace {
@@ -68,6 +72,59 @@ std::shared_ptr<const Animation> AnimationBuilder::build(
     const auto snapshot = std::make_shared<const eld::assets::animation::FrameSet>(draft);
     return resolveAnimation(definition, std::nullopt, [&snapshot](auto id) {
         return eld::assets::animation::FrameReference::find(snapshot, id);
+    });
+}
+
+std::shared_ptr<const Animation> AnimationBuilder::build(
+    std::shared_ptr<const ModelDocument> document, model::Id clipId) const {
+    if (!document) {
+        throw std::invalid_argument("Animation requires a model document");
+    }
+    document->validate();
+    const auto clip = std::ranges::find(document->animations, clipId, &model::AnimationClip::id);
+    if (clip == document->animations.end()) {
+        throw std::invalid_argument("Model document has no animation clip " + std::to_string(clipId));
+    }
+
+    std::set<std::pair<model::Id, model::TrackProperty>> targets;
+    std::vector<double> timeline{0};
+    if (clip->duration) {
+        const auto milliseconds = *clip->duration * 1000;
+        if (!std::isfinite(milliseconds)) {
+            throw std::invalid_argument("Animation duration exceeds the playback range");
+        }
+        timeline.push_back(milliseconds);
+    }
+    for (const auto& track : clip->tracks) {
+        const auto node = std::ranges::find(document->nodes, track.node, &model::Node::id);
+        if (!targets.emplace(track.node, track.property).second ||
+            (node->transform.affine && !track.keys.empty())) {
+            throw std::invalid_argument("Animation track repeats a property or targets an affine-only node");
+        }
+        if (track.property < model::TrackProperty::Translation || track.property > model::TrackProperty::Scale ||
+            track.interpolation < model::Interpolation::Step || track.interpolation > model::Interpolation::Cubic) {
+            throw std::invalid_argument("Animation track has an unsupported property or interpolation");
+        }
+        for (const auto& key : track.keys) {
+            if (track.property == model::TrackProperty::Rotation) {
+                const auto [x, y, z, w] = key.value;
+                if (std::abs(x*x + y*y + z*z + w*w - 1) > 0.0001f) {
+                    throw std::invalid_argument("Animation rotation key must contain a unit quaternion");
+                }
+            }
+            const auto milliseconds = key.time * 1000;
+            if (!std::isfinite(milliseconds)) {
+                throw std::invalid_argument("Animation key time exceeds the playback range");
+            }
+            timeline.push_back(milliseconds);
+        }
+    }
+    std::ranges::sort(timeline);
+    const auto duplicates = std::ranges::unique(timeline);
+    timeline.erase(duplicates.begin(), duplicates.end());
+    const auto* source = &*clip;
+    return std::make_shared<const Animation>(Animation{
+        .clip = Animation::Clip{std::move(document), source, std::move(timeline)}
     });
 }
 

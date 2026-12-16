@@ -9,11 +9,11 @@ namespace eld::graphics {
 namespace {
 
 double playbackPosition(const Animation& animation, double elapsed, bool looping) {
-    const auto end = static_cast<double>(animation.duration());
+    const auto end = animation.durationMilliseconds();
     if (!looping || elapsed < end || end == 0) {
         return elapsed;
     }
-    const auto start = static_cast<double>(animation.frameStart(animation.loopStart()));
+    const auto start = animation.clip ? 0 : static_cast<double>(animation.frameStart(animation.loopStart()));
     return start + std::fmod(elapsed - start, end - start);
 }
 
@@ -23,15 +23,21 @@ AnimationSample AnimationPlayer::sample(const Animation& animation, double elaps
     if (!std::isfinite(elapsedMilliseconds)) {
         throw std::invalid_argument("Animation time must be finite");
     }
+    if (animation.clip) {
+        const auto& keys = animation.clip->keyMilliseconds;
+        const auto time = std::min(keys.back(), playbackPosition(animation, std::max(0.0, elapsedMilliseconds), looping));
+        const auto index = static_cast<std::size_t>(std::ranges::upper_bound(keys, time) - keys.begin() - 1);
+        return {index, keys.back() == 0 || (!looping && time == keys.back()), time};
+    }
     if (animation.frames.empty()) {
         return {0, true};
     }
     const auto elapsed = playbackPosition(animation, std::max(0.0, elapsedMilliseconds), looping);
     const auto next = std::ranges::upper_bound(animation.frames, elapsed, {}, &AnimationFrame::endMilliseconds);
     if (next == animation.frames.end()) {
-        return {animation.frames.size() - 1, true};
+        return {animation.frames.size() - 1, true, static_cast<double>(animation.duration())};
     }
-    return {static_cast<std::size_t>(next - animation.frames.begin()), false};
+    return {static_cast<std::size_t>(next - animation.frames.begin()), false, elapsed};
 }
 
 void AnimationPlayer::setAnimation(std::shared_ptr<const Animation> animation) {
@@ -44,22 +50,29 @@ void AnimationPlayer::clear() {
 }
 
 std::optional<eld::assets::animation::FrameReference> AnimationPlayer::currentFrame() const {
-    if (frameCount() == 0) {
+    if (!animation_ || animation_->frames.empty()) {
         return std::nullopt;
     }
     return animation_->frames[frameIndex()].primary;
 }
 
 std::size_t AnimationPlayer::frameIndex() const {
-    return animation_ ? sample(*animation_, elapsedMilliseconds_, looping_).index : 0;
+    return animation_ ? sample(*animation_, elapsedMilliseconds_, !animation_->clip && looping_).index : 0;
 }
 
 std::size_t AnimationPlayer::frameCount() const {
-    return animation_ ? animation_->frames.size() : 0;
+    if (!animation_) {
+        return 0;
+    }
+    return animation_->clip ? animation_->clip->keyMilliseconds.size() : animation_->frames.size();
+}
+
+double AnimationPlayer::sampleMilliseconds() const {
+    return animation_ ? sample(*animation_, elapsedMilliseconds_, !animation_->clip && looping_).milliseconds : 0;
 }
 
 std::uint32_t AnimationPlayer::currentFrameDurationMilliseconds() const {
-    if (frameCount() == 0) {
+    if (!animation_ || animation_->frames.empty()) {
         return ClientCycleMilliseconds;
     }
     const auto index = frameIndex();
@@ -76,6 +89,15 @@ bool AnimationPlayer::update(std::uint64_t deltaMilliseconds) {
     }
     const auto previous = frameIndex();
     const double elapsed = elapsedMilliseconds_ + static_cast<double>(deltaMilliseconds) * speed_;
+    if (animation_->clip) {
+        const auto before = sampleMilliseconds();
+        const auto next = sample(*animation_, elapsed, looping_);
+        elapsedMilliseconds_ = next.milliseconds;
+        if (next.completed) {
+            pause();
+        }
+        return before != next.milliseconds;
+    }
     if (!looping_ && elapsed >= animation_->duration()) {
         elapsedMilliseconds_ = static_cast<double>(animation_->duration());
         pause();
@@ -87,6 +109,19 @@ bool AnimationPlayer::update(std::uint64_t deltaMilliseconds) {
 
 bool AnimationPlayer::stepForward() {
     if (frameCount() == 0) {
+        return false;
+    }
+    if (animation_->clip) {
+        const auto index = frameIndex() + 1;
+        if (index < frameCount()) {
+            seek(index);
+            return true;
+        }
+        if (looping_) {
+            restart();
+            return frameCount() > 1;
+        }
+        pause();
         return false;
     }
     const auto end = animation_->frames[frameIndex()].endMilliseconds;
@@ -111,7 +146,18 @@ bool AnimationPlayer::stepBackward() {
 
 void AnimationPlayer::seek(std::size_t frame) {
     if (frameCount() != 0) {
-        elapsedMilliseconds_ = static_cast<double>(animation_->frameStart(std::min(frame, frameCount() - 1)));
+        const auto index = std::min(frame, frameCount() - 1);
+        elapsedMilliseconds_ = animation_->clip ? animation_->clip->keyMilliseconds[index]
+                                                : static_cast<double>(animation_->frameStart(index));
+    }
+}
+
+void AnimationPlayer::seekMilliseconds(double time) {
+    if (!std::isfinite(time)) {
+        throw std::invalid_argument("Animation time must be finite");
+    }
+    if (animation_) {
+        elapsedMilliseconds_ = std::clamp(time, 0.0, animation_->durationMilliseconds());
     }
 }
 

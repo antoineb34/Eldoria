@@ -12,6 +12,7 @@ namespace eld::graphics {
 struct AnimationSample {
     std::size_t index;
     bool completed;
+    double milliseconds = 0;
 };
 
 class AnimationPlayer {
@@ -26,6 +27,7 @@ public:
     std::optional<eld::assets::animation::FrameReference> currentFrame() const;
     std::size_t frameIndex() const;
     std::size_t frameCount() const;
+    double sampleMilliseconds() const;
     std::uint32_t currentFrameDurationMilliseconds() const;
     bool isComplete() const;
 
@@ -33,6 +35,7 @@ public:
     bool stepForward();
     bool stepBackward();
     void seek(std::size_t frame);
+    void seekMilliseconds(double time);
 
     void play() { playing_ = true; }
     void pause() { playing_ = false; }

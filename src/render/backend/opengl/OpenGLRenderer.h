@@ -5,6 +5,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -20,6 +22,8 @@
 #include "render/scene/RenderScene.h"
 #include "render/scene/Transform.h"
 #include "render/texture/Texture.h"
+
+namespace eld::render { struct MeshPose; }
 
 namespace eld::render::opengl {
 
@@ -45,6 +49,8 @@ public:
         PixelMipmaps
     };
 
+    enum class SkinningMode { Automatic, Shader, Cpu };
+
     struct FrameOptions {
         PolygonMode polygonMode = PolygonMode::Fill;
         eld::math::Vec4 clearColor;
@@ -52,6 +58,7 @@ public:
         WorldTextureFilter worldTextureFilter = WorldTextureFilter::PixelMipmaps;
         float waterTimeSeconds = 0.0f;
         bool shadows = true;
+        SkinningMode skinning = SkinningMode::Automatic;
     };
 
     struct FrameStats {
@@ -76,6 +83,9 @@ public:
         std::uint64_t textureReleases = 0;
 
         std::uint64_t staleModels = 0;
+        std::size_t geometryUploadBytes = 0;
+        std::size_t poseUploadBytes = 0;
+        std::uint64_t poseFallbacks = 0;
 
         std::size_t residentModels = 0;
         std::size_t residentTextures = 0;
@@ -104,6 +114,11 @@ public:
     );
 
 private:
+    struct PoseUniforms {
+        GLint mode = -1;
+        GLint rigid = -1;
+    };
+
     void beginFrame(
         const Camera& camera,
         const FrameOptions& options
@@ -113,7 +128,8 @@ private:
 
     void drawModel(
         const std::shared_ptr<const RenderModel>& model,
-        const eld::math::Mat4& modelMatrix
+        const eld::math::Mat4& modelMatrix,
+        const Pose* pose
     );
 
     void endFrame();
@@ -128,6 +144,7 @@ private:
         GLuint vao = 0;
         GLuint vbo = 0;
         GLuint ebo = 0;
+        GLuint influences = 0;
 
         GLsizei indexCount = 0;
         std::optional<ModelBounds> shadowBounds;
@@ -149,6 +166,10 @@ private:
 
     static const eld::math::Vec3 SunDirection;
     static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
+    std::string poseVertexSource(std::string_view body) const;
+    static PoseUniforms poseUniforms(GLuint program);
+    void uploadPosePalettes(const RenderScene& scene);
+    void bindPose(const PoseUniforms& uniforms, const Pose* pose, std::size_t meshIndex);
     static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model);
     void initializeShadowMap();
     void renderShadowMap(const RenderScene& scene);
@@ -162,6 +183,7 @@ private:
     GLint casterMaskedLocation_ = -1;
     GLint casterHasTextureLocation_ = -1;
     GLint casterTextureLocation_ = -1;
+    PoseUniforms shadowPose_;
 
     eld::math::Mat4 shadowViewProjection_;
     GLint shadowsEnabledLocation_ = -1;
@@ -188,6 +210,13 @@ private:
     std::map<std::weak_ptr<const Texture>, GpuTexture, std::owner_less<>> textureCache_;
 
     GLuint program_ = 0;
+    GLuint paletteBuffer_ = 0;
+    std::size_t paletteLimit_ = 0;
+    std::size_t paletteAlignment_ = 0;
+    std::unordered_map<const MeshPose*, GLintptr> paletteOffsets_;
+    bool softwareDriver_ = false;
+    PoseUniforms mainPose_;
+    GLint currentPoseMode_ = 0;
 
     GLint transformLocation_ = -1;
     GLint viewLocation_ = -1;

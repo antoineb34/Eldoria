@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "SceneRay.h"
+#include "render/model/Pose.h"
 
 namespace eld::graphics {
 namespace {
@@ -105,10 +106,14 @@ std::optional<ScenePickHit> ScenePicker::pick(
             continue;
         }
 
+        if (object.pose) {
+            object.pose->requireModel(model);
+        }
+        const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
         const auto& scale = object.transform.scale;
         const bool invertible = scale.x != 0.0f && scale.y != 0.0f && scale.z != 0.0f;
         const SceneRay localRay = invertible ? transformRay(*ray, inverseModelMatrix(object.transform)) : *ray;
-        if (invertible && model->bounds && !intersectsBounds(localRay, *model->bounds, scene.camera.nearPlane, nearest)) {
+        if (invertible && bounds && !intersectsBounds(localRay, *bounds, scene.camera.nearPlane, nearest)) {
             continue;
         }
         const auto modelMatrix = invertible ? Mat4::identity() : buildModelMatrix(object.transform);
@@ -118,11 +123,13 @@ std::optional<ScenePickHit> ScenePicker::pick(
 
         for (std::size_t meshIndex = 0; meshIndex < model->meshes.size(); ++meshIndex) {
             const auto& mesh = model->meshes[meshIndex];
+            const auto posed = object.pose ? deformVertices(mesh, object.pose->meshes()[meshIndex]) : std::vector<RenderVertex>{};
+            const auto& vertices = object.pose ? posed : mesh.vertices;
             const auto pickIndices = [&](std::size_t first, std::size_t count, const RenderMaterial* material) {
                 for (std::size_t i = first; i < first + count; i += 3) {
-                    const auto& a = mesh.vertices[mesh.indices[i]];
-                    const auto& b = mesh.vertices[mesh.indices[i + 1]];
-                    const auto& c = mesh.vertices[mesh.indices[i + 2]];
+                    const auto& a = vertices[mesh.indices[i]];
+                    const auto& b = vertices[mesh.indices[i + 1]];
+                    const auto& c = vertices[mesh.indices[i + 2]];
                     const auto hit = intersectTriangle(localRay, position(a), position(b), position(c));
                     // LitWorld uses GL_LESS and writes depth for all visible fragments.
                     if (hit && hit->depth >= scene.camera.nearPlane && hit->depth < nearest &&

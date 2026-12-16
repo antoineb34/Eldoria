@@ -5,10 +5,12 @@ target_link_libraries(eldoria_spng PRIVATE ZLIB::ZLIB)
 
 add_library(eldoria_graphics STATIC
     animation/AnimationBuilder.cpp
+    animation/AnimationCompiler.cpp
     animation/AnimationLibrary.cpp
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
     animation/ModelAnimator.cpp
+    animation/ModelAnimatorPose.cpp
     region/RegionBuilder.cpp
 
     map/TerrainBuilder.cpp

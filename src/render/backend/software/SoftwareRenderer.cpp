@@ -2,6 +2,8 @@
 
 #include <cstddef>
 
+#include "render/model/Pose.h"
+
 namespace eld::render {
 
 Framebuffer SoftwareRenderer::render(
@@ -22,7 +24,10 @@ Framebuffer SoftwareRenderer::render(
         }
 
         if (const auto& model = object.model) {
-            drawModel(framebuffer, *model, object.transform, scene.camera);
+            if (object.pose) {
+                object.pose->requireModel(model);
+            }
+            drawModel(framebuffer, *model, object.pose.get(), object.transform, scene.camera);
         }
     }
 
@@ -32,11 +37,14 @@ Framebuffer SoftwareRenderer::render(
 void SoftwareRenderer::drawModel(
     Framebuffer& framebuffer,
     const RenderModel& model,
+    const Pose* pose,
     const Transform& transform,
     const Camera& camera
 ) const {
-    for (const auto& mesh : model.meshes) {
-        const auto projected = projector_.project(mesh, transform, camera);
+    for (std::size_t index = 0; index < model.meshes.size(); ++index) {
+        const auto& mesh = model.meshes[index];
+        const auto projected = pose ? projector_.project(deformVertices(mesh, pose->meshes()[index]), transform, camera)
+                                    : projector_.project(mesh.vertices, transform, camera);
 
         for (const auto& section : mesh.sections) {
             const auto& material = model.materials[section.materialIndex];

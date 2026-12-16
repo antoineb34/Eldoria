@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,8 @@ struct AnimationClip {
     Id id;
     std::string name;
     std::vector<Track> tracks;
+    // Seconds. Without a declared duration the last authored key ends the clip.
+    std::optional<double> duration;
 };
 
 }
