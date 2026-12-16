@@ -118,7 +118,10 @@ counting the commands as executed again. Failed batches count submitted
 commands in failed transactions. They do not establish which command
 failed or which individual commands had begun.
 
-The engine uses a thread-local timing sink for cache read/write/decoding,
+The engine uses a dependency-free timing header under `src/diagnostics`.
+The architecture check permits this leaf dependency in the instrumented
+layers. Collection, persistence and reporting stay in Forge. An optional
+thread-local sink records timings for cache read/write/decoding,
 asset loads, model compilation, world and render-region construction,
 terrain work, procedural placement and PNG encoding. Forge attaches timing at recipe parsing and
 validation, command execution, dependency resolution and reload, capture
