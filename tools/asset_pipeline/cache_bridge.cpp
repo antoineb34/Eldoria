@@ -1,6 +1,7 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
 #include "assets/definition/floor/FloorStore.h"
 #include "assets/definition/location/LocationStore.h"
+#include "command/CommandReader.h"
 #include "metadata/RegionIndex.h"
 #include "region/RegionStore.h"
 #include "region/RegionDecoder.h"
@@ -16,6 +17,7 @@
 #include "graphics/sprite/SpriteBuilder.h"
 #include "graphics/texture/TextureBuilder.h"
 #include "image/ImageSession.h"
+#include "publication/PublicationPlan.h"
 #include "world/region/RegionLoader.h"
 #include "storage/archive/ArchiveReader.h"
 #include "storage/cache/Cache.h"
@@ -224,7 +226,7 @@ void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::
     writePixels(image->width, image->height, image->rgba, output);
 }
 
-eld::forge::CommitResult publishImage(const eld::cache::Cache& cache, const fs::path& input,
+eld::forge::ImageCommitResult publishImage(const eld::cache::Cache& cache, const fs::path& input,
                                        eld::forge::ImageDestination destination,
                                        std::optional<eld::forge::ImageTarget> replace = {}) {
     using namespace eld::forge;
@@ -329,19 +331,6 @@ std::uint16_t authorModel(const eld::cache::Cache& cache, const fs::path& input,
     }).id;
 }
 
-std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
-                             std::optional<std::uint16_t> expected) {
-    if (expected && cache.open(IndexId::Models).slotCount() != *expected) {
-        throw std::runtime_error("Model allocation changed between planning and registration");
-    }
-    const auto records = input / "model.csv";
-    const auto model = fs::exists(records) ? readNativeRecords(records) :
-        eld::assets::model::ModelDecoder{}.decode(readBytes(input / "model.bin"));
-    const auto modelId = eld::assets::model::ModelStore(cache).create(model);
-    cache.open(IndexId::Config).update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
-    return modelId;
-}
-
 void modelPayload(const eld::cache::Cache& cache, std::uint16_t modelId, const fs::path& output) {
     const auto bytes = cache.open(IndexId::Models).get(modelId).decodedBytes();
     std::ofstream file(output, std::ios::binary);
@@ -349,12 +338,6 @@ void modelPayload(const eld::cache::Cache& cache, std::uint16_t modelId, const f
     if (!file) {
         throw std::runtime_error("Could not write native model readback");
     }
-}
-
-void stage(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
-    const auto modelId = installScenery(cache, input, std::nullopt);
-    installMap(cache, mapId, input / "map.bin");
-    std::cout << modelId << '\n';
 }
 
 } // namespace
@@ -367,6 +350,19 @@ int main(int argc, char** argv) {
         const std::string_view command = argv[1];
         const fs::path cachePath = argv[2];
         eld::cache::Cache cache(cachePath);
+        if (command == "publish-plan" && (argc == 4 || argc == 5)) {
+            const auto plan = eld::forge::PublicationPlan::load(argv[3]);
+            const auto expected = argc == 5 ? std::optional<std::string_view>{argv[4]} : std::nullopt;
+            std::cout << eld::forge::writePublicationResult(plan.publish(cache, expected)) << '\n';
+            return 0;
+        }
+        if (command == "encode-location" && argc == 5) {
+            const auto bytes = readBytes(argv[3]);
+            const std::string fields(bytes.begin(), bytes.end());
+            const auto edit = eld::forge::CommandReader{}.readDefinitionEdit(eld::forge::DefinitionFamily::Location, fields);
+            saveBytes(argv[4], eld::location::LocationEncoder{}.encode(std::get<eld::location::LocationDefinition>(edit.values)));
+            return 0;
+        }
         if (command == "encode-model" && argc == 5) {
             saveBytes(argv[4], eld::assets::model::ModelEncoder{}.encode(readNativeRecords(argv[3])));
             return 0;
@@ -436,17 +432,8 @@ int main(int argc, char** argv) {
             texture(cache, arg, argv[4]);
         } else if (command == "extract" && argc == 5 && (arg == 2 || arg == 5 || arg == 6)) {
             extract(cache, arg, argv[4]);
-        } else if ((command == "stage" || command == "stage-map" || command == "register") && argc == 5) {
-            if (!fs::is_regular_file(cachePath / ".asset-pipeline-copy")) {
-                throw std::runtime_error("Native writes require a marked staging copy");
-            }
-            if (command == "stage-map") {
-                installMap(cache, arg, argv[4]);
-            } else if (command == "register") {
-                std::cout << installScenery(cache, argv[4], arg) << '\n';
-            } else {
-                stage(cache, arg, argv[4]);
-            }
+        } else if (command == "stage-map" && argc == 5) {
+            installMap(cache, arg, argv[4]);
         } else {
             throw std::invalid_argument("Invalid command or arguments");
         }

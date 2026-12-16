@@ -8,7 +8,7 @@
 #include "image/ImageCompiler.h"
 #include "image/ImageBuilder.h"
 #include "render/texture/Texture.h"
-#include "session/CommitResult.h"
+#include "image/ImageCommitResult.h"
 #include "session/History.h"
 #include "session/Validation.h"
 
@@ -31,7 +31,7 @@ public:
     ImageAnalysis inspect() const;
     graphics::Rgba sample(Point point) const;
     ImageSelection analyzeSelection(const SelectionShape& shape) const;
-    Difference compare() const;
+    ImageDifference compare() const;
     ImagePreview preview(const PreviewOptions& options, graphics::ImageCompileOptions compile = {}) const;
     std::shared_ptr<const render::Texture> previewTexture() const;
     void exportPng(const std::filesystem::path& path, graphics::ImageBounds bounds = graphics::ImageBounds::Frame) const;
@@ -41,9 +41,12 @@ public:
     bool undo();
     bool redo();
     void rollback();
-    CommitResult commit(graphics::ImageCompileOptions options = {});
+    ImageCommitResult commit(graphics::ImageCompileOptions options = {});
 
 private:
+    friend class PublicationPlan;
+    void requireDestination() const;
+    ImageTarget writeDraft(const assets::image::IndexedImage& native);
     struct Draft {
         graphics::RgbaImage image;
         ImageSelections selections;

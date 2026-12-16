@@ -270,7 +270,7 @@ Validation WorldSession::validate() const
     return result;
 }
 
-std::vector<RegionId> WorldSession::commit(assets::region::RegionStore& destination)
+std::vector<RegionId> WorldSession::writeDraft(assets::region::RegionStore& destination) const
 {
     if (const auto report = validate(); !report.valid()) {
         throw ForgeError(report.errors.front().kind, report.errors.front().message);
@@ -296,6 +296,16 @@ std::vector<RegionId> WorldSession::commit(assets::region::RegionStore& destinat
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Publication, error.what());
     }
+    return ids;
+}
+
+std::vector<RegionId> WorldSession::commit(assets::region::RegionStore& destination)
+{
+    if (destination.isStagedCandidate()) {
+        throw ForgeError(ErrorKind::Publication, "A staged world must be published by its outer plan");
+    }
+    const auto ids = writeDraft(destination);
+    if (ids.empty()) return ids;
     baselines_.clear();
     for (auto id : target_.regions) baselines_.emplace(id, destination.find(id));
     for (auto id : ids) baselines_.insert_or_assign(id, destination.read(id));

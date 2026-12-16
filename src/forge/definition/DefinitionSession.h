@@ -34,6 +34,8 @@ public:
     DefinitionTarget commit();
 
 private:
+    friend class PublicationPlan;
+    DefinitionTarget writeDraft() const;
     cache::Cache cache_;
     DefinitionTarget target_;
     DefinitionDraft original_;

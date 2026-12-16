@@ -23,6 +23,7 @@
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "model/ModelStore.h"
+#include "publication/CacheFingerprint.h"
 #include "image/texture/TextureStore.h"
 
 namespace eld::forge {
@@ -57,46 +58,6 @@ void sync(const fs::path& path, bool directory = false)
     if (::fsync(file.get()) != 0) {
         throw std::system_error(errno, std::generic_category(), path.string());
     }
-}
-
-std::string fingerprint(const fs::path& root)
-{
-    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> digest(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-    if (!digest || EVP_DigestInit_ex(digest.get(), EVP_sha256(), nullptr) != 1) {
-        throw std::runtime_error("Cannot initialize cache fingerprint");
-    }
-
-    std::array<char, 65536> buffer;
-    for (const auto* name : CacheFiles) {
-        const auto file = root / name;
-        std::ifstream input(file, std::ios::binary);
-        if (!input) {
-            throw std::runtime_error("Cannot open " + file.string());
-        }
-        const auto header = std::string(name) + ":" + std::to_string(fs::file_size(file)) + "\n";
-        if (EVP_DigestUpdate(digest.get(), header.data(), header.size()) != 1) {
-            throw std::runtime_error("Cannot update cache fingerprint");
-        }
-        while (input.read(buffer.data(), buffer.size()) || input.gcount() != 0) {
-            if (EVP_DigestUpdate(digest.get(), buffer.data(), input.gcount()) != 1) {
-                throw std::runtime_error("Cannot update cache fingerprint");
-            }
-        }
-        if (!input.eof() || input.bad()) {
-            throw std::runtime_error("Cannot read " + file.string());
-        }
-    }
-    std::array<unsigned char, EVP_MAX_MD_SIZE> bytes;
-    unsigned size = 0;
-    if (EVP_DigestFinal_ex(digest.get(), bytes.data(), &size) != 1) {
-        throw std::runtime_error("Cannot finish cache fingerprint");
-    }
-    std::ostringstream result;
-    result << std::hex << std::setfill('0');
-    for (unsigned i = 0; i < size; ++i) {
-        result << std::setw(2) << static_cast<unsigned>(bytes[i]);
-    }
-    return result.str();
 }
 
 bool revisionName(const std::string& name)
@@ -139,7 +100,7 @@ void write(const fs::path& path, const auto& emit)
 void writeState(const fs::path& stage, const PlacementIdentities& identities, std::uint64_t nextId,
                 const PlacementGroups& groups, std::uint64_t nextGroupId, eld::world::TilePosition spawn)
 {
-    const auto savedFingerprint = fingerprint(stage / "cache");
+    const auto savedFingerprint = cacheFingerprint(stage / "cache");
     write(stage / "placements.txt", [&](auto& out) {
         out << "eldoria-placement-1 " << savedFingerprint << ' ' << nextId << '\n';
         for (const auto& [region, ids] : identities) {
@@ -315,7 +276,7 @@ WorldRevisions::WorldRevisions(fs::path workspace, fs::path baseCache, const std
         std::ifstream input(root_ / revision_ / "placements.txt");
         std::string format;
         if (!(input >> format >> fingerprint_ >> nextId_) || format != "eldoria-placement-1" ||
-            fingerprint_ != fingerprint(cache_)) {
+            fingerprint_ != cacheFingerprint(cache_)) {
             throw std::runtime_error("Editor revision fingerprint or identity file is invalid");
         }
         unsigned region = 0;
@@ -372,7 +333,7 @@ WorldRevisions::WorldRevisions(fs::path workspace, fs::path baseCache, const std
             }
         }
     } else {
-        fingerprint_ = fingerprint(cache_);
+        fingerprint_ = cacheFingerprint(cache_);
     }
 }
 
@@ -439,7 +400,7 @@ std::string WorldRevisions::adoptRegistration(const fs::path& registration,
         }
         const auto destination = stage / "cache";
         copyCache(registration / "cache", destination);
-        if (fingerprint(destination) != after) {
+        if (cacheFingerprint(destination) != after) {
             throw std::runtime_error("Staged static registration cache fingerprint differs");
         }
         verifyRegistration(cache_, destination, modelId, locationId, textures);
@@ -474,7 +435,7 @@ std::string WorldRevisions::publish(const std::function<void(const fs::path&)>& 
     if (::flock(lock.get(), LOCK_EX | LOCK_NB) != 0) {
         throw std::runtime_error("Another editor is publishing a revision");
     }
-    if (readLatest(root_) != expectedLatest_ || fingerprint(cache_) != fingerprint_) {
+    if (readLatest(root_) != expectedLatest_ || cacheFingerprint(cache_) != fingerprint_) {
         throw std::runtime_error("The workspace changed. Reopen it before saving");
     }
 
@@ -507,7 +468,7 @@ std::string WorldRevisions::publish(const std::function<void(const fs::path&)>& 
         }
         sync(destination, true);
         sync(stage, true);
-        if (fingerprint(cache_) != fingerprint_) {
+        if (cacheFingerprint(cache_) != fingerprint_) {
             throw std::runtime_error("The source cache changed during save");
         }
         if (!revision_.empty() && verifyBindingSidecar(root_ / revision_) != bindingSeal_) {

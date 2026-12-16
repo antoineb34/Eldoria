@@ -3,8 +3,10 @@ find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_library(eldoria_forge STATIC
     animation/FrameEditing.cpp
+    animation/FrameRecipe.cpp
     animation/ModelAnimationEditing.cpp
     animation/FrameSession.cpp
+    command/CommandCatalogue.cpp
     command/CommandExecutor.cpp
     command/CommandReader.cpp
     command/CommandWriter.cpp
@@ -21,16 +23,18 @@ add_library(eldoria_forge STATIC
     world/WorldRecipe.cpp
     world/region/WorldRevisions.cpp
     world/terrain/TerrainEditing.cpp
+    publication/CacheFingerprint.cpp
+    publication/PublicationPlan.cpp
     model/ModelSession.cpp
-    model/boolean/Boolean.cpp
-    model/deform/Deform.cpp
-    model/material/Material.cpp
-    model/mesh/Mesh.cpp
-    model/primitive/Primitive.cpp
-    model/selection/Selection.cpp
-    model/topology/Topology.cpp
-    model/transform/Transform.cpp
-    model/uv/Uv.cpp
+    model/Boolean.cpp
+    model/Deform.cpp
+    model/Material.cpp
+    model/Mesh.cpp
+    model/Primitive.cpp
+    model/Selection.cpp
+    model/Topology.cpp
+    model/Transform.cpp
+    model/Uv.cpp
 )
 add_library(Eldoria::Forge ALIAS eldoria_forge)
 target_include_directories(eldoria_forge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

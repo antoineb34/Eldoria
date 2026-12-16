@@ -1,4 +1,5 @@
 #include "WorldRecipe.h"
+#include "command/CommandCatalogue.h"
 
 #include <algorithm>
 #include <array>
@@ -156,8 +157,8 @@ Json writeTarget(const WorldTarget& target)
 WorldCommand readCommand(const Json& value)
 {
     const auto type = value.at("type").get<std::string>();
+    CommandCatalogue::validateProperties("world", type, value);
     if (const auto kind = named<WorldSelectionKind>(SelectionNames, type)) {
-        keys(value, {"type", "area", "region", "plane", "save_as", "definition", "ids"});
         SelectWorld result{*kind, value.at("save_as").get<std::string>(), {.plane = number(value, "plane", 0)}};
         if (value.contains("ids")) {
             if (*kind != WorldSelectionKind::Locations || value.contains("area") || value.contains("definition") ||
@@ -172,8 +173,6 @@ WorldCommand readCommand(const Json& value)
         return result;
     }
     if (const auto operation = named<TerrainBrushOperation>(BrushNames, type)) {
-        keys(value, {"type", "area", "plane", "selection", "center", "strength", "height", "height_ticks",
-                     "radius", "falloff", "seed", "iterations", "talus_ticks"});
         EditElevation result{*operation, samples(value)};
         if (value.contains("strength")) result.strength = real(value.at("strength"));
         if (value.contains("height_ticks")) result.heightTicks = integer<int>(value.at("height_ticks"));
@@ -200,16 +199,13 @@ WorldCommand readCommand(const Json& value)
         return result;
     }
     if (const auto operation = named<SurfaceOperation>(SurfaceNames, type)) {
-        keys(value, {"type", "area", "plane", "selection", "value"});
         return EditSurface{*operation, samples(value), number(value, "value", 0)};
     }
     if (type == "place") {
-        keys(value, {"type", "definition", "anchor", "shape", "rotation"});
         return PlaceLocation{integer<std::uint16_t>(value.at("definition")), point(value.at("anchor")),
                              number(value, "shape", std::uint8_t{10}), number(value, "rotation", std::uint8_t{0})};
     }
     if (const auto operation = named<PlacementOperation>(PlacementNames, type)) {
-        keys(value, {"type", "selection", "origin", "destination", "turns", "group"});
         EditPlacements result{*operation, value.at("selection").get<std::string>()};
         if (*operation != PlacementOperation::Remove && *operation != PlacementOperation::Ungroup) {
             result.origin = point(value.at("origin"));
@@ -220,26 +216,21 @@ WorldCommand readCommand(const Json& value)
         return result;
     }
     if (type == "scatter") {
-        keys(value, {"type", "area", "definitions", "seed", "count", "spacing", "shape"});
         return ScatterLocations{area(value.at("area")), list<std::uint16_t, 4096>(value.at("definitions")),
             number(value, "seed", std::uint32_t{0}), number(value, "count", 1u), number(value, "spacing", 1u),
             number(value, "shape", std::uint8_t{10})};
     }
     if (type == "copy_plane") {
-        keys(value, {"type", "region", "source", "destination"});
         return CopyPlane{integer<RegionId>(value.at("region")), integer<int>(value.at("source")),
                          integer<int>(value.at("destination"))};
     }
     if (type == "create_region") {
-        keys(value, {"type", "id"});
         return CreateRegion{integer<RegionId>(value.at("id"))};
     }
     if (type == "copy_region") {
-        keys(value, {"type", "source", "id"});
         return CopyRegion{integer<RegionId>(value.at("source")), integer<RegionId>(value.at("id"))};
     }
     if (type == "import_region") {
-        keys(value, {"type", "id", "terrain", "locations"});
         return ImportRegion{integer<RegionId>(value.at("id")), value.at("terrain").get<std::string>(),
                             value.at("locations").get<std::string>()};
     }

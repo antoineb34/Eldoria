@@ -1,4 +1,5 @@
 #include "command/CommandWriter.h"
+#include "animation/FrameRecipe.h"
 #include "definition/DefinitionFields.h"
 
 #include <fstream>
@@ -389,46 +390,6 @@ Json modelCommand(const ModelCommand& command) {
     }, command);
 }
 
-Json frameTarget(const animation::FrameTarget& target) {
-    Json result{{"type", "frame_set"}};
-    if (target.fileId) {
-        result["id"] = *target.fileId;
-    }
-    return result;
-}
-
-Json frameCommand(const animation::FrameCommand& command) {
-    using namespace animation;
-    return std::visit([](const auto& value) -> Json {
-        using T = std::decay_t<decltype(value)>;
-        if constexpr (std::is_same_v<T, InsertSlot>) {
-            return {{"type", "insert_slot"}, {"slot", value.slot}, {"groups", value.value.groups},
-                    {"transform_type", static_cast<std::uint8_t>(value.value.type)}};
-        } else if constexpr (std::is_same_v<T, RemoveSlot>) {
-            return {{"type", "remove_slot"}, {"slot", value.slot}};
-        } else if constexpr (std::is_same_v<T, SetTransformType>) {
-            return {{"type", "set_transform_type"}, {"slot", value.slot}, {"transform_type", static_cast<std::uint8_t>(value.type)}};
-        } else if constexpr (std::is_same_v<T, AssignGroups>) {
-            return {{"type", "assign_groups"}, {"slot", value.slot}, {"groups", value.groups}};
-        } else if constexpr (std::is_same_v<T, CreateFrame>) {
-            return {{"type", "create_frame"}, {"id", value.id}, {"delay", value.delay}};
-        } else if constexpr (std::is_same_v<T, animation::DuplicateFrame>) {
-            return {{"type", "duplicate_frame"}, {"source", value.source}, {"id", value.id}};
-        } else if constexpr (std::is_same_v<T, DeleteFrame>) {
-            return {{"type", "delete_frame"}, {"id", value.id}};
-        } else if constexpr (std::is_same_v<T, SetDelay>) {
-            return {{"type", "set_delay"}, {"id", value.id}, {"delay", value.delay}};
-        } else if constexpr (std::is_same_v<T, CopyTransforms>) {
-            return {{"type", "copy_transforms"}, {"source", value.source}, {"target", value.target}};
-        } else if constexpr (std::is_same_v<T, SetTransform>) {
-            const auto& transform = value.transform;
-            return {{"type", "set_transform"}, {"id", value.id}, {"slot", transform.slot},
-                    {"components", {transform.x, transform.y, transform.z}}};
-        } else {
-            return {{"type", "remove_transform"}, {"id", value.id}, {"slot", value.slot}};
-        }
-    }, command);
-}
 
 }
 
@@ -457,7 +418,7 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
         } else if (frameSubject) {
             const auto* frame = std::get_if<animation::FrameCommand>(&command);
             if (!frame) throw ForgeError(ErrorKind::Recipe, "Frame recipe contains a command for another asset family");
-            commands.push_back(frameCommand(*frame));
+            commands.push_back(frame_recipe::writeCommand(*frame));
         } else {
             const auto* image = std::get_if<ImageCommand>(&command);
             if (!image) throw ForgeError(ErrorKind::Recipe, "Image recipe contains a command for another asset family");
@@ -480,7 +441,7 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
     } else if (modelSubject) {
         subject = modelTarget(*modelSubject);
     } else if (frameSubject) {
-        subject = frameTarget(*frameSubject);
+        subject = frame_recipe::writeTarget(*frameSubject);
     } else {
         subject = target(std::get<ImageTarget>(sequence.target));
     }

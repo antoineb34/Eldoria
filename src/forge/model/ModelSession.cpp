@@ -61,7 +61,7 @@ void applyCommand(ModelDraft& draft, const ModelCommand& command) {
 }
 
 ModelSession::ModelSession(const cache::Cache& cache, ModelTarget target)
-    : target_(std::move(target)), models_(cache), images_(cache), textures_(images_) {
+    : staged_(cache.isStagedCandidate()), target_(std::move(target)), models_(cache), images_(cache), textures_(images_) {
     try {
         if (const auto id = destination(target_)) {
             expected_ = models_.read(*id);
@@ -197,9 +197,7 @@ void ModelSession::exportObj(const std::filesystem::path& file,
     graphics::ObjWriter{}.write(draft_.document, file, options);
 }
 
-ModelCommitResult ModelSession::commit(const graphics::ModelCompileOptions& options) {
-    const auto authored = compile(options);
-    auto baseline = draft_;
+ModelCommitResult ModelSession::writeDraft(const assets::model::Model& authored) {
     const auto existing = destination(target_);
     assets::model::ModelId id;
     try {
@@ -209,16 +207,26 @@ ModelCommitResult ModelSession::commit(const graphics::ModelCompileOptions& opti
         } else {
             id = models_.create(authored);
         }
-        expected_ = models_.read(id);
     } catch (const cache::WriteConflict& error) {
         throw ForgeError(ErrorKind::Conflict, error.what());
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Publication, error.what());
     }
-    target_ = StoredModel{id};
+    return {id, !existing, true};
+}
+
+ModelCommitResult ModelSession::commit(const graphics::ModelCompileOptions& options) {
+    if (staged_) {
+        throw ForgeError(ErrorKind::Publication, "A staged model must be published by its outer plan");
+    }
+    const auto authored = compile(options);
+    auto baseline = draft_;
+    const auto result = writeDraft(authored);
+    expected_ = models_.read(result.id);
+    target_ = StoredModel{result.id};
     baseline_ = std::move(baseline);
     history_.clear();
-    return {id, !existing, true};
+    return result;
 }
 
 }

@@ -157,22 +157,21 @@ void DefinitionSession::rollback() {
     history_.clear();
 }
 
-DefinitionTarget DefinitionSession::commit() {
+DefinitionTarget DefinitionSession::writeDraft() const {
     const auto validation = validate();
     if (!validation.valid()) throw ForgeError(validation.errors.front().kind, validation.errors.front().message);
 
-    // Allocate the post-commit draft copy before doing any I/O.
-    auto published = draft_;
+    auto result = target_;
     try {
         dispatch(target_.family, [&]<class Family> {
             using Store = std::tuple_element_t<0, Family>;
             using Definition = typename Store::DefinitionType;
             Store store(cache_);
-            const auto& value = std::get<Definition>(published);
+            const auto& value = std::get<Definition>(draft_);
             if (target_.id) {
                 store.update(*target_.id, value, &std::get<Definition>(original_));
             } else {
-                target_.id = store.create(value);
+                result.id = store.create(value);
             }
         });
     } catch (const cache::WriteConflict& error) {
@@ -180,7 +179,16 @@ DefinitionTarget DefinitionSession::commit() {
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Publication, error.what());
     }
-    target_.copyFrom.reset();
+    result.copyFrom.reset();
+    return result;
+}
+
+DefinitionTarget DefinitionSession::commit() {
+    if (cache_.isStagedCandidate()) {
+        throw ForgeError(ErrorKind::Publication, "A staged definition must be published by its outer plan");
+    }
+    auto published = draft_;
+    target_ = writeDraft();
     original_ = std::move(published);
     history_.clear();
     return target_;

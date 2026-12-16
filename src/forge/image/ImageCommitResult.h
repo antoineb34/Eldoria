@@ -6,7 +6,7 @@
 
 namespace eld::forge {
 
-struct CommitResult {
+struct ImageCommitResult {
     ImageTarget identity;
     bool storeRefreshed;
     std::optional<assets::image::TextureId> invalidateTexture;

@@ -3,7 +3,7 @@
 #include <span>
 #include <string>
 #include "image/RgbaImage.h"
-#include "session/Difference.h"
+#include "image/ImageDifference.h"
 
 namespace eld::forge {
 
@@ -22,7 +22,7 @@ struct ImagePreview {
     std::string metadata;
 };
 
-Difference compareImages(const graphics::RgbaImage& original, const graphics::RgbaImage& draft);
+ImageDifference compareImages(const graphics::RgbaImage& original, const graphics::RgbaImage& draft);
 ImagePreview previewImage(const graphics::RgbaImage& original, const graphics::RgbaImage& draft,
                           const PreviewOptions& options, std::span<const std::uint32_t> palette = {},
                           std::span<const graphics::RgbaImage> frames = {});

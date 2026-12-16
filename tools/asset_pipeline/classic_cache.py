@@ -39,10 +39,6 @@ def u16(value):
     return struct.pack(">H", value)
 
 
-def u24(value):
-    return value.to_bytes(3, "big")
-
-
 def unsigned_smart(value):
     if not 0 <= value < 32768:
         raise ValueError(f"Map delta {value} exceeds unsigned-smart range")
@@ -58,13 +54,6 @@ def name_hash(name):
 
 def archive(directory):
     return {int(path.name): path.read_bytes() for path in directory.iterdir()}
-
-
-def pack_archive(files):
-    entries = sorted(files.items())
-    headers = b"".join(struct.pack(">I", key) + u24(len(body)) * 2 for key, body in entries)
-    body = u16(len(entries)) + headers + b"".join(payload for _, payload in entries)
-    return u24(len(body)) * 2 + body
 
 
 def prepare_model_texture(source, destination, threshold):
@@ -103,13 +92,23 @@ def prepare_model_textures(inputs, threshold, scratch):
             for ordinal, (name, source) in enumerate(sorted(inputs.items()))}
 
 
-def install_textures(bridge, staged, prepared):
-    textures, images = {}, {}
-    for name, (png, metadata, expected) in prepared.items():
-        texture_id = int(invoke(bridge, "texture-create", staged, png))
-        textures[name] = {"id": texture_id, **metadata}
-        images[name] = expected
-    return textures, images
+def recipe(target, commands=()):
+    return {"format": "eldoria.forge", "version": 1, "target": target, "commands": list(commands)}
+
+
+def write_plan(path, steps):
+    path.write_text(json.dumps({"format": "eldoria.forge.publication", "version": 1, "steps": steps}, indent=2) + "\n")
+
+
+def texture_steps(prepared, expected=None):
+    steps = []
+    for ordinal, (name, (png, _, _)) in enumerate(prepared.items()):
+        entry = {"name": f"texture-{ordinal}", "recipe": recipe(
+            {"type": "import", "file": str(png), "destination": {"type": "texture"}})}
+        if expected is not None:
+            entry["expect_id"] = expected[name]["id"]
+        steps.append(entry)
+    return steps
 
 
 def plan_textures(bridge, baseline, prepared, scratch):
@@ -117,28 +116,61 @@ def plan_textures(bridge, baseline, prepared, scratch):
         return {}, {}
     staging = scratch / "planned-textures-cache"
     copy_cache(baseline, staging)
-    return install_textures(bridge, staging, prepared)
+    plan = scratch / "planned-textures.json"
+    write_plan(plan, texture_steps(prepared))
+    result = json.loads(invoke(bridge, "publish-plan", staging, plan))
+    textures, images = {}, {}
+    for (name, (_, metadata, expected)), item in zip(prepared.items(), result["assets"], strict=True):
+        textures[name] = {"id": item["ids"][0], **metadata}
+        images[name] = expected
+    return textures, images
 
 
-def place_record(files, name, model_id, placement):
-    data_key, index_key = name_hash("loc.dat"), name_hash("loc.idx")
-    data, index = files[data_key], files[index_key]
-    count = int.from_bytes(data[:2], "big")
-    if (len(index) != 2 + count * 2 or index[:2] != data[:2] or
-            sum(size for (size,) in struct.iter_unpack(">H", index[2:])) != len(data) - 2):
-        raise ValueError("Native location archive counts disagree")
-    if count == 65535:
-        raise ValueError("Native location archive has no free definition ID")
+def location_records(config):
+    data = config[name_hash("loc.dat")]
+    index = config[name_hash("loc.idx")]
+    sizes = [size for (size,) in struct.iter_unpack(">H", index[2:])]
+    if len(sizes) != int.from_bytes(index[:2], "big") or index[:2] != data[:2] or sum(sizes) != len(data) - 2:
+        raise ValueError("Native location archive has inconsistent counts")
+    cursor = 2
+    result = []
+    for size in sizes:
+        result.append(data[cursor:cursor + size])
+        cursor += size
+    return result
+
+
+def location_fields(name, model, placement):
     width, depth = placement["footprint"]
     x, north, lift = placement["offset_tiles"]
-    native_offset = (round(x * 128), round(-lift * 128), round(north * 128))
-    offsets = b"".join(struct.pack(">Bh", opcode, offset) for opcode, offset in zip((70, 71, 72), native_offset))
-    flags = b"" if placement["solid"] else b"\x11\x12"
-    entry = b"".join((b"\x05\x01", u16(model_id), b"\x02", name.encode("ascii"), b"\n",
-                      bytes((14, width, 15, depth, 19, 0)), flags, offsets, b"\x00"))
-    files[data_key] = u16(count + 1) + data[2:] + entry
-    files[index_key] = u16(count + 1) + index[2:] + u16(len(entry))
-    return count, native_offset
+    return {
+        "models": [{"id": model, "type": None}], "name": name, "width": width, "length": depth,
+        "interactionType": 0, "solid": placement["solid"], "impenetrable": placement["solid"],
+        "offsetX": round(x * 128), "offsetY": round(-lift * 128), "offsetZ": round(north * 128),
+    }
+
+
+def scenery_plan(directory, label, model_id, location_id, definition, prepared, textures, placement=None):
+    steps = [
+        {"name": "model", "native_model": {"file": "model.bin"}, "expect_id": model_id},
+        {"name": "scenery", "expect_id": location_id,
+         "recipe": recipe({"type": "new_definition", "family": "location"}, [
+             {"type": "definition.set", "fields": location_fields(
+                 label, {"ref": "model", "kind": "model"}, definition)}
+         ])},
+    ]
+    if placement is not None:
+        region = placement["region"]
+        x, y = placement["tile"]
+        anchor = [(region >> 8) * 64 + x, (region & 255) * 64 + y, placement["plane"]]
+        steps.append({"name": "placement", "recipe": recipe({"type": "world", "regions": [region]}, [
+            {"type": "place", "definition": {"ref": "scenery", "kind": "location"},
+             "anchor": anchor, "shape": 10, "rotation": placement["turn"]}
+        ])})
+    steps.extend(texture_steps(prepared, textures))
+    path = directory / "publication.json"
+    write_plan(path, steps)
+    return path
 
 
 def read_region(bridge, source, region_id):

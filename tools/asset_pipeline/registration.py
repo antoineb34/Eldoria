@@ -4,7 +4,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import struct
 import subprocess
 import tempfile
 
@@ -96,20 +95,6 @@ def workspace_head(workspace):
     return head
 
 
-def records(config):
-    data = config[cache.name_hash("loc.dat")]
-    index = config[cache.name_hash("loc.idx")]
-    sizes = [size for (size,) in struct.iter_unpack(">H", index[2:])]
-    if len(sizes) != int.from_bytes(index[:2], "big") or index[:2] != data[:2] or sum(sizes) != len(data) - 2:
-        raise ValueError("Native location archive entered registration with inconsistent counts")
-    cursor = 2
-    result = []
-    for size in sizes:
-        result.append(data[cursor:cursor + size])
-        cursor += size
-    return result
-
-
 def native_ids(baseline, config_records):
     length = (baseline / "main_file_cache.idx1").stat().st_size
     if length % 6 or length // 6 >= 65536:
@@ -177,7 +162,7 @@ def register(args):
     with tempfile.TemporaryDirectory(prefix="eldoria-register-") as temp:
         scratch = Path(temp)
         config = archive(args.bridge, baseline, 2, scratch / "base-config")
-        original_locations = records(config)
+        original_locations = cache.location_records(config)
         verify_bindings(args.bridge, baseline, original_locations, bindings, scratch)
         for entry in bindings:
             if (entry["key"], entry["revision"]) == (asset["id"], asset["revision"]):
@@ -199,15 +184,15 @@ def register(args):
             raise ValueError("Acknowledge representation notices in the manifest: " + ", ".join(mesh.notices))
         model_records, statistics, expected = native_mesh(
             mesh, basis, texture_ids, losses["grid_faces"], losses["uv_texels"])
-        allocated, _ = cache.place_record(config, asset["label"], model_id, definition)
-        if allocated != location_id:
-            raise ValueError("Location allocation changed during registration")
-        (native / "config.bin").write_bytes(cache.pack_archive(config))
         model_input = native / "model.csv"
         model_input.write_bytes(model_records)
-        encoded_model = scratch / "validated-model.bin"
+        encoded_model = native / "model.bin"
         cache.invoke(args.bridge, "encode-model", baseline, model_input, encoded_model)
-        intended_locations = records(config)
+        fields = scratch / "location.json"
+        record = scratch / "location.bin"
+        write_json(fields, cache.location_fields(asset["label"], model_id, definition))
+        cache.invoke(args.bridge, "encode-location", baseline, fields, record)
+        intended_locations = [*original_locations, record.read_bytes()]
         binding = {
             "key": asset["id"], "revision": asset["revision"], "label": asset["label"],
             "package_sha256": digest, "registry_sha256": approval,
@@ -225,17 +210,17 @@ def register(args):
         stage = scratch / "cache"
         cache.copy_cache(baseline, stage)
         model_index = stage / "main_file_cache.idx1"
-        if int(cache.invoke(args.bridge, "register", stage, model_id, native)) != model_id:
-            raise ValueError("Native model did not receive the planned ID")
-        installed, _ = cache.install_textures(args.bridge, stage, prepared)
-        if installed != texture_ids:
-            raise ValueError("Native textures did not receive the planned IDs")
+        plan = cache.scenery_plan(native, asset["label"], model_id, location_id, definition, prepared, texture_ids)
+        cache.invoke(args.bridge, "publish-plan", stage, plan, before)
         index = (baseline / "main_file_cache.idx1").read_bytes()
         if model_index.read_bytes()[:len(index)] != index:
             raise ValueError("Static registration changed an existing model index entry")
 
         decoded_config = archive(args.bridge, stage, 2, scratch / "readback-config")
-        if decoded_config != config:
+        locations = {cache.name_hash("loc.dat"), cache.name_hash("loc.idx")}
+        if (cache.location_records(decoded_config) != intended_locations or
+                {key: value for key, value in decoded_config.items() if key not in locations} !=
+                {key: value for key, value in config.items() if key not in locations}):
             raise ValueError("Static registration config archive differs on native readback")
         cache.verify_model_and_textures(args.bridge, stage, model_id, texture_ids, expected, images, scratch)
         verify_bindings(args.bridge, stage, intended_locations, [binding], scratch)
