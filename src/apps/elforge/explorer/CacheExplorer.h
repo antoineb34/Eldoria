@@ -56,6 +56,7 @@
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
+#include "animation/FrameSession.h"
 #include "image/ImageSession.h"
 #include "model/ModelSession.h"
 
@@ -81,6 +82,7 @@ public:
 private:
   void handleSelectionChanged();
   void renderImageForge();
+  void renderAnimationForge();
   void renderModelForge();
   void resetAnimationView();
 
@@ -140,6 +142,7 @@ private:
 
   eld::assets::animation::FrameStore frameStore_;
   eld::graphics::AnimationPlayer animationPlayer_;
+  std::optional<std::uint16_t> animationSequenceId_;
   eld::graphics::ModelAnimator modelAnimator_;
 
   enum class AnimationTargetKind { None, Npc, Item, Location, SpotAnimation };
@@ -202,7 +205,7 @@ private:
 
   std::optional<eld::assets::model::Model> animationSource_;
 
-  std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::RenderModel>>
+  std::map<std::pair<std::optional<std::uint16_t>, std::size_t>, std::shared_ptr<const eld::render::RenderModel>>
       animationModels_;
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
@@ -248,6 +251,10 @@ private:
   float imageBrightness_ = 0;
   int imagePreviewKind_ = 1;
   bool imageForgeOpen_ = false;
+  bool animationForgeOpen_ = false;
+  std::unique_ptr<eld::forge::animation::FrameSession> animationSession_;
+  std::array<char, 512> animationRecipePath_{};
+  std::string animationForgeStatus_;
   bool imageQuantize_ = false;
   std::string imageForgeStatus_;
   std::unique_ptr<eld::forge::ModelSession> modelSession_;

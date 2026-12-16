@@ -511,6 +511,89 @@ ModelCommand modelCommand(const Json& value) {
     bad("Unknown model command: " + type);
 }
 
+animation::FrameTarget frameTarget(const Json& value) {
+    keys(value, {"type", "id"});
+    animation::FrameTarget target;
+    if (value.contains("id")) {
+        target.fileId = number<std::uint16_t>(value.at("id"));
+    }
+    return target;
+}
+
+assets::animation::TransformType frameTransformType(const Json& value) {
+    const auto type = number<std::uint8_t>(value);
+    if (type > static_cast<std::uint8_t>(assets::animation::TransformType::Alpha)) {
+        bad("Frame transform type must be between 0 and 5");
+    }
+    return static_cast<assets::animation::TransformType>(type);
+}
+
+std::vector<std::uint8_t> frameGroups(const Json& value) {
+    if (!value.is_array() || value.size() > 255) {
+        bad("A native animation slot may target at most 255 groups");
+    }
+    std::vector<std::uint8_t> groups;
+    for (const auto& group : value) {
+        groups.push_back(number<std::uint8_t>(group));
+    }
+    return groups;
+}
+
+animation::FrameCommand frameCommand(const Json& value, const std::string& type) {
+    using namespace animation;
+    const auto slot = [&] { return number<std::uint16_t>(value.at("slot")); };
+    const auto id = [&] { return number<std::uint16_t>(value.at("id")); };
+    const auto source = [&] { return number<std::uint16_t>(value.at("source")); };
+    const auto delay = [&] { return number<std::uint8_t>(value.at("delay")); };
+    if (type == "insert_slot") {
+        keys(value, {"type", "slot", "transform_type", "groups"});
+        return InsertSlot{slot(), {frameTransformType(value.at("transform_type")), frameGroups(value.at("groups"))}};
+    }
+    if (type == "remove_slot") {
+        keys(value, {"type", "slot"});
+        return RemoveSlot{slot()};
+    }
+    if (type == "set_transform_type") {
+        keys(value, {"type", "slot", "transform_type"});
+        return SetTransformType{slot(), frameTransformType(value.at("transform_type"))};
+    }
+    if (type == "assign_groups") {
+        keys(value, {"type", "slot", "groups"});
+        return AssignGroups{slot(), frameGroups(value.at("groups"))};
+    }
+    if (type == "create_frame") {
+        keys(value, {"type", "id", "delay"});
+        return CreateFrame{id(), delay()};
+    }
+    if (type == "duplicate_frame") {
+        keys(value, {"type", "source", "id"});
+        return animation::DuplicateFrame{source(), id()};
+    }
+    if (type == "delete_frame") {
+        keys(value, {"type", "id"});
+        return DeleteFrame{id()};
+    }
+    if (type == "set_delay") {
+        keys(value, {"type", "id", "delay"});
+        return SetDelay{id(), delay()};
+    }
+    if (type == "copy_transforms") {
+        keys(value, {"type", "source", "target"});
+        return CopyTransforms{source(), number<std::uint16_t>(value.at("target"))};
+    }
+    if (type == "set_transform") {
+        keys(value, {"type", "id", "slot", "components"});
+        const auto& components = value.at("components");
+        array(components, 3);
+        return SetTransform{id(), {slot(), number<int>(components[0]), number<int>(components[1]), number<int>(components[2])}};
+    }
+    if (type == "remove_transform") {
+        keys(value, {"type", "id", "slot"});
+        return RemoveTransform{id(), slot()};
+    }
+    bad("Unknown native animation command: " + type);
+}
+
 }
 
 CommandSequence CommandReader::read(std::string_view json) const {
@@ -533,8 +616,15 @@ CommandSequence CommandReader::read(std::string_view json) const {
         const auto& recipeTarget = value.at("target");
         const auto assetType = text(recipeTarget.at("type"));
         const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model";
-        CommandSequence result{isModel ? CommandTarget{modelTarget(recipeTarget, assetType)} :
-                                       CommandTarget{target(recipeTarget)}, {}};
+        const bool isFrameSet = assetType == "frame_set";
+        CommandSequence result;
+        if (isModel) {
+            result.target = modelTarget(recipeTarget, assetType);
+        } else if (isFrameSet) {
+            result.target = frameTarget(recipeTarget);
+        } else {
+            result.target = target(recipeTarget);
+        }
         const auto& commands = value.at("commands");
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
@@ -543,7 +633,9 @@ CommandSequence CommandReader::read(std::string_view json) const {
                 continue;
             }
             const auto type = text(entry.at("type"));
-            if (type.starts_with("select_")) {
+            if (isFrameSet) {
+                result.commands.emplace_back(frameCommand(entry, type));
+            } else if (type.starts_with("select_")) {
                 result.commands.emplace_back(ImageCommand{Selection{text(entry.at("save_as")), shape(entry, type)}});
             } else {
                 result.commands.emplace_back(ImageCommand{operation(entry, type)});
@@ -573,8 +665,8 @@ CommandSequence CommandReader::load(const std::filesystem::path& file) const {
     };
     if (auto* model = std::get_if<ModelTarget>(&sequence.target)) {
         resolve(std::get_if<ImportedModel>(model));
-    } else {
-        resolve(std::get_if<ImportedImage>(&std::get<ImageTarget>(sequence.target)));
+    } else if (auto* image = std::get_if<ImageTarget>(&sequence.target)) {
+        resolve(std::get_if<ImportedImage>(image));
     }
     return sequence;
 }

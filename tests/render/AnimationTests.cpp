@@ -52,12 +52,11 @@ TEST_CASE("Native animations resolve frame timing and share independent playback
     REQUIRE(reference);
 
     eld::sequence::SequenceData definition{
-        .id = 819,
         .frames = {{primaryId, primaryId, 2}, {primaryId, std::nullopt, 0}, {primaryId, std::nullopt, 3}},
         .frameStep = 2
     };
     const AnimationBuilder builder;
-    const auto clip = builder.build(definition, assets.frames);
+    const auto clip = builder.build(definition, assets.frames, 819);
     REQUIRE(clip->frames.size() == 3);
     CHECK(clip->frames[0].endMilliseconds == 40);
     const auto rawDuration = reference->frame().delay ? reference->frame().delay : 1u;

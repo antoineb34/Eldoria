@@ -301,16 +301,62 @@ Json modelCommand(const ModelCommand& command) {
     }, command);
 }
 
+Json frameTarget(const animation::FrameTarget& target) {
+    Json result{{"type", "frame_set"}};
+    if (target.fileId) {
+        result["id"] = *target.fileId;
+    }
+    return result;
+}
+
+Json frameCommand(const animation::FrameCommand& command) {
+    using namespace animation;
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, InsertSlot>) {
+            return {{"type", "insert_slot"}, {"slot", value.slot}, {"groups", value.value.groups},
+                    {"transform_type", static_cast<std::uint8_t>(value.value.type)}};
+        } else if constexpr (std::is_same_v<T, RemoveSlot>) {
+            return {{"type", "remove_slot"}, {"slot", value.slot}};
+        } else if constexpr (std::is_same_v<T, SetTransformType>) {
+            return {{"type", "set_transform_type"}, {"slot", value.slot}, {"transform_type", static_cast<std::uint8_t>(value.type)}};
+        } else if constexpr (std::is_same_v<T, AssignGroups>) {
+            return {{"type", "assign_groups"}, {"slot", value.slot}, {"groups", value.groups}};
+        } else if constexpr (std::is_same_v<T, CreateFrame>) {
+            return {{"type", "create_frame"}, {"id", value.id}, {"delay", value.delay}};
+        } else if constexpr (std::is_same_v<T, animation::DuplicateFrame>) {
+            return {{"type", "duplicate_frame"}, {"source", value.source}, {"id", value.id}};
+        } else if constexpr (std::is_same_v<T, DeleteFrame>) {
+            return {{"type", "delete_frame"}, {"id", value.id}};
+        } else if constexpr (std::is_same_v<T, SetDelay>) {
+            return {{"type", "set_delay"}, {"id", value.id}, {"delay", value.delay}};
+        } else if constexpr (std::is_same_v<T, CopyTransforms>) {
+            return {{"type", "copy_transforms"}, {"source", value.source}, {"target", value.target}};
+        } else if constexpr (std::is_same_v<T, SetTransform>) {
+            const auto& transform = value.transform;
+            return {{"type", "set_transform"}, {"id", value.id}, {"slot", transform.slot},
+                    {"components", {transform.x, transform.y, transform.z}}};
+        } else {
+            return {{"type", "remove_transform"}, {"id", value.id}, {"slot", value.slot}};
+        }
+    }, command);
+}
+
 }
 
 std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json commands = Json::array();
-    const auto isModel = std::holds_alternative<ModelTarget>(sequence.target);
+    const auto* modelSubject = std::get_if<ModelTarget>(&sequence.target);
+    const auto* frameSubject = std::get_if<animation::FrameTarget>(&sequence.target);
     for (const auto& command : sequence.commands) {
-        if (isModel) {
+        if (modelSubject) {
             const auto* model = std::get_if<ModelCommand>(&command);
             if (!model) throw ForgeError(ErrorKind::Recipe, "Model recipe contains a command for another asset family");
             commands.push_back(modelCommand(*model));
+        } else if (frameSubject) {
+            const auto* frame = std::get_if<animation::FrameCommand>(&command);
+            if (!frame) throw ForgeError(ErrorKind::Recipe, "Frame recipe contains a command for another asset family");
+            commands.push_back(frameCommand(*frame));
         } else {
             const auto* image = std::get_if<ImageCommand>(&command);
             if (!image) throw ForgeError(ErrorKind::Recipe, "Image recipe contains a command for another asset family");
@@ -318,8 +364,16 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
             else commands.push_back(operation(std::get<ImageOperation>(image->action)));
         }
     }
-    const auto subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
-                                   target(std::get<ImageTarget>(sequence.target));
+    auto subject = std::visit([](const auto& value) {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, ModelTarget>) {
+            return modelTarget(value);
+        } else if constexpr (std::is_same_v<T, animation::FrameTarget>) {
+            return frameTarget(value);
+        } else {
+            return target(value);
+        }
+    }, sequence.target);
     return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", subject},
                 {"commands", std::move(commands)}}.dump(2) + "\n";
 }

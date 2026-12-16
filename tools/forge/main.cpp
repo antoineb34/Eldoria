@@ -2,9 +2,11 @@
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
+#include "FrameCommands.h"
 #include "ModelCommands.h"
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
@@ -85,6 +87,10 @@ int run(int argc, char** argv) {
     auto sequence = reader.load(argv[3]);
     if (std::holds_alternative<ModelTarget>(sequence.target)) {
         return runModelCommands(argv[1], action, sequence, std::span(argv + 4, static_cast<std::size_t>(argc - 4)));
+    }
+    if (std::holds_alternative<eld::forge::animation::FrameTarget>(sequence.target)) {
+        return runFrameCommands(argv[1], action, std::move(sequence),
+            std::span(argv + 4, static_cast<std::size_t>(argc - 4)));
     }
     eld::graphics::ImageCompileOptions compile;
     PreviewOptions preview;

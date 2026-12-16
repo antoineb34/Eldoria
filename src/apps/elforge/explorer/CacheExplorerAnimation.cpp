@@ -41,6 +41,7 @@ void CacheExplorer::resetAnimationView() {
   clearNpcActionView();
 
   animationPlayer_.clear();
+  animationSequenceId_.reset();
 
   animationTargetKind_ = AnimationTargetKind::None;
 
@@ -261,6 +262,7 @@ void CacheExplorer::startAnimationView(
   }
 
   animationPlayer_.setAnimation(sequence);
+  animationSequenceId_ = sequenceId;
 
   animationPlayer_.setLooping(true);
 
@@ -271,12 +273,6 @@ void CacheExplorer::startAnimationView(
 
 void CacheExplorer::rebuildAnimationFrame() {
   if (!animationSource_.has_value() || !state_.activeModel.has_value()) {
-    return;
-  }
-
-  const auto sequence = animationPlayer_.animation();
-
-  if (!sequence) {
     return;
   }
 
@@ -303,8 +299,7 @@ void CacheExplorer::rebuildAnimationFrame() {
 
   *state_.activeModel = displayMesh;
 
-  const std::pair<std::uint16_t, std::size_t> key{
-      sequence->definition.id, animationPlayer_.frameIndex()};
+  const auto key = std::pair{animationSequenceId_, animationPlayer_.frameIndex()};
 
   const auto cached = animationModels_.find(key);
 

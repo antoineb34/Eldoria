@@ -90,6 +90,13 @@ void verifyFile(const eld::cache::File& file, const FrameMetadata& metadata) {
 FrameReference::FrameReference(std::shared_ptr<const FrameSet> owner, std::size_t index)
     : owner_(std::move(owner)), index_(index) {}
 
+FrameReference FrameReference::at(std::shared_ptr<const FrameSet> set, std::size_t index) {
+    if (!set || index >= set->frames.size()) {
+        throw std::out_of_range("Frame index is outside its frame set");
+    }
+    return FrameReference(std::move(set), index);
+}
+
 std::optional<FrameReference> FrameReference::find(std::shared_ptr<const FrameSet> set, std::uint16_t frameId) {
     if (!set) {
         return std::nullopt;

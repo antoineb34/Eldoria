@@ -5,15 +5,21 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "archive/ArchiveHashes.h"
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "animation/AnimationBuilder.h"
 #include "animation/AnimationPlayer.h"
 #include "animation/FrameStore.h"
 #include "animation/ModelAnimator.h"
+#include "command/CommandExecutor.h"
+#include "command/CommandReader.h"
+#include "command/CommandWriter.h"
 #include "forge/animation/FrameEditing.h"
 #include "forge/animation/FrameSession.h"
 #include "model/ModelLibrary.h"
 #include "render/backend/software/SoftwareRenderer.h"
+#include "session/Validation.h"
 #include "image/texture/TextureStore.h"
 
 namespace {
@@ -100,7 +106,7 @@ TEST_CASE("Forge previews and publishes a native frame set using ordinary animat
     setTransform(draft, 518, {0, 10, 0, 0});
     const eld::sequence::SequenceData sequence{.frames = {{517, {}, 0}, {518, {}, 0}}};
     eld::graphics::AnimationPlayer player;
-    player.setAnimation(eld::graphics::AnimationBuilder{}.build(sequence, draft));
+    player.setAnimation(eld::graphics::AnimationBuilder{}.build(draft));
     REQUIRE(frames.count() == 0);
 
     const eld::assets::model::Model mesh{
@@ -152,8 +158,8 @@ TEST_CASE("Forge frame sessions undo, redo and reject a stale publication target
     const auto file = created.publish(staging);
     CHECK_FALSE(created.undo());
 
-    FrameSession first(staging, file);
-    FrameSession second(staging, file);
+    FrameSession first(staging, FrameTarget{file});
+    FrameSession second(staging, FrameTarget{file});
     setDelay(draft, 58, 15);
     first.edit(draft);
     CHECK(first.publish(staging) == file);
@@ -161,4 +167,81 @@ TEST_CASE("Forge frame sessions undo, redo and reject a stale publication target
     second.edit(draft);
     CHECK_THROWS_AS(second.publish(staging), std::runtime_error);
     CHECK(FrameStore(cache).read(file)->frames.front().delay == 15);
+}
+
+TEST_CASE("Forge frame recipes replay deterministically and publish through Storage staging", "[forge-animation]") {
+    using eld::forge::CommandExecutor;
+    using eld::forge::CommandReader;
+    using eld::forge::CommandWriter;
+    using eld::forge::ForgeError;
+
+    const TemporaryCache temporary;
+    const Cache cache(temporary.root);
+    const FrameStore original(cache);
+    auto config = cache.open(IndexId::Config);
+    for (std::uint16_t id = 0; id < 5; ++id) {
+        REQUIRE(config.create({eld::archive::ArchiveWriter{}.serialize(), CompressionType::None}) == id);
+    }
+    using eld::archive::hashName;
+    const eld::archive::ArchiveWriter metadata(std::vector<eld::archive::ArchiveMember>{
+        {hashName("anim_index"), {}}, {hashName("anim_crc"), {}},
+        {hashName("anim_version"), {}}, {hashName("midi_index"), {1, 2, 3}}});
+    REQUIRE(config.create({metadata.serialize(), CompressionType::None}) == 5);
+
+    const auto recipe = CommandReader{}.read(R"({"format":"eldoria.forge","version":1,
+      "target":{"type":"frame_set"},"commands":[
+        {"type":"insert_slot","slot":0,"transform_type":0,"groups":[0]},
+        {"type":"insert_slot","slot":1,"transform_type":3,"groups":[0]},
+        {"type":"assign_groups","slot":0,"groups":[4,5]},
+        {"type":"create_frame","id":8,"delay":1},
+        {"type":"set_transform","id":8,"slot":0,"components":[0,0,0]},
+        {"type":"duplicate_frame","source":8,"id":9},
+        {"type":"set_delay","id":9,"delay":10},
+        {"type":"set_transform_type","slot":1,"transform_type":1},
+        {"type":"set_transform","id":9,"slot":1,"components":[3,-6,60]},
+        {"type":"copy_transforms","source":9,"target":8},
+        {"type":"remove_transform","id":8,"slot":0},
+        {"type":"delete_frame","id":9},
+        {"type":"remove_slot","slot":0}
+      ]})");
+    const auto canonical = CommandWriter{}.write(recipe);
+    const auto replay = CommandReader{}.read(canonical);
+    CHECK(CommandWriter{}.write(replay) == canonical);
+    FrameSession authored(original, FrameTarget{});
+    FrameSession repeated;
+    CommandExecutor{}.execute(authored, recipe);
+    CommandExecutor{}.execute(repeated, replay);
+    const FrameSet expected{{{{TransformType::Translate, {0}}}}, {{8, 1, {{0, 3, -6, 60}}}}};
+    CHECK(authored.draft() == expected);
+    CHECK(repeated.draft() == expected);
+    REQUIRE(authored.undo());
+    CHECK(authored.draft().frames.empty());
+    REQUIRE(authored.redo());
+    CHECK(original.count() == 0);
+    CHECK_THROWS_AS(authored.commit(cache), ForgeError);
+    CHECK(original.count() == 0);
+
+    REQUIRE(std::ofstream(temporary.root / ".asset-pipeline-copy").is_open());
+    const auto id = authored.commit(cache);
+    REQUIRE(id == 0);
+    CHECK(*FrameStore(cache).read(id) == expected);
+    CHECK(eld::archive::ArchiveReader{}.read(config, 5).get("midi_index").payload ==
+          std::vector<std::uint8_t>{1, 2, 3});
+    CHECK_FALSE(authored.undo());
+
+    const auto rejected = CommandReader{}.read(R"({"format":"eldoria.forge","version":1,
+      "target":{"type":"frame_set","id":0},"commands":[
+        {"type":"set_delay","id":8,"delay":7},{"type":"delete_frame","id":9}
+      ]})");
+    CHECK_THROWS_AS(CommandExecutor{}.execute(authored, rejected), ForgeError);
+    CHECK(authored.draft() == expected);
+    CHECK(*FrameStore(cache).read(id) == expected);
+    const auto update = CommandReader{}.read(R"({"format":"eldoria.forge","version":1,
+      "target":{"type":"frame_set","id":0},"commands":[{"type":"set_delay","id":8,"delay":7}]})");
+    const auto held = FrameStore(cache).findFrame(8);
+    REQUIRE(held);
+    CommandExecutor{}.execute(authored, update);
+    CHECK(authored.commit(cache) == id);
+    CHECK(held->frame().delay == 1);
+    CHECK(FrameStore(cache).read(id)->frames.front().delay == 7);
 }

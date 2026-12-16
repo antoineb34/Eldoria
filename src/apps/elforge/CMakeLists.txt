@@ -14,6 +14,7 @@ add_executable(elforge
     explorer/CacheExplorerImages.cpp
     explorer/CacheExplorerModels.cpp
     explorer/CacheExplorerAnimation.cpp
+    explorer/CacheExplorerAnimationForge.cpp
     explorer/CacheExplorerItem.cpp
     explorer/CacheExplorerSelection.cpp
     explorer/tree/CacheTreeBuilder.cpp

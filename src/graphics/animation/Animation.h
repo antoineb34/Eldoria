@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "animation/FrameSet.h"
-#include "sequence/SequenceData.h"
 
 namespace eld::graphics {
 
@@ -16,7 +15,7 @@ struct AnimationFrame {
 };
 
 struct Animation {
-    eld::sequence::SequenceData definition;
+    std::optional<std::uint16_t> frameStep;
     std::vector<AnimationFrame> frames;
 
     std::uint64_t frameStart(std::size_t index) const {
@@ -28,7 +27,7 @@ struct Animation {
     }
 
     std::size_t loopStart() const {
-        const auto length = definition.frameStep.value_or(0);
+        const auto length = frameStep.value_or(0);
         return length > 0 && length <= frames.size() ? frames.size() - length : 0;
     }
 };

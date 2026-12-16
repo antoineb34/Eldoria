@@ -85,11 +85,7 @@ bool WoodcuttingPresentation::prepareModelSequence(
         timeline.stepForward();
     }
 
-    if (sequence->definition.frameStep && *sequence->definition.frameStep > 0 &&
-        *sequence->definition.frameStep < animation.frames.size()) {
-        const auto preceding = animation.frames.size() - *sequence->definition.frameStep - 1;
-        animation.loopStartMilliseconds = animation.frames[preceding].endMilliseconds;
-    }
+    animation.loopStartMilliseconds = sequence->frameStart(sequence->loopStart());
     animations_.emplace(bindingId, std::move(animation));
     return true;
 }

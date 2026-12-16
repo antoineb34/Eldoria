@@ -49,7 +49,9 @@ void insertSlot(FrameSet& draft, std::size_t slot, SkeletonSlot value) {
 void removeSlot(FrameSet& draft, std::size_t slot) {
     apply(draft, [&](FrameSet& candidate) {
         auto& slots = candidate.skeleton.slots;
-        slots.at(slot);
+        if (slot >= slots.size()) {
+            throw std::out_of_range("Native skeleton slot does not exist");
+        }
         slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(slot));
         for (auto& frame : candidate.frames) {
             std::erase_if(frame.transforms, [slot](const auto& transform) { return transform.slot == slot; });

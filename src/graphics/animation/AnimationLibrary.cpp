@@ -22,7 +22,7 @@ std::shared_ptr<const Animation> AnimationLibrary::get(std::uint16_t sequenceId)
                 return animation;
             }
         }
-        auto animation = AnimationBuilder{}.build(sequences_.data(sequenceId), frames_);
+        auto animation = AnimationBuilder{}.build(sequences_.data(sequenceId), frames_, sequenceId);
         if (frames_.revision() == revision) {
             animations_.insert_or_assign(sequenceId, animation);
             return animation;
