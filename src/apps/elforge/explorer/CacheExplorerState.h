@@ -104,6 +104,7 @@ struct CacheExplorerState {
   std::optional<MapTileSelection> selectedMapTile;
   std::optional<std::size_t> selectedMapLocationOrdinal;
 
+  std::shared_ptr<const eld::render::Model> modelForgePreview;
   std::optional<eld::assets::model::Model> activeModel;
 
   std::shared_ptr<const eld::render::Model> activeRenderModel;

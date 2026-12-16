@@ -42,8 +42,8 @@ and is omitted from editable previews.
 | Format | Read | Write |
 | --- | --- | --- |
 | Native classic 18-byte footer | Via ModelStore and ModelDecoder | Via ModelStore and ModelEncoder |
-| GLB 2.0 | Active scene, node transforms and instances, dense triangle attributes, base color and supported embedded PNG or JPEG textures, skeleton and weights | — |
-| OBJ | One mesh and object name, polygon faces, indexed positions, optional UVs and normals, and one smoothing group | The same geometry subset |
+| GLB 2.0 | Active scene, node transforms and instances, dense triangle attributes, base color and supported embedded PNG or JPEG textures, skeleton, weights, linear and step TRS tracks | — |
+| OBJ | One mesh and object name, polygon faces, indexed positions, optional UVs and normals, and one smoothing group, and a sibling MTL with base color, opacity and PNG/JPEG base textures | The same geometry subset with MTL and PNG image output |
 
 GLB uses vendored MIT-licensed
 [cgltf v1.15](https://github.com/jkuhlmann/cgltf/tree/360db1a95480fe102ae9c69b27c5d101167ff5ba)
@@ -51,7 +51,7 @@ and
 [yyjson 0.12.0](https://github.com/ibireme/yyjson/tree/8b4a38dc994a110abaec8a400615567bd996105f).
 Parser-owned structures remain in Graphics' import implementation. External
 URIs, sparse or compressed geometry, multiple UV sets, morph targets,
-nontriangle primitives, and unsupported GLB material maps and extensions
+nontriangle primitives, cubic and morph animation, and unsupported GLB material maps and extensions
 are rejected. Imported images use the existing Graphics image readers.
 OBJ rejects MTL, multiple objects and groups, and export of transforms,
 explicit edge flags, materials, colors, rigging or texture projections.
@@ -112,4 +112,123 @@ pointers and crash recovery.
 ```sh
 eldoria_review_cache_bridge model-create staged-cache model.glb
 eldoria_review_cache_bridge model-update staged-cache 7548 edited-model.glb
+```
+
+## Forge sessions and recipes
+
+`ModelSession` opens a new document, an existing Store model, or an
+imported external file. Execute typed `ModelCommand` values from C++, or
+load an `eldoria.forge` version 1 JSON recipe through CommandReader and
+CommandExecutor. ElForge's **Model Forge** panel and the `forge` CLI use
+this same API. Commands and previews edit only the draft. Commit compiles
+and publishes explicitly. A failed command leaves the prior valid draft
+available, and sequence execution stops at the first failure. Recent
+commands support undo and redo. IDs retired by undo remain reserved.
+
+```json
+{
+  "format": "eldoria.forge",
+  "version": 1,
+  "target": {"type": "model.new"},
+  "commands": [
+    {"type": "model.primitive.cube", "size": [8, 4, 8], "save_as": "base"},
+    {"type": "model.select.bounds", "mesh": "base", "element": "face",
+     "minimum": [-4, 2, -4], "maximum": [4, 2, 4], "save_as": "top"},
+    {"type": "model.topology.extrude", "selection": "top",
+     "displacement": [0, 4, 0], "save_as": "roof"},
+    {"type": "model.transform.scale", "target": "roof", "factors": [0.5, 1, 0.5]}
+  ]
+}
+```
+
+```sh
+forge staged-cache inspect roof.json
+forge staged-cache preview roof.json roof-editable.png
+forge staged-cache preview roof.json --compiled roof-native.png
+forge staged-cache validate roof.json
+forge staged-cache commit roof.json
+```
+
+Use `{"type":"model.cache","id":123}` to edit a stored model, or
+`{"type":"model.import","file":"model.glb"}` to start from a file. For
+imported and cached documents, `inspect` lists document IDs and initial
+result names `mesh.<id>`, `node.<id>`, and `material.<id>`.
+Bounds selections are inclusive and mesh-local. An edge or face is
+included when all of its vertices are inside. A transform on a named node
+acts in its parent space, and a geometry transform acts in mesh space.
+A selection targets each affected shared vertex once.
+
+| Commands | Parameters and supported conditions |
+| --- | --- |
+| `model.primitive.cube`, `plane`, `sphere`, `cylinder`, `cone`, `torus` | `size`, `position`, `segments` (3–128), `rings` (3–64), `tube_radius` (0–0.5 exclusive). Curved shapes can preview even when their positions do not encode as native integers. |
+| `model.select.elements`, `bounds`, `material`, `connected` | Mesh and explicit vertex, edge, or face IDs, inclusive bounds, a named material, or a seed selection for connected components. |
+| `model.transform.translate`, `rotate`, `scale`, `mirror`, `align` | Named node or selection. Displacement, axis and radians, nonzero scale factors, mirror plane, or axis and target minimum. Rotation and scale accept a pivot. Geometry reflection requires the whole mesh. |
+| `model.topology.extrude` | Face selection and displacement. Builds walls on connected region boundaries. Currently restricted to untextured faces without authored normals or corner colors. |
+| `model.topology.bevel` | Vertex selection and width. One-segment cut at disjoint convex three-edge corners with matching material and no authored corner attributes. |
+| `model.topology.inset`, `subdivide` | Inset takes a positive width and disjoint strictly convex faces. Subdivide splits edges at the midpoint and updates every incident face, independently interpolating attributes across seams. |
+| `model.topology.fill`, `triangulate`, `delete_faces` | One planar boundary loop, or a face selection. Delete preserves loose vertices and removes edges that are no longer used. |
+| `model.mesh.duplicate`, `merge`, `separate` | Duplicate creates an independent mesh. Merge bakes selected instances into document space and detaches their original mesh references. Separate moves disconnected components to new meshes while keeping their geometry IDs. |
+| `model.mesh.recalculate_normals`, `flip_normals` | Selected faces. Recalculate removes authored normals and selects smooth or flat shading. Flip reverses the ordered loop and any authored normals. |
+| `model.material.create`, `assign`, `recolour`, `retexture` | RGB and opacity, a named material, RGB for a face selection, or a resolved texture ID for a face selection. Recolour and Retexture copy shared materials before reassignment. |
+| `model.uv.project`, `unwrap`, `translate`, `rotate`, `scale` | Face selection. Planar projection accepts a dropped axis and units per tile. Unwrap accepts one coplanar connected patch and preserves aspect ratio. Transforms use corner space, with a pivot for rotation and scale. |
+| `model.topology.bridge`, `loop_cut` | Bridge requires congruent, translated boundary loops with equal counts and an optional correspondence offset. Loop Cut starts at one boundary edge and follows opposite edges through a manifold quad strip. |
+| `model.topology.split`, `dissolve`, `collapse`, `weld` | Split detaches selected faces by copying boundary vertices. Dissolve removes shared interior edges between matching coplanar surfaces. Collapse moves disjoint edges to their midpoints. Weld matches selected vertices to stable representatives within a distance. |
+| `model.boolean.union`, `difference`, `intersection` | Two named nodes whose meshes are outward-wound, axis-aligned closed boxes. Intersections are evaluated exactly on the grid of their extent planes. Retained faces inherit source materials. Subtraction cuts use the cutter's material when the surface belongs to the cutter. |
+| `model.deform.bend`, `twist`, `taper`, `inflate`, `smooth`, `decimate` | Deformations target selected geometry in mesh space. Bend, Twist, and Taper accept a pivot, axis, and rate. Inflate moves vertices along their area-weighted normals. Smooth pins boundary, seam and sharp vertices. Decimate reduces selected coplanar interior triangle fans to boundary polygons. |
+
+Weighted mesh edits that require transferring bindings are rejected.
+Edge bevel and general polyhedron Booleans are outside the supported
+operating conditions. Loop Cut requires a boundary seed. Nonlinear edits
+must leave affected polygons planar or start from triangulated faces.
+Rig editing, cubic and morph animation, and GLB export remain unsupported.
+
+## Public C++ API
+
+```cpp
+eld::forge::ModelSession draft;
+auto base = draft.execute({
+    eld::forge::CreatePrimitive{.shape = eld::forge::PrimitiveShape::Cube},
+    "base"
+});
+auto model = draft.compile();
+auto nativeBytes = eld::assets::model::ModelEncoder{}.encode(model);
+```
+
+Bind the session to a ModelStore and TextureStore when editing cached models,
+resolving cache textures, or committing. Use `preview(builder, false)`
+for the editable document and `preview(builder, true)` for the compiled
+native result. `commit()` returns the assigned or updated ModelId.
+At the native boundary, ModelStore offers `read`, `find`, `listIds`,
+`contains`, `count`, `create`, `update`, and `refresh`.
+ModelLibrary offers shared `get`, transient `create`, explicit `invalidate`,
+and `reload`. The ModelDecoder and ModelEncoder can also operate directly
+on bytes and Assets models.
+
+## Module dependencies and files
+
+Assets depends on Storage and Binary. Graphics consumes Assets, Math and
+Render. Render uses only generic mesh, material and scene types. Forge
+depends on the layers below it. ElForge and the CLI link Forge. The game
+runtime remains independent of both Forge and ModelDocument.
+
+```text
+src/assets/model/
+    Model.h  ModelDecoder.*  ModelEncoder.*  ModelStore.*
+src/graphics/model/
+    ModelDocument.*  ModelDocumentBuilder.*  ModelDocumentPreview.cpp
+    ModelReader.*  ModelWriter.h  ObjModel.cpp  ModelCompiler.*
+    ModelCompileError.*  ModelBuilder.*  ModelLibrary.*
+    ModelColor.h  ModelCoordinates.h  ModelTransforms.h  TriangulateFace.*
+    InventoryModel.*  NpcModel.*  WoodcuttingPresentation.*
+src/graphics/gltf/
+    GlbInput.*  GltfReadError.*
+src/render/model/
+    Model.*
+src/forge/model/
+    ModelCommand.h  ModelSession.*  ModelEditing.*
+    ModelPrimitives.*  ModelTopology.*  ModelMeshEditing.*
+    ModelDeformation.*  ModelBoolean.*  ModelUv.*
+src/forge/command/
+    Command.h  CommandSequence.h  CommandReader.*  CommandWriter.*
+    CommandExecutor.*
 ```

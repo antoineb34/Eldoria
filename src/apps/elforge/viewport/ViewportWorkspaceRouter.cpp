@@ -7,6 +7,9 @@ namespace eld::elforge {
 ViewportViewKind ViewportWorkspaceRouter::kindFor(
     const CacheExplorerState& state
 ) const {
+    if (state.modelForgePreview) {
+        return ViewportViewKind::Model;
+    }
     if (state.activeMap.has_value()) {
         return ViewportViewKind::Map;
     }

@@ -10,6 +10,9 @@
 #include "command/CommandWriter.h"
 #include "image/ImageSession.h"
 #include "image/PngWriter.h"
+#include "model/ModelSession.h"
+#include "model/ModelWriter.h"
+#include "render/backend/software/SoftwareRenderer.h"
 
 namespace {
 
@@ -75,6 +78,80 @@ PreviewKind previewKind(std::string_view input) {
     throw ForgeError(ErrorKind::Recipe, "Unknown preview kind");
 }
 
+int modelAction(const eld::cache::Cache& cache, const CommandSequence& sequence,
+                std::string_view action, const std::vector<std::string_view>& arguments, bool compiled) {
+    using namespace eld;
+    assets::model::ModelStore models(cache);
+    assets::image::TextureStore images(cache);
+    graphics::TextureLibrary textures(images);
+    ModelSession session(models, images, std::get<ModelTarget>(sequence.target));
+    CommandExecutor{}.execute(session, sequence);
+    const auto count = [&](std::size_t expected) {
+        if (arguments.size() != expected) {
+            throw ForgeError(ErrorKind::Recipe, "Wrong number of arguments for model " + std::string(action));
+        }
+    };
+    if (action == "commit") {
+        count(0);
+        std::cout << json{{"model_id", session.commit()}}.dump(2) << '\n';
+    } else if (action == "validate") {
+        count(0);
+        const auto validation = session.validate();
+        json errors = json::array();
+        for (const auto& error : validation.errors) errors.push_back(error.message);
+        std::cout << json{{"valid", validation.valid()}, {"errors", errors}}.dump(2) << '\n';
+        return validation.valid() ? 0 : 2;
+    } else if (action == "export" || action == "execute") {
+        count(1);
+        graphics::ModelWriter{}.write(arguments.front(), session.document());
+    } else if (action == "preview") {
+        count(1);
+        const auto model = session.preview(graphics::ModelBuilder(textures), compiled);
+        render::RenderScene scene;
+        scene.camera.viewportWidth = 512;
+        scene.camera.viewportHeight = 512;
+        if (model->bounds) {
+            const auto& bounds = *model->bounds;
+            const auto center = (bounds.minimum + bounds.maximum) * 0.5f;
+            const auto distance = std::max(1.0f, (bounds.maximum - bounds.minimum).length() * 1.6f);
+            scene.camera.position = center - math::Vec3{0, 0, distance};
+        }
+        scene.objects.push_back({.model = model});
+        const auto frame = render::SoftwareRenderer{}.render(scene, {30, 32, 36, 255});
+        graphics::RgbaImage image{512, 512, {}};
+        for (const auto pixel : std::span(frame.color().data(), 512 * 512)) {
+            image.pixels.push_back({pixel.red, pixel.green, pixel.blue, pixel.alpha});
+        }
+        graphics::PngWriter{}.write(arguments.front(), image);
+    } else if (action == "inspect") {
+        count(0);
+        const auto& document = session.document();
+        json meshes = json::array();
+        for (const auto& [id, mesh] : document.meshes) {
+            meshes.push_back({{"id", id}, {"vertices", mesh.vertices.size()}, {"edges", mesh.edges.size()},
+                              {"faces", mesh.faces.size()}});
+        }
+        json results = json::object();
+        for (const auto& [name, result] : session.results()) {
+            json entry = json::object();
+            if (result.mesh) entry["mesh"] = *result.mesh;
+            if (result.node) entry["node"] = *result.node;
+            if (result.material) entry["material"] = *result.material;
+            if (!result.createdMeshes.empty()) entry["created_meshes"] = result.createdMeshes;
+            if (!result.createdNodes.empty()) entry["created_nodes"] = result.createdNodes;
+            if (result.selection) {
+                entry["mesh"] = result.selection->mesh;
+                entry["elements"] = result.selection->ids;
+            }
+            results[name] = std::move(entry);
+        }
+        std::cout << json{{"meshes", meshes}, {"results", results}}.dump(2) << '\n';
+    } else {
+        throw ForgeError(ErrorKind::Recipe, "Unknown Forge model action");
+    }
+    return 0;
+}
+
 int run(int argc, char** argv) {
     if (argc < 4) {
         throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");
@@ -84,6 +161,7 @@ int run(int argc, char** argv) {
     auto sequence = reader.load(argv[3]);
     eld::graphics::ImageCompileOptions compile;
     PreviewOptions preview;
+    bool compiledModelPreview = false;
     auto bounds = eld::graphics::ImageBounds::Frame;
     std::vector<std::string_view> arguments;
     for (int i = 4; i < argc; ++i) {
@@ -99,6 +177,7 @@ int run(int argc, char** argv) {
         else if (flag == "--row-major") compile.order = eld::assets::image::PixelOrder::RowMajor;
         else if (flag == "--column-major") compile.order = eld::assets::image::PixelOrder::ColumnMajor;
         else if (flag == "--grid") preview.grid = true;
+        else if (flag == "--compiled") compiledModelPreview = true;
         else if (flag == "--canvas") bounds = eld::graphics::ImageBounds::Canvas;
         else if (flag == "--alpha-threshold") {
             const auto threshold = number(value());
@@ -115,6 +194,9 @@ int run(int argc, char** argv) {
     if (action == "canonicalize" && arguments.size() == 1) {
         CommandWriter{}.save(arguments.front(), sequence);
         return 0;
+    }
+    if (std::holds_alternative<ModelTarget>(sequence.target)) {
+        return modelAction(eld::cache::Cache(argv[1]), sequence, action, arguments, compiledModelPreview);
     }
     const auto argcFor = [&](std::size_t count) {
         if (arguments.size() != count) throw ForgeError(ErrorKind::Recipe, "Wrong number of arguments for " + std::string(action));

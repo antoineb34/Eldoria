@@ -57,6 +57,7 @@
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
 #include "image/ImageSession.h"
+#include "model/ModelSession.h"
 
 
 namespace eld::elforge {
@@ -80,6 +81,7 @@ public:
 private:
   void handleSelectionChanged();
   void renderImageForge();
+  void renderModelForge();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);
@@ -237,6 +239,13 @@ private:
   CacheTreePanel treePanel_;
   ViewportPanel viewportPanel_;
   AssetDetailsPanel detailsPanel_;
+
+  std::unique_ptr<eld::forge::ModelSession> modelSession_;
+  std::array<char, 512> modelRecipePath_{};
+  std::array<char, 512> modelFilePath_{};
+  std::string modelForgeStatus_;
+  bool modelForgeOpen_ = false;
+  bool modelCompiledPreview_ = false;
 
   std::unique_ptr<eld::forge::ImageSession> imageSession_;
   std::array<char, 512> imageRecipePath_{};

@@ -3092,13 +3092,13 @@ void ViewportPanel::renderViewport(
 
   SDL_RenderClear(renderer);
 
-  if (state.activeMap.has_value()) {
+  if (!state.modelForgePreview && state.activeMap.has_value()) {
     mapViewSurface_.draw(renderer, state);
 
     return;
   }
 
-  if (state.activeInterface.has_value()) {
+  if (!state.modelForgePreview && state.activeInterface.has_value()) {
     const InterfaceView view;
 
     const std::optional<InterfaceViewState> viewState =
@@ -3112,28 +3112,28 @@ void ViewportPanel::renderViewport(
     return;
   }
 
-  if (state.activeImage.has_value()) {
+  if (!state.modelForgePreview && state.activeImage.has_value()) {
     renderImage(renderer, state, state.activeImage->width, state.activeImage->height,
                 state.activeImage->bytes());
 
     return;
   }
 
-  if (state.activeSpritePreview) {
+  if (!state.modelForgePreview && state.activeSpritePreview) {
     renderImage(renderer, state, state.activeSpritePreview->width, state.activeSpritePreview->height,
                 state.activeSpritePreview->bytes());
 
     return;
   }
 
-  if (static_cast<bool>(state.activeTexture)) {
+  if (!state.modelForgePreview && static_cast<bool>(state.activeTexture)) {
     renderImage(renderer, state, state.activeTexture->width, state.activeTexture->height, state.activeTexture->rgba,
                 &workspaceRouter_.textureOptions());
 
     return;
   }
 
-  if (!state.activeRenderModel) {
+  if (!state.activeRenderModel && !state.modelForgePreview) {
     return;
   }
 
@@ -3149,9 +3149,9 @@ void ViewportPanel::renderViewport(
 
   eld::render::RenderObject object;
 
-  object.model = state.activeRenderModel;
+  object.model = state.modelForgePreview ? state.modelForgePreview : state.activeRenderModel;
 
-  object.transform = state.modelTransform;
+  object.transform = state.modelForgePreview ? eld::render::Transform{} : state.modelTransform;
 
   eld::render::RenderScene scene;
 
@@ -3161,6 +3161,7 @@ void ViewportPanel::renderViewport(
 
   for (const PresentationRenderObject &presentationObject :
        state.presentationObjects) {
+    if (state.modelForgePreview) break;
     eld::render::RenderObject extra;
     extra.model = presentationObject.model;
     extra.transform = presentationObject.transform;
