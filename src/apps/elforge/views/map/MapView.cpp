@@ -30,7 +30,7 @@ eld::render::RenderObject toPreviewObject(eld::render::RenderObject object) {
 
 } // namespace
 
-MapView::MapView(const eld::region::RegionStore &regions,
+MapView::MapView(const eld::assets::region::RegionStore &regions,
                  const eld::floor::FloorStore &floors,
                  const eld::location::LocationStore &locations,
                  const eld::assets::model::ModelStore &models,
@@ -39,13 +39,16 @@ MapView::MapView(const eld::region::RegionStore &regions,
     : regions_(regions), regionLoader_(regions, locations),
       regionBuilder_(floors, models, textureLibrary, modelLibrary) {}
 
-MapViewState MapView::build(const eld::map::MapIndexEntry &indexEntry) const {
+MapViewState MapView::build(const eld::assets::metadata::RegionIndexEntry &indexEntry) const {
+  const auto data = regions_.read(indexEntry.regionId);
+  return build(indexEntry, *data, regionLoader_.load(*data));
+}
+
+MapViewState MapView::build(const eld::assets::metadata::RegionIndexEntry &indexEntry,
+                            const eld::assets::region::Region& source, eld::world::Region region) const {
   using Clock = std::chrono::steady_clock;
   const auto started = Clock::now();
-
-  const auto &data = regions_.read(indexEntry.regionId);
-  MapViewState view{.indexEntry = indexEntry, .centerTerrain = data,
-                    .region = regionLoader_.load(data)};
+  MapViewState view{.indexEntry = indexEntry, .centerTerrain = source, .region = std::move(region)};
   const auto origin = view.region.origin();
   const eld::world::TerrainOrigin center{origin.x + MapCenterTiles, origin.y + MapCenterTiles};
   view.scene.camera.verticalFov = 0.96f;

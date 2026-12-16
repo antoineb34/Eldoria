@@ -4,7 +4,7 @@ World owns the loaded regions and answers terrain, collision, and movement
 queries in absolute tile coordinates.
 
 ```text
-RegionStore -> RegionData -> RegionLoader -> Region
+RegionStore -> assets::region::Region -> RegionLoader -> world::Region
 ```
 
 `RegionLoader` takes decoded data from Assets. It reads neighboring regions

@@ -35,7 +35,7 @@ def digest_json(value):
 
 
 def editor_fingerprint(path):
-    """Follow PlacementRevisions' ordered, length-delimited file fingerprint."""
+    """Follow WorldRevisions' ordered, length-delimited file fingerprint."""
     digest = hashlib.sha256()
     for filename in cache.CACHE_FILES:
         file = path / filename

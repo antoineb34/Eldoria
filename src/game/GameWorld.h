@@ -12,7 +12,7 @@
 #include "GameplayContent.h"
 #include "GroundItem.h"
 #include "Player.h"
-#include "world/Pathfinder.h"
+#include "world/collision/Pathfinder.h"
 #include "world/World.h"
 
 namespace eld::game

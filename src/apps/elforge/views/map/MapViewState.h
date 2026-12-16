@@ -6,8 +6,8 @@
 #include <optional>
 #include <vector>
 
-#include "map/MapIndexData.h"
-#include "region/RegionData.h"
+#include "metadata/RegionIndex.h"
+#include "region/Region.h"
 #include "render/scene/RenderScene.h"
 #include "world/region/Region.h"
 
@@ -39,8 +39,8 @@ struct MapViewStats {
 };
 
 struct MapViewState {
-  eld::map::MapIndexEntry indexEntry;
-  eld::region::RegionData centerTerrain; // Native inspection and dumps.
+  eld::assets::metadata::RegionIndexEntry indexEntry;
+  eld::assets::region::Region centerTerrain; // Native inspection and dumps.
   eld::world::Region region;
 
   int worldBaseX() const { return region.origin().x; }

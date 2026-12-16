@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 #include "session/Validation.h"
+#include "world/WorldRecipe.h"
 
 namespace eld::forge {
 namespace {
@@ -533,11 +534,19 @@ CommandSequence CommandReader::read(std::string_view json) const {
         const auto& recipeTarget = value.at("target");
         const auto assetType = text(recipeTarget.at("type"));
         const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model";
-        CommandSequence result{isModel ? CommandTarget{modelTarget(recipeTarget, assetType)} :
-                                       CommandTarget{target(recipeTarget)}, {}};
+        const bool isWorld = assetType == "world";
+        CommandTarget subject;
+        if (isWorld) subject = world_recipe::readTarget(recipeTarget);
+        else if (isModel) subject = modelTarget(recipeTarget, assetType);
+        else subject = target(recipeTarget);
+        CommandSequence result{std::move(subject), {}};
         const auto& commands = value.at("commands");
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
+            if (isWorld) {
+                result.commands.emplace_back(world_recipe::readCommand(entry));
+                continue;
+            }
             if (isModel) {
                 result.commands.emplace_back(modelCommand(entry));
                 continue;
@@ -573,8 +582,20 @@ CommandSequence CommandReader::load(const std::filesystem::path& file) const {
     };
     if (auto* model = std::get_if<ModelTarget>(&sequence.target)) {
         resolve(std::get_if<ImportedModel>(model));
+    } else if (auto* image = std::get_if<ImageTarget>(&sequence.target)) {
+        resolve(std::get_if<ImportedImage>(image));
     } else {
-        resolve(std::get_if<ImportedImage>(&std::get<ImageTarget>(sequence.target)));
+        for (auto& command : sequence.commands) {
+            if (auto* world = std::get_if<WorldCommand>(&command)) {
+                if (auto* import = std::get_if<ImportRegion>(world)) {
+                    for (auto* path : {&import->terrain, &import->locations}) {
+                        if (path->is_relative()) {
+                            *path = std::filesystem::absolute(file.parent_path() / *path).lexically_normal();
+                        }
+                    }
+                }
+            }
+        }
     }
     return sequence;
 }

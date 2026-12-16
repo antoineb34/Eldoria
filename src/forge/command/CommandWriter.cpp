@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "session/Validation.h"
+#include "world/WorldRecipe.h"
 
 namespace eld::forge {
 namespace {
@@ -306,8 +307,13 @@ Json modelCommand(const ModelCommand& command) {
 std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json commands = Json::array();
     const auto isModel = std::holds_alternative<ModelTarget>(sequence.target);
+    const auto* world = std::get_if<WorldTarget>(&sequence.target);
     for (const auto& command : sequence.commands) {
-        if (isModel) {
+        if (world) {
+            const auto* edit = std::get_if<WorldCommand>(&command);
+            if (!edit) throw ForgeError(ErrorKind::Recipe, "World recipe contains a command for another asset family");
+            commands.push_back(world_recipe::writeCommand(*edit));
+        } else if (isModel) {
             const auto* model = std::get_if<ModelCommand>(&command);
             if (!model) throw ForgeError(ErrorKind::Recipe, "Model recipe contains a command for another asset family");
             commands.push_back(modelCommand(*model));
@@ -318,8 +324,10 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
             else commands.push_back(operation(std::get<ImageOperation>(image->action)));
         }
     }
-    const auto subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
-                                   target(std::get<ImageTarget>(sequence.target));
+    Json subject;
+    if (world) subject = world_recipe::writeTarget(*world);
+    else if (isModel) subject = modelTarget(std::get<ModelTarget>(sequence.target));
+    else subject = target(std::get<ImageTarget>(sequence.target));
     return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", subject},
                 {"commands", std::move(commands)}}.dump(2) + "\n";
 }

@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "world/CollisionBuilder.h"
+#include "world/collision/CollisionBuilder.h"
 
 namespace eld::world {
 

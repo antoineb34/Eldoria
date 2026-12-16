@@ -1,10 +1,11 @@
 #include "explorer/tree/CacheTreeBuilder.h"
+#include "region/RegionStore.h"
 
 #include "identity_kit/IdentityKitStore.h"
 #include "interface/WidgetStore.h"
 #include "item/ItemStore.h"
 #include "location/LocationStore.h"
-#include "map/MapIndexData.h"
+#include "metadata/RegionIndex.h"
 #include "message/MessageStore.h"
 #include "message_animation/MessageAnimationStore.h"
 #include "npc/NpcStore.h"
@@ -1179,7 +1180,7 @@ CacheTreeNode makeMidiNode(const eld::cache::FileEntry &entry) {
   return node;
 }
 
-CacheTreeNode makeMapRegionNode(const eld::map::MapIndexEntry &entry) {
+CacheTreeNode makeMapRegionNode(const eld::assets::metadata::RegionIndexEntry &entry) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::MapRegion;
@@ -1244,9 +1245,9 @@ void addIndex(CacheTreeNode &root, const eld::cache::Cache &cache,
   }
 
   if (index.id == eld::cache::IndexId::Maps) {
-    const auto mapIndex = eld::map::readMapIndex(cache);
+    const auto mapIndex = eld::assets::region::RegionStore(cache).index();
 
-    for (const eld::map::MapIndexEntry &entry : mapIndex.entries) {
+    for (const eld::assets::metadata::RegionIndexEntry &entry : mapIndex.entries) {
       indexNode.children.push_back(makeMapRegionNode(entry));
     }
 

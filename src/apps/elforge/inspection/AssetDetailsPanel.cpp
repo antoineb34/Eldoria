@@ -427,11 +427,11 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     if (state.selectedMapTile.has_value()) {
       const MapTileSelection &selection = *state.selectedMapTile;
 
-      if (selection.plane < eld::region::RegionData::LevelCount && selection.x >= 0 &&
-          selection.x < static_cast<int>(eld::region::RegionData::Size) &&
+      if (selection.plane < eld::assets::region::Region::LevelCount && selection.x >= 0 &&
+          selection.x < static_cast<int>(eld::assets::region::Region::Size) &&
           selection.y >= 0 &&
-          selection.y < static_cast<int>(eld::region::RegionData::Size)) {
-        const eld::region::RegionData::Tile &tile = map.centerTerrain.tile(selection.plane, {selection.x, selection.y});
+          selection.y < static_cast<int>(eld::assets::region::Region::Size)) {
+        const eld::assets::region::Region::Tile &tile = map.centerTerrain.tile(selection.plane, {selection.x, selection.y});
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -475,27 +475,27 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
         } else {
           ImGui::TextUnformatted("Flags:");
 
-          if (tile.hasFlag(eld::region::TileFlag::Solid)) {
+          if (tile.hasFlag(eld::assets::region::TileFlag::Solid)) {
             ImGui::BulletText("0x01 solid / floor clipped");
           }
 
-          if (tile.hasFlag(eld::region::TileFlag::Bridge)) {
+          if (tile.hasFlag(eld::assets::region::TileFlag::Bridge)) {
             ImGui::BulletText("0x02 bridge");
           }
 
-          if (tile.hasFlag(eld::region::TileFlag::Roof)) {
+          if (tile.hasFlag(eld::assets::region::TileFlag::Roof)) {
             ImGui::BulletText("0x04 roof marker");
           }
 
-          if (tile.hasFlag(eld::region::TileFlag::ForceLevelZero)) {
+          if (tile.hasFlag(eld::assets::region::TileFlag::ForceLevelZero)) {
             ImGui::BulletText("0x08 force draw level 0");
           }
 
-          if (tile.hasFlag(eld::region::TileFlag::LowMemoryHidden)) {
+          if (tile.hasFlag(eld::assets::region::TileFlag::LowMemoryHidden)) {
             ImGui::BulletText("0x10 low-memory hidden");
           }
 
-          if (tile.hasFlag(eld::region::TileFlag::Unknown20)) {
+          if (tile.hasFlag(eld::assets::region::TileFlag::Unknown20)) {
             ImGui::BulletText("0x20 unknown / preserved");
           }
         }

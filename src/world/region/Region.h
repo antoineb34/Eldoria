@@ -6,7 +6,7 @@
 #include <ranges>
 #include <vector>
 
-#include "world/CollisionMap.h"
+#include "world/collision/CollisionMap.h"
 #include "world/region/Plane.h"
 
 namespace eld::world {

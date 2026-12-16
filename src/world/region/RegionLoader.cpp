@@ -5,7 +5,7 @@
 #include <optional>
 #include <utility>
 
-#include "world/CollisionBuilder.h"
+#include "world/collision/CollisionBuilder.h"
 #include "world/World.h"
 #include "world/location/LocationLoader.h"
 
@@ -13,12 +13,11 @@ namespace eld::world {
 
 namespace {
 
-using eld::region::RegionData;
-using eld::region::TileFlag;
+using eld::assets::region::TileFlag;
 
 constexpr float CacheHeightScale = -1.0f / 128.0f;
 constexpr auto Size = Terrain::Size;
-static_assert(Size == RegionData::Size && Region::PlaneCount == RegionData::LevelCount);
+static_assert(Size == assets::region::Region::Size && Region::PlaneCount == assets::region::Region::LevelCount);
 
 std::optional<FloorId> floorId(std::uint8_t id) {
     if (id == 0) {
@@ -27,12 +26,12 @@ std::optional<FloorId> floorId(std::uint8_t id) {
     return static_cast<FloorId>(id - 1);
 }
 
-std::uint8_t scenePlane(std::size_t level, const RegionData& terrain, RegionData::Position position) {
+std::uint8_t scenePlane(std::size_t level, const assets::region::Region& terrain, assets::region::Region::Position position) {
     return static_cast<std::uint8_t>(level > 0 && terrain.tile(1, position).hasFlag(TileFlag::Bridge)
         ? level - 1 : level);
 }
 
-TileFlags flags(const RegionData::Tile& tile) {
+TileFlags flags(const assets::region::Region::Tile& tile) {
     return {
         .solid = tile.hasFlag(TileFlag::Solid),
         .bridge = tile.hasFlag(TileFlag::Bridge),
@@ -43,22 +42,22 @@ TileFlags flags(const RegionData::Tile& tile) {
     };
 }
 
-const RegionData* neighborAt(const eld::region::RegionStore& regions, const TerrainSource& source,
-                             RegionCoord center, int dx, int dy) {
-    const auto id = World::regionId({center.x + dx, center.y + dy});
-    if (id && regions.contains(*id)) {
-        return &(source ? source(*id) : regions.read(*id));
-    }
-    return nullptr;
+std::shared_ptr<const assets::region::Region> lookup(const assets::region::RegionStore& regions,
+        const TerrainSource& source, assets::region::RegionId id) {
+    return source ? source(id) : regions.find(id);
 }
 
-Region::Terrains loadTerrain(const eld::region::RegionStore& regions, const TerrainSource& source,
-                             const RegionData& data) {
+Region::Terrains loadTerrain(const assets::region::RegionStore& regions, const TerrainSource& source,
+                             const assets::region::Region& data) {
     const auto center = World::regionCoordFromId(data.id);
-    const auto* north = neighborAt(regions, source, center, 0, 1);
-    const auto* east = neighborAt(regions, source, center, 1, 0);
-    const auto* northeast = neighborAt(regions, source, center, 1, 1);
-    const std::array neighbors{std::array{&data, north}, std::array{east, northeast}};
+    const auto neighbor = [&](int dx, int dy) {
+        const auto id = World::regionId({center.x + dx, center.y + dy});
+        return id ? lookup(regions, source, *id) : nullptr;
+    };
+    const auto north = neighbor(0, 1);
+    const auto east = neighbor(1, 0);
+    const auto northeast = neighbor(1, 1);
+    const std::array neighbors{std::array{&data, north.get()}, std::array{east.get(), northeast.get()}};
 
     Region::Terrains terrains;
     for (std::size_t level = 0; level < terrains.size(); ++level) {
@@ -88,19 +87,19 @@ Region::Terrains loadTerrain(const eld::region::RegionStore& regions, const Terr
 
 } // namespace
 
-Region RegionLoader::load(const RegionData& data, const SpawnSource& spawns,
+Region RegionLoader::load(const assets::region::Region& data, const SpawnSource& spawns,
                           const TerrainSource& neighborTerrain) const {
     auto terrains = loadTerrain(regions_, neighborTerrain, data);
     const auto& records = spawns ? spawns(data.id) : data.locations;
     const auto origin = Region::originFor(data.id);
     const LocationLoader loader;
-    std::array<std::uint8_t, RegionData::TileCount> wallOffsets;
+    std::array<std::uint8_t, assets::region::Region::TileCount> wallOffsets;
     wallOffsets.fill(16);
     std::vector<Location> locations;
     locations.reserve(records.size());
     for (const auto& spawn : records) {
         const auto definition = definitions_.find(spawn.definitionId);
-        auto& offset = wallOffsets[RegionData::tileIndex(spawn.level, spawn.position)];
+        auto& offset = wallOffsets[assets::region::Region::tileIndex(spawn.level, spawn.position)];
         locations.push_back(loader.load(spawn, definition, origin, scenePlane(spawn.level, data, spawn.position),
                                         terrains.at(spawn.level), offset));
         if ((spawn.shape == 0 || spawn.shape == 2) && definition && definition->decorDisplacement != 16) {
@@ -117,11 +116,15 @@ Region RegionLoader::load(const RegionData& data, const SpawnSource& spawns,
     for (int dx = -reach; dx <= 1; ++dx) {
         for (int dy = -reach; dy <= 1; ++dy) {
             const auto neighbor = World::regionId({center.x + dx, center.y + dy});
-            if (!neighbor || *neighbor == data.id || !regions_.contains(*neighbor)) {
+            if (!neighbor || *neighbor == data.id) {
+                continue;
+            }
+            const auto terrain = lookup(regions_, neighborTerrain, *neighbor);
+            if (!terrain) {
                 continue;
             }
             const auto anchor = Region::originFor(*neighbor);
-            const auto& neighborRecords = spawns ? spawns(*neighbor) : regions_.read(*neighbor).locations;
+            const auto& neighborRecords = spawns ? spawns(*neighbor) : terrain->locations;
             for (const auto& spawn : neighborRecords) {
                 const int x = anchor.x + spawn.position.x;
                 const int y = anchor.y + spawn.position.y;
@@ -133,9 +136,8 @@ Region RegionLoader::load(const RegionData& data, const SpawnSource& spawns,
                 }
                 const auto definition = definitions_.find(spawn.definitionId);
                 if (definition && definition->solid && !definition->hollow) {
-                    const auto& terrain = neighborTerrain ? neighborTerrain(*neighbor) : regions_.read(*neighbor);
                     CollisionBuilder::addLocation(region.collision, loader.loadClipping(
-                        spawn, definition, anchor, scenePlane(spawn.level, terrain, spawn.position)));
+                        spawn, definition, anchor, scenePlane(spawn.level, *terrain, spawn.position)));
                 }
             }
         }
@@ -143,8 +145,8 @@ Region RegionLoader::load(const RegionData& data, const SpawnSource& spawns,
     return region;
 }
 
-Location RegionLoader::preview(const RegionData::Location& spawn,
-                               std::span<const RegionData::Location> otherSpawns, const Region& region) const {
+Location RegionLoader::preview(const assets::region::Region::Location& spawn,
+                               std::span<const assets::region::Region::Location> otherSpawns, const Region& region) const {
     int displacement = 16;
     if (spawn.shape == 5) {
         for (const auto& other : otherSpawns) {

@@ -9,17 +9,17 @@ add_library(eldoria_graphics STATIC
     animation/ModelAnimator.cpp
     region/RegionBuilder.cpp
 
-    map/TerrainBuilder.cpp
-    map/TerrainPicker.cpp
-    map/ScenePicker.cpp
-    map/ClassicTerrainLighting.cpp
-    map/ClassicTerrainAppearance.cpp
-    map/ClassicTerrainShape.cpp
+    region/terrain/TerrainBuilder.cpp
+    region/picking/TerrainPicker.cpp
+    region/picking/ScenePicker.cpp
+    region/terrain/ClassicTerrainLighting.cpp
+    region/terrain/ClassicTerrainAppearance.cpp
+    region/terrain/ClassicTerrainShape.cpp
     map/ClassicMinimapMap.cpp
-    map/LocationBuilder.cpp
-    map/LocationBatchBuilder.cpp
-    map/LocationModelBuilder.cpp
-    map/DeduplicateVertices.cpp
+    region/location/LocationBuilder.cpp
+    region/location/LocationBatchBuilder.cpp
+    region/location/LocationModelBuilder.cpp
+    region/location/DeduplicateVertices.cpp
 
     model/InventoryModel.cpp
     model/ModelBuilder.cpp

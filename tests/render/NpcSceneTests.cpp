@@ -289,9 +289,9 @@ TEST_CASE("Southeast Varrock Copper coverage matches the pinned native placement
         SKIP("Set ELDORIA_NPC_TEST_CACHE to the native cache");
     }
     const eld::cache::Cache cache(cachePath);
-    const eld::region::RegionStore maps(cache);
+    const eld::assets::region::RegionStore maps(cache);
     const eld::location::LocationStore locations(cache);
-    const auto region = eld::world::RegionLoader(maps, locations).load(maps.read(13108));
+    const auto region = eld::world::RegionLoader(maps, locations).load(*maps.read(13108));
     const auto nativeCopper = [](const auto& location) {
         return (location.id == 2090 || location.id == 2091) && location.tile.plane == 0 &&
             (location.shape == 10 || location.shape == 11);
@@ -436,7 +436,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     REQUIRE(scene.objects.size() == slot + 1);
     CHECK(scene.objects[slot].model == first);
 
-    const eld::runtime::map::WorldStreamingResult unloading{
+    const eld::world::WorldStreamingResult unloading{
         .unloaded = {eld::world::World::regionId({50, 50}).value()},
     };
     continuous.applyStreaming(world, unloading, RenderOrigin, scene, 0);

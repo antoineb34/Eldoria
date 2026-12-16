@@ -3,8 +3,9 @@ add_library(eldoria_world STATIC
     region/Region.cpp
     region/RegionLoader.cpp
     region/Terrain.cpp
-    Pathfinder.cpp
+    collision/Pathfinder.cpp
     World.cpp
+    WorldStreamer.cpp
 )
 
 add_library(

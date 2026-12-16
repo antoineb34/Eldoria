@@ -118,7 +118,7 @@ tools-to-scripts migration remain separate tasks.
 ## Regions
 
 ```text
-RegionStore -> RegionData -> RegionLoader -> world::Region -> RegionBuilder -> RenderObjects
+RegionStore -> assets::region::Region -> RegionLoader -> world::Region -> RegionBuilder -> RenderObjects
 ```
 
 ElClient and ElForge load decoded regions through `world::RegionLoader`.

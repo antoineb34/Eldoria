@@ -44,10 +44,10 @@ bool hasChopAction(const eld::location::LocationData& definition) {
 }
 
 void listScenery(const eld::cache::Cache& cache, const eld::assets::model::ModelStore& models, std::uint16_t region) {
-    const eld::region::RegionStore maps(cache);
+    const eld::assets::region::RegionStore maps(cache);
     const eld::location::LocationStore locations(cache);
     std::set<std::uint16_t> presented;
-    for (const auto& spawn : maps.read(region).locations) {
+    for (const auto& spawn : maps.read(region)->locations) {
         const auto& definition = *locations.data(spawn.definitionId);
         if (!hasChopAction(definition) && lowercase(definition.name).find("stump") == std::string::npos) {
             continue;

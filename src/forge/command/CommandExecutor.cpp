@@ -2,6 +2,7 @@
 
 #include "image/ImageSession.h"
 #include "model/ModelSession.h"
+#include "world/WorldSession.h"
 #include "session/Validation.h"
 
 namespace eld::forge {
@@ -19,6 +20,11 @@ void CommandExecutor::execute(ImageSession& session, const CommandSequence& sequ
 
 void CommandExecutor::execute(ModelSession& session, const CommandSequence& sequence) const {
     session.execute(sequence);
+}
+
+void CommandExecutor::execute(WorldSession& session, const CommandSequence& sequence,
+                              const floor::FloorStore* floors) const {
+    session.execute(sequence, floors);
 }
 
 }

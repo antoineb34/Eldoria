@@ -4,19 +4,20 @@
 #include <span>
 #include <vector>
 
-#include "RegionData.h"
+#include "Region.h"
 
-namespace eld::region {
+namespace eld::assets::region {
+
+struct RegionPayloads {
+    std::vector<std::uint8_t> terrain;
+    std::vector<std::uint8_t> locations;
+};
 
 class RegionEncoder {
 public:
-    struct Payloads {
-        std::vector<std::uint8_t> terrain;
-        std::vector<std::uint8_t> locations;
-    };
 
-    Payloads encode(const RegionData& region) const;
-    Payloads encode(std::span<const std::uint8_t> originalTerrain, const RegionData& region) const;
+    RegionPayloads encode(const Region& region) const;
+    RegionPayloads encode(std::span<const std::uint8_t> originalTerrain, const Region& region) const;
 };
 
 }

@@ -85,7 +85,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     const eld::location::LocationStore locations(cache);
     const eld::item::ItemStore items(cache);
     const eld::assets::image::TextureStore textureAssets(cache);
-    const eld::region::RegionStore maps(cache);
+    const eld::assets::region::RegionStore maps(cache);
     eld::assets::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textureAssets);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
@@ -93,7 +93,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     eld::client::WorldScene view(floors, models, textureLibrary, modelLibrary);
 
     eld::world::World world;
-    world.insertRegion(eld::world::RegionLoader(maps, locations).load(maps.read(12850)));
+    world.insertRegion(eld::world::RegionLoader(maps, locations).load(*maps.read(12850)));
     const std::array bindings{eld::client::GroundItemSceneBinding{4, 1511}};
     view.setGroundItemBindings(bindings);
     eld::render::RenderScene scene;

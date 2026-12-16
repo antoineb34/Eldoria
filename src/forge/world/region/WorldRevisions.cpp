@@ -1,0 +1,538 @@
+#include "WorldRevisions.h"
+
+#include <array>
+#include <algorithm>
+#include <cerrno>
+#include <fstream>
+#include <iomanip>
+#include <iterator>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <system_error>
+
+#include <fcntl.h>
+#include <openssl/evp.h>
+#include <sys/file.h>
+#include <unistd.h>
+#include <zlib.h>
+
+#include "archive/ArchiveReader.h"
+#include "binary/ByteReader.h"
+#include "binary/Compression.h"
+#include "cache/Cache.h"
+#include "model/ModelStore.h"
+#include "image/texture/TextureStore.h"
+
+namespace eld::forge {
+namespace {
+namespace fs = std::filesystem;
+using eld::binary::CompressionType;
+
+constexpr std::array CacheFiles{
+    "main_file_cache.dat", "main_file_cache.idx0", "main_file_cache.idx1",
+    "main_file_cache.idx2", "main_file_cache.idx3", "main_file_cache.idx4"
+};
+
+class FileDescriptor {
+public:
+    FileDescriptor(const fs::path& path, int flags) : fd_(::open(path.c_str(), flags, 0600))
+    {
+        if (fd_ < 0) {
+            throw std::system_error(errno, std::generic_category(), path.string());
+        }
+    }
+    ~FileDescriptor() { ::close(fd_); }
+    FileDescriptor(const FileDescriptor&) = delete;
+    FileDescriptor& operator=(const FileDescriptor&) = delete;
+    int get() const { return fd_; }
+private:
+    int fd_;
+};
+
+void sync(const fs::path& path, bool directory = false)
+{
+    const FileDescriptor file(path, O_RDONLY | (directory ? O_DIRECTORY : 0));
+    if (::fsync(file.get()) != 0) {
+        throw std::system_error(errno, std::generic_category(), path.string());
+    }
+}
+
+std::string fingerprint(const fs::path& root)
+{
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> digest(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    if (!digest || EVP_DigestInit_ex(digest.get(), EVP_sha256(), nullptr) != 1) {
+        throw std::runtime_error("Cannot initialize cache fingerprint");
+    }
+
+    std::array<char, 65536> buffer;
+    for (const auto* name : CacheFiles) {
+        const auto file = root / name;
+        std::ifstream input(file, std::ios::binary);
+        if (!input) {
+            throw std::runtime_error("Cannot open " + file.string());
+        }
+        const auto header = std::string(name) + ":" + std::to_string(fs::file_size(file)) + "\n";
+        if (EVP_DigestUpdate(digest.get(), header.data(), header.size()) != 1) {
+            throw std::runtime_error("Cannot update cache fingerprint");
+        }
+        while (input.read(buffer.data(), buffer.size()) || input.gcount() != 0) {
+            if (EVP_DigestUpdate(digest.get(), buffer.data(), input.gcount()) != 1) {
+                throw std::runtime_error("Cannot update cache fingerprint");
+            }
+        }
+        if (!input.eof() || input.bad()) {
+            throw std::runtime_error("Cannot read " + file.string());
+        }
+    }
+    std::array<unsigned char, EVP_MAX_MD_SIZE> bytes;
+    unsigned size = 0;
+    if (EVP_DigestFinal_ex(digest.get(), bytes.data(), &size) != 1) {
+        throw std::runtime_error("Cannot finish cache fingerprint");
+    }
+    std::ostringstream result;
+    result << std::hex << std::setfill('0');
+    for (unsigned i = 0; i < size; ++i) {
+        result << std::setw(2) << static_cast<unsigned>(bytes[i]);
+    }
+    return result.str();
+}
+
+bool revisionName(const std::string& name)
+{
+    return name.size() == 15 && name.starts_with("revision-") &&
+        name.find_first_not_of("0123456789", 9) == std::string::npos;
+}
+
+std::string readLatest(const fs::path& root)
+{
+    if (!fs::exists(root / "LATEST")) {
+        return {};
+    }
+    std::ifstream input(root / "LATEST");
+    std::string revision;
+    if (!(input >> revision) || !revisionName(revision)) {
+        throw std::runtime_error("Invalid editor LATEST pointer");
+    }
+    return revision;
+}
+
+void copyCache(const fs::path& from, const fs::path& to)
+{
+    fs::create_directory(to);
+    for (const auto* name : CacheFiles) {
+        fs::copy_file(from / name, to / name);
+        fs::permissions(to / name, fs::perms::owner_write, fs::perm_options::add);
+    }
+}
+
+void write(const fs::path& path, const auto& emit)
+{
+    std::ofstream out(path);
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    emit(out);
+    out.close();
+    sync(path);
+}
+
+void writeState(const fs::path& stage, const PlacementIdentities& identities, std::uint64_t nextId,
+                const PlacementGroups& groups, std::uint64_t nextGroupId, eld::world::TilePosition spawn)
+{
+    const auto savedFingerprint = fingerprint(stage / "cache");
+    write(stage / "placements.txt", [&](auto& out) {
+        out << "eldoria-placement-1 " << savedFingerprint << ' ' << nextId << '\n';
+        for (const auto& [region, ids] : identities) {
+            out << region << ' ' << ids.size();
+            for (const auto id : ids) {
+                out << ' ' << static_cast<std::uint64_t>(id);
+            }
+            out << '\n';
+        }
+    });
+    write(stage / "groups.txt", [&](auto& out) {
+        out << "eldoria-placement-groups-1 " << savedFingerprint << ' '
+            << nextGroupId << ' ' << groups.size() << '\n';
+        for (const auto& [id, group] : groups) {
+            out << static_cast<std::uint64_t>(id) << ' ' << std::quoted(group.name) << ' '
+                << group.pivot.x << ' ' << group.pivot.y << ' ' << group.pivot.sourcePlane
+                << ' ' << group.members.size();
+            for (const auto member : group.members) {
+                out << ' ' << static_cast<std::uint64_t>(member);
+            }
+            out << '\n';
+        }
+    });
+    write(stage / "spawn.txt", [&](auto& out) { out << spawn.x << ' ' << spawn.y << ' ' << spawn.plane << '\n'; });
+}
+
+constexpr auto BindingsFile = "scenery-bindings.json";
+constexpr auto BindingsDigestFile = "scenery-bindings.sha256";
+
+std::string bindingDigest(const fs::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        throw std::runtime_error("Could not open static scenery bindings");
+    }
+    const std::string bytes{std::istreambuf_iterator<char>(input), {}};
+    std::array<unsigned char, 32> digest{};
+    unsigned size = 0;
+    if (bytes.empty() || EVP_Digest(bytes.data(), bytes.size(), digest.data(), &size, EVP_sha256(), nullptr) != 1 ||
+        size != digest.size()) {
+        throw std::runtime_error("Could not fingerprint static scenery bindings");
+    }
+    std::ostringstream hex;
+    for (const auto byte : digest) {
+        hex << std::hex << std::setfill('0') << std::setw(2) << static_cast<unsigned>(byte);
+    }
+    return hex.str();
+}
+
+std::optional<std::string> verifyBindingSidecar(const fs::path& revision)
+{
+    const auto bindings = revision / BindingsFile;
+    const auto digest = revision / BindingsDigestFile;
+    const auto bindingsStatus = fs::symlink_status(bindings);
+    const auto digestStatus = fs::symlink_status(digest);
+    if (!fs::exists(bindingsStatus) && !fs::exists(digestStatus)) {
+        return std::nullopt; // Revisions predating static registration have no binding file.
+    }
+    if (!fs::is_regular_file(bindingsStatus) || !fs::is_regular_file(digestStatus)) {
+        throw std::runtime_error("Static scenery binding sidecar is incomplete or invalid");
+    }
+
+    std::ifstream input(digest);
+    std::string expected, extra;
+    if (!(input >> expected) || (input >> extra) || input.bad() || expected != bindingDigest(bindings)) {
+        throw std::runtime_error("Static scenery binding sidecar fingerprint differs");
+    }
+    return expected;
+}
+
+void writeBindingSidecar(const fs::path& source, const fs::path& stage)
+{
+    const auto destination = stage / BindingsFile;
+    fs::copy_file(source, destination);
+    sync(destination);
+    write(stage / BindingsDigestFile, [&](auto& out) { out << bindingDigest(destination) << '\n'; });
+}
+
+void verifyRegistration(const fs::path& parent, const fs::path& result, std::uint16_t modelId,
+                        std::uint16_t locationId, const std::set<std::uint16_t>& textureIds)
+{
+    const eld::cache::Cache source(parent), staged(result);
+    using eld::cache::IndexId;
+    for (const auto id : {IndexId::Maps, IndexId::Models}) {
+        const auto before = source.open(id);
+        const auto after = staged.open(id);
+        const auto originals = before.list();
+        if (after.list().size() != originals.size() + (id == IndexId::Models ? 1 : 0)) {
+            throw std::runtime_error("Registration changed existing map or model allocation");
+        }
+        for (const auto& entry : originals) {
+            if (!after.contains(entry.fileId) ||
+                before.get(entry.fileId).storedBytes() !=
+                    after.get(entry.fileId).storedBytes()) {
+                throw std::runtime_error("Registration changed an existing map or model payload");
+            }
+        }
+        if (id == IndexId::Models && (before.contains(modelId) || !after.contains(modelId))) {
+            throw std::runtime_error("Registration model ID is missing or already occupied");
+        }
+    }
+
+    const auto config = eld::archive::ArchiveReader{}.read(staged.open(IndexId::Config), 5);
+    const auto compressed = staged.open(IndexId::Models).get(modelId).storedBytes();
+    const auto& versions = config.get("model_version").payload;
+    const auto& checksums = config.get("model_crc").payload;
+    const auto& flags = config.get("model_index").payload;
+    const auto versionOffset = std::size_t{modelId} * 2;
+    const auto checksumOffset = std::size_t{modelId} * 4;
+    if (compressed.size() < 2 || versionOffset + 2 > versions.size() ||
+        checksumOffset + 4 > checksums.size() || modelId >= flags.size()) {
+        throw std::runtime_error("Registration model update metadata is incomplete");
+    }
+    using eld::binary::ByteReader;
+    ByteReader version(std::span{versions}.subspan(versionOffset, 2));
+    ByteReader trailer(std::span{compressed}.last(2));
+    ByteReader checksum(std::span{checksums}.subspan(checksumOffset, 4));
+    if (version.readU16() != trailer.readU16() ||
+        checksum.readU32() != crc32_z(0, compressed.data(), compressed.size() - 2)) {
+        throw std::runtime_error("Registration model version or CRC differs from its native payload");
+    }
+
+    const eld::location::LocationStore oldLocations(source), locations(staged);
+    if (oldLocations.contains(locationId) || locations.listIds().size() != oldLocations.listIds().size() + 1) {
+        throw std::runtime_error("Registration did not append a unique location");
+    }
+    const auto& location = *locations.data(locationId);
+    if (location.name.empty() || location.name == "null" || location.models.size() != 1 ||
+        location.models.front().id != modelId || location.models.front().type.value_or(10) != 10) {
+        throw std::runtime_error("Registration requires a named static shape-10 location with the allocated model");
+    }
+
+    const eld::assets::model::ModelStore models(staged);
+    const auto model = models.read(modelId);
+    const eld::assets::image::TextureStore oldTextures(source), textures(staged);
+    std::set<std::uint16_t> referenced;
+    for (const auto& face : model->faces) {
+        if (face.textureId) {
+            referenced.insert(*face.textureId);
+        }
+    }
+    if (referenced != textureIds) {
+        throw std::runtime_error("Registration texture dependencies disagree with the native model");
+    }
+    for (const auto id : textureIds) {
+        if (oldTextures.contains(id) || textures.read(id)->frames.empty()) {
+            throw std::runtime_error("Registration texture is empty or already occupied");
+        }
+    }
+}
+
+} // namespace
+
+WorldRevisions::WorldRevisions(fs::path workspace, fs::path baseCache, const std::string& requestedRevision)
+    : root_(fs::weakly_canonical(workspace)), cache_(fs::weakly_canonical(baseCache))
+{
+    const auto relative = root_.lexically_relative(cache_);
+    if (root_ == cache_ || (!relative.empty() && *relative.begin() != "..")) {
+        throw std::invalid_argument("Editor workspace must be outside the base cache");
+    }
+    fs::create_directories(root_);
+    expectedLatest_ = readLatest(root_);
+    revision_ = requestedRevision.empty() ? expectedLatest_ : requestedRevision;
+    if (revision_ == "base") {
+        revision_.clear();
+    }
+    if (!revision_.empty()) {
+        if (!revisionName(revision_)) {
+            throw std::invalid_argument("Invalid editor revision name");
+        }
+        bindingSeal_ = verifyBindingSidecar(root_ / revision_);
+        cache_ = fs::canonical(root_ / revision_ / "cache");
+        std::ifstream input(root_ / revision_ / "placements.txt");
+        std::string format;
+        if (!(input >> format >> fingerprint_ >> nextId_) || format != "eldoria-placement-1" ||
+            fingerprint_ != fingerprint(cache_)) {
+            throw std::runtime_error("Editor revision fingerprint or identity file is invalid");
+        }
+        unsigned region = 0;
+        std::size_t count = 0;
+        while (input >> region >> count) {
+            if (region > 65535 || count > 1'000'000 || identities_.contains(region)) {
+                throw std::runtime_error("Invalid placement identities in revision");
+            }
+            auto& ids = identities_[static_cast<std::uint16_t>(region)];
+            for (std::size_t i = 0; i < count; ++i) {
+                std::uint64_t id;
+                if (!(input >> id)) {
+                    throw std::runtime_error("Incomplete placement identities in revision");
+                }
+                ids.push_back(PlacementId{id});
+            }
+        }
+        if (!input.eof()) {
+            throw std::runtime_error("Invalid trailing placement identities in revision");
+        }
+        const auto groupPath = root_ / revision_ / "groups.txt";
+        if (fs::exists(groupPath)) {
+            std::ifstream groupFile(groupPath);
+            std::string version, groupFingerprint;
+            std::size_t groupCount = 0;
+            if (!(groupFile >> version >> groupFingerprint >> nextGroupId_ >> groupCount) ||
+                version != "eldoria-placement-groups-1" || groupFingerprint != fingerprint_ ||
+                groupCount > 1'000'000) {
+                throw std::runtime_error("Invalid group sidecar header");
+            }
+            for (std::size_t index = 0; index < groupCount; ++index) {
+                std::uint64_t id = 0;
+                std::size_t count = 0;
+                PlacementGroup group{};
+                if (!(groupFile >> id >> std::quoted(group.name) >> group.pivot.x >> group.pivot.y >>
+                      group.pivot.sourcePlane >> count) || count < 2 || count > 1'000'000) {
+                    throw std::runtime_error("Invalid group sidecar record");
+                }
+                group.id = PlacementGroupId{id};
+                for (std::size_t member = 0; member < count; ++member) {
+                    std::uint64_t placementId = 0;
+                    if (!(groupFile >> placementId)) {
+                        throw std::runtime_error("A group has an incomplete membership list");
+                    }
+                    group.members.push_back(PlacementId{placementId});
+                }
+                if (!groups_.emplace(group.id, std::move(group)).second) {
+                    throw std::runtime_error("Duplicate group identity in revision");
+                }
+            }
+            groupFile >> std::ws;
+            if (!groupFile.eof()) {
+                throw std::runtime_error("Invalid trailing group records in revision");
+            }
+        }
+    } else {
+        fingerprint_ = fingerprint(cache_);
+    }
+}
+
+std::string WorldRevisions::save(const WorldSession& editor,
+                                     const eld::world::World& world, eld::world::TilePosition spawn)
+{
+    return publish([&](const fs::path& stage) {
+        const auto destination = stage / "cache";
+        copyCache(cache_, destination);
+        std::ofstream marker(destination / ".asset-pipeline-copy");
+        marker.exceptions(std::ios::failbit | std::ios::badbit);
+        marker.close();
+        const eld::cache::Cache cache(destination);
+        const auto drafts = editor.drafts();
+        std::vector<eld::assets::region::RegionEdit> edits;
+        for (const auto& draft : drafts) edits.push_back({draft.region, draft.base});
+        eld::assets::region::RegionStore reopened(cache);
+        reopened.publish(edits, editor.dependencies(), editor.absentDependencies());
+        const eld::location::LocationStore definitions(cache);
+        for (const auto region : world.loadedRegionIds()) {
+            const auto loaded = eld::world::RegionLoader(reopened, definitions).load(*reopened.read(region));
+            if (loaded.collision != world.region(region)->collision) {
+                throw std::runtime_error("Native collision readback differs in region " + std::to_string(region));
+            }
+        }
+
+        writeState(stage, editor.identities(), editor.nextId(), editor.groups(), editor.nextGroupId(), spawn);
+        if (bindingSeal_) {
+            for (const auto* file : {BindingsFile, BindingsDigestFile}) {
+                fs::copy_file(root_ / revision_ / file, stage / file);
+                sync(stage / file);
+            }
+            if (verifyBindingSidecar(stage) != bindingSeal_) {
+                throw std::runtime_error("Staged static scenery binding sidecar differs");
+            }
+        }
+    });
+}
+
+std::string WorldRevisions::adoptRegistration(const fs::path& registration,
+                                                  std::optional<eld::world::TilePosition> baseSpawn)
+{
+    return publish([&](const fs::path& stage) {
+        std::ifstream input(registration / "adoption.txt");
+        std::string version, parent, before, after;
+        std::uint16_t modelId = 0, locationId = 0;
+        std::size_t textureCount = 0;
+        if (!(input >> version >> parent >> before >> after >> modelId >> locationId >> textureCount) ||
+            version != "eldoria-static-registration-1" || textureCount > 64 ||
+            parent != (revision_.empty() ? "base" : revision_) || revision_ != expectedLatest_ ||
+            before != fingerprint_) {
+            throw std::runtime_error("Static registration was planned against a different workspace head");
+        }
+        std::set<std::uint16_t> textures;
+        for (std::size_t i = 0; i < textureCount; ++i) {
+            std::uint16_t texture = 0;
+            if (!(input >> texture) || !textures.insert(texture).second) {
+                throw std::runtime_error("Invalid static registration texture allocation");
+            }
+        }
+        input >> std::ws;
+        if (!input.eof()) {
+            throw std::runtime_error("Unexpected static registration receipt data");
+        }
+        const auto destination = stage / "cache";
+        copyCache(registration / "cache", destination);
+        if (fingerprint(destination) != after) {
+            throw std::runtime_error("Staged static registration cache fingerprint differs");
+        }
+        verifyRegistration(cache_, destination, modelId, locationId, textures);
+        if (!revision_.empty()) {
+            std::ifstream spawnFile(root_ / revision_ / "spawn.txt");
+            eld::world::TilePosition previous{};
+            if (!(spawnFile >> previous.x >> previous.y >> previous.plane)) {
+                throw std::runtime_error("Could not preserve the playtest spawn");
+            }
+            baseSpawn = previous;
+        }
+        if (!baseSpawn) {
+            throw std::runtime_error("First static registration requires a playtest spawn");
+        }
+        const eld::cache::Cache staged(destination);
+        const eld::assets::region::RegionStore maps(staged);
+        const eld::location::LocationStore locations(staged);
+        const auto region = eld::world::World::regionId(eld::world::World::regionCoordAt(*baseSpawn));
+        if (!region || !maps.contains(*region) ||
+            eld::world::RegionLoader(maps, locations).load(*maps.read(*region)).collision.blocked(*baseSpawn)) {
+            throw std::runtime_error("Static registration playtest spawn is absent or blocked");
+        }
+        const WorldSession validated(maps, locations, identities_, nextId_, groups_, nextGroupId_);
+        writeState(stage, validated.identities(), validated.nextId(), validated.groups(), validated.nextGroupId(), *baseSpawn);
+        writeBindingSidecar(registration / BindingsFile, stage);
+    });
+}
+
+std::string WorldRevisions::publish(const std::function<void(const fs::path&)>& prepare)
+{
+    const FileDescriptor lock(root_ / ".save.lock", O_CREAT | O_RDWR | O_NOFOLLOW);
+    if (::flock(lock.get(), LOCK_EX | LOCK_NB) != 0) {
+        throw std::runtime_error("Another editor is publishing a revision");
+    }
+    if (readLatest(root_) != expectedLatest_ || fingerprint(cache_) != fingerprint_) {
+        throw std::runtime_error("The workspace changed. Reopen it before saving");
+    }
+
+    if (!revision_.empty() && verifyBindingSidecar(root_ / revision_) != bindingSeal_) {
+        throw std::runtime_error("Static scenery binding sidecar changed. Reopen before saving");
+    }
+
+    std::string name;
+    for (unsigned i = 1; i < 1'000'000; ++i) {
+        std::ostringstream next;
+        next << "revision-" << std::setfill('0') << std::setw(6) << i;
+        if (!fs::exists(root_ / next.str())) {
+            name = next.str();
+            break;
+        }
+    }
+    if (name.empty()) {
+        throw std::runtime_error("No revision names available");
+    }
+    auto pattern = (root_ / ".save-XXXXXX").string();
+    if (!::mkdtemp(pattern.data())) {
+        throw std::system_error(errno, std::generic_category(), "Create editor staging directory");
+    }
+    const fs::path stage(pattern);
+    try {
+        prepare(stage);
+        const auto destination = stage / "cache";
+        for (const auto* file : CacheFiles) {
+            sync(destination / file);
+        }
+        sync(destination, true);
+        sync(stage, true);
+        if (fingerprint(cache_) != fingerprint_) {
+            throw std::runtime_error("The source cache changed during save");
+        }
+        if (!revision_.empty() && verifyBindingSidecar(root_ / revision_) != bindingSeal_) {
+            throw std::runtime_error("Static scenery binding sidecar changed during save");
+        }
+        const auto pointer = root_ / (".latest-" + stage.filename().string());
+        write(stage / "latest", [&](auto& out) { out << name << '\n'; });
+        fs::create_hard_link(stage / "latest", pointer);
+        try {
+            fs::rename(stage, root_ / name);
+            sync(root_, true);
+            fs::rename(pointer, root_ / "LATEST");
+            sync(root_, true);
+        } catch (...) {
+            std::error_code ignored;
+            fs::remove(pointer, ignored);
+            throw;
+        }
+        expectedLatest_ = name;
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove_all(stage, ignored);
+        throw;
+    }
+    return name;
+}
+
+} // namespace eld::forge

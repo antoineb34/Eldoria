@@ -33,10 +33,10 @@ TEST_CASE("Region builder preserves terrain source layers and native picking ord
     eld::graphics::TextureLibrary textures(assets.textures);
     eld::graphics::ModelLibrary library(assets.models, textures);
     const eld::world::RegionLoader loader(assets.regions, assets.locations);
-    auto data = assets.regions.read(PreviewRegion);
+    auto data = *assets.regions.read(PreviewRegion);
     data.tile(0, {0, 0}).underlay = 1;
     data.tile(1, {0, 0}).underlay = 1;
-    data.tile(1, {0, 0}).flags |= eld::region::tileFlagMask(eld::region::TileFlag::Bridge);
+    data.tile(1, {0, 0}).flags |= eld::assets::region::tileFlagMask(eld::assets::region::TileFlag::Bridge);
     const auto region = loader.load(data);
     const eld::graphics::RegionBuilder builder(assets.floors, assets.models, textures, library);
     const auto result = builder.build(region, region.origin());
@@ -76,7 +76,7 @@ TEST_CASE("ElForge map preview keeps plane visibility, decoration switching and 
     eld::graphics::TextureLibrary textures(assets.textures);
     eld::graphics::ModelLibrary library(assets.models, textures);
     const eld::elforge::MapView preview(assets.regions, assets.floors, assets.locations, assets.models, library, textures);
-    const auto index = eld::map::readMapIndex(eld::cache::Cache(path));
+    const auto index = eld::assets::region::RegionStore(eld::cache::Cache(path)).index();
     REQUIRE(index.find(PreviewRegion));
     auto view = preview.build(*index.find(PreviewRegion));
     REQUIRE(view.region.id == PreviewRegion);

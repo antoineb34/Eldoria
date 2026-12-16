@@ -344,7 +344,7 @@ static WorldIndex buildWorldIndex(
     for (const std::uint16_t regionId : regionIds) {
         try {
             const auto& spawns =
-                assets.regions.read(regionId).locations;
+                assets.regions.read(regionId)->locations;
 
             ++world.decodedRegions;
             world.totalSpawns += spawns.size();

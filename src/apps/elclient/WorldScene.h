@@ -17,9 +17,9 @@
 #include "item/ItemStore.h"
 #include "map/ClassicMinimapMap.h"
 #include "region/RegionBuilder.h"
-#include "map/TerrainPicker.h"
-#include "map/PlacementEditor.h"
-#include "map/WorldStreamer.h"
+#include "region/picking/TerrainPicker.h"
+#include "world/WorldSession.h"
+#include "world/WorldStreamer.h"
 #include "math/Vec2.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
@@ -148,7 +148,7 @@ namespace eld::client
 
         void applyStreaming(
             const eld::world::World& world,
-            const eld::runtime::map::WorldStreamingResult& streaming,
+            const eld::world::WorldStreamingResult& streaming,
             const eld::world::TerrainOrigin& sceneOrigin,
             eld::render::RenderScene& scene, int effectivePlane = 0
         );
@@ -219,7 +219,7 @@ namespace eld::client
         void setPlane(int plane, const eld::world::World& world, const eld::world::TerrainOrigin& origin,
                       eld::render::RenderScene& scene);
 
-        void publishPlacementUpdate(eld::runtime::map::PlacementUpdate update, eld::world::World& world,
+        void publishPlacementUpdate(eld::forge::PlacementUpdate update, eld::world::World& world,
                                     const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene);
 
         std::vector<eld::render::RenderObject> placementOverlay(

@@ -158,7 +158,7 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         const auto frame = assets.animationFrames.find(frameId);
         REQUIRE(frame);
         CHECK(spot.sequence->resolvedFrames.front().primary.frame == &frame->frame);
-        CHECK(assets.regions.read(13108).id == 13108);
+        CHECK(assets.regions.read(13108)->id == 13108);
     }
     CHECK(archive.expired());
 }

@@ -8,7 +8,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "ClassicTerrainShape.h"
+#include "region/terrain/ClassicTerrainShape.h"
 #include "floor/FloorStore.h"
 #include "location/LocationData.h"
 #include "image/sprite/SpriteStore.h"

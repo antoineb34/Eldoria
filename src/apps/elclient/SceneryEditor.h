@@ -9,8 +9,8 @@
 
 #include "WorldScene.h"
 #include "interface/ClassicLayout.h"
-#include "map/PlacementRevisions.h"
-#include "map/TerrainStrokeGesture.h"
+#include "world/region/WorldRevisions.h"
+#include "TerrainStrokeGesture.h"
 
 namespace eld::client {
 
@@ -23,27 +23,26 @@ public:
         std::uint8_t shape;
     };
 
-    SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::runtime::map::PlacementRevisions workspace,
-                  const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
+    SceneryEditor(SDL_Window* window, SDL_GLContext context, eld::forge::WorldRevisions workspace,
+                  const eld::assets::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                   eld::world::World& world, WorldScene& worldScene,
                   eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
-                  const eld::floor::FloorStore& floors,
-                  std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring = {});
+                  const eld::floor::FloorStore& floors);
     ~SceneryEditor();
 
     bool active() const { return active_; }
     void setActive(bool active);
     bool capturesKeyboard() const;
-    const eld::runtime::map::PlacementEditor& placements() const { return placements_; }
+    const eld::forge::WorldSession& placements() const { return placements_; }
     const std::vector<CatalogEntry>& catalog() const { return catalog_; }
     const std::string& revision() const { return revision_; }
-    eld::runtime::map::TerrainPreview previewStroke(const eld::runtime::map::TerrainStroke& stroke) const;
-    void applyStroke(eld::runtime::map::TerrainPreview preview);
-    std::string applyScenery(eld::runtime::map::PlacementEdit edit);
+    eld::forge::TerrainPreview previewStroke(const eld::forge::TerrainStroke& stroke) const;
+    void applyStroke(eld::forge::TerrainPreview preview);
+    std::string applyScenery(eld::forge::PlacementEdit edit);
     void stepHistory(bool redo);
     std::string saveRevision();
-    const std::vector<eld::region::RegionData::Location>& spawns(std::uint16_t region) const { return placements_.spawns(region); }
-    const eld::region::RegionData& terrain(std::uint16_t region) const { return placements_.terrain(region); }
+    const std::vector<eld::assets::region::Region::Location>& spawns(std::uint16_t region) const { return placements_.spawns(region); }
+    auto terrainSnapshot(std::uint16_t region) const { return placements_.terrainSnapshot(region); }
     void setPlaytestTiles(eld::world::TilePosition player, eld::world::TilePosition spawn);
     bool input(const SDL_Event& event, const CanvasTransform& canvas, const ClassicLayout& layout);
     void update();
@@ -51,10 +50,10 @@ public:
     const std::vector<eld::render::RenderObject>& overlays() const { return overlays_; }
 
 private:
-    using Placement = eld::runtime::map::Placement;
-    using PlacementGroup = eld::runtime::map::PlacementGroup;
-    using PlacementEdit = eld::runtime::map::PlacementEdit;
-    using PlacementId = eld::runtime::map::PlacementId;
+    using Placement = eld::forge::Placement;
+    using PlacementGroup = eld::forge::PlacementGroup;
+    using PlacementEdit = eld::forge::PlacementEdit;
+    using PlacementId = eld::forge::PlacementId;
     using LayerPosition = eld::world::TerrainLayerPosition;
 
     struct PendingPlacement {
@@ -94,7 +93,7 @@ private:
     void appendPivot(LayerPosition pivot);
     void undo(bool redo);
     void applyPlacementEdit(PlacementEdit edit);
-    void publish(eld::runtime::map::PlacementUpdate update);
+    void publish(eld::forge::PlacementUpdate update);
     void cancel();
     void updateCandidate(std::optional<InterfacePoint> point);
     void acceptCandidate();
@@ -106,9 +105,8 @@ private:
                                              float x, float y) const;
 
     SDL_Window* window_;
-    eld::runtime::map::PlacementRevisions workspace_;
-    std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring_;
-    eld::runtime::map::PlacementEditor placements_;
+    eld::forge::WorldRevisions workspace_;
+    eld::forge::WorldSession placements_;
     const eld::floor::FloorStore& floors_;
     const eld::location::LocationStore& definitions_;
     eld::world::World& world_;
@@ -119,9 +117,9 @@ private:
     bool active_ = false;
     bool terrainMode_ = false;
     bool terrainPreviewDirty_ = false;
-    eld::runtime::map::TerrainBrush brush_;
-    eld::runtime::map::TerrainStrokeGesture terrainGesture_;
-    std::optional<eld::runtime::map::TerrainPreview> terrainPreview_;
+    eld::forge::TerrainBrush brush_;
+    eld::client::TerrainStrokeGesture terrainGesture_;
+    std::optional<eld::forge::TerrainPreview> terrainPreview_;
     bool overlayDirty_ = true;
     int sourceLayer_ = -1;
     std::vector<PlacementId> selection_;

@@ -1,6 +1,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "RegionCodecFixture.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -13,11 +15,9 @@
 #include "PlayerController.h"
 #include "WorldPackets.h"
 #include "WalkPackets.h"
-#include "map/LocationSpawnDecoder.h"
-#include "map/TerrainDecoder.h"
-#include "map/TerrainPicker.h"
+#include "region/picking/TerrainPicker.h"
 #include "render/scene/Transform.h"
-#include "world/CollisionBuilder.h"
+#include "world/collision/CollisionBuilder.h"
 
 namespace {
 
@@ -249,7 +249,7 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
     CHECK(terrain.layerPosition(0, 7, 13) == absolute);
     CHECK(terrain.contains(absolute));
 
-    std::vector<std::uint8_t> terrainBytes(eld::region::RegionData::TileCount * 2);
+    std::vector<std::uint8_t> terrainBytes(eld::assets::region::Region::TileCount * 2);
     for (std::size_t byte = 0; byte < terrainBytes.size(); byte += 2) {
         terrainBytes[byte] = 1;
     }
@@ -257,7 +257,7 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
     constexpr auto upper = first + 2 * 64 * 64;
     terrainBytes[first + 1] = 3;
     terrainBytes[upper + 1] = 4;
-    const auto decoded = eld::map::TerrainDecoder{}.decode(terrainBytes, *id);
+    const auto decoded = region_fixture::decodeTerrain(terrainBytes, *id);
     CHECK(decoded.tile(0, {7, 13}).height == -24);
     CHECK(decoded.tile(1, {7, 13}).height == -56);
     CHECK(decoded.tile(0, {13, 7}).height == 0);
@@ -268,7 +268,7 @@ TEST_CASE("Cache decoding and region lookup keep local X and Y distinct") {
         2, static_cast<std::uint8_t>(placementSmart >> 8),
         static_cast<std::uint8_t>(placementSmart), (10 << 2) | 3, 0, 0,
     };
-    const auto objects = eld::map::LocationSpawnDecoder{}.decode(locations);
+    const auto objects = region_fixture::decodeLocations(locations);
     REQUIRE(objects.size() == 1);
     CHECK(objects.front().position.x == 7);
     CHECK(objects.front().position.y == 13);

@@ -1,7 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "map/ScenePicker.h"
+#include "region/picking/ScenePicker.h"
 #include "render/camera/LitWorldCamera.h"
 #include "render/model/Model.h"
 

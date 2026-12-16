@@ -19,6 +19,7 @@ add_executable(elclient
     PlayerWorkPose.cpp
     WorldScene.cpp
     SceneryEditor.cpp
+    TerrainStrokeGesture.cpp
     WorldSceneNpc.cpp
 )
 
@@ -32,7 +33,7 @@ target_link_libraries(elclient PRIVATE
     Eldoria::Render
     Eldoria::Assets
     Eldoria::Graphics
-    Eldoria::MapRuntime
+    Eldoria::Forge
     Eldoria::Network
 )
 
