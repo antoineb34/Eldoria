@@ -495,17 +495,17 @@ bool dumpActiveAsset(
             out << "Tiles\n";
             for (
                 std::size_t plane = 0;
-                plane < eld::region::RegionData::LevelCount;
+                plane < eld::assets::region::Region::LevelCount;
                 ++plane
             ) {
                 for (
                     int x = 0;
-                    x < eld::region::RegionData::Size;
+                    x < eld::assets::region::Region::Size;
                     ++x
                 ) {
                     for (
                         int y = 0;
-                        y < eld::region::RegionData::Size;
+                        y < eld::assets::region::Region::Size;
                         ++y
                     ) {
                         const auto& tile =

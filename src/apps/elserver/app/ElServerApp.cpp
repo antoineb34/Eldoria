@@ -69,7 +69,7 @@ namespace eld::elserver
             }
             for (const auto id : regionIds) {
                 try {
-                    regions.insertRegion(regionLoader.load(assets.regions.read(id)));
+                    regions.insertRegion(regionLoader.load(*assets.regions.read(id)));
                 } catch (const std::exception& error) {
                     std::cerr << "world | could not load region " << id << " | " << error.what() << '\n';
                 }

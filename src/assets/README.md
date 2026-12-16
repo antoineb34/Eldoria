@@ -9,7 +9,6 @@ format. Configuration records use their domain names, including
 `FloorDefinition`, `LocationDefinition` and `SequenceDefinition`. Indexed
 definition IDs come from the Store. Models, images, region data and animation
 frames have their own representations and Stores.
-
 World and Graphics resolve references at their respective boundaries.
 World Loaders consume stored definitions and construct world objects.
 Graphics builds presentations, resolves animation frames and shares immutable

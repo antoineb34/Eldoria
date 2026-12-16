@@ -9,7 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "map/ScenePicker.h"
+#include "region/picking/ScenePicker.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/model/Pose.h"

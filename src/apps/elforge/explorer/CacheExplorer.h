@@ -1,5 +1,7 @@
 #pragma once
 
+#include "world/WorldSession.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,7 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "cache/Cache.h"
-#include "map/MapIndexData.h"
+#include "metadata/RegionIndex.h"
 #include "region/RegionStore.h"
 #include "midi/MidiStore.h"
 #include "midi/MidiPlayer.h"
@@ -87,6 +89,7 @@ private:
   void renderDefinitionForge();
   void renderAnimationForge();
   void renderModelForge();
+  void renderWorldForge();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);
@@ -136,8 +139,8 @@ private:
   void renderManualNpcActionComposer();
 
   eld::cache::Cache cache_;
-  eld::region::RegionStore regions_;
-  eld::map::MapIndexData mapIndex_;
+  eld::assets::region::RegionStore regions_;
+  eld::assets::metadata::RegionIndex mapIndex_;
   eld::midi::MidiStore midiStore_;
   bool explorerPanelOpen_ = true;
 
@@ -270,6 +273,18 @@ private:
   std::optional<eld::forge::ModelAnimationPreview> modelAnimationPreview_;
   std::size_t modelAnimationClip_ = 0;
   std::array<char, 512> modelRecipePath_{};
+  bool worldForgeOpen_ = false;
+  bool isolatedWorldCopy_ = false;
+  std::unique_ptr<eld::forge::WorldSession> worldSession_;
+  std::string worldForgeStatus_;
+  std::array<char, 1024> worldRecipePath_{};
+  std::array<int, 4> worldEditArea_{0, 0, 1, 1};
+  int worldEditOperation_ = 0;
+  int worldEditValue_ = 1;
+  int worldEditDefinition_ = 0;
+  int worldEditTurn_ = 0;
+  std::array<int, 2> worldTranslation_{};
+
   bool modelForgeOpen_ = false;
   bool modelQuantize_ = false;
   std::string modelForgeStatus_;

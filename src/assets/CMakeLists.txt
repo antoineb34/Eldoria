@@ -7,13 +7,9 @@ add_library(eldoria_assets STATIC
     widget/WidgetDecoder.cpp
     widget/WidgetEncoder.cpp
     widget/WidgetStore.cpp
-    map/MapIndexDecoder.cpp
-    map/MapIndexEncoder.cpp
-    map/TerrainDecoder.cpp
-    map/TerrainEncoder.cpp
-    map/TerrainHeight.cpp
-    map/LocationSpawnDecoder.cpp
-    map/LocationSpawnEncoder.cpp
+    metadata/RegionIndexDecoder.cpp
+    metadata/RegionIndexEncoder.cpp
+    region/TerrainHeight.cpp
     region/RegionDecoder.cpp
     region/RegionEncoder.cpp
     region/RegionStore.cpp

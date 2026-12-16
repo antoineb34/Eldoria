@@ -179,7 +179,7 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         const auto sequence = assets.sequences.read(*spot->sequenceId);
         REQUIRE_FALSE(sequence->frames.empty());
         CHECK(assets.frames.findFrame(sequence->frames.front().primaryFrameId));
-        CHECK(assets.regions.read(13108).id == 13108);
+        CHECK(assets.regions.read(13108)->id == 13108);
     }
     CHECK(archive.expired());
 }

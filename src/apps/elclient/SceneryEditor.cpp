@@ -1,6 +1,6 @@
 #include "SceneryEditor.h"
 
-#include "world/CollisionBuilder.h"
+#include "world/collision/CollisionBuilder.h"
 
 #include <algorithm>
 #include <cctype>
@@ -19,10 +19,10 @@ using eld::math::Vec3;
 using eld::math::Vec4;
 using eld::render::AlphaMode;
 using eld::render::RenderMesh;
-using eld::runtime::map::PlacementEditor;
-using eld::runtime::map::TerrainBrushOperation;
-using eld::runtime::map::TerrainFalloff;
-using eld::runtime::map::TerrainFinding;
+using eld::forge::WorldSession;
+using eld::forge::TerrainBrushOperation;
+using eld::forge::TerrainFalloff;
+using eld::forge::TerrainFinding;
 using eld::world::CollisionBuilder;
 using eld::world::TilePosition;
 
@@ -58,15 +58,14 @@ bool supportsEditorShape(unsigned shape)
 } // namespace
 
 SceneryEditor::SceneryEditor(SDL_Window* window, SDL_GLContext context,
-                             eld::runtime::map::PlacementRevisions workspace,
-                             const eld::region::RegionStore& maps, const eld::location::LocationStore& definitions,
+                             eld::forge::WorldRevisions workspace,
+                             const eld::assets::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                              eld::world::World& world, WorldScene& worldScene,
                              eld::render::RenderScene& scene, const eld::world::TerrainOrigin& origin,
-                             const eld::floor::FloorStore& floors,
-                             std::unique_ptr<eld::runtime::map::TerrainAuthoring> terrainAuthoring)
-    : window_(window), workspace_(std::move(workspace)), terrainAuthoring_(std::move(terrainAuthoring)),
+                             const eld::floor::FloorStore& floors)
+    : window_(window), workspace_(std::move(workspace)),
       placements_(maps, definitions, workspace_.identities(), workspace_.nextId(),
-                  workspace_.groups(), workspace_.nextGroupId(), terrainAuthoring_.get()),
+                  workspace_.groups(), workspace_.nextGroupId()),
       floors_(floors), definitions_(definitions), world_(world), worldScene_(worldScene), scene_(scene),
       origin_(origin), revision_(workspace_.revision())
 {
@@ -200,7 +199,7 @@ std::optional<SceneryEditor::LayerPosition> SceneryEditor::selectionPivot() cons
         return group->pivot;
     }
     if (const auto placement = selected()) {
-        return PlacementEditor::anchor(*placement);
+        return WorldSession::anchor(*placement);
     }
     return std::nullopt;
 }
@@ -247,7 +246,7 @@ void SceneryEditor::makeGroup()
     const auto definition = definitions_.find(initial.spawn.definitionId);
     auto name = definition && definition->name != "null" ? definition->name : std::string{"Scenery"};
     name = name.substr(0, 48) + " group";
-    auto group = placements_.makeGroup(std::move(name), PlacementEditor::anchor(initial), ids);
+    auto group = placements_.makeGroup(std::move(name), WorldSession::anchor(initial), ids);
     transact({{}, {{std::nullopt, std::move(group)}}});
 }
 
@@ -321,7 +320,7 @@ void SceneryEditor::eraseSelection()
     }
 }
 
-void SceneryEditor::publish(eld::runtime::map::PlacementUpdate update)
+void SceneryEditor::publish(eld::forge::PlacementUpdate update)
 {
     worldScene_.publishPlacementUpdate(std::move(update), world_, origin_, scene_);
 }
@@ -480,7 +479,7 @@ bool SceneryEditor::input(const SDL_Event& event, const CanvasTransform& canvas,
         const bool individual = modifiers & SDL_KMOD_ALT;
         if (picked && !additive && !individual && std::ranges::find(selection_, picked->id) != selection_.end()) {
             if (const auto terrain = worldScene_.pickPlacementTerrain(scene_, origin_, pointer_->x, pointer_->y)) {
-                const auto anchor = PlacementEditor::anchor(*picked);
+                const auto anchor = WorldSession::anchor(*picked);
                 const auto pivot = *selectionPivot();
                 const auto* region = world_.region(picked->region);
                 const auto resolved = placements_.preview(*picked, *region);
@@ -595,7 +594,7 @@ void SceneryEditor::moveTerrain(std::optional<InterfacePoint> point)
     terrainPreviewDirty_ = terrainPreviewDirty_ || count != stroke->dabs.size();
 }
 
-eld::runtime::map::TerrainPreview SceneryEditor::previewStroke(const eld::runtime::map::TerrainStroke& stroke) const
+eld::forge::TerrainPreview SceneryEditor::previewStroke(const eld::forge::TerrainStroke& stroke) const
 {
     const auto checkFloor = [this](std::optional<std::uint8_t> id, unsigned limit) {
         if (id && *id != 0 && (*id > limit || !floors_.contains(*id - 1))) {
@@ -609,7 +608,7 @@ eld::runtime::map::TerrainPreview SceneryEditor::previewStroke(const eld::runtim
     return placements_.previewTerrain(stroke, world_, protectedTiles_);
 }
 
-void SceneryEditor::applyStroke(eld::runtime::map::TerrainPreview preview)
+void SceneryEditor::applyStroke(eld::forge::TerrainPreview preview)
 {
     placements_.applyTerrain(std::move(preview), world_, protectedTiles_,
                              [this](auto regions) { publish(std::move(regions)); });
@@ -794,11 +793,15 @@ void SceneryEditor::paintSwatch(const char* label, std::optional<std::uint8_t>& 
 
 void SceneryEditor::drawTerrainControls()
 {
-    auto operation = static_cast<int>(brush_.operation);
+    constexpr std::array operations{TerrainBrushOperation::Raise, TerrainBrushOperation::Lower,
+        TerrainBrushOperation::Flatten, TerrainBrushOperation::Smooth, TerrainBrushOperation::Paint,
+        TerrainBrushOperation::SetSolid};
+    const auto selected = std::ranges::find(operations, brush_.operation);
+    auto operation = selected == operations.end() ? 0 : static_cast<int>(selected - operations.begin());
     ImGui::SetNextItemWidth(110);
     if (ImGui::Combo("Brush", &operation, "Raise\0Lower\0Flatten\0Smooth\0Paint\0Collision\0")) {
         cancel();
-        brush_.operation = static_cast<TerrainBrushOperation>(operation);
+        brush_.operation = operations[operation];
     }
     ImGui::SetNextItemWidth(110);
     float radius = static_cast<float>(brush_.radius);
@@ -856,7 +859,7 @@ bool SceneryEditor::validateCandidate(const PlacementEdit& edit)
             candidateStatus_ = "A destination region is outside the loaded world.";
             return false;
         }
-        const auto anchor = PlacementEditor::anchor(placement);
+        const auto anchor = WorldSession::anchor(placement);
         const auto& tile = region->tile(anchor);
         if ((!tile.surface.underlay && !tile.surface.overlay) ||
             (edit.placements.size() == 1 && tile.scenePlane != worldScene_.plane())) {
@@ -924,7 +927,7 @@ void SceneryEditor::updateCandidate(std::optional<InterfacePoint> point)
             next.pivot = target;
             candidate_ = PlacementEdit{{}, {{*group, std::move(next)}}};
         } else if (pending_->asset) {
-            auto placement = PlacementEditor::at(*pending_->asset, target);
+            auto placement = WorldSession::at(*pending_->asset, target);
             placement.spawn.rotation = static_cast<std::uint8_t>(pending_->turns);
             candidate_ = PlacementEdit{{{std::nullopt, placement}}, {}};
         } else {
@@ -1132,7 +1135,7 @@ void SceneryEditor::draw(const CanvasTransform& canvas, const ClassicLayout& lay
                 }
             }
             if (const auto placement = selected()) {
-                const auto anchor = PlacementEditor::anchor(*placement);
+                const auto anchor = WorldSession::anchor(*placement);
                 const auto definition = definitions_.find(placement->spawn.definitionId);
                 if (const auto* group = selectedGroup()) {
                     ImGui::Text("%zu members", group->members.size());

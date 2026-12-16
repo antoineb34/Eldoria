@@ -40,9 +40,9 @@
   `ModelLibrary` shares immutable models, and each `RenderObject` holds its
   own transform and visibility. [Model assets](src/assets/model/) ·
   [Graphics model pipeline](src/graphics/model/) · [Render objects](src/render/scene/)
-- **Native regions.** `RegionStore → RegionData → RegionDecoder/RegionEncoder`.
-  `RegionStore` reads and caches `RegionData` through `RegionDecoder`.
-  `RegionEncoder` converts `RegionData` into native terrain and location
+- **Native regions.** `RegionStore → Region → RegionDecoder/RegionEncoder`.
+  `RegionStore` reads and caches `Region` through `RegionDecoder`.
+  `RegionEncoder` converts `Region` into native terrain and location
   payloads. [Region asset source](src/assets/region/)
 
 ## Conventions

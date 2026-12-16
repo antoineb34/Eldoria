@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "map/LocationBuilder.h"
-#include "map/TerrainBuilder.h"
+#include "region/location/LocationBuilder.h"
+#include "region/terrain/TerrainBuilder.h"
 #include "world/region/Region.h"
 
 namespace eld::graphics {

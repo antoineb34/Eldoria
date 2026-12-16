@@ -24,9 +24,9 @@
 #include "world/region/Region.h"
 
 #include "world/World.h"
-#include "world/Pathfinder.h"
-#include "map/WorldStreamer.h"
-#include "map/PlacementRevisions.h"
+#include "world/collision/Pathfinder.h"
+#include "world/WorldStreamer.h"
+#include "world/region/WorldRevisions.h"
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "model/ModelLibrary.h"
@@ -55,7 +55,7 @@ class Client {
 public:
     Client(ClientSession& server, bool online, const std::string& title, GameplayInput gameplay = {},
            const std::filesystem::path& cache = "cache",
-           std::optional<eld::runtime::map::PlacementRevisions> workspace = std::nullopt,
+           std::optional<eld::forge::WorldRevisions> workspace = std::nullopt,
            std::optional<eld::world::TilePosition> launchSpawn = std::nullopt);
     ~Client();
 
@@ -189,7 +189,7 @@ private:
     eld::world::Pathfinder
         pathfinder_;
 
-    eld::runtime::map::WorldStreamer
+    eld::world::WorldStreamer
         worldStreamer_;
 
     // Render-space origin for the currently displayed world.

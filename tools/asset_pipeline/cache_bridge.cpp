@@ -1,9 +1,9 @@
 // Standalone boundary between the pilot and the stock cache writers and decoders.
 #include "assets/definition/floor/FloorStore.h"
 #include "assets/definition/location/LocationStore.h"
-#include "map/MapIndexData.h"
+#include "metadata/RegionIndex.h"
 #include "region/RegionStore.h"
-#include "assets/map/LocationSpawnDecoder.h"
+#include "region/RegionDecoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "assets/model/ModelEncoder.h"
 #include "assets/model/ModelStore.h"
@@ -137,26 +137,26 @@ void extract(const eld::cache::Cache& cache, std::uint16_t archiveId, const fs::
 }
 
 void region(const eld::cache::Cache& cache, std::uint16_t regionId) {
-    const eld::region::RegionStore maps(cache);
-    const auto index = eld::map::readMapIndex(cache);
+    const eld::assets::region::RegionStore maps(cache);
+    const auto index = maps.index();
     const auto* entry = index.find(regionId);
     if (!entry) {
         throw std::invalid_argument("Region is absent from the native map index");
     }
     const auto& entries = index.entries;
-    const auto uses = std::ranges::count(entries, entry->locationFileId, &eld::map::MapIndexEntry::locationFileId)
-                    + std::ranges::count(entries, entry->locationFileId, &eld::map::MapIndexEntry::terrainFileId);
+    const auto uses = std::ranges::count(entries, entry->locationFileId, &eld::assets::metadata::RegionIndexEntry::locationFileId)
+                    + std::ranges::count(entries, entry->locationFileId, &eld::assets::metadata::RegionIndexEntry::terrainFileId);
     std::cout << "region," << entry->terrainFileId << ',' << entry->locationFileId << ',' << uses << '\n';
-    for (const auto& spawn : maps.read(regionId).locations) {
+    for (const auto& spawn : maps.read(regionId)->locations) {
         std::cout << "spawn," << spawn.definitionId << ',' << +spawn.level << ',' << spawn.position.x << ','
                   << spawn.position.y << ',' << +spawn.shape << ',' << +spawn.rotation << '\n';
     }
 }
 
 void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint16_t locationId) {
-    const eld::region::RegionStore maps(cache);
+    const eld::assets::region::RegionStore maps(cache);
     const eld::location::LocationStore locations(cache);
-    const auto loaded = eld::world::RegionLoader(maps, locations).load(maps.read(regionId));
+    const auto loaded = eld::world::RegionLoader(maps, locations).load(*maps.read(regionId));
     const auto& origin = loaded.origin();
     std::shared_ptr<const eld::location::LocationDefinition> definition;
     for (const auto& place : loaded.locations()) {
@@ -246,10 +246,14 @@ eld::assets::image::SpriteArchive spriteArchive(std::string_view input) {
 }
 
 void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
-    auto payload = readBytes(input);
-    eld::map::LocationSpawnDecoder{}.decode(payload);
-    cache.open(IndexId::Maps).update(
-        mapId, {std::move(payload), eld::binary::CompressionType::Gzip});
+    eld::assets::region::RegionStore regions(cache);
+    const auto index = regions.index();
+    const auto owner = std::ranges::find(index.entries, mapId, &eld::assets::metadata::RegionIndexEntry::locationFileId);
+    if (owner == index.entries.end()) throw std::out_of_range("No region owns the location file");
+    const auto current = regions.read(owner->regionId);
+    const auto terrain = cache.open(IndexId::Maps).get(owner->terrainFileId).decodedBytes();
+    const auto region = eld::assets::region::RegionDecoder{}.decode(owner->regionId, terrain, readBytes(input));
+    regions.update(owner->regionId, region, current);
 }
 
 template<class Number>

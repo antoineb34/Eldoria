@@ -1,34 +1,59 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
-#include "RegionData.h"
+#include "Region.h"
 #include "cache/Cache.h"
-#include "map/MapIndexData.h"
+#include "metadata/RegionIndex.h"
 
-namespace eld::region {
+namespace eld::assets::region {
 
-// A returned reference lasts until the store is destroyed and reflects updates by this store.
+struct RegionEdit {
+    const Region& region;
+    // Empty for create. Updates compare the contents of the captured snapshot.
+    std::shared_ptr<const Region> expected;
+};
+
 class RegionStore {
 public:
-    explicit RegionStore(const eld::cache::Cache& cache);
+    explicit RegionStore(const cache::Cache& cache);
 
-    const RegionData& read(std::uint16_t id) const;
-    bool contains(std::uint16_t id) const;
-    std::vector<std::uint16_t> listIds() const;
+    std::shared_ptr<const Region> read(RegionId id) const;
+    std::shared_ptr<const Region> find(RegionId id) const;
+    std::vector<RegionId> listIds() const;
+    bool contains(RegionId id) const;
     std::size_t count() const;
+    metadata::RegionIndex index() const;
 
-    void create(const RegionData& region);
-    void update(const RegionData& region);
+    void create(RegionId id, const Region& region);
+    void update(RegionId id, const Region& region, std::shared_ptr<const Region> expected);
+    void publish(std::span<const RegionEdit> edits,
+                 std::span<const std::shared_ptr<const Region>> dependencies = {},
+                 std::span<const RegionId> absentDependencies = {},
+                 const std::function<void(const cache::Cache&)>& preflight = {});
+    void refresh();
 
 private:
-    eld::cache::Store maps_;
-    eld::cache::Store config_;
-    eld::map::MapIndexData index_;
-    mutable std::unordered_map<std::uint16_t, RegionData> regions_;
+    struct Snapshot {
+        std::shared_ptr<const Region> region;
+        cache::IndexEntry terrain;
+        cache::IndexEntry locations;
+    };
+
+    std::shared_ptr<const Region> load(const metadata::RegionIndexEntry& association) const;
+    void refreshIndex(metadata::RegionIndex index);
+
+    cache::Cache cache_;
+    cache::Store maps_;
+    cache::Store config_;
+    mutable std::mutex mutex_;
+    metadata::RegionIndex index_;
+    mutable std::unordered_map<RegionId, Snapshot> regions_;
 };
 
 }

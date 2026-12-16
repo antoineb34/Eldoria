@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "session/Validation.h"
+#include "world/WorldRecipe.h"
 
 namespace eld::forge {
 namespace {
@@ -436,8 +437,13 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
     const auto* modelSubject = std::get_if<ModelTarget>(&sequence.target);
     const auto* frameSubject = std::get_if<animation::FrameTarget>(&sequence.target);
     const auto* definition = std::get_if<DefinitionTarget>(&sequence.target);
+    const auto* world = std::get_if<WorldTarget>(&sequence.target);
     for (const auto& command : sequence.commands) {
-        if (definition) {
+        if (world) {
+            const auto* edit = std::get_if<WorldCommand>(&command);
+            if (!edit) throw ForgeError(ErrorKind::Recipe, "World recipe contains a command for another asset family");
+            commands.push_back(world_recipe::writeCommand(*edit));
+        } else if (definition) {
             const auto* edit = std::get_if<DefinitionCommand>(&command);
             if (!edit) throw ForgeError(ErrorKind::Recipe, "Definition recipe contains a command for another asset family");
             if (edit->values.index() != static_cast<std::size_t>(definition->family)) {
@@ -460,7 +466,9 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
         }
     }
     Json subject;
-    if (definition) {
+    if (world) {
+        subject = world_recipe::writeTarget(*world);
+    } else if (definition) {
         if (definition->id && definition->copyFrom) {
             throw ForgeError(ErrorKind::Recipe, "Definition target has both a destination and a duplicate source");
         }

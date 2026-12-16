@@ -1,4 +1,5 @@
 find_package(nlohmann_json 3.11 REQUIRED)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_library(eldoria_forge STATIC
     animation/FrameEditing.cpp
@@ -15,6 +16,11 @@ add_library(eldoria_forge STATIC
     image/ImagePreview.cpp
     image/ImageSelection.cpp
     image/ImageSession.cpp
+    world/WorldSession.cpp
+    world/WorldCommands.cpp
+    world/WorldRecipe.cpp
+    world/region/WorldRevisions.cpp
+    world/terrain/TerrainEditing.cpp
     model/ModelSession.cpp
     model/boolean/Boolean.cpp
     model/deform/Deform.cpp
@@ -29,4 +35,4 @@ add_library(eldoria_forge STATIC
 add_library(Eldoria::Forge ALIAS eldoria_forge)
 target_include_directories(eldoria_forge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(eldoria_forge PUBLIC Eldoria::Assets Eldoria::Graphics Eldoria::Render
-    PRIVATE nlohmann_json::nlohmann_json)
+    PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto ZLIB::ZLIB)

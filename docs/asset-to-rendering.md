@@ -57,7 +57,7 @@ assets::model::Model -> ModelLibrary / ModelBuilder
 ```
 
 `ModelBuilder` uses `TextureLibrary` for native face textures.
-`Model::create` validates mesh indices and material sections, calculates
+`RenderModel::create` validates mesh indices and material sections, calculates
 local bounds, and publishes a shared immutable model. `ModelStore::read(id)`
 resolves the native ID to a shared immutable `assets::model::Model`. A synchronized weak cache
 lets concurrent lookups in one `ModelLibrary` share a live model. The library
@@ -87,16 +87,18 @@ document, the same native codec, and explicit isolated cache publication.
 ## Forge and publication
 
 ```text
-src/apps/elforge and tools/forge -> src/forge/{command,session,image,model}
+src/apps/elforge and tools/forge -> src/forge/{command,session,image,model,definition,animation,world}
                                -> Assets / Graphics / World / Render
 ```
 
 The shared Forge library owns typed commands, JSON replay, target validation,
-selections, stable geometry IDs, and undo and redo. Image and model sessions
-check the command domain before changing the draft. Preview is read-only.
+selections, stable geometry IDs, and undo and redo. Sessions check the command
+domain before changing the draft. Preview is read-only.
 The headless entry point is `build/bin/forge CACHE ACTION RECIPE`, with
-action-specific arguments documented in the image and model guides.
-[Image Forge](systems/forge-images.md) · [Model Forge](systems/native-model-authoring.md#forge-model-sessions)
+action-specific arguments in the authoring guides.
+[Images](systems/forge-images.md) · [Models](systems/native-model-authoring.md#forge-model-sessions) ·
+[Definitions](systems/native-definitions.md) · [Frames](systems/animation-loading.md) ·
+[Regions](systems/native-region-authoring.md)
 
 Indexed image publication conditionally replaces one archive after candidate
 validation and verifies its readback. Cooperating live clients can request
@@ -105,7 +107,8 @@ keep the immutable image or model they already own.
 
 ModelStore manages native model version, CRC, trailer, and flags. Storage
 privately prepares and verifies the marked cache directory, exchanges it,
-and verifies the published copy. A failed readback triggers rollback.
+and verifies the published copy. Native frame sets and region batches share
+this staged publication operation. A failed readback triggers rollback.
 This path requires an idle, isolated cache on a supported local Linux
 filesystem. It offers no live multi-record or crash-durable transaction.
 [Storage](../src/storage/README.md)
@@ -116,27 +119,36 @@ tools-to-scripts migration remain separate tasks.
 ## Regions
 
 ```text
-RegionStore -> RegionData -> RegionLoader -> world::Region -> RegionBuilder -> RenderObjects
+RegionStore -> assets::region::Region -> RegionLoader -> world::Region -> RegionBuilder -> RenderObjects
 ```
 
 ElClient and ElForge load decoded regions through `world::RegionLoader`.
 `graphics::RegionBuilder` builds terrain and locations from those world
 regions and supplies `RenderObject`s for the application's `RenderScene`.
 Native placement ordinals and terrain source planes remain available for
-picking. [World region ownership](../src/world/README.md)
+picking. World Forge checks newly introduced floor and location references and
+compares the exact Store-owned definition table bytes during staged preflight.
+[World region ownership](../src/world/README.md)
 
-## Floor definitions
+## Definitions and animation
+
+Native IDs belong to the twelve indexed definition Stores. Their immutable
+shared snapshots survive edits and refreshes, and unchanged records retain
+their identity. Widget uses its separate wire format and Store.
+[Native definitions](systems/native-definitions.md)
 
 ```text
-FloorStore <-> FloorEncoder/FloorDecoder <-> native definition archive
+SequenceStore → SequenceDefinition ─┐
+                                     ├→ AnimationBuilder / AnimationLibrary → Animation
+FrameStore → FrameSet / Skeleton ────┘
 ```
 
-Definition table positions supply floor IDs. `FloorStore` uses
-`DefinitionIndex` for reads, appends new IDs, and retains IDs on update.
-`ArchiveWriter` preserves untouched records and members. The Store decodes
-the candidate before publication and cold-reads the published definition.
-The authoring bridge checks texture references against `TextureStore`.
-[Floor authoring](systems/floor-authoring.md)
+Graphics resolves primary and secondary frame references and native timing.
+Native fixed-point playback continues on the CPU. Generic document clips
+use immutable RenderModel geometry with an independent pose per RenderObject.
+The renderer, software fallback, and picking consume those poses.
+Combined frame-and-sequence publication and broader native-to-GPU parity
+remain follow-up work. [Animation ownership](systems/animation-loading.md)
 
 ## Application wiring
 

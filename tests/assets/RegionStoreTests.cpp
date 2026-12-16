@@ -19,7 +19,7 @@
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
 #include "cache/Sector.h"
-#include "map/MapIndexData.h"
+#include "metadata/RegionIndex.h"
 #include "region/RegionStore.h"
 
 namespace {
@@ -36,8 +36,8 @@ using eld::binary::CompressionType;
 using eld::cache::IndexEntry;
 using eld::cache::IndexId;
 using eld::cache::Sector;
-using eld::region::RegionData;
-using eld::region::RegionStore;
+using eld::assets::region::Region;
+using eld::assets::region::RegionStore;
 
 constexpr auto CacheFiles = std::array{
     "main_file_cache.dat", "main_file_cache.idx0", "main_file_cache.idx1",
@@ -64,6 +64,7 @@ struct CacheFixture {
         const auto* created = ::mkdtemp(pattern.data());
         REQUIRE(created);
         root = created;
+        REQUIRE(std::ofstream(root / ".asset-pipeline-copy"));
         for (const auto* name : CacheFiles) {
             REQUIRE(std::ofstream(root / name, std::ios::binary));
         }
@@ -85,10 +86,10 @@ struct CacheFixture {
         if (!emptyMapIndex) {
             // The first tile has redundant underlay tags and a noncanonical height step.
             originalTerrain = {82, 86, 1, 1};
-            originalTerrain.resize(RegionData::TileCount + 3, 0);
+            originalTerrain.resize(Region::TileCount + 3, 0);
             REQUIRE(addMap(originalTerrain, 65535) == 0);
             REQUIRE(addMap({0}, 7) == 1);
-            REQUIRE(addMap(Bytes(RegionData::TileCount, 0), 23) == 2);
+            REQUIRE(addMap(Bytes(Region::TileCount, 0), 23) == 2);
             REQUIRE(addMap({0}, 42) == 3);
 
             // Use unsorted records and noncanonical preload bytes to test exact preservation.
@@ -126,9 +127,9 @@ struct CacheFixture {
     Bytes originalTerrain;
 };
 
-RegionData authoredRegion(std::uint16_t id = NewId) {
-    RegionData region{.id = id};
-    const RegionData::Position sample{9, 3};
+Region authoredRegion(std::uint16_t id = NewId) {
+    Region region{.id = id};
+    const Region::Position sample{9, 3};
     region.tile(0, sample) = {-2040, 174, 255, 11, 3, 32};
     region.tile(1, sample) = {-2280, 1, 0, 2, 1, 31};
     region.tile(2, sample) = {-2280, 0, 4, 0, 2, 8};
@@ -191,20 +192,20 @@ TEST_CASE("RegionStore creates a region with exact native terrain and placement 
     const auto originalCache = fixture.snapshot();
     const auto region = authoredRegion();
 
-    store.create(region);
+    store.create(region.id, region);
 
     REQUIRE(store.contains(region.id));
     CHECK(store.listIds() == std::vector<std::uint16_t>{EditedId, NewId, UntouchedId});
     CHECK(store.count() == 3);
-    CHECK(store.read(region.id) == region);
+    CHECK(*store.read(region.id) == region);
     const RegionStore fresh{eld::cache::Cache(fixture.root)};
-    CHECK(fresh.read(region.id) == region);
-    CHECK(fresh.read(UntouchedId) == originalRegion);
-    CHECK(fresh.read(NewId).locations[0] == fresh.read(NewId).locations[1]);
+    CHECK(*fresh.read(region.id) == region);
+    CHECK(*fresh.read(UntouchedId) == *originalRegion);
+    CHECK(fresh.read(NewId)->locations[0] == fresh.read(NewId)->locations[1]);
 
-    const auto index = eld::map::readMapIndex(cache);
+    const auto index = store.index();
     REQUIRE(index.find(NewId));
-    CHECK(*index.find(NewId) == eld::map::MapIndexEntry{NewId, 4, 5, false});
+    CHECK(*index.find(NewId) == eld::assets::metadata::RegionIndexEntry{NewId, 4, 5, false});
     const auto saved = mapArchive(cache);
     auto expectedIndex = archive.get("map_index").payload;
     expectedIndex.insert(expectedIndex.end(), {0x45, 0x67, 0, 4, 0, 5, 0});
@@ -227,7 +228,7 @@ TEST_CASE("RegionStore keeps native file IDs and untouched bytes during updates"
     const eld::cache::Cache cache(fixture.root);
     RegionStore store(cache);
     const auto& cached = store.read(EditedId);
-    auto region = cached;
+    auto region = *cached;
     region.tile(3, {63, 63}).underlay = 174;
     region.locations = authoredRegion().locations;
     const auto archive = mapArchive(cache);
@@ -236,14 +237,14 @@ TEST_CASE("RegionStore keeps native file IDs and untouched bytes during updates"
     const auto oldTerrain = maps.get(2).storedBytes();
     const auto oldLocations = maps.get(3).storedBytes();
 
-    store.update(region);
+    store.update(region.id, region, store.read(region.id));
 
-    CHECK(cached == region);
-    CHECK(&store.read(EditedId) == &cached);
-    CHECK(RegionStore(cache).read(EditedId) == region);
-    const auto index = eld::map::readMapIndex(cache);
+    CHECK(*cached != region);
+    CHECK(store.read(EditedId) != cached);
+    CHECK(*RegionStore(cache).read(EditedId) == region);
+    const auto index = store.index();
     REQUIRE(index.find(EditedId));
-    CHECK(*index.find(EditedId) == eld::map::MapIndexEntry{EditedId, 0, 1, true});
+    CHECK(*index.find(EditedId) == eld::assets::metadata::RegionIndexEntry{EditedId, 0, 1, true});
     auto expectedTerrain = fixture.originalTerrain;
     REQUIRE_FALSE(expectedTerrain.empty());
     REQUIRE(expectedTerrain.back() == 0);
@@ -274,11 +275,11 @@ TEST_CASE("RegionStore can create the first native region", "[region-store]") {
     RegionStore store(cache);
     REQUIRE(store.count() == 0);
     const auto region = authoredRegion();
-    store.create(region);
-    CHECK(RegionStore(cache).read(region.id) == region);
-    const auto index = eld::map::readMapIndex(cache);
+    store.create(region.id, region);
+    CHECK(*RegionStore(cache).read(region.id) == region);
+    const auto index = store.index();
     REQUIRE(index.find(region.id));
-    CHECK(*index.find(region.id) == eld::map::MapIndexEntry{region.id, 0, 1, false});
+    CHECK(*index.find(region.id) == eld::assets::metadata::RegionIndexEntry{region.id, 0, 1, false});
 }
 
 TEST_CASE("RegionStore uses file ID 65535 as the second of two available append slots", "[region-store]") {
@@ -287,11 +288,11 @@ TEST_CASE("RegionStore uses file ID 65535 as the second of two available append 
     const eld::cache::Cache cache(fixture.root);
     RegionStore store(cache);
     auto region = authoredRegion();
-    store.create(region);
+    store.create(region.id, region);
 
-    const auto index = eld::map::readMapIndex(cache);
+    const auto index = store.index();
     REQUIRE(index.find(region.id));
-    CHECK(*index.find(region.id) == eld::map::MapIndexEntry{region.id, 65534, 65535, false});
+    CHECK(*index.find(region.id) == eld::assets::metadata::RegionIndexEntry{region.id, 65534, 65535, false});
     const auto maps = cache.open(IndexId::Maps);
     const auto archive = mapArchive(cache);
     checkFileMetadata(maps, archive, 65534, 1);
@@ -300,8 +301,8 @@ TEST_CASE("RegionStore uses file ID 65535 as the second of two available append 
     CHECK(archive.get("map_crc").payload.size() == 65536u * 4);
 
     region.locations.pop_back();
-    store.update(region);
-    CHECK(RegionStore(cache).read(region.id) == region);
+    store.update(region.id, region, store.read(region.id));
+    CHECK(*RegionStore(cache).read(region.id) == region);
     checkFileMetadata(maps, mapArchive(cache), 65535, 2);
 }
 
@@ -310,22 +311,23 @@ TEST_CASE("RegionStore rejects invalid writes before changing any cache bytes", 
     const eld::cache::Cache cache(fixture.root);
     RegionStore store(cache);
     auto newRegion = authoredRegion();
-    auto existing = store.read(EditedId);
+    const auto baseline = store.read(EditedId);
+    auto existing = *baseline;
 
     SECTION("Create rejects an existing region ID") {
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.create(existing), std::invalid_argument);
+        CHECK_THROWS_AS(store.create(existing.id, existing), std::invalid_argument);
         CHECK(fixture.snapshot() == before);
     }
     SECTION("Update rejects a missing region ID") {
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.update(newRegion), std::out_of_range);
+        CHECK_THROWS_AS(store.update(newRegion.id, newRegion, std::make_shared<const Region>(newRegion)), std::out_of_range);
         CHECK(fixture.snapshot() == before);
     }
     SECTION("Create rejects an index with only one append slot even when it has gaps") {
         fs::resize_file(fixture.root / CacheFiles[5], std::size_t{65535} * IndexEntry::TotalSize);
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.create(newRegion), std::runtime_error);
+        CHECK_THROWS_AS(store.create(newRegion.id, newRegion), std::runtime_error);
         CHECK(fixture.snapshot() == before);
     }
     SECTION("Create checks whether the second append slot is reserved in metadata") {
@@ -339,7 +341,7 @@ TEST_CASE("RegionStore rejects invalid writes before changing any cache bytes", 
         cache.open(IndexId::Config).update(MapArchiveId, {writer.serialize(), CompressionType::None});
 
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.create(newRegion), std::runtime_error);
+        CHECK_THROWS_AS(store.create(newRegion.id, newRegion), std::runtime_error);
         CHECK(fixture.snapshot() == before);
     }
     SECTION("Update rejects file IDs shared with another region") {
@@ -352,25 +354,25 @@ TEST_CASE("RegionStore rejects invalid writes before changing any cache bytes", 
         cache.open(IndexId::Config).update(MapArchiveId, {writer.serialize(), CompressionType::None});
 
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.update(existing), std::runtime_error);
+        CHECK_THROWS_AS(store.update(existing.id, existing, baseline), std::runtime_error);
         CHECK(fixture.snapshot() == before);
     }
     SECTION("Both operations reject unencodable terrain") {
         newRegion.tile(3, {63, 63}).height = 1;
         existing.tile(3, {63, 63}).underlay = 175;
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.create(newRegion), std::invalid_argument);
+        CHECK_THROWS_AS(store.create(newRegion.id, newRegion), std::invalid_argument);
         CHECK(fixture.snapshot() == before);
-        CHECK_THROWS_AS(store.update(existing), std::invalid_argument);
+        CHECK_THROWS_AS(store.update(existing.id, existing, baseline), std::invalid_argument);
         CHECK(fixture.snapshot() == before);
     }
     SECTION("Both operations reject malformed placement order or fields") {
         std::swap(newRegion.locations.front(), newRegion.locations.back());
         existing.locations = {{1, 4, {0, 0}, 10, 0}};
         const auto before = fixture.snapshot();
-        CHECK_THROWS_AS(store.create(newRegion), std::invalid_argument);
+        CHECK_THROWS_AS(store.create(newRegion.id, newRegion), std::invalid_argument);
         CHECK(fixture.snapshot() == before);
-        CHECK_THROWS_AS(store.update(existing), std::invalid_argument);
+        CHECK_THROWS_AS(store.update(existing.id, existing, baseline), std::invalid_argument);
         CHECK(fixture.snapshot() == before);
     }
     CHECK_FALSE(store.contains(NewId));
@@ -390,11 +392,91 @@ TEST_CASE("RegionStore extends a valid short DAT tail owned by another index", "
 
     RegionStore store(cache);
     const auto region = authoredRegion();
-    store.create(region);
+    store.create(region.id, region);
 
-    CHECK(RegionStore(cache).read(region.id) == region);
+    CHECK(*RegionStore(cache).read(region.id) == region);
     CHECK(cache.open(IndexId::Maps).get(4).entry().firstSector == tail + 1);
     CHECK(models.get(modelId).decodedBytes() == payload);
     CHECK(readBytes(fixture.root / CacheFiles[2]) == ownerIndex);
     CHECK(hasPrefix(readBytes(dataPath), before));
+}
+
+TEST_CASE("RegionStore publishes one validated batch and retains immutable earlier snapshots", "[region-store]")
+{
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    RegionStore editor(cache);
+    RegionStore observer(cache);
+    const auto baseline = editor.read(EditedId);
+    const auto observed = observer.read(EditedId);
+    const auto untouched = editor.read(UntouchedId);
+    const auto beforeArchive = mapArchive(cache);
+    const auto association = *editor.index().find(EditedId);
+    const auto locationFile = cache.open(IndexId::Maps).get(association.locationFileId).storedBytes();
+    auto changed = *baseline;
+    changed.tile(0, {0, 0}).underlay = 77;
+    auto created = authoredRegion();
+    const std::array edits{eld::assets::region::RegionEdit{changed, baseline},
+                           eld::assets::region::RegionEdit{created, nullptr}};
+
+    SECTION("An invalid second edit leaves the destination intact") {
+        created.tile(0, {0, 0}).underlay = 175;
+        const auto before = fixture.snapshot();
+        CHECK_THROWS_AS(editor.publish(edits), std::invalid_argument);
+        CHECK(fixture.snapshot() == before);
+        CHECK(editor.read(EditedId) == baseline);
+        CHECK_FALSE(editor.find(NewId));
+    }
+
+    SECTION("Publication changes only intended files and a refresh retains unaffected owners") {
+        editor.publish(edits);
+        REQUIRE_FALSE(observer.contains(NewId));
+        CHECK(observer.read(EditedId) == observed);
+        observer.refresh();
+        CHECK(*observer.read(NewId) == created);
+        CHECK(*observer.read(EditedId) == changed);
+        CHECK(*baseline == *observed);
+        CHECK(*observed != changed);
+        CHECK(editor.read(UntouchedId) == untouched);
+
+        const auto maps = cache.open(IndexId::Maps);
+        CHECK(maps.get(association.locationFileId).storedBytes() == locationFile);
+        const auto archive = mapArchive(cache);
+        checkUnchangedMembers(beforeArchive, archive);
+        checkFileMetadata(maps, archive, association.terrainFileId, 1);
+        const auto index = observer.index();
+        const auto* added = index.find(NewId);
+        REQUIRE(added);
+        checkFileMetadata(maps, archive, added->terrainFileId, 1);
+        checkFileMetadata(maps, archive, added->locationFileId, 1);
+    }
+
+    SECTION("A stale cross-Store dependency or affected source rejects the whole batch") {
+        auto neighbor = *untouched;
+        neighbor.tile(0, {5, 5}).overlay = 6;
+        observer.update(UntouchedId, neighbor, observer.read(UntouchedId));
+        const auto before = fixture.snapshot();
+        CHECK_THROWS_AS(editor.publish(edits, std::span(&untouched, 1)), eld::cache::WriteConflict);
+        CHECK(fixture.snapshot() == before);
+        observer.update(EditedId, changed, observed);
+        const auto published = fixture.snapshot();
+        changed.tile(0, {0, 0}).underlay = 71;
+        CHECK_THROWS_AS(editor.publish(edits), eld::cache::WriteConflict);
+        CHECK(fixture.snapshot() == published);
+    }
+
+    SECTION("An unmarked source cache rejects publication") {
+        REQUIRE(fs::remove(fixture.root / ".asset-pipeline-copy"));
+        const auto before = fixture.snapshot();
+        CHECK_THROWS_AS(editor.publish(edits), std::invalid_argument);
+        CHECK(fixture.snapshot() == before);
+    }
+
+    SECTION("An indexed missing file is reported as corruption") {
+        fs::resize_file(fixture.root / CacheFiles[5], IndexEntry::TotalSize);
+        RegionStore cold(cache);
+        CHECK(cold.contains(EditedId));
+        CHECK_THROWS_AS(cold.find(EditedId), std::runtime_error);
+        CHECK_FALSE(cold.find(NewId));
+    }
 }

@@ -4,10 +4,11 @@
 #include "command/Command.h"
 #include "image/ImageTarget.h"
 #include "model/ModelTarget.h"
+#include "world/WorldTarget.h"
 
 namespace eld::forge {
 
-using CommandTarget = std::variant<ImageTarget, ModelTarget, DefinitionTarget, animation::FrameTarget>;
+using CommandTarget = std::variant<ImageTarget, ModelTarget, DefinitionTarget, animation::FrameTarget, WorldTarget>;
 
 struct CommandSequence {
     CommandTarget target;

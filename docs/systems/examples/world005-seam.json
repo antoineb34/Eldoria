@@ -1,0 +1,27 @@
+{
+  "format": "eldoria.forge",
+  "version": 1,
+  "target": {
+    "type": "world",
+    "regions": [20303, 20304, 20305, 20559, 20560, 20561, 20815, 20816, 20817, 21071, 21072, 21073, 45054]
+  },
+  "commands": [
+    { "type": "create_region", "id": 45054 },
+    { "type": "select_corners", "save_as": "square", "area": { "x": 5182, "y": 5164, "width": 5, "height": 5, "plane": 0 } },
+    { "type": "flatten", "selection": "square", "height_ticks": 68 },
+    { "type": "noise", "seed": 15, "strength": 0.1875, "area": { "x": 5182, "y": 5167, "width": 5, "height": 2, "plane": 0 } },
+    { "type": "select_tiles", "save_as": "road", "area": { "x": 5181, "y": 5165, "width": 8, "height": 2, "plane": 0 } },
+    { "type": "paint_underlay", "selection": "road", "value": 48 },
+    { "type": "paint_overlay", "selection": "road", "value": 75 },
+    { "type": "set_shape", "selection": "road", "value": 0 },
+    { "type": "set_height", "height_ticks": 97, "area": { "x": 5185, "y": 5165, "width": 3, "height": 3, "plane": 1 } },
+    { "type": "paint_overlay", "value": 75, "area": { "x": 5185, "y": 5165, "width": 2, "height": 2, "plane": 1 } },
+    { "type": "place", "definition": 1276, "anchor": [5187, 5169, 0], "rotation": 2 },
+    { "type": "place", "definition": 1276, "anchor": [5189, 5169, 0] },
+    { "type": "select_locations", "definition": 1276, "save_as": "trees", "area": { "x": 5187, "y": 5169, "width": 3, "height": 1, "plane": 0 } },
+    { "type": "group", "selection": "trees", "origin": [5187, 5169, 0], "group": "Roadside trees" },
+    { "type": "rotate", "selection": "trees", "origin": [5187, 5169, 0], "turns": 1 },
+    { "type": "duplicate", "selection": "trees", "origin": [5187, 5169, 0], "destination": [5181, 5169, 0] },
+    { "type": "move", "selection": "trees", "origin": [5187, 5169, 0], "destination": [5188, 5170, 0] }
+  ]
+}

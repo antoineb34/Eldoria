@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -84,6 +85,14 @@ public:
     }
 
 protected:
+    // Capture exact member bytes from a shared archive read for staged dependency checks.
+    static auto nativeTableBytes(const archive::Archive& source, std::string_view dataName, std::string_view indexName) {
+        std::array<std::vector<std::uint8_t>, 2> bytes;
+        if (const auto* member = source.find(dataName)) bytes[0] = member->payload;
+        if (const auto* member = source.find(indexName)) bytes[1] = member->payload;
+        return bytes;
+    }
+
     IndexedDefinitionStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot,
                            std::string_view dataName, std::string_view indexName, std::string_view name)
         : config_(cache.open(cache::IndexId::Config)), dataName_(dataName),

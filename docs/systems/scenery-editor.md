@@ -1,5 +1,7 @@
 # ElClient world authoring
 
+[Shared Forge world sessions and staged region publication](native-region-authoring.md).
+
 ElClient opens the editor only in an explicit offline workspace. F9
 switches between Edit and Play in the current follow camera. The published
 revision is a 317 cache that the ordinary loaders can open.
@@ -96,7 +98,7 @@ shape, texture and lighting appear after commit.
   the camera. ElClient routes authoring events and adapts results to overlays
   and its ImGui scenery panel. The picker and compositor dependencies can be
   reviewed without the gameplay or Woodcutting presentation integration.
-- `map/PlacementEditor` owns durable IDs, changed native spawn records,
+- `world/WorldSession` owns durable IDs, changed native spawn records,
   and reversible commands. Base IDs include the source region and raw ordinal.
   The revision fingerprint binds these IDs to particular native data.
   New IDs use a separate numeric range, and a move carries its ID across a
@@ -117,7 +119,7 @@ shape, texture and lighting appear after commit.
   The client prepares replacement scenery resources before publishing, keeps
   its existing terrain meshes, and refreshes batches only in anchor regions
   changed by the operation. Pathfinder queries current collision directly.
-- `PlacementRevisions` seals a workspace snapshot under an advisory writer
+- `WorldRevisions` seals a workspace snapshot under an advisory writer
   lock. It stages independent cache copies, encodes edited location files,
   accepts dirty terrain payloads from World, and updates native version and
   CRC metadata. Reopening the stage compares edited placements and terrain
@@ -141,7 +143,7 @@ shape, texture and lighting appear after commit.
   accepted single-object build. Use the grouped editor to preserve group
   metadata when saving another revision. Reopening a revision that predates
   groups starts with an empty group list.
-- `TerrainAuthoring` is the shared runtime-map contract. Graphics supplies the
+- `TerrainEditing` is the shared runtime-map contract. Graphics supplies the
   continuous world hit and native source layer from the existing terrain ray.
   The editor samples the pointer once per frame and interpolates dabs at fixed
   world distances. World owns brush evaluation, the native representation,

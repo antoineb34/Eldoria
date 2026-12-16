@@ -5,7 +5,7 @@
 
 #include "../GameplayTiming.h"
 #include "Player.h"
-#include "world/Pathfinder.h"
+#include "world/collision/Pathfinder.h"
 #include "world/World.h"
 
 

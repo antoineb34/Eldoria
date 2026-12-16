@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "map/LocationBatchBuilder.h"
+#include "region/location/LocationBatchBuilder.h"
 #include "world/Position.h"
 
 namespace eld::floor { class FloorStore; }

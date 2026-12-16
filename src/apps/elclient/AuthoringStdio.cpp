@@ -25,7 +25,7 @@
 namespace eld::client {
 namespace {
 
-using namespace eld::runtime::map;
+using namespace eld::forge;
 using eld::world::TerrainLayerPosition;
 using eld::world::TilePosition;
 using eld::world::World;
@@ -128,16 +128,16 @@ void writeTile(std::ostream& out, TilePosition position)
     out << position.x << ',' << position.y << ',' << position.plane;
 }
 
-void writePlacement(std::ostream& out, const Placement& placement, const PlacementEditor& editor)
+void writePlacement(std::ostream& out, const Placement& placement, const WorldSession& editor)
 {
     out << " placement=" << static_cast<std::uint64_t>(placement.id) << ',' << placement.spawn.definitionId
         << ',' << unsigned(placement.spawn.shape) << ',' << unsigned(placement.spawn.rotation) << ',';
-    writeLayer(out, PlacementEditor::anchor(placement));
+    writeLayer(out, WorldSession::anchor(placement));
     const auto* group = editor.groupFor(placement.id);
     out << ',' << (group ? static_cast<std::uint64_t>(group->id) : 0);
 }
 
-void inspectTiles(Arguments& args, std::ostream& out, const World& world, const PlacementEditor& editor)
+void inspectTiles(Arguments& args, std::ostream& out, const World& world, const WorldSession& editor)
 {
     const int x = args.integer("x", 0, MapSize - 1);
     const int y = args.integer("y", 0, MapSize - 1);
@@ -157,7 +157,8 @@ void inspectTiles(Arguments& args, std::ostream& out, const World& world, const 
             }
             owners.insert(region->id);
             const auto& origin = region->origin();
-            const auto& raw = editor.terrain(region->id).tile(plane, {east - origin.x, north - origin.y});
+            const auto source = editor.terrainSnapshot(region->id);
+            const auto& raw = source->tile(plane, {east - origin.x, north - origin.y});
             const auto& tile = region->tile(layer);
             const auto [sw, se, ne, nw] = region->cornerHeights(layer);
             const TilePosition effective{east, north, tile.scenePlane};
@@ -179,7 +180,7 @@ void inspectTiles(Arguments& args, std::ostream& out, const World& world, const 
             if (!placement) {
                 continue;
             }
-            const auto anchor = PlacementEditor::anchor(*placement);
+            const auto anchor = WorldSession::anchor(*placement);
             if (anchor.sourcePlane == plane && anchor.x >= x && anchor.x < x + width &&
                 anchor.y >= y && anchor.y < y + height) {
                 writePlacement(out, *placement, editor);
@@ -232,7 +233,7 @@ void inspectCatalog(Arguments& args, std::ostream& out, const SceneryEditor& edi
     out << " matches=" << total;
 }
 
-void inspectGroup(Arguments& args, std::ostream& out, const PlacementEditor& editor)
+void inspectGroup(Arguments& args, std::ostream& out, const WorldSession& editor)
 {
     const auto id = PlacementGroupId{number<std::uint64_t>(args.next("group id"), "group id")};
     args.requireEnd();
@@ -261,7 +262,10 @@ TerrainStroke parseBrush(Arguments& args, EditGeneration generation)
     stroke.generation = generation;
     stroke.sourcePlane = args.integer("source plane", 0, 3);
     auto& brush = stroke.brush;
-    brush.operation = static_cast<TerrainBrushOperation>(operation - operations.begin());
+    constexpr std::array brushOperations{TerrainBrushOperation::Raise, TerrainBrushOperation::Lower,
+        TerrainBrushOperation::Flatten, TerrainBrushOperation::Smooth, TerrainBrushOperation::Paint,
+        TerrainBrushOperation::SetSolid};
+    brush.operation = brushOperations[operation - operations.begin()];
     brush.radius = number<double>(args.next("radius"), "radius");
     if (!(brush.radius >= 0.5 && brush.radius <= 12)) {
         throw std::invalid_argument("Editor brush radius must be between 0.5 and 12");
@@ -386,7 +390,7 @@ void editScenery(std::string_view operation, Arguments& args, std::ostream& out,
                 throw std::invalid_argument("Unknown placement");
             }
             members.push_back(placement->id);
-            pivot = PlacementEditor::anchor(*placement);
+            pivot = WorldSession::anchor(*placement);
         } else {
             throw std::invalid_argument("Expected placement or group");
         }

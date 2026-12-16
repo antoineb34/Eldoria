@@ -8,10 +8,10 @@
 
 #include "definition/location/LocationDefinition.h"
 #include "definition/npc/NpcDefinition.h"
-#include "map/LocationBuilder.h"
-#include "map/LocationModelBuilder.h"
-#include "map/ScenePicker.h"
-#include "map/TerrainPicker.h"
+#include "region/location/LocationBuilder.h"
+#include "region/location/LocationModelBuilder.h"
+#include "region/picking/ScenePicker.h"
+#include "region/picking/TerrainPicker.h"
 #include "model/InventoryModel.h"
 #include "render/scene/RenderObject.h"
 
@@ -331,7 +331,7 @@ namespace eld::client
         }
     }
 
-    void WorldScene::publishPlacementUpdate(eld::runtime::map::PlacementUpdate update, eld::world::World& world,
+    void WorldScene::publishPlacementUpdate(eld::forge::PlacementUpdate update, eld::world::World& world,
                                           const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
     {
         struct PreparedTerrain {
@@ -521,7 +521,7 @@ namespace eld::client
 
     void WorldScene::applyStreaming(
         const eld::world::World& world,
-        const eld::runtime::map::WorldStreamingResult& streaming,
+        const eld::world::WorldStreamingResult& streaming,
         const eld::world::TerrainOrigin& sceneOrigin,
         eld::render::RenderScene& scene, int effectivePlane
     )

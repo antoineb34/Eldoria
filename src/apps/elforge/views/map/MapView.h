@@ -16,17 +16,19 @@ namespace eld::elforge {
 
 class MapView {
 public:
-  MapView(const eld::region::RegionStore &regions,
+  MapView(const eld::assets::region::RegionStore &regions,
           const eld::floor::FloorStore &floors,
           const eld::location::LocationStore &locations,
           const eld::assets::model::ModelStore &models,
           eld::graphics::ModelLibrary &modelLibrary,
           eld::graphics::TextureLibrary &textureLibrary);
 
-  MapViewState build(const eld::map::MapIndexEntry &indexEntry) const;
+  MapViewState build(const eld::assets::metadata::RegionIndexEntry &indexEntry) const;
+  MapViewState build(const eld::assets::metadata::RegionIndexEntry &indexEntry,
+                     const eld::assets::region::Region& source, eld::world::Region region) const;
 
 private:
-  const eld::region::RegionStore &regions_;
+  const eld::assets::region::RegionStore &regions_;
   eld::world::RegionLoader regionLoader_;
   eld::graphics::RegionBuilder regionBuilder_;
 };

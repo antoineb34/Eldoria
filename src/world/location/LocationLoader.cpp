@@ -6,7 +6,7 @@
 namespace eld::world {
 
 std::pair<int, int> LocationLoader::footprint(
-    const eld::region::RegionData::Location& spawn,
+    const eld::assets::region::Region::Location& spawn,
     const std::shared_ptr<const eld::location::LocationDefinition>& definition) {
     if (!definition || (spawn.shape != 10 && spawn.shape != 11)) {
         return {1, 1};
@@ -17,7 +17,7 @@ std::pair<int, int> LocationLoader::footprint(
     return {definition->width, definition->length};
 }
 
-Location LocationLoader::loadClipping(const eld::region::RegionData::Location& spawn,
+Location LocationLoader::loadClipping(const eld::assets::region::Region::Location& spawn,
                                       const std::shared_ptr<const eld::location::LocationDefinition>& definition,
                                       TerrainOrigin origin, int scenePlane) const {
     Location location{};
@@ -39,7 +39,7 @@ Location LocationLoader::loadClipping(const eld::region::RegionData::Location& s
     return location;
 }
 
-Location LocationLoader::load(const eld::region::RegionData::Location& spawn,
+Location LocationLoader::load(const eld::assets::region::Region::Location& spawn,
                               const std::shared_ptr<const eld::location::LocationDefinition>& definition,
                               TerrainOrigin origin, int scenePlane, const Terrain& terrain, int displacement) const {
     auto location = loadClipping(spawn, definition, origin, scenePlane);

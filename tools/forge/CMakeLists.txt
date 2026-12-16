@@ -1,4 +1,4 @@
 find_package(nlohmann_json 3.11 REQUIRED)
-add_executable(eldoria_forge_cli main.cpp ModelCommands.cpp DefinitionCommands.cpp FrameCommands.cpp)
+add_executable(eldoria_forge_cli main.cpp ModelCommands.cpp DefinitionCommands.cpp FrameCommands.cpp WorldCommands.cpp)
 set_target_properties(eldoria_forge_cli PROPERTIES OUTPUT_NAME forge)
 target_link_libraries(eldoria_forge_cli PRIVATE Eldoria::Forge nlohmann_json::nlohmann_json)

@@ -5,9 +5,9 @@
 #include <bit>
 #include <numbers>
 
-#include "map/DeduplicateVertices.h"
-#include "map/LocationBatchBuilder.h"
-#include "map/ScenePicker.h"
+#include "region/location/DeduplicateVertices.h"
+#include "region/location/LocationBatchBuilder.h"
+#include "region/picking/ScenePicker.h"
 #include "render/camera/LitWorldCamera.h"
 
 namespace {

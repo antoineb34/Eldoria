@@ -23,5 +23,4 @@ add_executable(elserver
 target_link_libraries(elserver PRIVATE
     eldoria_server
     Eldoria::Assets
-    Eldoria::MapRuntime
 )

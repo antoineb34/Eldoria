@@ -16,7 +16,7 @@
 namespace eld::elforge {
 
 CacheExplorer::CacheExplorer()
-    : cache_("cache"), regions_(cache_), mapIndex_(eld::map::readMapIndex(cache_)), midiStore_(cache_),
+    : cache_("cache"), regions_(cache_), mapIndex_(regions_.index()), midiStore_(cache_),
       frameStore_(cache_),
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),
@@ -237,7 +237,10 @@ void CacheExplorer::renderUi() {
   if (ImGui::SmallButton("Model Forge")) modelForgeOpen_ = true;
   ImGui::SameLine();
   if (ImGui::SmallButton("Definition Forge")) definitionForgeOpen_ = true;
+  ImGui::SameLine();
   if (ImGui::SmallButton("Animation Forge")) animationForgeOpen_ = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("World Forge")) worldForgeOpen_ = true;
 
   const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
 
@@ -384,6 +387,7 @@ void CacheExplorer::renderUi() {
   renderDefinitionForge();
   renderAnimationForge();
   renderModelForge();
+  renderWorldForge();
 }
 
 } // namespace eld::elforge

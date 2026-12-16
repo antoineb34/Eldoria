@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 #include "session/Validation.h"
+#include "world/WorldRecipe.h"
 
 namespace eld::forge {
 namespace {
@@ -758,9 +759,12 @@ CommandSequence CommandReader::read(std::string_view json) const {
             else if (recipeTarget.contains("source_id")) bad("Only a duplicate definition can specify a source ID");
             return result;
         };
+        const bool isWorld = assetType == "world";
         const bool isFrameSet = assetType == "frame_set";
         CommandSequence result;
-        if (isDefinition) {
+        if (isWorld) {
+            result.target = world_recipe::readTarget(recipeTarget);
+        } else if (isDefinition) {
             result.target = readDefinitionTarget();
         } else if (isModel) {
             result.target = modelTarget(recipeTarget, assetType);
@@ -772,6 +776,10 @@ CommandSequence CommandReader::read(std::string_view json) const {
         const auto& commands = value.at("commands");
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
+            if (isWorld) {
+                result.commands.emplace_back(world_recipe::readCommand(entry));
+                continue;
+            }
             if (isDefinition) {
                 keys(entry, {"type", "fields"});
                 if (text(entry.at("type")) != "definition.set" || !entry.at("fields").is_object()) {
@@ -828,6 +836,18 @@ CommandSequence CommandReader::load(const std::filesystem::path& file) const {
         resolve(std::get_if<ImportedModel>(model));
     } else if (auto* image = std::get_if<ImageTarget>(&sequence.target)) {
         resolve(std::get_if<ImportedImage>(image));
+    } else if (std::holds_alternative<WorldTarget>(sequence.target)) {
+        for (auto& command : sequence.commands) {
+            if (auto* world = std::get_if<WorldCommand>(&command)) {
+                if (auto* import = std::get_if<ImportRegion>(world)) {
+                    for (auto* path : {&import->terrain, &import->locations}) {
+                        if (path->is_relative()) {
+                            *path = std::filesystem::absolute(file.parent_path() / *path).lexically_normal();
+                        }
+                    }
+                }
+            }
+        }
     }
     return sequence;
 }

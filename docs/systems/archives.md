@@ -79,17 +79,12 @@ Model authoring updates the native model tables in config archive 5 through
 [Model publication](native-model-authoring.md) describes its isolated cache
 workflow.
 
+RegionStore preserves config archive 5's wrapper, untouched members, and member order. It updates
+`map_index`, `map_version`, and `map_crc` through ArchiveWriter in one Storage-owned staged edit.
+[Native region publication](native-region-authoring.md)
+
 ## Deferred migrations
 
-The existing producers can move to `ArchiveWriter` after the concurrent
-storage and binary changes have been reviewed.
-
-- `writeArchive` in [PlacementRevisions.cpp](../../src/map/PlacementRevisions.cpp)
-  rewrites config archive 5. Construct the writer from the loaded archive,
-  resolve `map_version` and `map_crc` to the existing member IDs, replace
-  those payloads, then pass `serialize()` to `config.update(5, ...)`. Keep
-  the map CRC calculation, native version trailers, staging and readback in
-  the placement publisher.
 - `pack_archive` in [classic_cache.py](../../tools/asset_pipeline/classic_cache.py)
   builds the remaining location config blob for
   [pipeline.py](../../tools/asset_pipeline/pipeline.py) and

@@ -1,5 +1,7 @@
 # Native terrain authoring backend
 
+[Shared Forge world sessions and staged region publication](native-region-authoring.md).
+
 Terrain authoring reuses the offline scenery workspace. World evaluates
 terrain brushes, validates native coordinates and heights, rebuilds
 affected regions, and produces native terrain payloads. Editor supplies
@@ -7,7 +9,7 @@ the selected source layer and spatial dabs, controls generation and
 history, prepares render resources, and publishes the mixed cache
 revision. Brush evaluation uses no application or graphics API.
 
-[Shared types and factory](../../src/map/TerrainAuthoring.h)
+[Shared types and factory](../../src/forge/world/terrain/TerrainEditing.h)
 · [Scenery workspace](scenery-editor.md)
 · [Coordinate conventions](coordinate-system.md)
 
@@ -55,13 +57,13 @@ The editor owns the order of terrain and scenery commands.
 The native encoder preserves unrelated tags, including implicit height
 terminators, the explicit zero-height alias, and redundant fields.
 Returning a region to the opened baseline removes it from the dirty
-payload set. TerrainAuthoring hands Editor uncompressed 317 bytes by
+payload set. TerrainEditing hands Editor uncompressed 317 bytes by
 region ID. The scene revision publisher owns native file IDs, gzip,
 version-list metadata, cold reopen, and atomic publication.
 
-[Runtime backend](../../src/map/TerrainAuthoring.cpp)
+[Runtime backend](../../src/forge/world/terrain/TerrainEditing.cpp)
 · [Region loading](../../src/world/region/RegionLoader.cpp)
-· [Native map codecs](native-map-codecs.md#terrain)
+· [Native region codecs](native-region-codecs.md#terrain)
 
 ## Verification
 

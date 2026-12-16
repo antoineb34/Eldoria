@@ -115,7 +115,7 @@ int main(int argc, char** argv)
             authoring.emplace(authoringOutput, editorWorkspace, authoringCaptures);
             std::cout.rdbuf(std::cerr.rdbuf());
         }
-        std::optional<eld::runtime::map::PlacementRevisions> workspace;
+        std::optional<eld::forge::WorldRevisions> workspace;
         if (!editorWorkspace.empty()) {
             workspace.emplace(editorWorkspace, cache, requestedRevision);
             if (!staticRegistration.empty()) {

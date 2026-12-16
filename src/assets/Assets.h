@@ -56,7 +56,7 @@ public:
     eld::identity_kit::IdentityKitStore identityKits;
     eld::item::ItemStore items;
     eld::location::LocationStore locations;
-    eld::region::RegionStore regions;
+    eld::assets::region::RegionStore regions;
     eld::message_animation::MessageAnimationStore messageAnimations;
     eld::message::MessageStore messages;
     eld::midi::MidiStore midi;
