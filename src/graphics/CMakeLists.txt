@@ -42,7 +42,6 @@ add_library(eldoria_graphics STATIC
     model/format/ObjWriter.cpp
     ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
     model/ModelLibrary.cpp
-    model/WoodcuttingPresentation.cpp
 
     image/ImageBuilder.cpp
     image/ImageCompiler.cpp

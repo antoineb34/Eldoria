@@ -13,6 +13,7 @@ add_executable(eldoria_ground_pile_render_tests
     NpcSceneTests.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/CanvasRenderer.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/NativeCanvasAssets.cpp
+    ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerActionPresentation.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerWorkPose.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldScene.cpp
     ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldSceneNpc.cpp

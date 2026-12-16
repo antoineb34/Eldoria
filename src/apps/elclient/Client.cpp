@@ -1918,9 +1918,9 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             }
             const auto bindings = std::filesystem::path{dataDirectory} / "animation_bindings.csv";
             const eld::animation::presentation::AnimationPresentationCatalog catalog(bindings);
-            woodcutting_.clear();
+            actionPresentation_.clear();
             for (const auto& axe : eld::app::oakwatch::NativeAxes) {
-                if (!woodcutting_.prepare(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
+                if (!actionPresentation_.prepareWoodcutting(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
                                          assets_.models, animations_, modelLibrary_)) {
                     throw std::runtime_error("Missing Oakwatch axe presentation for item "
                                              + std::to_string(axe.nativeItem));

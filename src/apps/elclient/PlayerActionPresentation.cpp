@@ -1,4 +1,4 @@
-#include "WoodcuttingPresentation.h"
+#include "PlayerActionPresentation.h"
 
 #include <algorithm>
 #include <limits>
@@ -9,12 +9,12 @@
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
 
-namespace eld::graphics {
-bool WoodcuttingPresentation::prepare(
+namespace eld::client {
+bool PlayerActionPresentation::prepareWoodcutting(
     std::uint32_t itemId, std::uint16_t nativeItem, const eld::assets::model::Model& body,
     const eld::animation::presentation::AnimationPresentationCatalog& catalog,
     const eld::item::ItemStore& items, const eld::assets::model::ModelStore& assets,
-    AnimationLibrary& animations, ModelLibrary& modelLibrary
+    graphics::AnimationLibrary& animations, graphics::ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -35,13 +35,13 @@ bool WoodcuttingPresentation::prepare(
     if (binding == profile.bindings.end() || !binding->sequenceId) {
         return false;
     }
-    return prepareSequence(itemId, *item, *binding->sequenceId, body, assets, animations, modelLibrary);
+    return prepareWornSequence(itemId, *item, *binding->sequenceId, body, assets, animations, modelLibrary);
 }
 
-bool WoodcuttingPresentation::prepareSequence(
+bool PlayerActionPresentation::prepareWornSequence(
     std::uint32_t itemId, const eld::item::ItemDefinition& tool, std::uint16_t sequenceId,
     const eld::assets::model::Model& body, const eld::assets::model::ModelStore& assets,
-    AnimationLibrary& animations, ModelLibrary& modelLibrary
+    graphics::AnimationLibrary& animations, graphics::ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -49,13 +49,13 @@ bool WoodcuttingPresentation::prepareSequence(
     if (body.vertices.empty()) {
         return false;
     }
-    const auto appearance = ItemAppearanceBuilder{}.attachWornMale(body, tool, assets);
+    const auto appearance = graphics::ItemAppearanceBuilder{}.attachWornMale(body, tool, assets);
     return appearance && prepareModelSequence(itemId, sequenceId, *appearance, animations, modelLibrary);
 }
 
-bool WoodcuttingPresentation::prepareModelSequence(
+bool PlayerActionPresentation::prepareModelSequence(
     std::uint32_t bindingId, std::uint16_t sequenceId, const eld::assets::model::Model& model,
-    AnimationLibrary& animations, ModelLibrary& modelLibrary
+    graphics::AnimationLibrary& animations, graphics::ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(bindingId)) {
         return true;
@@ -90,14 +90,14 @@ bool WoodcuttingPresentation::prepareModelSequence(
     return true;
 }
 
-std::optional<ChopFrame> WoodcuttingPresentation::sample(
-    const std::optional<ConfirmedChopPose>& pose, std::uint32_t serverTick,
+std::optional<PlayerActionFrame> PlayerActionPresentation::sample(
+    const std::optional<ConfirmedActionPose>& pose, std::uint32_t serverTick,
     std::uint16_t tickMilliseconds, std::uint32_t elapsedIntoTick
 ) const {
     if (!pose || pose->actionSequence == 0 || tickMilliseconds == 0) {
         return std::nullopt;
     }
-    const auto loaded = animations_.find(pose->axeItem);
+    const auto loaded = animations_.find(pose->bindingId);
     if (loaded == animations_.end()) {
         return std::nullopt;
     }
@@ -118,7 +118,7 @@ std::optional<ChopFrame> WoodcuttingPresentation::sample(
         elapsed = loopStart + (elapsed - loopStart) % (end - loopStart);
     }
     const auto frame = std::ranges::upper_bound(animation.frames, elapsed, {}, &Frame::endMilliseconds);
-    return ChopFrame{frame->model, frame->groundOffset, pose->facing};
+    return PlayerActionFrame{frame->model, frame->groundOffset, pose->facing};
 }
 
 }

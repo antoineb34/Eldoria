@@ -11,7 +11,7 @@
 #include "appearance/PlayerAppearanceBuilder.h"
 #include "PlayerWorkPose.h"
 #include "WorldScene.h"
-#include "model/WoodcuttingPresentation.h"
+#include "PlayerActionPresentation.h"
 #include "../../src/apps/StarterFiremaking.h"
 #include "../../src/apps/StarterMining.h"
 #include "../../src/apps/OakwatchMelee.h"
@@ -344,7 +344,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
-    eld::graphics::WoodcuttingPresentation frames;
+    eld::client::PlayerActionPresentation frames;
     const auto fireDefinition = locations.read(FireLocation);
     const auto& fire = *fireDefinition;
     REQUIRE(fire.animationId == FireLocationSequence);
@@ -357,7 +357,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
                                         sequences, modelLibrary));
     const auto sample = [&](std::uint32_t id, std::uint32_t start, std::uint32_t tick,
                             std::uint32_t withinTick) {
-        return frames.sample(eld::graphics::ConfirmedChopPose{
+        return frames.sample(eld::client::ConfirmedActionPose{
             id, FireLocation, start, FacingDirection::South}, tick, 600, withinTick).value().model;
     };
 
@@ -461,7 +461,7 @@ TEST_CASE("Confirmed chopping reaches player presentation with or without a skil
     const auto standalone = confirmedPlayerWorkPose(tick, chopper);
     REQUIRE(standalone);
     CHECK(standalone->actionSequence == 7);
-    CHECK(standalone->axeItem == BronzeAxe);
+    CHECK(standalone->bindingId == BronzeAxe);
     CHECK(standalone->startTick == 102);
     CHECK(standalone->facing == (chopper == 1 ? FacingDirection::East : FacingDirection::West));
 
@@ -473,7 +473,7 @@ TEST_CASE("Confirmed chopping reaches player presentation with or without a skil
     const auto combined = confirmedPlayerWorkPose(tick, chopper);
     REQUIRE(combined);
     CHECK(combined->actionSequence == standalone->actionSequence);
-    CHECK(combined->axeItem == standalone->axeItem);
+    CHECK(combined->bindingId == standalone->bindingId);
     CHECK(combined->startTick == standalone->startTick);
     CHECK(combined->facing == standalone->facing);
 
@@ -499,13 +499,13 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
-    eld::graphics::WoodcuttingPresentation frames;
+    eld::client::PlayerActionPresentation frames;
     const auto body = eld::graphics::PlayerAppearanceBuilder{}.buildDefault(kits, meshes);
     REQUIRE(body);
     const auto tool = GENERATE(BronzePickaxe, Tinderbox);
     const auto item = static_cast<std::uint16_t>(tool);
     const auto sequence = tool == BronzePickaxe ? BronzeMiningSequence : LightLogSequence;
-    REQUIRE(frames.prepareSequence(item, *items.read(item), sequence, *body, meshes, sequences, modelLibrary));
+    REQUIRE(frames.prepareWornSequence(item, *items.read(item), sequence, *body, meshes, sequences, modelLibrary));
 
     using namespace eld::protocol;
     GameplayTick tick;

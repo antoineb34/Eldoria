@@ -30,7 +30,7 @@
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "model/ModelLibrary.h"
-#include "model/WoodcuttingPresentation.h"
+#include "PlayerActionPresentation.h"
 #include "GameplayInterfaceAdapter.h"
 #include "texture/TextureLibrary.h"
 
@@ -127,11 +127,11 @@ private:
     bool receiveCombat(const eld::protocol::GameplayTick& tick);
     void prepareSkillingPlayerModels(const eld::assets::model::Model& body);
     void prepareMeleePlayerModels(const eld::assets::model::Model& body);
-    std::optional<eld::graphics::ChopFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
+    std::optional<eld::client::PlayerActionFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
     void presentGameplayScene();
     std::optional<WorldTarget> pickGameplayTarget(
         const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
-    std::optional<eld::graphics::ChopFrame> workFrame(std::uint32_t playerId) const;
+    std::optional<eld::client::PlayerActionFrame> workFrame(std::uint32_t playerId) const;
     void correctLocalPlayer();
     void submitOnlineWalk(OnlineMovement::WalkIntent intent);
     bool dispatchOnlineWalk();
@@ -286,7 +286,7 @@ private:
     std::shared_ptr<const eld::location::LocationDefinition> fireDefinition_;
     std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery_;
     GameplayInput gameplay_;
-    eld::graphics::WoodcuttingPresentation woodcutting_;
+    eld::client::PlayerActionPresentation actionPresentation_;
     std::optional<eld::protocol::GameplayTick> confirmedGameplay_;
     std::chrono::steady_clock::time_point gameplayReceived_;
     bool gameplaySceneDirty_ = false;

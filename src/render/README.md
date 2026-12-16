@@ -111,7 +111,7 @@ choice to keep effects configurable.
 ```text
 world Region -> graphics RegionBuilder -> ElClient or ElForge RenderScene
 complete client view -> WorldScene-owned tree stages and visible ground piles
-confirmed actor pose -> WoodcuttingPresentation-owned animated model frames
+confirmed actor pose -> PlayerActionPresentation-owned animated model frames
                                   |
                                   v
                      RenderScene objects and LitWorld camera
@@ -157,9 +157,9 @@ authored asset bindings and passes object, pile and actor presentation data
 to Graphics. Gameplay owns IDs, revisions, visibility, facing, collision
 and action state.
 
-`WoodcuttingPresentation` prepares native worn meshes and semantic clip
+`PlayerActionPresentation` prepares native worn meshes and semantic clip
 frames for a base player appearance. The local and remote player presenter
-samples the same cache by actor axe, pose start tick and confirmed facing.
+samples the same cache by action binding, pose start tick and confirmed facing.
 When an actor's chop pose clears, the caller returns to its movement or idle
 presentation. The cache owns derived frames until the appearance changes.
 Its clock selects a frame and has no effect on action duration or rewards.
