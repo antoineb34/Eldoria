@@ -57,8 +57,12 @@ across the group. Frame IDs are positions in the ordered record.
 
 `IndexedImage` stores the canvas, palette, transparent index, and native
 frames with their dimensions, offsets, packing order, and index stream.
-`IndexedImageEncoder` writes the data and metadata bodies with a relative
-index pointer of zero. Stores set the actual pointer during publication.
+`IndexedImageEncoder` writes a standalone data and metadata pair with an
+index pointer of zero. Its shared-index overload accepts the original
+index bytes and optional previous image bytes, and returns the final image
+payload and complete index. The encoder validates the previous record and
+reuses its offset when the metadata matches exactly. The decoder and encoder
+work on bytes and leave archive member resolution to the Stores.
 `SpriteGroup` preserves the shared indexed record. Group names are hashed
 in the archive and the Store resolves the member ordinal. Texture IDs
 resolve decimal-named members in archive 6.
@@ -92,12 +96,15 @@ a pixel-only replacement can reuse the existing record. Native archive
 sizes and the 16-bit metadata offset can exhaust available capacity before
 the ID space.
 
-Both Stores share one archive publication path. It validates the candidate
-through the reader and decoder before writing. It cold-reads through the
-cache before refreshing its view. Existing members retain their IDs, hashes,
-order, and logical stored bytes. A replacement keeps the original member's
-compression mode and an addition follows the last eligible member. The
-archive and cache wrappers keep their compression modes.
+Each Store resolves the native identity and calls the indexed codecs directly.
+It asks `ArchiveWriter` to change the image member and replaces `index.dat`
+only when the encoder returns different index bytes. The Store reads and
+decodes the candidate before publishing through `Store::replace`. It validates
+the owned readback file before refreshing its in-memory view. Existing members
+retain their IDs, hashes, order, and stored bytes. Replacements and additions
+preserve the existing compression policy. `ArchiveReader::wrapperCompression`
+reports the enclosing cache wrapper independently of native Bzip2 inside the
+archive.
 
 Storage holds a shared OS advisory lock on the DAT file while copying a
 reader's payload. Writers acquire the exclusive DAT lock across DAT and IDX

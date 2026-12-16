@@ -10,9 +10,16 @@
 
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveReader.h"
-#include "image/IndexedImageArchive.h"
+#include "archive/ArchiveWriter.h"
+#include "image/IndexedImageDecoder.h"
+#include "image/IndexedImageEncoder.h"
 
 namespace eld::assets::image {
+namespace {
+
+constexpr auto IndexName = "index.dat";
+
+}
 
 SpriteStore::SpriteStore(const cache::Cache& cache, SpriteArchive category)
     : category_(category), config_(cache.open(cache::IndexId::Config)) {
@@ -32,18 +39,22 @@ bool SpriteStore::isSpriteMember(std::uint32_t hash) const {
         hashName("title.dat"), hashName("p11_full.dat"), hashName("p12_full.dat"),
         hashName("b12_full.dat"), hashName("q8_full.dat")
     };
-    return hash != hashName(IndexedImageIndex) &&
+    return hash != hashName(IndexName) &&
         (category_ != SpriteArchive::Title || std::ranges::find(titleNonSprites, hash) == titleNonSprites.end());
 }
 
 std::shared_ptr<const SpriteGroup> SpriteStore::find(const archive::ArchiveFile* member,
                                                      std::uint16_t frameId) const {
-    if (!member || !isSpriteMember(member->nameHash) || !archive().contains(IndexedImageIndex)) {
+    if (!member || !isSpriteMember(member->nameHash)) {
+        return {};
+    }
+    const auto* index = archive().find(IndexName);
+    if (!index) {
         return {};
     }
     auto group = groups_.find(member->id);
     if (group == groups_.end()) {
-        auto image = readIndexedImage(archive(), *member);
+        auto image = IndexedImageDecoder{}.decode(member->payload, index->payload);
         group = groups_.emplace(member->id, std::make_shared<const SpriteGroup>(SpriteGroup{std::move(image)})).first;
     }
     return frameId < group->second->indexed.frames.size() ? group->second : nullptr;
@@ -116,8 +127,7 @@ std::uint16_t SpriteStore::create(std::string_view groupName, const SpriteGroup&
     if (!isSpriteMember(hash) || source.contains(groupName)) {
         throw std::invalid_argument("Sprite group name is reserved or already present");
     }
-    publish(group, std::nullopt, hash, file, source);
-    return static_cast<std::uint16_t>(source.count());
+    return publish(group, nullptr, hash, file, source);
 }
 
 void SpriteStore::update(std::uint16_t memberId, const SpriteGroup& group, const SpriteGroup* expected) {
@@ -128,10 +138,10 @@ void SpriteStore::update(std::uint16_t memberId, const SpriteGroup& group, const
     if (!isSpriteMember(member.nameHash)) {
         throw std::invalid_argument("Archive member is not an indexed sprite group");
     }
-    if (expected && readIndexedImage(source, member) != expected->indexed) {
+    if (expected && IndexedImageDecoder{}.decode(member.payload, source.get(IndexName).payload) != expected->indexed) {
         throw cache::WriteConflict();
     }
-    publish(group, memberId, member.nameHash, file, source);
+    publish(group, &member, member.nameHash, file, source);
 }
 
 void SpriteStore::refresh() const {
@@ -143,16 +153,44 @@ void SpriteStore::refresh() const {
     }
 }
 
-void SpriteStore::publish(const SpriteGroup& group, std::optional<std::uint16_t> replaceId,
-                          std::uint32_t hash, const cache::File& file, const archive::Archive& source) {
-    const auto reversed = source.list() | std::views::reverse;
-    const auto reference = std::ranges::find_if(reversed, [this](const auto& member) {
-        return isSpriteMember(member.nameHash);
-    });
-    const bool compress = reference != reversed.end() && reference->compressed();
-    auto edit = prepareIndexedImage(source, group.indexed, replaceId, hash, compress);
+std::uint16_t SpriteStore::publish(const SpriteGroup& group, const archive::ArchiveFile* previous,
+                                   std::uint32_t hash, const cache::File& file, const archive::Archive& source) {
+    const auto& index = source.get(IndexName);
+    const auto previousData = previous ? std::optional{std::span(previous->payload)} : std::nullopt;
+    auto encoded = IndexedImageEncoder{}.encode(group.indexed, index.payload, previousData);
+
+    archive::ArchiveWriter writer(source);
+    if (encoded.index != index.payload) {
+        writer.replace(index.id, std::move(encoded.index));
+    }
+    std::uint16_t memberId;
+    if (previous) {
+        memberId = previous->id;
+        writer.replace(memberId, std::move(encoded.data));
+    } else {
+        const auto reversed = source.list() | std::views::reverse;
+        const auto reference = std::ranges::find_if(reversed, [this](const auto& member) {
+            return isSpriteMember(member.nameHash);
+        });
+        const bool compress = reference != reversed.end() && reference->compressed();
+        memberId = writer.add({hash, std::move(encoded.data), compress});
+    }
+    auto candidate = writer.serializePreservingMembers(source, archive::ArchiveReplacementCompression::Preserve);
+    const archive::ArchiveReader reader;
+    const IndexedImageDecoder decoder;
+    {
+        const auto checked = reader.read(candidate);
+        if (decoder.decode(checked.get(memberId).payload, checked.get(IndexName).payload) != group.indexed) {
+            throw std::runtime_error("Sprite archive candidate differs from authored data");
+        }
+    }
+
+    const auto compression = reader.wrapperCompression(file);
     try {
-        auto saved = publishIndexedImage(config_, file, std::move(edit), group.indexed);
+        auto saved = reader.read(config_.replace(file, {std::move(candidate), compression}));
+        if (decoder.decode(saved.get(memberId).payload, saved.get(IndexName).payload) != group.indexed) {
+            throw std::runtime_error("Published sprite group differs from authored data");
+        }
         archive_.emplace(std::move(saved));
         groups_.clear();
     } catch (...) {
@@ -160,6 +198,7 @@ void SpriteStore::publish(const SpriteGroup& group, std::optional<std::uint16_t>
         groups_.clear();
         throw;
     }
+    return memberId;
 }
 
 }

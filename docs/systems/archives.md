@@ -49,7 +49,7 @@ input, since equal size fields mark a raw section. Callers can choose another
 mode in that case. The writer checks the 16-bit count, the 24-bit size fields,
 and the cache's 24-bit file size limit including the six-byte archive header.
 
-`serializePreservingMembers(original)` keeps the original outer compression
+`serializePreservingMembers(original)` keeps the original whole-archive compression
 and copies unchanged members' stored bytes at their original IDs. New or
 changed members are stored raw within the archive body.
 `ArchiveReplacementCompression::Preserve` keeps per-member Bzip2 on
@@ -57,9 +57,10 @@ replacements whose original members were compressed. If a headerless
 recompression for that mode would have the same length as the raw bytes,
 the writer retains the framing so the decoder can distinguish the stream.
 
-Pass the resulting bytes to `Store::create` or `Store::update` with
-`CompressionType::None`. The Store overload recognizes native archive headers
-before decoding an outer compression wrapper.
+Callers can publish the resulting bytes without an outer cache wrapper or
+preserve the existing wrapper with `ArchiveReader::wrapperCompression(file)`.
+That method and `ArchiveReader::read(file)` use the same native header check
+to distinguish a native size field from outer Gzip or Bzip2 compression.
 
 ## Shared compression
 

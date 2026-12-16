@@ -9,12 +9,15 @@
 
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveReader.h"
-#include "image/IndexedImageArchive.h"
+#include "archive/ArchiveWriter.h"
+#include "image/IndexedImageDecoder.h"
+#include "image/IndexedImageEncoder.h"
 
 namespace eld::assets::image {
 namespace {
 
 constexpr std::uint16_t ArchiveId = 6;
+constexpr auto IndexName = "index.dat";
 
 std::string imageName(TextureId id) {
     return std::to_string(id) + ".dat";
@@ -83,7 +86,7 @@ std::size_t TextureStore::count() const {
 
 IndexedImage TextureStore::decode(const archive::Archive& source, TextureId id) const {
     try {
-        return readIndexedImage(source, source.get(imageName(id)));
+        return IndexedImageDecoder{}.decode(source.get(imageName(id)).payload, source.get(IndexName).payload);
     } catch (const std::exception& error) {
         throw std::runtime_error("Failed to decode texture " + std::to_string(id) + ": " + error.what());
     }
@@ -113,11 +116,11 @@ TextureId TextureStore::write(std::optional<TextureId> requested, const IndexedI
     const auto original = reader.read(file);
 
     TextureId id = 0;
-    std::optional<std::uint16_t> replaceId;
+    const archive::ArchiveFile* previous = nullptr;
     bool compressNewMember = false;
     if (requested) {
         id = *requested;
-        replaceId = original.get(imageName(id)).id;
+        previous = &original.get(imageName(id));
         if (expected && decode(original, id) != *expected) {
             throw cache::WriteConflict();
         }
@@ -131,12 +134,38 @@ TextureId TextureStore::write(std::optional<TextureId> requested, const IndexedI
             compressNewMember = original.get(imageName(ids.back())).compressed();
         }
     }
-    auto edit = prepareIndexedImage(original, image, replaceId, archive::hashName(imageName(id)), compressNewMember);
+    const auto& index = original.get(IndexName);
+    const IndexedImageDecoder decoder;
+    const auto previousData = previous ? std::optional{std::span(previous->payload)} : std::nullopt;
+    auto encoded = IndexedImageEncoder{}.encode(image, index.payload, previousData);
+
+    archive::ArchiveWriter writer(original);
+    if (encoded.index != index.payload) {
+        writer.replace(index.id, std::move(encoded.index));
+    }
+    std::uint16_t memberId;
+    if (previous) {
+        memberId = previous->id;
+        writer.replace(memberId, std::move(encoded.data));
+    } else {
+        memberId = writer.add({archive::hashName(imageName(id)), std::move(encoded.data), compressNewMember});
+    }
+    auto candidate = writer.serializePreservingMembers(original, archive::ArchiveReplacementCompression::Preserve);
+    {
+        const auto checked = reader.read(candidate);
+        if (decoder.decode(checked.get(memberId).payload, checked.get(IndexName).payload) != image) {
+            throw std::runtime_error("Texture archive candidate differs from authored data");
+        }
+    }
 
     // Retain decoded identities whose source records and shared index prefix are unchanged.
-    const bool sameIndex = archive_ && archive_->get(IndexedImageIndex).payload == original.get(IndexedImageIndex).payload;
+    const bool sameIndex = archive_ && archive_->get(IndexName).payload == index.payload;
+    const auto compression = reader.wrapperCompression(file);
     try {
-        auto saved = publishIndexedImage(config_, file, std::move(edit), image);
+        auto saved = reader.read(config_.replace(file, {std::move(candidate), compression}));
+        if (decoder.decode(saved.get(memberId).payload, saved.get(IndexName).payload) != image) {
+            throw std::runtime_error("Published texture differs from authored data");
+        }
         std::erase_if(images_, [&](const auto& entry) {
             if (!sameIndex || (entry.first == id && *entry.second != image)) {
                 return true;

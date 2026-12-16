@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
+#include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
+#include "image/IndexedImageDecoder.h"
 
 namespace eld::assets::image {
 
@@ -59,6 +62,46 @@ IndexedImagePayloads IndexedImageEncoder::encode(const IndexedImage& image) cons
         data.writeBytes(frame.indices);
     }
     return {data.takeData(), index.takeData()};
+}
+
+IndexedImagePayloads IndexedImageEncoder::encode(
+    const IndexedImage& image,
+    std::span<const std::uint8_t> sharedIndex,
+    std::optional<std::span<const std::uint8_t>> previousData
+) const {
+    auto encoded = encode(image);
+    if (sharedIndex.size() > MaxIndexedImageMemberSize) {
+        throw std::length_error("Shared native image index exceeds the 24-bit member size");
+    }
+
+    std::uint16_t offset = 0;
+    bool reuseOffset = false;
+    if (previousData) {
+        if (previousData->size() > MaxIndexedImageMemberSize) {
+            throw std::length_error("Previous native image exceeds the 24-bit member size");
+        }
+        IndexedImageDecoder{}.decode(*previousData, sharedIndex);
+        offset = binary::ByteReader(*previousData).readU16();
+        const auto tail = sharedIndex.subspan(offset);
+        reuseOffset = tail.size() >= encoded.index.size() &&
+            std::ranges::equal(tail.first(encoded.index.size()), encoded.index);
+    }
+
+    if (reuseOffset) {
+        encoded.index.assign(sharedIndex.begin(), sharedIndex.end());
+    } else {
+        if (sharedIndex.size() > std::numeric_limits<std::uint16_t>::max() ||
+            encoded.index.size() > MaxIndexedImageMemberSize - sharedIndex.size()) {
+            throw std::length_error("Shared native image index has no addressable space for new metadata");
+        }
+        offset = static_cast<std::uint16_t>(sharedIndex.size());
+        encoded.index.insert(encoded.index.begin(), sharedIndex.begin(), sharedIndex.end());
+    }
+
+    binary::ByteWriter data(std::move(encoded.data));
+    data.setU16(0, offset);
+    encoded.data = data.takeData();
+    return encoded;
 }
 
 }

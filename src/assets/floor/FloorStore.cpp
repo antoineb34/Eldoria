@@ -12,27 +12,8 @@
 #include "floor/FloorEncoder.h"
 
 namespace eld::floor {
-namespace {
 
 using eld::archive::ArchiveReader;
-using eld::binary::CompressionType;
-
-CompressionType cacheWrapper(const eld::cache::File &file) {
-  const auto compression = file.compression();
-  if (compression != CompressionType::None) {
-    // A native archive header can resemble a cache compression signature.
-    // The current archive already passed the Store overload, so a failure
-    // to read its stored bytes directly identifies a real cache wrapper.
-    try {
-      ArchiveReader{}.read(file.storedBytes());
-    } catch (const eld::archive::ArchiveReadError &) {
-      return compression;
-    }
-  }
-  return CompressionType::None;
-}
-
-} // namespace
 
 FloorStore::Tables::Tables(eld::archive::Archive source)
     : archive(std::move(source)),
@@ -120,7 +101,7 @@ std::uint16_t FloorStore::write(std::optional<std::uint16_t> id,
   if (expected != data) {
     throw std::runtime_error("Candidate floor differs from authored data");
   }
-  const auto compression = cacheWrapper(config_.get(ArchiveId));
+  const auto compression = reader.wrapperCompression(config_.get(ArchiveId));
 
   // Once publication starts, a failed write or cold read must not leave a
   // stale snapshot available. The next lookup can reopen the actual cache.

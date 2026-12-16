@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <zlib.h>
 
+#include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
 #include "image/PngReader.h"
 #include "image/ImageCompiler.h"
@@ -192,6 +193,98 @@ TEST_CASE("Native image codec preserves layouts, offsets, transparent zero and m
     const auto largest = IndexedImageEncoder{}.encode(image);
     CHECK(IndexedImageDecoder{}.decode(largest.data, largest.index) == image);
     CHECK(largest.index[4] == 255);
+}
+
+TEST_CASE("Shared-index encoding appends metadata or reuses the previous offset without overwriting",
+          "[native-image][codec]") {
+    using namespace eld::assets::image;
+    const IndexedImageEncoder encoder;
+    const IndexedImageDecoder decoder;
+    const IndexedImage first{4, 3, {0, 0x123456, 0x112233},
+        {{0, 0, 2, 2, PixelOrder::RowMajor, {1, 2, 0, 1}}}};
+    const IndexedImage original{4, 3, first.palette,
+        {{1, 0, 2, 2, PixelOrder::RowMajor, {1, 2, 0, 1}},
+         {0, 1, 2, 2, PixelOrder::ColumnMajor, {2, 1, 1, 0}}}};
+    const auto initial = encoder.encode(first);
+    CHECK(encoder.encode(first, {}) == initial);
+    const auto standalone = encoder.encode(original);
+    const auto published = encoder.encode(original, initial.index);
+    CHECK(eld::binary::ByteReader(published.data).readU16() == initial.index.size());
+    REQUIRE(published.index.size() == initial.index.size() + standalone.index.size());
+    CHECK(std::ranges::equal(std::span(published.index).last(standalone.index.size()), standalone.index));
+    CHECK(decoder.decode(published.data, published.index) == original);
+
+    // Another native record can share the offset, even with different pixel indices.
+    auto sibling = original;
+    sibling.frames.back().indices.front() = 0;
+    const auto shared = encoder.encode(sibling, published.index, published.data);
+    REQUIRE(shared.index == published.index);
+    CHECK(eld::binary::ByteReader(shared.data).readU16() == initial.index.size());
+
+    auto edited = original;
+    bool changedMetadata = true;
+    SECTION("pixel-only edits reuse a nonzero metadata offset") {
+        edited.frames.front().indices.front() = 0;
+        changedMetadata = false;
+    }
+    SECTION("palette changes append new metadata") {
+        edited.palette[1] = 0xffaa00;
+    }
+    SECTION("frame offsets and pixel order changes append new metadata") {
+        edited.frames.back().offsetX = 2;
+        edited.frames.back().order = PixelOrder::RowMajor;
+    }
+    const auto encoded = encoder.encode(edited, published.index, published.data);
+    REQUIRE(encoded.index.size() >= published.index.size());
+    CHECK(std::ranges::equal(std::span(encoded.index).first(published.index.size()), published.index));
+    CHECK((encoded.index != published.index) == changedMetadata);
+    CHECK(eld::binary::ByteReader(encoded.data).readU16() ==
+          (changedMetadata ? published.index.size() : initial.index.size()));
+    CHECK(decoder.decode(encoded.data, encoded.index) == edited);
+    CHECK(decoder.decode(initial.data, encoded.index) == first);
+    CHECK(decoder.decode(published.data, encoded.index) == original);
+    CHECK(decoder.decode(shared.data, encoded.index) == sibling);
+    CHECK(encoder.encode(edited, encoded.index, encoded.data) == encoded);
+}
+
+TEST_CASE("Shared-index encoding checks offset and member limits and validates the previous record",
+          "[native-image][codec]") {
+    using namespace eld::assets::image;
+    const IndexedImageEncoder encoder;
+    const IndexedImageDecoder decoder;
+    const IndexedImage image{1, 1, {0, 0x123456}, {{0, 0, 1, 1, PixelOrder::RowMajor, {1}}}};
+    constexpr auto MaxOffset = std::numeric_limits<std::uint16_t>::max();
+    const std::vector<std::uint8_t> prefix(MaxOffset, 0x7a);
+    const auto last = encoder.encode(image, prefix);
+    CHECK(eld::binary::ByteReader(last.data).readU16() == MaxOffset);
+    REQUIRE(last.index.size() > MaxOffset);
+    CHECK(std::ranges::equal(std::span(last.index).first(MaxOffset), prefix));
+    CHECK(decoder.decode(last.data, last.index) == image);
+    CHECK_THROWS_AS(encoder.encode(image, last.index), std::length_error);
+
+    auto edited = image;
+    edited.frames.front().indices.front() = 0;
+    const auto reused = encoder.encode(edited, last.index, last.data);
+    CHECK(reused.index == last.index);
+    CHECK(eld::binary::ByteReader(reused.data).readU16() == MaxOffset);
+    CHECK(decoder.decode(reused.data, reused.index) == edited);
+    edited.palette[1] = 0xffaa00;
+    CHECK_THROWS_AS(encoder.encode(edited, last.index, last.data), std::length_error);
+
+    auto fullIndex = last.index;
+    fullIndex.resize(MaxIndexedImageMemberSize);
+    CHECK(encoder.encode(image, fullIndex, last.data).index.size() == MaxIndexedImageMemberSize);
+    fullIndex.push_back(0);
+    CHECK_THROWS_AS(encoder.encode(image, fullIndex), std::length_error);
+    CHECK_THROWS_AS(encoder.encode(image, fullIndex, last.data), std::length_error);
+
+    const auto standalone = encoder.encode(image);
+    CHECK_THROWS(encoder.encode(image, standalone.index, std::span(standalone.data).first(1)));
+    CHECK_THROWS(encoder.encode(image, standalone.index, std::span(standalone.data).first(2)));
+    CHECK_THROWS(encoder.encode(image, standalone.index, last.data));
+    auto invalid = standalone.data;
+    invalid.back() = 2;
+    CHECK_THROWS(encoder.encode(image, standalone.index, invalid));
 }
 
 TEST_CASE("Native image codecs reject malformed records and unrepresentable fields", "[native-image][codec]") {

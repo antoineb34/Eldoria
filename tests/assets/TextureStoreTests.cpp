@@ -172,6 +172,8 @@ TEST_CASE("TextureStore publishes, cold-reads and preserves image and unrelated 
     store.update(9, samePalette);
     const auto reused = reader.read(fixture.config(), ArchiveId);
     CHECK(reused.get("index.dat").payload == updated.get("index.dat").payload);
+    const auto indexId = updated.get("index.dat").id;
+    CHECK(std::ranges::equal(stored(reused, indexId), stored(updated, indexId)));
 
     const auto after = fixture.snapshot();
     CHECK(std::ranges::equal(std::span(after[0]).first(before[0].size()), before[0]));
@@ -179,7 +181,7 @@ TEST_CASE("TextureStore publishes, cold-reads and preserves image and unrelated 
     CHECK(std::ranges::equal(std::span(after[1]).first(ArchiveId * 6), std::span(before[1]).first(ArchiveId * 6)));
     CHECK(fixture.config().get(0).storedBytes() == neighbor);
     CHECK(fixture.config().get(ArchiveId).entry().firstSector != originalChain.firstSector);
-    CHECK(fixture.config().get(ArchiveId).compression() == outer);
+    CHECK(reader.wrapperCompression(fixture.config().get(ArchiveId)) == outer);
 }
 
 TEST_CASE("TextureStore rejects invalid images, missing IDs and index exhaustion before cache mutation",
@@ -220,7 +222,7 @@ TEST_CASE("TextureStore rejects invalid images, missing IDs and index exhaustion
 
 TEST_CASE("SpriteStore publishes shared-index groups without changing title or duplicate members",
           "[native-image][sprites]") {
-    const auto outer = GENERATE(CompressionType::None, CompressionType::Gzip);
+    const auto outer = GENERATE(CompressionType::None, CompressionType::Gzip, CompressionType::Bzip2);
     const auto inner = GENERATE(ArchiveCompression::None, ArchiveCompression::WholeBzip2,
                                 ArchiveCompression::MemberBzip2);
     const TextureFixture fixture;
@@ -252,6 +254,7 @@ TEST_CASE("SpriteStore publishes shared-index groups without changing title or d
     CHECK_THROWS_AS(sprites.create("logo.dat", {first}), std::invalid_argument);
     CHECK_THROWS_AS(sprites.update(0, {first}), std::invalid_argument);
     CHECK_THROWS_AS(sprites.update(4, {first}), std::invalid_argument);
+    CHECK_THROWS_AS(sprites.update(6, {first}), std::out_of_range);
     CHECK(fixture.snapshot() == before);
 
     SpriteGroup replacement{image(0xf122cc)};
@@ -264,13 +267,32 @@ TEST_CASE("SpriteStore publishes shared-index groups without changing title or d
     CHECK(appended.get(id).compressed() == (inner == ArchiveCompression::MemberBzip2));
     checkPreservation(original, appended, {});
 
+    SpriteStore stale(fixture.cache(), SpriteArchive::Title);
+    const auto held = stale.read(3);
     sprites.update(3, replacement);
     CHECK(*sprites.find(3) == replacement);
     CHECK(sprites.read("logo.dat")->indexed == first);
     const auto revised = reader.read(fixture.config(), 1);
     checkPreservation(appended, revised, 3);
     CHECK(IndexedImageDecoder{}.decode(revised.get(3).payload, revised.get("index.dat").payload) == replacement.indexed);
-    CHECK(fixture.config().get(1).compression() == outer);
+    CHECK(reader.wrapperCompression(fixture.config().get(1)) == outer);
+
+    const auto afterUpdate = fixture.snapshot();
+    CHECK_THROWS_AS(stale.update(3, {first}, held.get()), eld::cache::WriteConflict);
+    CHECK(fixture.snapshot() == afterUpdate);
+    CHECK(stale.read(3) == held);
+    stale.refresh();
+    CHECK(*stale.read(3) == replacement);
+    CHECK(held->indexed == first);
+
+    auto pixelsOnly = replacement;
+    pixelsOnly.indexed.frames[0].indices[0] = 0;
+    sprites.update(3, pixelsOnly);
+    const auto reused = reader.read(fixture.config(), 1);
+    CHECK(reused.get("index.dat").payload == revised.get("index.dat").payload);
+    const auto indexId = revised.get("index.dat").id;
+    CHECK(std::ranges::equal(stored(reused, indexId), stored(revised, indexId)));
+    CHECK(*SpriteStore(fixture.cache(), SpriteArchive::Title).read(3) == pixelsOnly);
 
     const auto after = fixture.snapshot();
     CHECK(std::ranges::equal(std::span(after.front()).first(before.front().size()), before.front()));

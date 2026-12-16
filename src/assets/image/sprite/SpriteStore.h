@@ -47,8 +47,8 @@ private:
     const archive::Archive& archive() const;
     bool isSpriteMember(std::uint32_t hash) const;
     std::shared_ptr<const SpriteGroup> find(const archive::ArchiveFile* member, std::uint16_t frameId) const;
-    void publish(const SpriteGroup& group, std::optional<std::uint16_t> replaceId,
-                 std::uint32_t hash, const cache::File& file, const archive::Archive& source);
+    std::uint16_t publish(const SpriteGroup& group, const archive::ArchiveFile* previous,
+                          std::uint32_t hash, const cache::File& file, const archive::Archive& source);
 
     const SpriteArchive category_;
     cache::Store config_;
