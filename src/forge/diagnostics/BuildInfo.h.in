@@ -1,0 +1,12 @@
+#pragma once
+
+namespace eld::forge::diagnostics {
+
+inline constexpr char BuildGitCommit[] = "@diagnostic_git_commit@";
+inline constexpr char BuildGitBranch[] = "@diagnostic_git_branch@";
+inline constexpr char BuildVersion[] = "@PROJECT_VERSION@";
+inline constexpr char BuildCompiler[] = "@CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@";
+inline constexpr char BuildSystem[] = "@CMAKE_SYSTEM_NAME@ @CMAKE_SYSTEM_PROCESSOR@";
+inline constexpr char BuildType[] = "@CMAKE_BUILD_TYPE@";
+
+}

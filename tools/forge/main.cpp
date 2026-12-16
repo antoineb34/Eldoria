@@ -6,6 +6,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "DiagnosticsCommands.h"
+#include "diagnostics/Telemetry.h"
 #include "FrameCommands.h"
 #include "LiveCommands.h"
 #include "CaptureCommands.h"
@@ -23,6 +25,7 @@
 #include "image/PngWriter.h"
 
 namespace {
+namespace diag = eld::forge::diagnostics;
 
 using nlohmann::json;
 using namespace eld::forge;
@@ -87,6 +90,9 @@ PreviewKind previewKind(std::string_view input) {
 }
 
 int run(int argc, char** argv) {
+    if (argc >= 2 && std::string_view(argv[1]) == "diagnostics") {
+        return runDiagnosticsCommands(std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
+    }
     if (argc >= 2 && std::string_view(argv[1]) == "live") {
         return runLiveCommands(std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
     }
@@ -110,7 +116,9 @@ int run(int argc, char** argv) {
         if (action == "validate-plan" && argc == 4) {
             std::cout << nlohmann::json{{"source_snapshot", plan.validate(cache)}}.dump() << '\n';
         } else if (action == "inspect-plan" && argc == 4) {
-            std::cout << writePublicationResult(plan.inspect(cache, {}), false) << '\n';
+            const auto output = writePublicationResult(plan.inspect(cache, {}), false);
+            if (diag::Operation::enabled()) diag::Operation::publication(json::parse(output));
+            std::cout << output << '\n';
         } else if (action == "publish-plan" && argc <= 6) {
             const auto source = argc >= 5 ? std::optional<std::string_view>{argv[4]} : std::nullopt;
             const auto candidate = argc == 6 ? std::optional<std::string_view>{argv[5]} : std::nullopt;
@@ -231,13 +239,40 @@ int run(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+    const std::string_view mode = argc >= 2 ? argv[1] : "";
+    auto directory = argc >= 3 && mode != "diagnostics" && mode != "live"
+        ? diag::standaloneDiagnosticsDirectory() : std::filesystem::path{};
+    if (!directory.empty()) {
+        // An explicitly configured diagnostic stream still cannot write into
+        // the native cache. Configuration failures leave the CLI usable.
+        std::error_code error;
+        const auto source = std::filesystem::weakly_canonical(argv[1], error);
+        const auto destination = std::filesystem::weakly_canonical(directory, error);
+        const auto relative = destination.lexically_relative(source);
+        if (error || (!relative.empty() && *relative.begin() != "..")) directory.clear();
+    }
+    diag::Telemetry telemetry(directory);
+    diag::Operation diagnostic(telemetry, telemetry.identify(), diag::Source::Standalone,
+                               {{"op",argc >= 3 ? argv[2] : "unknown"}});
+    if (diagnostic.active()) {
+        try {
+            diagnostic.result("build",diag::buildInformation());
+            if (const char* agent = std::getenv("ELDORIA_FORGE_DIAGNOSTICS_AGENT")) diag::Operation::agent(agent);
+        } catch (...) {}
+    }
     try {
-        return run(argc, argv);
+        const auto result = run(argc, argv);
+        if (result == 0) diagnostic.finish({{"ok",true}});
+        else diagnostic.failure("operation");
+        return result;
     } catch (const ForgeError& error) {
+        diagnostic.failure(category(error.kind()),error.what());
         std::cerr << json{{"category", category(error.kind())}, {"message", error.what()}}.dump() << '\n';
     } catch (const json::exception& error) {
+        diagnostic.failure("recipe",error.what());
         std::cerr << json{{"category", "recipe"}, {"message", error.what()}}.dump() << '\n';
     } catch (const std::exception& error) {
+        diagnostic.failure("io",error.what());
         std::cerr << json{{"category", "io"}, {"message", error.what()}}.dump() << '\n';
     }
     return 1;

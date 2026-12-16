@@ -7,6 +7,7 @@
 #include "capture/DraftCheckpoint.h"
 #include "capture/SceneCapture.h"
 #include "command/CommandReader.h"
+#include "diagnostics/Telemetry.h"
 #include "command/CommandWriter.h"
 #include "inspection/AssetInspection.h"
 #include "inspection/WorldInspection.h"
@@ -23,6 +24,15 @@ json queryWorld(const cache::Cache& cache, const CommandSequence& recipe, std::s
     if (args.size() < 2) throw ForgeError(ErrorKind::Recipe,"Expected regions, tile, path, placements or measure");
     const WorldInspection world(cache,recipe);
     const std::string_view action(args[1]);
+    if (forge::diagnostics::Operation::enabled() && args.size() >= 5 &&
+        (action == "tile" || action == "path" || action == "placements" || action == "measure")) {
+        json coordinates = json::array();
+        for (std::size_t i = 2; i < std::min<std::size_t>(args.size(),9); ++i) {
+            auto value = json::parse(args[i],nullptr,false);
+            if (value.is_number()) coordinates.push_back(std::move(value));
+        }
+        forge::diagnostics::Operation::parameters({{"position",std::move(coordinates)}});
+    }
     const auto coordinate = [&](std::size_t i) { return queryNumber<int>(args[i],0,16383); };
     const auto plane = [&](std::size_t i) { return queryNumber<int>(args[i],0,3); };
     json result;
@@ -72,6 +82,20 @@ std::optional<int> runInspectionCommands(const std::filesystem::path& path, std:
     const bool assetQuery = action == "list-assets" || action == "asset" || action == "uses";
     std::optional<std::string> revision;
     if (assetQuery) revision = cacheFingerprint(path);
+    if (assetQuery && forge::diagnostics::Operation::enabled() && args.size() >= 2) {
+        const auto numeric = [&](std::size_t index) {
+            auto value = json::parse(args[index],nullptr,false);
+            return value.is_number_unsigned() ? value : json(nullptr);
+        };
+        json parameters{{"family",args[0]},{"id",numeric(1)}};
+        if (action == "list-assets" && args.size() >= 4) {
+            parameters.update(json{{"first_id",numeric(1)},{"last_id",numeric(2)},{"limit",numeric(3)}});
+        }
+        if (action == "uses" && args.size() == 6) {
+            parameters.update(json{{"search_family",args[2]},{"first_id",numeric(3)},{"last_id",numeric(4)},{"limit",numeric(5)}});
+        }
+        forge::diagnostics::Operation::parameters(parameters);
+    }
     if (action == "families" && args.empty()) {
         output = {{"families",AssetInspection::families()}};
     } else if (action == "list-assets" && (args.size()==4 || args.size()==5)) {

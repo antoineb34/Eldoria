@@ -1,6 +1,7 @@
 find_package(nlohmann_json 3.11 REQUIRED)
 add_executable(eldoria_forge_cli
     main.cpp
+    DiagnosticsCommands.cpp
     ModelCommands.cpp
     DefinitionCommands.cpp
     FrameCommands.cpp

@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -627,8 +629,10 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             }
             applyEdit(std::move(edit), world, protectedTiles, publish);
         } else if constexpr (std::is_same_v<Type, TerrainProfile>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             useStroke(profileStroke(item,elevation));
         } else if constexpr (std::is_same_v<Type, GradeCorridor>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             for (auto id : idsIn(item.area)) verifyTarget(id);
             // A corridor paints a full overlay inside its core.
             TerrainPaint paint{floorId(item.underlay,174),floorId(item.overlay,255)};
@@ -638,9 +642,11 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             }
             useStroke(corridorStroke(item,paint,elevation));
         } else if constexpr (std::is_same_v<Type, StampHeightmap>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             for (auto id : idsIn(item.area)) verifyTarget(id);
             useStroke(heightmapStroke(item));
         } else if constexpr (std::is_same_v<Type, SelectLayoutMask>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             Selection result;
             result.samples = selectLayout(item);
             for (const auto& point : result.samples) {
@@ -649,10 +655,13 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             }
             selections_.insert_or_assign(item.name,std::move(result));
         } else if constexpr (std::is_same_v<Type, PlaceAssembly>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             applyPlacements(planAssembly(item,*this,world,definitions_,protectedTiles),item.saveAs);
         } else if constexpr (std::is_same_v<Type, ReplaceLocations>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             applyPlacements(replaceLocations(selection(item.selection).placements,item.definition,*this,definitions_),{});
         } else if constexpr (std::is_same_v<Type, ScatterLocations>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             if (item.constraints) {
                 for (const auto id : idsIn(item.area)) {
                     verifyTarget(id);

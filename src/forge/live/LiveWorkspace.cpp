@@ -22,12 +22,15 @@
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
 #include "definition/DefinitionSession.h"
+#include "diagnostics/Privacy.h"
+#include "diagnostics/Telemetry.h"
 #include "image/ImageSession.h"
 #include "inspection/WorldInspection.h"
 #include "model/ModelSession.h"
 
 namespace eld::forge::live {
 namespace fs = std::filesystem;
+namespace diag = diagnostics;
 namespace {
 using Json = nlohmann::json;
 
@@ -124,7 +127,8 @@ void requireSelfContained(const Json& value) {
 }
 
 CommandSequence parseRecipe(const Json& value, const std::vector<PublishedAsset>& assets) {
-    return CommandReader{}.read(resolvePublicationRecipe(value, assets).dump());
+    auto resolved = diag::measure(diag::Stage::References, [&] { return resolvePublicationRecipe(value, assets).dump(); });
+    return CommandReader{}.read(resolved);
 }
 
 void copyNativeCache(const cache::Cache& source, const fs::path& destination) {
@@ -154,6 +158,7 @@ struct Workspace::Agent {
     std::string token;
     std::optional<Clock::time_point> seen;
     std::optional<std::string> activeDraft;
+    mutable bool diagnosedConnected = false;
 };
 
 struct Workspace::Record {
@@ -236,6 +241,7 @@ Workspace::~Workspace() = default;
 const cache::Cache& Workspace::cache() const { return overlay_ ? overlay_->cache : source_; }
 
 void Workspace::save(const Json& entry) {
+    const diag::Scope profile(diag::Stage::JournalWrite);
     const auto bytes = entry.dump() + '\n';
     const auto offset = ::lseek(journal_.get(), 0, SEEK_END);
     if (offset < 0 || static_cast<std::size_t>(offset) + bytes.size() > MaxJournal) {
@@ -259,6 +265,8 @@ void Workspace::save(const Json& entry) {
 }
 
 void Workspace::recover() {
+    const diag::Scope profile(diag::Stage::Recovery);
+    std::uint64_t replayed = 0;
     const auto header = Json{{"format", "eldoria.forge.live.journal"}, {"version", 1},
         {"source_snapshot", sourceSnapshot_}, {"world_builder", options_.worldBuilder},
         {"project",options_.project.string()}};
@@ -279,6 +287,7 @@ void Workspace::recover() {
     while (std::getline(stream, line) && !stream.eof()) {
         complete = stream.tellg();
         const auto entry = Json::parse(line);
+        ++replayed;
         const auto name = entry.at("agent").get<std::string>();
         const auto action = entry.at("action");
         if (action == "join") {
@@ -305,13 +314,21 @@ void Workspace::recover() {
         (::ftruncate(journal_.get(), static_cast<off_t>(complete)) != 0 || ::fsync(journal_.get()) != 0)) {
         throw std::runtime_error("Cannot repair the incomplete Forge journal tail");
     }
+    diag::Operation::count("recovery_records", replayed);
 }
 
 std::string Workspace::authenticate(const Json& request) {
     const auto key = request.at("session").get<std::string>();
     for (auto& [name, agent] : agents_) {
         if (agent.token == key) {
-            agent.seen = Clock::now();
+            const auto now = Clock::now();
+            diag::Operation::agent(name);
+            if (diag::Operation::enabled() && (!agent.seen || now - *agent.seen >= std::chrono::seconds(90))) {
+                if (agent.diagnosedConnected) diag::Operation::connect(name, "inactive");
+                diag::Operation::connect(name, "reconnected");
+                agent.diagnosedConnected = true;
+            }
+            agent.seen = now;
             return name;
         }
     }
@@ -323,8 +340,12 @@ Json Workspace::status() const {
     Json agents = Json::array();
     const auto now = Clock::now();
     for (const auto& [name, agent] : agents_) {
-        agents.push_back({{"agent", name}, {"connected", agent.seen && now - *agent.seen < std::chrono::seconds(90)},
-                          {"active_draft", agent.activeDraft ? Json(*agent.activeDraft) : Json(nullptr)}});
+        const bool connected = agent.seen && now - *agent.seen < std::chrono::seconds(90);
+        if (!connected && agent.diagnosedConnected && diag::Operation::enabled()) {
+            diag::Operation::connect(name, "inactive");
+            agent.diagnosedConnected = false;
+        }
+        agents.push_back({{"agent", name}, {"connected", connected}, {"active_draft", agent.activeDraft ? Json(*agent.activeDraft) : Json(nullptr)}});
     }
     auto drafts = Json::object();
     for (const auto& [name, item] : drafts_) drafts[name] = item->summary();
@@ -347,6 +368,7 @@ const Workspace::Draft& Workspace::draft(const Json& request) const {
 
 std::unique_ptr<Workspace::Draft> Workspace::makeDraft(const cache::Cache& cache, std::string owner,
     const Json& input, const std::vector<PublishedAsset>& assets, const std::vector<std::size_t>& transactions) const {
+    const diag::Scope profile(diag::Stage::AssetLoad);
     auto draft = std::make_unique<Draft>();
     draft->owner = std::move(owner);
     draft->journal = input;
@@ -387,22 +409,26 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
     auto steps = steps_;
     steps.push_back({{"name", name}, {"recipe", item.journal}, {"options", options}});
     const auto start = Clock::now();
-    auto preview = std::make_unique<Overlay>(options_.state, source_);
+    auto preview = diag::measure(diag::Stage::CacheCopy, [&] { return std::make_unique<Overlay>(options_.state, source_); });
     const auto copied = Clock::now();
     const auto result = PublicationPlan::readSelfContained(plan(steps).dump()).publish(preview->cache, sourceSnapshot_);
     const auto verified = Clock::now();
     decltype(drafts_) refreshed;
-    for (const auto& [key, previous] : drafts_) {
-        const bool delivered = key == name || previous->delivered;
-        // Delivered sessions remain as authored. Replaying a create/update against the new
-        // overlay would turn its original source and identity into a different draft.
-        if (delivered) continue;
-        auto current = makeDraft(preview->cache, previous->owner, previous->journal, result.assets, previous->transactions);
-        current->revision = previous->revision;
-        current->previewRevision = previous->previewRevision + 1;
-        current->focus = previous->focus;
-        refreshed.emplace(key, std::move(current));
+    {
+        const diag::Scope reload(diag::Stage::DependencyReload);
+        for (const auto& [key, previous] : drafts_) {
+            const bool delivered = key == name || previous->delivered;
+            // Delivered sessions remain as authored. Replaying a create/update against the new
+            // overlay would turn its original source and identity into a different draft.
+            if (delivered) continue;
+            auto current = makeDraft(preview->cache, previous->owner, previous->journal, result.assets, previous->transactions);
+            current->revision = previous->revision;
+            current->previewRevision = previous->previewRevision + 1;
+            current->focus = previous->focus;
+            refreshed.emplace(key, std::move(current));
+        }
     }
+    diag::Operation::count("reloaded_drafts", refreshed.size());
     auto output = Json::parse(writePublicationResult(result, false));
     output["copy_us"] = std::chrono::duration_cast<std::chrono::microseconds>(copied - start).count();
     output["publication_plan_us"] = std::chrono::duration_cast<std::chrono::microseconds>(verified - copied).count();
@@ -436,11 +462,13 @@ Json Workspace::change(const std::string& agent, const Json& request) {
         }
         auto item = makeDraft(cache(), agent, input, assets_);
         auto result = item->summary();
+        diag::Operation::draft(item->journal.at("target"), item->revision, item->previewRevision);
         drafts_.emplace(name, std::move(item));
         if (world) world_ = name;
         return result;
     }
     auto& item = draft(request);
+    diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
     if (item.owner != agent) error(ErrorKind::Conflict, "Forge draft is owned by " + item.owner);
     const auto expected = number(request.at("revision"), UINT64_MAX);
     if (expected != item.revision) {
@@ -509,7 +537,9 @@ Json Workspace::run(const Json& input) {
         }
         const auto key = token();
         save({{"action","join"},{"agent",name},{"token",key}});
-        agents_.emplace(name, Agent{key, Clock::now()});
+        agents_.emplace(name, Agent{key, Clock::now(), {}, diag::Operation::enabled()});
+        diag::Operation::agent(name);
+        diag::Operation::connect(name, "connected");
         ++change_;
         return {{"ok",true},{"agent",name},{"session",key},{"world_builder",name == options_.worldBuilder}};
     }
@@ -518,10 +548,18 @@ Json Workspace::run(const Json& input) {
     const auto agent = authenticate(input);
     if (op == "leave") {
         agents_.at(agent).seen.reset();
+        agents_.at(agent).diagnosedConnected = false;
+        diag::Operation::connect(agent, "disconnected");
         return {{"ok",true}};
+    }
+    if (op == "annotate") {
+        const auto fields = diag::annotationFields(input.at("annotation"));
+        diag::Operation::annotation(fields);
+        return {{"ok",true},{"recorded",diag::Operation::enabled()}};
     }
     if (op == "export") {
         const auto& item = draft(input);
+        diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
         const bool symbolic = input.value("symbolic", false);
         const auto output = symbolic ? item.journal :
             Json::parse(CommandWriter{}.write(parseRecipe(item.journal, assets_)));
@@ -535,10 +573,12 @@ Json Workspace::run(const Json& input) {
     if (op != "open" && op != "apply" && op != "deliver") error(ErrorKind::Recipe, "Unknown live Forge operation");
     auto request = input;
     request.erase("session");
+    request.erase("client");
     const auto id = identifier(request.at("id"));
     const auto key = std::pair{agent, id};
     if (const auto item = accepted_.find(key); item != accepted_.end()) {
         if (item->second.request != request) error(ErrorKind::Conflict, "Request ID was used for a different command");
+        diag::Operation::retry();
         return item->second.result;
     }
     const auto started = Clock::now();
@@ -568,6 +608,7 @@ Json Workspace::run(const Json& input) {
 
 Json Workspace::inspect(const Json& request) {
     auto& item = draft(request);
+    diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
     const auto query = request.value("query", "summary");
     const auto arguments = request.value("arguments", Json::object());
     Json result;
@@ -592,6 +633,7 @@ Json Workspace::inspect(const Json& request) {
             result["built_regions"] = item.capture->builtRegions();
         }
     } else if (query == "validate") {
+        const diag::Scope profile(diag::Stage::Validation);
         if (std::holds_alternative<ModelTarget>(item.target)) result = validation(item.get<ModelSession>().validate());
         else if (std::holds_alternative<ImageTarget>(item.target)) result = validation(item.get<ImageSession>().validate());
         else if (std::holds_alternative<DefinitionTarget>(item.target)) result = validation(item.get<DefinitionSession>().validate());
@@ -619,6 +661,22 @@ Json Workspace::inspect(const Json& request) {
         } else error(ErrorKind::Recipe, "Unknown live world query: " + query);
     } else error(ErrorKind::Recipe, "Unknown live draft query: " + query);
     return {{"ok",true},{"revision",item.revision},{"result",std::move(result)}};
+}
+
+void Workspace::observeCapture(const Json& request) const noexcept {
+    try {
+        if (request.contains("session") && request["session"].is_string()) {
+            const auto& token = request["session"].get_ref<const std::string&>();
+            for (const auto& [name, agent] : agents_) {
+                if (agent.token == token) {
+                    diag::Operation::agent(name);
+                    break;
+                }
+            }
+        }
+        const auto& item = draft(request);
+        diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
+    } catch (...) {}
 }
 
 std::optional<std::pair<graphics::RgbaImage, std::uint64_t>> Workspace::imageCapture(const Json& request) {

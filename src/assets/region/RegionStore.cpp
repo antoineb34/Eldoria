@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "RegionStore.h"
 
 #include <algorithm>
@@ -137,6 +139,7 @@ RegionStore::RegionStore(const cache::Cache& cache)
       index_(readIndex(archive::ArchiveReader{}.read(config_, MetadataArchiveId))) {}
 
 std::shared_ptr<const Region> RegionStore::load(const RegionIndexEntry& association) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::AssetLoad);
     const auto id = association.regionId;
     if (const auto cached = regions_.find(id); cached != regions_.end()) {
         return cached->second.region;

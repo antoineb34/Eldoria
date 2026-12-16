@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "model/ModelStore.h"
 
 #include <algorithm>
@@ -86,6 +88,7 @@ std::shared_ptr<const Model> ModelStore::find(ModelId id) const {
 }
 
 std::shared_ptr<const Model> ModelStore::load(ModelId id) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::AssetLoad);
     if (const auto found = models_.find(id); found != models_.end()) {
         return found->second.model;
     }

@@ -9,15 +9,17 @@ import shlex
 import sys
 
 DIRECT = {
+    # Optional, dependency-free timing hooks. The collector remains in Forge.
+    "diagnostics": set(),
     "binary": set(),
     "math": set(),
-    "storage": {"binary", "math"},
-    "assets": {"storage", "binary", "math"},
-    "world": {"assets", "binary", "math"},
+    "storage": {"diagnostics", "binary", "math"},
+    "assets": {"diagnostics", "storage", "binary", "math"},
+    "world": {"diagnostics", "assets", "binary", "math"},
     "host": {"math"},
     "render": {"math", "host"},
-    "graphics": {"assets", "world", "render", "binary", "math"},
-    "forge": {"assets", "graphics", "world", "render", "storage", "binary", "math"},
+    "graphics": {"diagnostics", "assets", "world", "render", "binary", "math"},
+    "forge": {"diagnostics", "assets", "graphics", "world", "render", "storage", "binary", "math"},
     "audio": {"assets", "binary", "math"},
     "game": {"world", "assets", "binary", "math"},
     "app-content": {"world", "assets"},

@@ -36,9 +36,11 @@ forge::LiveReply checked(forge::LiveReply response) {
 
 forge::LiveReply captureReply(const std::filesystem::path& socket, const json& request) {
     forge::LiveConnection connection(socket,6s);
-    auto response = checked(connection.request(request));
+    auto observed = request;
+    observed["client"] = "elforge-observer";
+    auto response = checked(connection.request(observed));
     const auto operation = response.document.at("operation");
-    response = checked(connection.request({{"op","wait"},{"operation",operation},{"timeout_ms",5000u}}));
+    response = checked(connection.request({{"op","wait"},{"operation",operation},{"timeout_ms",5000u},{"client","elforge-observer"}}));
     if (response.document.at("state") != "completed")
         throw std::runtime_error("Forge preview did not finish within five seconds");
     return response;
@@ -64,7 +66,7 @@ void LiveObservation::poll(std::stop_token stop) {
     forge::LiveConnection connection(socket_,1500ms);
     while (!stop.stop_requested()) {
         try {
-            const auto status = checked(connection.request({{"op","status"}})).document;
+            const auto status = checked(connection.request({{"op","status"},{"client","elforge-observer"}})).document;
             if (status.at("version") != 1) throw std::runtime_error("Unsupported Forge live status version");
             LiveObservationSnapshot next;
             const auto& drafts = status.at("drafts");
@@ -151,7 +153,7 @@ StudioFrame LiveObservation::preview(std::shared_ptr<const ObservedScene> draft,
     if (live.family == "definition" || live.family == "new_definition" ||
         live.family == "duplicate_definition" || live.family == "frame_set") {
         forge::LiveConnection connection(socket_,1500ms);
-        const auto result = checked(connection.request({{"op","inspect"},{"draft",live.name}})).document;
+        const auto result = checked(connection.request({{"op","inspect"},{"draft",live.name},{"client","elforge-observer"}})).document;
         if (result.at("revision") != live.revision) throw std::runtime_error("Asset draft advanced during inspection");
         const auto& summary = result.at("result");
         frame.detail = summary.at(live.family == "frame_set" ? "frame_ids" : "fields").dump(2);

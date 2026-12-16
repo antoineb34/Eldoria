@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "region/RegionBuilder.h"
 
 #include <algorithm>
@@ -29,6 +31,7 @@ RegionBuilder::RegionBuilder(const eld::floor::FloorStore& floors, const eld::as
 
 RegionBuildResult RegionBuilder::build(const eld::world::Region& region, eld::world::TerrainOrigin sceneOrigin,
                                       const RegionBuildOptions& options) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::RegionBuild);
     if (options.plane >= eld::world::Region::PlaneCount) {
         throw std::out_of_range("RegionBuilder plane is outside the region");
     }

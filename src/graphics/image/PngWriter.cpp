@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "image/PngWriter.h"
 
 #include <cstdlib>
@@ -9,6 +11,7 @@
 namespace eld::graphics {
 
 std::vector<std::uint8_t> PngWriter::encode(const RgbaImage& image) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::ImageEncoding);
     if (!image.width || !image.height ||
         std::uint64_t{image.width} * image.height != image.pixels.size() ||
         image.pixels.size() > 256u * 1024 * 1024 / sizeof(Rgba)) {
