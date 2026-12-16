@@ -1,0 +1,59 @@
+#pragma once
+
+#include "assets/model/ModelStore.h"
+#include "graphics/model/ModelCompiler.h"
+#include "graphics/model/ModelWriter.h"
+#include "graphics/texture/TextureLibrary.h"
+#include "model/ModelDraft.h"
+#include "model/ModelTarget.h"
+#include "session/History.h"
+#include "session/Validation.h"
+
+namespace eld::render {
+struct Model;
+}
+
+namespace eld::forge {
+
+struct CommandSequence;
+
+enum class ModelPreviewKind { Editable, Compiled };
+
+struct ModelCommitResult {
+    assets::model::ModelId id;
+    bool created;
+    bool storeRefreshed;
+};
+
+class ModelSession {
+public:
+    ModelSession(const cache::Cache& cache, ModelTarget target);
+
+    const ModelDraft& draft() const noexcept;
+    void execute(const ModelCommand& command);
+    void execute(const CommandSequence& sequence);
+    bool undo();
+    bool redo();
+    void rollback();
+
+    Validation validate(const graphics::ModelCompileOptions& options = {}) const;
+    std::shared_ptr<const render::Model> preview(ModelPreviewKind kind,
+        const graphics::ModelCompileOptions& options = {});
+    void exportModel(const std::filesystem::path& file, graphics::ModelFormat format,
+        const graphics::ModelWriteOptions& options = {}) const;
+    ModelCommitResult commit(const graphics::ModelCompileOptions& options = {});
+
+private:
+    assets::model::Model compile(const graphics::ModelCompileOptions& options) const;
+
+    ModelTarget target_;
+    assets::model::ModelStore models_;
+    assets::image::TextureStore images_;
+    graphics::TextureLibrary textures_;
+    std::shared_ptr<const assets::model::Model> expected_;
+    ModelDraft baseline_;
+    ModelDraft draft_;
+    History<ModelDraft> history_;
+};
+
+}

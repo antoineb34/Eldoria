@@ -12,8 +12,7 @@
 #include "assets/image/title/TitleStore.h"
 #include "graphics/image/ImageBuilder.h"
 #include "graphics/image/JpegReader.h"
-#include "graphics/model/ModelCompiler.h"
-#include "graphics/model/ModelReader.h"
+#include "model/ModelSession.h"
 #include "graphics/sprite/SpriteBuilder.h"
 #include "graphics/texture/TextureBuilder.h"
 #include "image/ImageSession.h"
@@ -319,28 +318,10 @@ void saveBytes(const fs::path& path, std::span<const std::uint8_t> bytes) {
 
 std::uint16_t authorModel(const eld::cache::Cache& cache, const fs::path& input,
                           std::optional<eld::assets::model::ModelId> current) {
-    const auto document = eld::graphics::ModelReader{}.read(input);
-    const eld::assets::image::TextureStore textures(cache);
-    eld::graphics::ModelCompileOptions options{
+    eld::forge::ModelSession imported(cache, eld::forge::ImportedModel{input, current});
+    return imported.commit({
         .quantizeColor = true, .quantizeAlpha = true, .dropNonNativeAttributes = true, .textures = {}
-    };
-    for (const auto& texture : document.textures) {
-        const auto* id = std::get_if<eld::assets::image::TextureId>(&texture.source);
-        if (id) {
-            if (const auto resolved = textures.find(*id)) {
-                const auto image = eld::graphics::ImageBuilder{}.build(*resolved, eld::graphics::ImageBounds::Canvas);
-                const bool opaque = std::ranges::all_of(image.pixels, [](const auto& pixel) { return pixel.alpha == 255; });
-                options.textures.emplace(texture.id, eld::graphics::NativeTextureBinding{*id, opaque});
-            }
-        }
-    }
-    auto compiled = eld::graphics::ModelCompiler{}.compile(document, options);
-    eld::assets::model::ModelStore models(cache);
-    if (current) {
-        models.update(*current, compiled);
-        return *current;
-    }
-    return models.create(compiled);
+    }).id;
 }
 
 std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,

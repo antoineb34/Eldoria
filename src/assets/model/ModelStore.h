@@ -26,6 +26,11 @@ public:
     void update(ModelId id, const Model& model, const Model* expected = nullptr);
 
 private:
+    struct Snapshot {
+        std::shared_ptr<const Model> model;
+        cache::IndexEntry entry;
+    };
+
     Model decode(const cache::File& file) const;
     std::shared_ptr<const Model> load(ModelId id) const;
     ModelId publish(std::optional<ModelId> id, const Model& model, const Model* expected);
@@ -33,7 +38,7 @@ private:
     cache::Cache cache_;
     cache::Store store_;
     mutable std::mutex mutex_;
-    mutable std::unordered_map<ModelId, std::shared_ptr<const Model>> models_;
+    mutable std::unordered_map<ModelId, Snapshot> models_;
 };
 
 }

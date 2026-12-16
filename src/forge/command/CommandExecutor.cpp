@@ -1,6 +1,7 @@
 #include "command/CommandExecutor.h"
 
 #include "image/ImageSession.h"
+#include "model/ModelSession.h"
 #include "session/Validation.h"
 
 namespace eld::forge {
@@ -13,6 +14,10 @@ void CommandSequence::append(const CommandSequence& next) {
 }
 
 void CommandExecutor::execute(ImageSession& session, const CommandSequence& sequence) const {
+    session.execute(sequence);
+}
+
+void CommandExecutor::execute(ModelSession& session, const CommandSequence& sequence) const {
     session.execute(sequence);
 }
 

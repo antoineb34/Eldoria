@@ -492,6 +492,13 @@ TEST_CASE("ModelStore publishes payload and metadata together on a staged cache"
     CHECK_THROWS_AS(models.update(id, mesh), std::invalid_argument);
     CHECK_THROWS_AS(models.update(2, original), std::out_of_range);
     CHECK(snapshot(fixture) == published);
+
+    const auto same = *stale.read(id);
+    models.update(id, same);
+    const auto republished = snapshot(fixture);
+    CHECK_THROWS_AS(stale.update(id, same), eld::cache::WriteConflict);
+    CHECK(snapshot(fixture) == republished);
+    verifyModelMetadata(cache, id, 3, 0);
 }
 
 TEST_CASE("Isolated cache edits require a marked copy and roll back failed published verification", "[model][cache]") {
@@ -504,6 +511,9 @@ TEST_CASE("Isolated cache edits require a marked copy and roll back failed publi
     CHECK_THROWS_AS(ModelStore(cache).create(triangle()), std::invalid_argument);
     CHECK(snapshot(fixture) == before);
     REQUIRE(std::ofstream(marker));
+    const auto dat = fixture.root / "main_file_cache.dat";
+    const auto mode = std::filesystem::perms::owner_read;
+    std::filesystem::permissions(dat, mode);
 
     int checks = 0;
     CHECK_THROWS_AS(cache.editStaged([](const auto& candidate) {
@@ -516,6 +526,9 @@ TEST_CASE("Isolated cache edits require a marked copy and roll back failed publi
     }), std::runtime_error);
     CHECK(checks == 2);
     CHECK(snapshot(fixture) == before);
+    CHECK(std::filesystem::status(dat).permissions() == mode);
+    CHECK(ModelStore(cache).create(triangle()) == 0);
+    CHECK(std::filesystem::status(dat).permissions() == mode);
 }
 
 TEST_CASE("ModelStore append honors terminal model ID and rejects malformed metadata before mutation", "[model][cache]") {

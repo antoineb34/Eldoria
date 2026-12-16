@@ -88,3 +88,44 @@ C++ encoder instead of writing a second native serialization. The bridge
 provides `model-create CACHE FILE` and `model-update CACHE ID FILE` for marked
 staging copies. Those import commands explicitly allow supported colour and
 alpha quantization and dropping attributes without a native representation.
+
+## Forge model sessions
+
+Forge uses the shared version-1 `eldoria.forge` command reader, writer,
+executor and history. Targets are `model` with a native ID, `new_model`, or
+`import_model` with an OBJ or GLB path and an optional replacement ID.
+Geometry IDs are scoped to the draft. Mesh and material names may be used
+when unique. Named selections use explicit IDs, connectivity, material, or
+inclusive local-space bounds. A bounded face or edge is selected when all its
+vertices lie inside the bounds.
+
+A sequence is applied to one draft and can be undone as a unit. A failed
+sequence leaves the draft and history intact. Preview, validation, and OBJ
+export do not publish. Commit validates through the compiler and publishes
+through ModelStore. A second session can retrieve the compiled result into
+a new document and update the same ID. Both ElForge's Model Forge panel and
+the headless tool execute the same commands and use the same session.
+
+The checked-in [Watchpost recipe](../../tools/forge/examples/watchpost-model.json)
+creates a cube, selects the cap by bounds, extrudes it, shifts it and assigns
+a copper colour. Run the following against an isolated cache copy.
+
+```sh
+recipe=tools/forge/examples/watchpost-model.json
+forge CACHE inspect "$recipe"
+forge CACHE preview "$recipe" editable editable.png
+forge CACHE preview "$recipe" compiled compiled.png --quantize
+forge CACHE validate "$recipe" --quantize
+forge CACHE export "$recipe" watchpost.obj --geometry-only
+forge CACHE commit "$recipe" --quantize
+```
+
+The editing toolbox includes six primitives, component and node transforms,
+face extrude, inset, bevel, fan subdivision and triangulation, edge split,
+dissolve and collapse, vertex weld, loop fill and bridge, face deletion,
+independent mesh copies, material editing, planar UV projection and
+transforms, normal operations, and bend, twist, taper, inflate and smooth.
+Edge splits interpolate per-corner attributes and retain seam flags. Dissolve
+rejects incompatible materials, winding or corner attributes. Bevels operate
+on disjoint planar convex faces. Topology edits that add or change weighted
+vertices require separate rig-authoring support.

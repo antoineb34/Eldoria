@@ -131,17 +131,181 @@ Json operation(const ImageOperation& command) {
     }, command);
 }
 
+Json modelTarget(const ModelTarget& model) {
+    if (const auto* stored = std::get_if<StoredModel>(&model)) {
+        return {{"type", "model"}, {"id", stored->id}};
+    }
+    if (const auto* imported = std::get_if<ImportedModel>(&model)) {
+        Json result{{"type", "import_model"}, {"file", imported->file.generic_string()}};
+        if (imported->replace) {
+            result["replace"] = *imported->replace;
+        }
+        return result;
+    }
+    return {{"type", "new_model"}};
+}
+
+Json vector(math::Vec3 value) { return {value.x, value.y, value.z}; }
+Json vector(math::Vec2 value) { return {value.x, value.y}; }
+
+Json geometry(const NamedGeometry& value) {
+    return std::visit([](const auto& identifier) -> Json { return identifier; }, value);
+}
+
+std::string_view primitiveName(PrimitiveKind kind) {
+    switch (kind) {
+    case PrimitiveKind::Cube: return "cube";
+    case PrimitiveKind::Plane: return "plane";
+    case PrimitiveKind::Sphere: return "sphere";
+    case PrimitiveKind::Cylinder: return "cylinder";
+    case PrimitiveKind::Cone: return "cone";
+    case PrimitiveKind::Torus: return "torus";
+    }
+    throw ForgeError(ErrorKind::Recipe, "Unknown model primitive");
+}
+
+std::string_view elementName(ElementKind kind) {
+    switch (kind) {
+    case ElementKind::Vertex: return "vertex";
+    case ElementKind::Edge: return "edge";
+    case ElementKind::Face: return "face";
+    }
+    throw ForgeError(ErrorKind::Recipe, "Unknown model element kind");
+}
+
+std::string_view deformName(DeformKind kind) {
+    switch (kind) {
+    case DeformKind::Bend: return "bend";
+    case DeformKind::Twist: return "twist";
+    case DeformKind::Taper: return "taper";
+    case DeformKind::Inflate: return "inflate";
+    case DeformKind::Smooth: return "smooth";
+    }
+    throw ForgeError(ErrorKind::Recipe, "Unknown model deformation");
+}
+
+Json geometryQuery(const GeometryQuery& query) {
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, AllGeometry>) {
+            return {{"type", "all"}};
+        } else if constexpr (std::is_same_v<T, GeometryIds>) {
+            return {{"type", "ids"}, {"ids", value.ids}};
+        } else if constexpr (std::is_same_v<T, ConnectedGeometry>) {
+            return {{"type", "connected"}, {"seed", value.seed}};
+        } else if constexpr (std::is_same_v<T, GeometryMaterial>) {
+            return {{"type", "material"}, {"material", geometry(value.material)}};
+        } else {
+            return {{"type", "bounds"}, {"min", vector(value.minimum)}, {"max", vector(value.maximum)}};
+        }
+    }, query);
+}
+
+Json transform(const GeometryTransform& command) {
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, TranslateGeometry>) {
+            return {{"type", "translate"}, {"offset", vector(value.offset)}};
+        } else if constexpr (std::is_same_v<T, RotateGeometry>) {
+            return {{"type", "rotate"}, {"degrees", vector(value.degrees)}, {"pivot", vector(value.pivot)}};
+        } else if constexpr (std::is_same_v<T, ScaleGeometry>) {
+            return {{"type", "scale"}, {"factors", vector(value.factors)}, {"pivot", vector(value.pivot)}};
+        } else if constexpr (std::is_same_v<T, MirrorGeometry>) {
+            return {{"type", "mirror"}, {"axis", value.axis}, {"pivot", value.pivot}};
+        } else {
+            return {{"type", "align"}, {"axis", value.axis}, {"position", value.position}};
+        }
+    }, command);
+}
+
+Json modelCommand(const ModelCommand& command) {
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, AddPrimitive>) {
+            return {{"type", "primitive"}, {"kind", primitiveName(value.kind)}, {"name", value.name},
+                {"size", vector(value.size)}, {"segments", value.segments}, {"rings", value.rings}};
+        } else if constexpr (std::is_same_v<T, SelectGeometry>) {
+            return {{"type", "select_geometry"}, {"save_as", value.name}, {"mesh", geometry(value.mesh)},
+                {"element", elementName(value.kind)}, {"query", geometryQuery(value.query)}};
+        } else if constexpr (std::is_same_v<T, TransformGeometry>) {
+            auto result = transform(value.transform);
+            result["selection"] = value.selection;
+            return result;
+        } else if constexpr (std::is_same_v<T, SetNodeTransform>) {
+            return {{"type", "set_node_transform"}, {"node", value.node}, {"position", vector(value.position)},
+                {"degrees", vector(value.degrees)}, {"scale", vector(value.scale)}};
+        } else if constexpr (std::is_same_v<T, ExtrudeFaces>) {
+            return {{"type", "extrude"}, {"selection", value.selection}, {"offset", vector(value.offset)}};
+        } else if constexpr (std::is_same_v<T, InsetFaces>) {
+            return {{"type", "inset"}, {"selection", value.selection}, {"fraction", value.fraction}};
+        } else if constexpr (std::is_same_v<T, SubdivideFaces>) {
+            return {{"type", "subdivide"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, TriangulateFaces>) {
+            return {{"type", "triangulate"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, DeleteFaces>) {
+            return {{"type", "delete_faces"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, FillFace>) {
+            return {{"type", "fill_face"}, {"mesh", geometry(value.mesh)}, {"loop", value.loop}};
+        } else if constexpr (std::is_same_v<T, BridgeLoops>) {
+            return {{"type", "bridge_loops"}, {"mesh", geometry(value.mesh)}, {"first", value.first}, {"second", value.second}};
+        } else if constexpr (std::is_same_v<T, SplitEdges>) {
+            return {{"type", "split_edges"}, {"selection", value.selection}, {"fraction", value.fraction}};
+        } else if constexpr (std::is_same_v<T, DissolveEdge>) {
+            return {{"type", "dissolve_edge"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, WeldVertices>) {
+            return {{"type", "weld_vertices"}, {"selection", value.selection}, {"survivor", value.survivor},
+                {"max_distance", value.maxDistance}};
+        } else if constexpr (std::is_same_v<T, CollapseEdge>) {
+            return {{"type", "collapse_edge"}, {"selection", value.selection}, {"survivor", value.survivor}};
+        } else if constexpr (std::is_same_v<T, BevelFaces>) {
+            return {{"type", "bevel_faces"}, {"selection", value.selection}, {"inset", value.inset}, {"depth", value.depth}};
+        } else if constexpr (std::is_same_v<T, CreateModelMaterial>) {
+            return {{"type", "create_material"}, {"name", value.name}, {"color", vector(value.color)}, {"opacity", value.opacity}};
+        } else if constexpr (std::is_same_v<T, AssignModelMaterial>) {
+            return {{"type", "assign_material"}, {"selection", value.selection}, {"material", geometry(value.material)}};
+        } else if constexpr (std::is_same_v<T, RecolorFaces>) {
+            return {{"type", "recolor"}, {"selection", value.selection}, {"color", vector(value.color)}};
+        } else if constexpr (std::is_same_v<T, RetextureFaces>) {
+            return {{"type", "retexture"}, {"selection", value.selection}, {"texture", value.texture}};
+        } else if constexpr (std::is_same_v<T, FlipFaceNormals>) {
+            return {{"type", "flip_normals"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, RecalculateFaceNormals>) {
+            return {{"type", "recalculate_normals"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, DuplicateModelMesh>) {
+            return {{"type", "duplicate_mesh"}, {"mesh", geometry(value.mesh)}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, ProjectFaceUvs>) {
+            return {{"type", "project_uv"}, {"selection", value.selection}, {"axis", value.axis},
+                {"units_per_tile", value.unitsPerTile}};
+        } else if constexpr (std::is_same_v<T, TransformFaceUvs>) {
+            return {{"type", "transform_uv"}, {"selection", value.selection}, {"offset", vector(value.offset)},
+                {"scale", vector(value.scale)}, {"degrees", value.degrees}};
+        } else {
+            return {{"type", "deform"}, {"selection", value.selection}, {"kind", deformName(value.kind)},
+                {"amount", value.amount}, {"axis", value.axis}};
+        }
+    }, command);
+}
+
 }
 
 std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json commands = Json::array();
+    const auto isModel = std::holds_alternative<ModelTarget>(sequence.target);
     for (const auto& command : sequence.commands) {
-        const auto& image = std::get<ImageCommand>(command);
-        if (const auto* select = std::get_if<Selection>(&image.action)) commands.push_back(selection(*select));
-        else commands.push_back(operation(std::get<ImageOperation>(image.action)));
+        if (isModel) {
+            const auto* model = std::get_if<ModelCommand>(&command);
+            if (!model) throw ForgeError(ErrorKind::Recipe, "Model recipe contains a command for another asset family");
+            commands.push_back(modelCommand(*model));
+        } else {
+            const auto* image = std::get_if<ImageCommand>(&command);
+            if (!image) throw ForgeError(ErrorKind::Recipe, "Image recipe contains a command for another asset family");
+            if (const auto* select = std::get_if<Selection>(&image->action)) commands.push_back(selection(*select));
+            else commands.push_back(operation(std::get<ImageOperation>(image->action)));
+        }
     }
-    return Json{{"format", "eldoria.forge"}, {"version", 1},
-                {"target", target(std::get<ImageTarget>(sequence.target))},
+    const auto subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
+                                   target(std::get<ImageTarget>(sequence.target));
+    return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", subject},
                 {"commands", std::move(commands)}}.dump(2) + "\n";
 }
 

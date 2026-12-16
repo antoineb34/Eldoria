@@ -1,0 +1,320 @@
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "archive/ArchiveHashes.h"
+#include "archive/ArchiveReader.h"
+#include "archive/ArchiveWriter.h"
+#include "binary/ByteReader.h"
+#include "command/CommandExecutor.h"
+#include "command/CommandReader.h"
+#include "command/CommandWriter.h"
+#include "graphics/model/ModelLibrary.h"
+#include "model/ModelSession.h"
+#include "render/backend/software/SoftwareRenderer.h"
+
+namespace {
+using namespace eld::forge;
+using namespace eld::graphics::model;
+namespace native = eld::assets::model;
+using eld::math::Vec3;
+using Bytes = std::vector<std::uint8_t>;
+
+struct CacheFixture {
+    CacheFixture() {
+        auto pattern = (std::filesystem::temp_directory_path() / "eldoria-model-forge-XXXXXX").string();
+        REQUIRE(::mkdtemp(pattern.data()));
+        root = pattern;
+        REQUIRE(std::ofstream(root / ".asset-pipeline-copy"));
+        REQUIRE(std::ofstream(root / "main_file_cache.dat", std::ios::binary));
+        for (int id = 0; id < 5; ++id) {
+            REQUIRE(std::ofstream(root / ("main_file_cache.idx" + std::to_string(id)), std::ios::binary));
+        }
+        const eld::cache::Cache cache(root);
+        auto config = cache.open(eld::cache::IndexId::Config);
+        using eld::archive::ArchiveWriter;
+        using eld::archive::hashName;
+        constexpr auto None = eld::binary::CompressionType::None;
+        for (std::uint16_t id = 0; id < 5; ++id) {
+            REQUIRE(config.create({{0}, None}) == id);
+        }
+        const ArchiveWriter metadata(std::vector<eld::archive::ArchiveMember>{
+            {hashName("model_version"), {}}, {hashName("model_crc"), {}},
+            {hashName("model_index"), {}}, {hashName("unrelated.dat"), {1, 2, 3}}
+        });
+        REQUIRE(config.create({metadata.serialize(), None}) == 5);
+        const ArchiveWriter textures{
+            {{hashName("index.dat"), {0, 1, 0, 1, 2, 255, 255, 255, 0, 0, 0, 1, 0, 1, 0}},
+             {hashName("0.dat"), {0, 0, 1}}}
+        };
+        REQUIRE(config.create({textures.serialize(), None}) == 6);
+    }
+
+    ~CacheFixture() {
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+    }
+
+    std::vector<Bytes> snapshot() const {
+        std::vector<Bytes> bytes;
+        for (const auto& entry : std::filesystem::directory_iterator(root)) {
+            if (entry.path().filename().string().starts_with("main_file_cache.")) {
+                std::ifstream input(entry.path(), std::ios::binary);
+                REQUIRE(input);
+                bytes.emplace_back(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+            }
+        }
+        std::ranges::sort(bytes);
+        REQUIRE(bytes.size() == 6);
+        return bytes;
+    }
+
+    std::filesystem::path root;
+};
+
+constexpr auto Watchpost = R"({
+  "format": "eldoria.forge",
+  "version": 1,
+  "target": {"type":"new_model"},
+  "commands": [
+    {"type":"primitive","kind":"cube","name":"Watchpost","size":[16,16,16]},
+    {"type":"select_geometry","save_as":"cap","mesh":"Watchpost","element":"face",
+     "query":{"type":"bounds","min":[-8,16,-8],"max":[8,16,8]}},
+    {"type":"extrude","selection":"cap","offset":[0,8,0]},
+    {"type":"translate","selection":"cap","offset":[2,0,0]},
+    {"type":"create_material","name":"Copper","color":[0.84,0.49,0.23]},
+    {"type":"assign_material","selection":"cap","material":"Copper"}
+  ]
+})";
+
+std::size_t coloredPixels(const std::shared_ptr<const eld::render::Model>& model) {
+    eld::render::RenderScene scene;
+    scene.camera = {.position = {0, 10, -50}, .viewportWidth = 128, .viewportHeight = 128};
+    scene.objects.push_back({.model = model});
+    const auto frame = eld::render::SoftwareRenderer{}.render(scene);
+    return std::ranges::count_if(std::span(frame.color().data(), 128 * 128), [](auto pixel) {
+        return pixel.red || pixel.green || pixel.blue;
+    });
+}
+
+}
+
+TEST_CASE("Forge replays, previews, cold reads and replaces an original model on an isolated cache", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    const auto unchanged = fixture.snapshot();
+    const auto sequence = CommandReader{}.read(Watchpost);
+    const auto canonical = CommandWriter{}.write(sequence);
+    CHECK(CommandWriter{}.write(CommandReader{}.read(canonical)) == canonical);
+
+    ModelSession session(cache, NewModel{});
+    CHECK(session.draft().document.meshes.empty());
+    CommandExecutor{}.execute(session, sequence);
+    REQUIRE(session.draft().document.meshes.size() == 1);
+    CHECK(session.draft().document.meshes.front().faces.size() == 10);
+    CHECK(session.draft().selections.at("cap").ids.size() == 1);
+    CHECK(session.undo());
+    CHECK(session.draft().document.meshes.empty());
+    CHECK(session.redo());
+    CHECK_FALSE(session.validate().valid());
+    const eld::graphics::ModelCompileOptions compile{.quantizeColor = true};
+    CHECK(session.validate(compile).valid());
+    CHECK(coloredPixels(session.preview(ModelPreviewKind::Editable)) > 100);
+    CHECK(coloredPixels(session.preview(ModelPreviewKind::Compiled, compile)) > 100);
+    CHECK(fixture.snapshot() == unchanged);
+
+    const auto committed = session.commit(compile);
+    REQUIRE(committed.created);
+    CHECK(committed.storeRefreshed);
+    const native::ModelStore cold(eld::cache::Cache(fixture.root));
+    const auto readback = cold.read(committed.id);
+    CHECK(readback->faces.size() == 20);
+    const eld::assets::image::TextureStore images(cache);
+    eld::graphics::TextureLibrary textures(images);
+    eld::graphics::ModelLibrary library(cold, textures);
+    eld::render::RenderObject retained{library.get(committed.id), {}};
+    CHECK(coloredPixels(retained.model) > 100);
+
+    ModelSession second(cache, StoredModel{committed.id});
+    ModelSession stale(cache, StoredModel{committed.id});
+    const auto initial = second.draft().document.meshes.front().vertices.front().position;
+    const auto mesh = second.draft().document.meshes.front().id;
+    second.execute(SelectGeometry{"all", mesh, ElementKind::Vertex, AllGeometry{}});
+    second.execute(TransformGeometry{"all", TranslateGeometry{{4, 0, 0}}});
+    second.rollback();
+    CHECK(second.draft().document.meshes.front().vertices.front().position.x == initial.x);
+    second.execute(SelectGeometry{"all", mesh, ElementKind::Vertex, AllGeometry{}});
+    second.execute(TransformGeometry{"all", TranslateGeometry{{4, 0, 0}}});
+    CHECK(second.commit().id == committed.id);
+    const auto after = fixture.snapshot();
+    CHECK_THROWS_AS(stale.commit(), ForgeError);
+    CHECK(fixture.snapshot() == after);
+    const auto replacement = library.reload(committed.id);
+    REQUIRE(replacement != retained.model);
+    CHECK(library.get(committed.id) == replacement);
+    CHECK(replacement->bounds->minimum.x == retained.model->bounds->minimum.x + 4);
+}
+
+TEST_CASE("Forge model commands reject an invalid sequence without changing draft or history", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    const auto unchanged = fixture.snapshot();
+    const auto source = CommandReader{}.read(Watchpost);
+    ModelSession session(cache, NewModel{});
+    auto mixed = source;
+    mixed.commands.emplace_back(ModelCommand{TransformGeometry{"missing", TranslateGeometry{{2, 0, 0}}}});
+    CHECK_THROWS_AS(CommandExecutor{}.execute(session, mixed), ForgeError);
+    CHECK(session.draft().document.nodes.empty());
+    CHECK_FALSE(session.undo());
+    CHECK(fixture.snapshot() == unchanged);
+    CHECK_THROWS_AS(CommandReader{}.read(R"({"format":"eldoria.forge","version":1,"target":{"type":"new_model"},"commands":[{"type":"align","selection":"a","axis":8,"position":0}]})"), ForgeError);
+    CHECK_THROWS_AS(CommandReader{}.read(R"({"format":"eldoria.forge","version":1,"target":{"type":"new_model"},"commands":[{"type":"fill","selection":"a"}]})"), ForgeError);
+}
+
+TEST_CASE("Forge creates each editable primitive with deterministic ordered topology", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const auto kind = GENERATE(PrimitiveKind::Cube, PrimitiveKind::Plane, PrimitiveKind::Sphere,
+                               PrimitiveKind::Cylinder, PrimitiveKind::Cone, PrimitiveKind::Torus);
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession first(cache, NewModel{}), replay(cache, NewModel{});
+    const ModelTarget target = NewModel{};
+    const CommandSequence sequence{target, {ModelCommand{AddPrimitive{kind, "Shape"}}}};
+    const auto canonical = CommandWriter{}.write(sequence);
+    first.execute(sequence);
+    replay.execute(CommandReader{}.read(canonical));
+    const auto& actual = first.draft().document.meshes.at(0);
+    REQUIRE_FALSE(actual.faces.empty());
+    CHECK(actual.faces.size() == replay.draft().document.meshes.at(0).faces.size());
+    CHECK(actual.vertices.back().id == replay.draft().document.meshes.at(0).vertices.back().id);
+}
+
+TEST_CASE("Forge geometry operations preserve stable addressing and derive new edges and corners", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    const NamedGeometry mesh{"Plane"};
+    session.execute(AddPrimitive{PrimitiveKind::Plane, "Plane"});
+    session.execute(SelectGeometry{"face", mesh, ElementKind::Face, AllGeometry{}});
+    const auto face = session.draft().selections.at("face").ids.front();
+    const auto root = session.draft().document.nodes.at(0).id;
+
+    SECTION("inset, subdivide, triangulate and delete") {
+        session.execute(InsetFaces{"face", 0.25f});
+        CHECK(session.draft().document.meshes.at(0).faces.size() == 5);
+        session.execute(SubdivideFaces{"face"});
+        CHECK(session.draft().document.meshes.at(0).faces.size() == 8);
+        session.execute(SelectGeometry{"all", mesh, ElementKind::Face, AllGeometry{}});
+        session.execute(TriangulateFaces{"all"});
+        CHECK(session.draft().document.meshes.at(0).faces.size() == 12);
+        CHECK(session.draft().document.meshes.at(0).faces.front().id == face);
+        session.execute(DeleteFaces{"face"});
+        CHECK(session.draft().document.meshes.at(0).faces.size() == 11);
+        CHECK(session.draft().selections.at("face").ids.empty());
+    }
+    SECTION("material, normals and UV editing") {
+        session.execute(CreateModelMaterial{"Stone", {1, 1, 1}});
+        session.execute(AssignModelMaterial{"face", std::string("Stone")});
+        session.execute(SelectGeometry{"white", mesh, ElementKind::Face, GeometryMaterial{std::string("Stone")}});
+        CHECK(session.draft().selections.at("white").ids == std::vector<GeometryId>{face});
+        session.execute(ProjectFaceUvs{"face", 1, 16});
+        session.execute(TransformFaceUvs{"face", {1, 0}, {1, 1}, 0});
+        session.execute(RetextureFaces{"face", 0});
+        CHECK(session.validate().valid());
+        session.execute(RecalculateFaceNormals{"face"});
+        const auto normal = session.draft().document.meshes.at(0).faces.at(0).corners[0].normal;
+        REQUIRE(normal);
+        session.execute(FlipFaceNormals{"face"});
+        CHECK(session.draft().document.meshes.at(0).faces.at(0).corners[0].normal->y == -normal->y);
+        session.execute(RecolorFaces{"face", {.4f, .7f, .3f}});
+        CHECK_FALSE(session.validate().valid());
+    }
+    SECTION("connected, explicit and bounds selections with object and mesh transformations") {
+        const auto vertex = session.draft().document.meshes.at(0).vertices.at(0).id;
+        const auto edge = session.draft().document.meshes.at(0).edges.at(0).id;
+        session.execute(SelectGeometry{"linked", mesh, ElementKind::Edge, ConnectedGeometry{edge}});
+        CHECK(session.draft().selections.at("linked").ids.size() == 4);
+        session.execute(SelectGeometry{"one", mesh, ElementKind::Vertex, GeometryIds{{vertex}}});
+        CHECK_THROWS_AS(session.execute(TransformGeometry{"one", MirrorGeometry{0}}), ForgeError);
+        session.execute(SetNodeTransform{root, {3, 0, 0}, {0, 90, 0}, {1, 1, 1}});
+        CHECK(session.draft().document.nodes.front().transform.position.x == 3);
+        session.execute(TransformGeometry{"linked", MirrorGeometry{0}});
+        session.execute(TransformGeometry{"linked", RotateGeometry{{0, 90, 0}}});
+        session.execute(TransformGeometry{"linked", ScaleGeometry{{2, 1, 2}}});
+        session.execute(TransformGeometry{"linked", AlignGeometry{1, 3}});
+        session.execute(DuplicateModelMesh{mesh, "Independent"});
+        CHECK(session.draft().document.meshes.at(1).vertices.at(0).id != vertex);
+        CHECK(session.draft().document.meshes.at(0).vertices.at(0).position.y == 3);
+    }
+}
+
+TEST_CASE("Forge supports ordered bridge and fill plus bounded deterministic deformation", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    const NamedGeometry mesh{"Bridge"};
+    session.execute(AddPrimitive{PrimitiveKind::Cube, "Bridge"});
+    session.execute(SelectGeometry{"existing", mesh, ElementKind::Face, AllGeometry{}});
+    session.execute(DeleteFaces{"existing"});
+    const auto& vertices = session.draft().document.meshes.at(0).vertices;
+    const std::vector<GeometryId> bottom{vertices[0].id, vertices[1].id, vertices[2].id, vertices[3].id};
+    const std::vector<GeometryId> top{vertices[4].id, vertices[5].id, vertices[6].id, vertices[7].id};
+    session.execute(BridgeLoops{mesh, bottom, top});
+    session.execute(FillFace{mesh, std::vector<GeometryId>(top.rbegin(), top.rend())});
+    CHECK(session.draft().document.meshes.at(0).faces.size() == 5);
+    session.execute(SelectGeometry{"whole", mesh, ElementKind::Vertex, AllGeometry{}});
+    const auto kind = GENERATE(DeformKind::Bend, DeformKind::Twist, DeformKind::Taper, DeformKind::Inflate, DeformKind::Smooth);
+    const auto amount = kind == DeformKind::Smooth || kind == DeformKind::Inflate ? 0.2f : 0.01f;
+    session.execute(DeformGeometry{"whole", kind, amount, 1});
+    CHECK(session.draft().document.meshes.at(0).faces.size() == 5);
+    CHECK(session.undo());
+    CHECK(session.redo());
+}
+
+TEST_CASE("Forge splits, dissolves, welds and bevels ordered topology with stable surviving IDs", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    const NamedGeometry mesh{"Edit"};
+    session.execute(AddPrimitive{PrimitiveKind::Plane, "Edit"});
+    session.execute(SelectGeometry{"all", mesh, ElementKind::Face, AllGeometry{}});
+    SECTION("split and collapse a boundary edge") {
+        const auto edge = session.draft().document.meshes.front().edges.front();
+        session.execute(SelectGeometry{"edge", mesh, ElementKind::Edge, GeometryIds{{edge.id}}});
+        session.execute(SplitEdges{"edge", 0.5f});
+        CHECK(session.draft().document.meshes.front().vertices.size() == 5);
+        CHECK(session.draft().document.meshes.front().faces.front().corners.size() == 5);
+        session.execute(CollapseEdge{"edge", edge.a});
+        CHECK(session.draft().document.meshes.front().vertices.size() == 4);
+        CHECK(session.draft().document.meshes.front().faces.front().corners.size() == 4);
+    }
+    SECTION("dissolve a triangulation diagonal") {
+        session.execute(TriangulateFaces{"all"});
+        REQUIRE(session.draft().document.meshes.front().faces.size() == 2);
+        const auto diagonal = session.draft().document.meshes.front().edges.back().id;
+        const auto surviving = session.draft().document.meshes.front().faces.front().id;
+        session.execute(SelectGeometry{"diagonal", mesh, ElementKind::Edge, GeometryIds{{diagonal}}});
+        session.execute(DissolveEdge{"diagonal"});
+        REQUIRE(session.draft().document.meshes.front().faces.size() == 1);
+        CHECK(session.draft().document.meshes.front().faces.front().id == surviving);
+        CHECK(session.draft().document.meshes.front().faces.front().corners.size() == 4);
+    }
+    SECTION("weld rejects accidental face deletion") {
+        session.execute(TriangulateFaces{"all"});
+        const auto edge = session.draft().document.meshes.front().edges.front();
+        session.execute(SelectGeometry{"vertices", mesh, ElementKind::Vertex, GeometryIds{{edge.a, edge.b}}});
+        CHECK_THROWS_AS(session.execute(WeldVertices{"vertices", edge.a, 32}), ForgeError);
+        CHECK(session.draft().document.meshes.front().vertices.size() == 4);
+    }
+    SECTION("bevel retains the inner face and outer border") {
+        const auto cap = session.draft().document.meshes.front().faces.front().id;
+        session.execute(BevelFaces{"all", 0.25f, 2});
+        REQUIRE(session.draft().document.meshes.front().faces.size() == 5);
+        CHECK(session.draft().document.meshes.front().faces.front().id == cap);
+        CHECK(session.draft().document.meshes.front().vertices.front().position.y == -2);
+    }
+}

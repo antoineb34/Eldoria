@@ -101,10 +101,12 @@ std::shared_ptr<const Model> ModelStore::find(ModelId id) const {
 
 std::shared_ptr<const Model> ModelStore::load(ModelId id) const {
     if (const auto found = models_.find(id); found != models_.end()) {
-        return found->second;
+        return found->second.model;
     }
-    auto model = std::make_shared<const Model>(decode(store_.get(id)));
-    return models_.emplace(id, std::move(model)).first->second;
+    const auto file = store_.get(id);
+    auto model = std::make_shared<const Model>(decode(file));
+    models_.emplace(id, Snapshot{model, file.entry()});
+    return model;
 }
 
 void ModelStore::refresh(std::optional<ModelId> id) const {
@@ -117,6 +119,7 @@ void ModelStore::refresh(std::optional<ModelId> id) const {
 }
 
 std::vector<ModelId> ModelStore::listIds() const {
+    const std::lock_guard lock(mutex_);
     const auto entries = store_.list();
     std::vector<ModelId> ids;
     ids.reserve(entries.size());
@@ -127,10 +130,12 @@ std::vector<ModelId> ModelStore::listIds() const {
 }
 
 bool ModelStore::contains(ModelId id) const {
+    const std::lock_guard lock(mutex_);
     return store_.contains(id);
 }
 
 std::size_t ModelStore::count() const {
+    const std::lock_guard lock(mutex_);
     return store_.count();
 }
 
@@ -149,15 +154,19 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
         throw std::runtime_error("Encoded native model differs from the supplied model");
     }
 
-    if (requested && !expected) {
-        if (const auto cached = models_.find(*requested); cached != models_.end()) {
-            expected = cached->second.get();
+    std::optional<cache::IndexEntry> expectedEntry;
+    if (requested) {
+        if (const auto cached = models_.find(*requested);
+            cached != models_.end() && (!expected || expected == cached->second.model.get())) {
+            expected = cached->second.model.get();
+            expectedEntry = cached->second.entry;
         }
     }
 
     auto resource = std::make_shared<const Model>(model);
     ModelId id = 0;
     std::uint8_t flags = 0;
+    cache::IndexEntry verifiedEntry{};
     const ArchiveReader reader;
     cache_.editStaged([&](const cache::Cache& staging) {
         auto models = staging.open(IndexId::Models);
@@ -169,6 +178,10 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
                 throw std::out_of_range("Cannot update an unknown native model: " + std::to_string(id));
             }
             previous = models.get(id);
+            if (expectedEntry && (previous->entry().firstSector != expectedEntry->firstSector ||
+                                  previous->entry().size != expectedEntry->size)) {
+                throw cache::WriteConflict();
+            }
             if (expected && decode(*previous) != *expected) {
                 throw cache::WriteConflict();
             }
@@ -233,8 +246,9 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
         if (metadata.flags.data()[id] != flags) {
             throw std::runtime_error("Cold native model flags differ from original flags");
         }
+        verifiedEntry = stored.entry();
     });
-    models_.insert_or_assign(id, std::move(resource));
+    models_.insert_or_assign(id, Snapshot{std::move(resource), verifiedEntry});
     return id;
 }
 

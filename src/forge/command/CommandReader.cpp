@@ -240,6 +240,246 @@ ImageOperation operation(const Json& value, const std::string& type) {
     bad("Unknown image command: " + type);
 }
 
+ModelTarget modelTarget(const Json& value, const std::string& type) {
+    if (type == "model") {
+        keys(value, {"type", "id"});
+        return StoredModel{number<assets::model::ModelId>(value.at("id"))};
+    }
+    if (type == "new_model") {
+        keys(value, {"type"});
+        return NewModel{};
+    }
+    keys(value, {"type", "file", "replace"});
+    ImportedModel imported{text(value.at("file")), std::nullopt};
+    if (value.contains("replace")) {
+        imported.replace = number<assets::model::ModelId>(value.at("replace"));
+    }
+    return imported;
+}
+
+float real32(const Json& value) {
+    const auto result = real(value);
+    if (std::abs(result) > std::numeric_limits<float>::max()) {
+        bad("Model coordinate is outside its finite range");
+    }
+    return static_cast<float>(result);
+}
+
+math::Vec2 vec2(const Json& value) {
+    array(value, 2);
+    return {real32(value[0]), real32(value[1])};
+}
+
+math::Vec3 vec3(const Json& value) {
+    array(value, 3);
+    return {real32(value[0]), real32(value[1]), real32(value[2])};
+}
+
+NamedGeometry reference(const Json& value) {
+    if (value.is_string()) {
+        return text(value);
+    }
+    return number<GeometryId>(value);
+}
+
+std::vector<GeometryId> geometryIds(const Json& value) {
+    if (!value.is_array() || value.size() > 65535) {
+        bad("Invalid geometry ID list");
+    }
+    std::vector<GeometryId> ids;
+    for (const auto& id : value) {
+        ids.push_back(number<GeometryId>(id));
+    }
+    return ids;
+}
+
+ElementKind element(const Json& value) {
+    const auto kind = text(value);
+    if (kind == "vertex") return ElementKind::Vertex;
+    if (kind == "edge") return ElementKind::Edge;
+    if (kind == "face") return ElementKind::Face;
+    bad("Geometry element must be vertex, edge or face");
+}
+
+PrimitiveKind primitive(const Json& value) {
+    const auto type = text(value);
+    if (type == "cube") return PrimitiveKind::Cube;
+    if (type == "plane") return PrimitiveKind::Plane;
+    if (type == "sphere") return PrimitiveKind::Sphere;
+    if (type == "cylinder") return PrimitiveKind::Cylinder;
+    if (type == "cone") return PrimitiveKind::Cone;
+    if (type == "torus") return PrimitiveKind::Torus;
+    bad("Unknown model primitive");
+}
+
+DeformKind deformation(const Json& value) {
+    const auto type = text(value);
+    if (type == "bend") return DeformKind::Bend;
+    if (type == "twist") return DeformKind::Twist;
+    if (type == "taper") return DeformKind::Taper;
+    if (type == "inflate") return DeformKind::Inflate;
+    if (type == "smooth") return DeformKind::Smooth;
+    bad("Unknown model deformation");
+}
+
+std::uint8_t axis(const Json& value) {
+    const auto ordinal = number<std::uint8_t>(value);
+    if (ordinal > 2) bad("Model axis must be 0, 1 or 2");
+    return ordinal;
+}
+
+GeometryQuery geometryQuery(const Json& value) {
+    const auto type = text(value.at("type"));
+    if (type == "all") {
+        keys(value, {"type"});
+        return AllGeometry{};
+    }
+    if (type == "ids") {
+        keys(value, {"type", "ids"});
+        return GeometryIds{geometryIds(value.at("ids"))};
+    }
+    if (type == "connected") {
+        keys(value, {"type", "seed"});
+        return ConnectedGeometry{number<GeometryId>(value.at("seed"))};
+    }
+    if (type == "material") {
+        keys(value, {"type", "material"});
+        return GeometryMaterial{reference(value.at("material"))};
+    }
+    if (type == "bounds") {
+        keys(value, {"type", "min", "max"});
+        return GeometryBounds{vec3(value.at("min")), vec3(value.at("max"))};
+    }
+    bad("Unknown model selection query");
+}
+
+ModelCommand modelCommand(const Json& value) {
+    const auto type = text(value.at("type"));
+    const auto selectionName = [&] { return text(value.at("selection")); };
+    if (type == "primitive") {
+        keys(value, {"type", "kind", "name", "size", "segments", "rings"});
+        AddPrimitive command{primitive(value.at("kind")), text(value.at("name"))};
+        if (value.contains("size")) command.size = vec3(value.at("size"));
+        if (value.contains("segments")) command.segments = number<std::uint16_t>(value.at("segments"));
+        if (value.contains("rings")) command.rings = number<std::uint16_t>(value.at("rings"));
+        return command;
+    }
+    if (type == "select_geometry") {
+        keys(value, {"type", "save_as", "mesh", "element", "query"});
+        return SelectGeometry{text(value.at("save_as")), reference(value.at("mesh")),
+            element(value.at("element")), geometryQuery(value.at("query"))};
+    }
+    if (type == "translate") {
+        keys(value, {"type", "selection", "offset"});
+        return TransformGeometry{selectionName(), TranslateGeometry{vec3(value.at("offset"))}};
+    }
+    if (type == "rotate" || type == "scale") {
+        const auto pivot = value.contains("pivot") ? vec3(value.at("pivot")) : math::Vec3{};
+        if (type == "rotate") {
+            keys(value, {"type", "selection", "degrees", "pivot"});
+            return TransformGeometry{selectionName(), RotateGeometry{vec3(value.at("degrees")), pivot}};
+        }
+        keys(value, {"type", "selection", "factors", "pivot"});
+        return TransformGeometry{selectionName(), ScaleGeometry{vec3(value.at("factors")), pivot}};
+    }
+    if (type == "mirror") {
+        keys(value, {"type", "selection", "axis", "pivot"});
+        return TransformGeometry{selectionName(), MirrorGeometry{axis(value.at("axis")),
+            value.contains("pivot") ? real32(value.at("pivot")) : 0}};
+    }
+    if (type == "align") {
+        keys(value, {"type", "selection", "axis", "position"});
+        return TransformGeometry{selectionName(), AlignGeometry{axis(value.at("axis")), real32(value.at("position"))}};
+    }
+    if (type == "set_node_transform") {
+        keys(value, {"type", "node", "position", "degrees", "scale"});
+        return SetNodeTransform{number<GeometryId>(value.at("node")), vec3(value.at("position")),
+            vec3(value.at("degrees")), vec3(value.at("scale"))};
+    }
+    if (type == "extrude") {
+        keys(value, {"type", "selection", "offset"});
+        return ExtrudeFaces{selectionName(), vec3(value.at("offset"))};
+    }
+    if (type == "inset") {
+        keys(value, {"type", "selection", "fraction"});
+        return InsetFaces{selectionName(), real32(value.at("fraction"))};
+    }
+    if (type == "subdivide" || type == "triangulate" || type == "delete_faces" ||
+        type == "flip_normals" || type == "recalculate_normals") {
+        keys(value, {"type", "selection"});
+        const auto name = selectionName();
+        if (type == "subdivide") return SubdivideFaces{name};
+        if (type == "triangulate") return TriangulateFaces{name};
+        if (type == "delete_faces") return DeleteFaces{name};
+        if (type == "flip_normals") return FlipFaceNormals{name};
+        return RecalculateFaceNormals{name};
+    }
+    if (type == "fill_face") {
+        keys(value, {"type", "mesh", "loop"});
+        return FillFace{reference(value.at("mesh")), geometryIds(value.at("loop"))};
+    }
+    if (type == "bridge_loops") {
+        keys(value, {"type", "mesh", "first", "second"});
+        return BridgeLoops{reference(value.at("mesh")), geometryIds(value.at("first")), geometryIds(value.at("second"))};
+    }
+    if (type == "split_edges") {
+        keys(value, {"type", "selection", "fraction"});
+        return SplitEdges{selectionName(), value.contains("fraction") ? real32(value.at("fraction")) : 0.5f};
+    }
+    if (type == "dissolve_edge") {
+        keys(value, {"type", "selection"});
+        return DissolveEdge{selectionName()};
+    }
+    if (type == "weld_vertices") {
+        keys(value, {"type", "selection", "survivor", "max_distance"});
+        return WeldVertices{selectionName(), number<GeometryId>(value.at("survivor")),
+            value.contains("max_distance") ? real32(value.at("max_distance")) : 0};
+    }
+    if (type == "collapse_edge") {
+        keys(value, {"type", "selection", "survivor"});
+        return CollapseEdge{selectionName(), number<GeometryId>(value.at("survivor"))};
+    }
+    if (type == "bevel_faces") {
+        keys(value, {"type", "selection", "inset", "depth"});
+        return BevelFaces{selectionName(), real32(value.at("inset")), real32(value.at("depth"))};
+    }
+    if (type == "create_material") {
+        keys(value, {"type", "name", "color", "opacity"});
+        return CreateModelMaterial{text(value.at("name")), vec3(value.at("color")),
+            value.contains("opacity") ? real(value.at("opacity")) : 1};
+    }
+    if (type == "assign_material") {
+        keys(value, {"type", "selection", "material"});
+        return AssignModelMaterial{selectionName(), reference(value.at("material"))};
+    }
+    if (type == "recolor") {
+        keys(value, {"type", "selection", "color"});
+        return RecolorFaces{selectionName(), vec3(value.at("color"))};
+    }
+    if (type == "retexture") {
+        keys(value, {"type", "selection", "texture"});
+        return RetextureFaces{selectionName(), number<assets::image::TextureId>(value.at("texture"))};
+    }
+    if (type == "duplicate_mesh") {
+        keys(value, {"type", "mesh", "name"});
+        return DuplicateModelMesh{reference(value.at("mesh")), text(value.at("name"))};
+    }
+    if (type == "project_uv") {
+        keys(value, {"type", "selection", "axis", "units_per_tile"});
+        return ProjectFaceUvs{selectionName(), axis(value.at("axis")), real32(value.at("units_per_tile"))};
+    }
+    if (type == "transform_uv") {
+        keys(value, {"type", "selection", "offset", "scale", "degrees"});
+        return TransformFaceUvs{selectionName(), vec2(value.at("offset")), vec2(value.at("scale")), real32(value.at("degrees"))};
+    }
+    if (type == "deform") {
+        keys(value, {"type", "selection", "kind", "amount", "axis"});
+        return DeformGeometry{selectionName(), deformation(value.at("kind")), real32(value.at("amount")),
+            value.contains("axis") ? axis(value.at("axis")) : std::uint8_t{1}};
+    }
+    bad("Unknown model command: " + type);
+}
+
 }
 
 CommandSequence CommandReader::read(std::string_view json) const {
@@ -259,10 +499,18 @@ CommandSequence CommandReader::read(std::string_view json) const {
         if (value.at("format") != "eldoria.forge" || number<unsigned>(value.at("version")) != 1) {
             bad("Unsupported Forge format or version");
         }
-        CommandSequence result{target(value.at("target")), {}};
+        const auto& recipeTarget = value.at("target");
+        const auto assetType = text(recipeTarget.at("type"));
+        const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model";
+        CommandSequence result{isModel ? CommandTarget{modelTarget(recipeTarget, assetType)} :
+                                       CommandTarget{target(recipeTarget)}, {}};
         const auto& commands = value.at("commands");
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
+            if (isModel) {
+                result.commands.emplace_back(modelCommand(entry));
+                continue;
+            }
             const auto type = text(entry.at("type"));
             if (type.starts_with("select_")) {
                 result.commands.emplace_back(ImageCommand{Selection{text(entry.at("save_as")), shape(entry, type)}});
@@ -287,8 +535,15 @@ CommandSequence CommandReader::load(const std::filesystem::path& file) const {
     if (!input.seekg(0) || !input.read(bytes.data(), size)) bad("Cannot read complete recipe");
     auto sequence = read(bytes);
     // An explicitly named import is relative to the recipe. Recipes have no include directive.
-    if (auto* imported = std::get_if<ImportedImage>(&std::get<ImageTarget>(sequence.target))) {
-        if (imported->file.is_relative()) imported->file = std::filesystem::absolute(file.parent_path() / imported->file).lexically_normal();
+    const auto resolve = [&](auto* imported) {
+        if (imported && imported->file.is_relative()) {
+            imported->file = std::filesystem::absolute(file.parent_path() / imported->file).lexically_normal();
+        }
+    };
+    if (auto* model = std::get_if<ModelTarget>(&sequence.target)) {
+        resolve(std::get_if<ImportedModel>(model));
+    } else {
+        resolve(std::get_if<ImportedImage>(&std::get<ImageTarget>(sequence.target)));
     }
     return sequence;
 }

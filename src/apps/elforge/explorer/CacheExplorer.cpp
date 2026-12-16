@@ -223,6 +223,8 @@ void CacheExplorer::renderUi() {
 
   ImGui::SameLine();
   if (ImGui::SmallButton("Image Forge")) imageForgeOpen_ = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Model Forge")) modelForgeOpen_ = true;
 
   const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
 
@@ -366,6 +368,7 @@ void CacheExplorer::renderUi() {
 
   ImGui::End();
   renderImageForge();
+  renderModelForge();
 }
 
 } // namespace eld::elforge

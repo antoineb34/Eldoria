@@ -12,6 +12,7 @@ add_executable(elforge
     inspection/AnimationInspector.cpp
     explorer/CacheExplorer.cpp
     explorer/CacheExplorerImages.cpp
+    explorer/CacheExplorerModels.cpp
     explorer/CacheExplorerAnimation.cpp
     explorer/CacheExplorerItem.cpp
     explorer/CacheExplorerSelection.cpp

@@ -109,7 +109,7 @@ renderModelWorkspace(
 ) {
     modelViewPanel_.renderWorkspace(
         state,
-        state.activeModel.has_value()
+        static_cast<bool>(state.activeRenderModel)
     );
 }
 

@@ -9,6 +9,15 @@ add_library(eldoria_forge STATIC
     image/ImagePreview.cpp
     image/ImageSelection.cpp
     image/ImageSession.cpp
+    model/ModelSession.cpp
+    model/deform/Deform.cpp
+    model/material/Material.cpp
+    model/mesh/Mesh.cpp
+    model/primitive/Primitive.cpp
+    model/selection/Selection.cpp
+    model/topology/Topology.cpp
+    model/transform/Transform.cpp
+    model/uv/Uv.cpp
 )
 add_library(Eldoria::Forge ALIAS eldoria_forge)
 target_include_directories(eldoria_forge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

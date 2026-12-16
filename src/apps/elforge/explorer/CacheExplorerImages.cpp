@@ -67,7 +67,9 @@ void CacheExplorer::renderImageForge() {
     ImGui::InputText("Recipe file", imageRecipePath_.data(), imageRecipePath_.size());
     if (ImGui::Button("Open and apply recipe")) perform([&] {
         const auto sequence = CommandReader{}.load(imageRecipePath_.data());
-        auto session = std::make_unique<ImageSession>(cache_, std::get<ImageTarget>(sequence.target), stores);
+        const auto* target = std::get_if<ImageTarget>(&sequence.target);
+        if (!target) throw ForgeError(ErrorKind::Target, "Open this recipe in Model Forge");
+        auto session = std::make_unique<ImageSession>(cache_, *target, stores);
         CommandExecutor{}.execute(*session, sequence);
         imageSession_ = std::move(session);
         imageForgeStatus_ = "Recipe applied to draft";

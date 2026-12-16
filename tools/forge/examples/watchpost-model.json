@@ -1,0 +1,14 @@
+ {
+  "format": "eldoria.forge",
+  "version": 1,
+  "target": {"type":"new_model"},
+  "commands": [
+    {"type":"primitive","kind":"cube","name":"Watchpost","size":[16,16,16]},
+    {"type":"select_geometry","save_as":"cap","mesh":"Watchpost","element":"face",
+     "query":{"type":"bounds","min":[-8,16,-8],"max":[8,16,8]}},
+    {"type":"extrude","selection":"cap","offset":[0,8,0]},
+    {"type":"translate","selection":"cap","offset":[2,0,0]},
+    {"type":"create_material","name":"Copper","color":[0.84,0.49,0.23]},
+    {"type":"assign_material","selection":"cap","material":"Copper"}
+  ]
+}

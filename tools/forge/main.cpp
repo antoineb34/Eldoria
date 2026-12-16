@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ModelCommands.h"
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
@@ -82,6 +83,9 @@ int run(int argc, char** argv) {
     const std::string_view action = argv[2];
     CommandReader reader;
     auto sequence = reader.load(argv[3]);
+    if (std::holds_alternative<ModelTarget>(sequence.target)) {
+        return runModelCommands(argv[1], action, sequence, std::span(argv + 4, static_cast<std::size_t>(argc - 4)));
+    }
     eld::graphics::ImageCompileOptions compile;
     PreviewOptions preview;
     auto bounds = eld::graphics::ImageBounds::Frame;

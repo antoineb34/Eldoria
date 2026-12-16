@@ -87,7 +87,20 @@ void Cache::editStaged(
     ScratchDirectory staging(root.parent_path());
     const auto candidate = staging.path / "cache";
     fs::copy(root, candidate, fs::copy_options::recursive | fs::copy_options::copy_symlinks);
-    edit(Cache(candidate));
+    const Cache working(candidate);
+    std::vector<std::pair<fs::path, fs::perms>> permissions;
+    const auto makeWritable = [&](const fs::path& path) {
+        permissions.emplace_back(path, fs::status(path).permissions());
+        fs::permissions(path, fs::perms::owner_write, fs::perm_options::add);
+    };
+    makeWritable(working.dataPath_);
+    for (const auto& index : working.indexes_) {
+        makeWritable(index.path);
+    }
+    edit(working);
+    for (const auto& [path, mode] : permissions) {
+        fs::permissions(path, mode);
+    }
     verify(Cache(candidate));
     // Both names are on one filesystem. The candidate becomes visible as a complete directory.
     if (::renameat2(AT_FDCWD, candidate.c_str(), AT_FDCWD, root.c_str(), RENAME_EXCHANGE) != 0) {
