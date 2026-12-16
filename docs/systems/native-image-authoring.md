@@ -1,7 +1,8 @@
 # Native image authoring
 
 ```text
-PNG or JPEG -> Graphics reader -> RgbaImage -> ImageCompiler -> IndexedImage
+PNG or JPEG -> Graphics reader -> RgbaImage -> optional Forge commands
+            -> ImageCompiler -> IndexedImage
             -> IndexedImageEncoder / TextureStore or SpriteStore -> Cache
 
 Cache -> TextureStore or SpriteStore -> IndexedImage or SpriteGroup
@@ -11,7 +12,8 @@ Cache -> TextureStore or SpriteStore -> IndexedImage or SpriteGroup
 
 Assets owns the indexed records, format codecs, and cache identity. Graphics
 owns mutable RGBA8 pixels and the conversions. Render receives immutable
-textures. The client and inspector can also use Graphics pixels directly for
+textures. [Image Forge](forge-images.md) provides draft editing and PNG export.
+The client and inspector can also use Graphics pixels directly for
 sprite compositing and UI previews.
 
 ## External images
@@ -22,16 +24,23 @@ with alpha, RGB, RGBA, and indexed PNG to RGBA8, including PNG transparency,
 and validates chunk CRCs and the pixel stream. A 16-bit source is reduced
 to RGBA8. The project's JPEG decoder reads the classic title raster and
 ordinary JPEG sources into opaque RGBA8. Both readers return categorized
-errors and limit decoded output to 256 MiB.
+errors and limit decoded output to 256 MiB. PngWriter encodes deterministic
+RGBA8 PNGs for interchange and previews.
 
-The image compiler assigns opaque colors in order of first appearance and
-writes one full-canvas, zero-offset, row-major frame. The palette carries
+Exact compilation assigns new opaque colors in order of first appearance.
+New images default to one full-canvas, zero-offset, row-major frame. For edits
+the compiler preserves the original canvas, offsets, order, and palette
+where possible. When the palette is full, it can reuse an unneeded slot while
+protecting the palette entries used by untouched frames. The palette carries
 up to 254 opaque RGB colors. Index zero is transparent and has no stored
 RGB. Opaque black is a separate palette entry. Exact compilation rejects
 partial alpha, palette overflow, invalid dimensions, and nonzero hidden RGB
 in a fully transparent pixel. An author can select
-`TransparentRgbPolicy::Discard` to clear hidden RGB explicitly. Quantization
-and resizing are unavailable. Model tooling retains its 64×64 or 128×128
+`TransparentRgbPolicy::Discard` to clear hidden RGB explicitly. Explicit
+quantization ranks colours by frequency with first appearance as a tie break.
+Excess colours map to the nearest palette entry by Euclidean RGB distance,
+with lower indices winning ties. Compilation reports colour and transparency
+changes. Model tooling retains its 64×64 or 128×128
 texture constraint and reports its normalization of hidden RGB and any
 manifest-approved alpha cutout before compilation.
 
@@ -70,8 +79,8 @@ tools/asset_pipeline/build_bridge.sh build /tmp/eldoria-cache-bridge
 /tmp/eldoria-cache-bridge sprite-update CACHE_COPY title MEMBER_ID replacement.png
 ```
 
-The bridge requires a disposable cache copy marked with `.asset-pipeline-copy`.
-It compiles one source image into one frame. Code using `SpriteStore` can also
+The bridge delegates image writes to Forge. It creates from one source image
+or replaces the first frame of an existing indexed asset. Forge can also
 publish a multi-frame `SpriteGroup`. The bridge returns the texture ID or
 sprite archive member ID. Floor definitions have an 8-bit texture reference
 and model mappings impose their own limits.
@@ -90,16 +99,19 @@ order, and logical stored bytes. A replacement keeps the original member's
 compression mode and an addition follows the last eligible member. The
 archive and cache wrappers keep their compression modes.
 
-Storage appends the replacement before publishing its index entry. Callers
-serialize writes across Stores and processes. Texture, sprite, floor, and
-terrain writes are separate operations. Stage related edits in a disposable
-cache or higher-level workspace. Cross-file rollback and fsync-level crash
-durability remain outside Storage.
+Storage holds a shared OS advisory lock on the DAT file while copying a
+reader's payload. Writers acquire the exclusive DAT lock across DAT and IDX
+publication. Image writers check the original archive entry before replacing it
+and reject stale drafts that would overwrite a newer image. Decoding happens
+after the payload is owned. This coordinates cooperating tools and
+applications on a local Linux filesystem. Image writes can target the cache
+in use. Staging remains available for related edits. Cross-file transactions,
+crash recovery, and non-cooperating external writers remain outside Storage.
 
 ## Runtime ownership
 
-`ImageBuilder` expands an indexed frame into a Graphics image on its native
-canvas. `SpriteBuilder` selects a group frame through the same builder.
+`ImageBuilder` expands an indexed frame into a Graphics image with explicit
+frame or full-canvas bounds. `SpriteBuilder` selects a group frame through the same builder.
 `TextureBuilder` validates the RGBA byte count by publishing an immutable
 `render::Texture`. TextureLibrary synchronizes weak runtime references and
 rebuilds after expiration. Existing materials retain their texture after a

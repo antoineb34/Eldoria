@@ -45,6 +45,8 @@ represent unsigned 64-bit integers exactly. Replies report the current edit
 | --- | --- |
 | `status` | Mode, saved revision, actual player tile, movement state, view plane, available history and loaded region IDs. |
 | `mode` | `edit\|play`. Uses the F9 transition. Edits and Save require Edit. Walk requires Play. |
+| `reload-sprites` | Refresh the media archive, interface sprite uploads, and minimap. |
+| `reload-texture` | `TEXTURE_ID`. Refresh the live cache texture and rebuild loaded-region materials. |
 | `view` | `EFFECTIVE_PLANE` in Edit, as in the editor plane control. |
 | `inspect tiles` | `X Y WIDTH HEIGHT SOURCE_PLANE` with width and height from 1 to 16. A tile record is `x,y,source,effective,underlay,overlay,shape,turn,settings,blocked,sw,se,ne,nw,moveN,moveE,moveS,moveW`. Corners are world elevations. Cardinal movement flags use effective collision. Unavailable source tiles are returned as `unloaded=x,y,source`. Placement records list anchors in the rectangle as `id,definition,shape,turn,x,y,source,group` with 0 for no group. |
 | `inspect catalog` | `scenery\|floor "QUERY" [OFFSET]`. Case-insensitive search with up to 64 hits per page and a total count. Floor IDs are raw cache IDs. |
