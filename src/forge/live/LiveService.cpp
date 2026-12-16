@@ -1,0 +1,332 @@
+#include "live/LiveService.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <csignal>
+#include <deque>
+#include <iostream>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+#include <poll.h>
+
+#include "image/PngWriter.h"
+#include "live/LiveWorkspace.h"
+#include "session/Validation.h"
+
+namespace eld::forge {
+namespace {
+using Json = nlohmann::json;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+volatile std::sig_atomic_t interrupted = 0;
+
+void interrupt(int) { interrupted = 1; }
+
+class SignalHandlers {
+public:
+    SignalHandlers() {
+        interrupted = 0;
+        struct sigaction action{};
+        action.sa_handler = interrupt;
+        ::sigemptyset(&action.sa_mask);
+        ::sigaction(SIGINT, &action, &previousInterrupt_);
+        ::sigaction(SIGTERM, &action, &previousTerminate_);
+    }
+    ~SignalHandlers() {
+        ::sigaction(SIGINT, &previousInterrupt_, nullptr);
+        ::sigaction(SIGTERM, &previousTerminate_, nullptr);
+    }
+
+private:
+    struct sigaction previousInterrupt_{};
+    struct sigaction previousTerminate_{};
+};
+
+template<class Function>
+LiveReply replyTo(Function&& action) {
+    try {
+        return action();
+    } catch (const ForgeError& error) {
+        std::string_view kind = "operation";
+        if (error.kind() == ErrorKind::Conflict) kind = "conflict";
+        else if (error.kind() == ErrorKind::Target) kind = "target";
+        else if (error.kind() == ErrorKind::Recipe) kind = "recipe";
+        else if (error.kind() == ErrorKind::Compilation) kind = "compilation";
+        else if (error.kind() == ErrorKind::Publication) kind = "publication";
+        return {{{"ok",false},{"category",kind},{"message",error.what()}}, {}};
+    } catch (const Json::exception& error) {
+        return {{{"ok",false},{"category","recipe"},{"message",error.what()}}, {}};
+    } catch (const std::exception& error) {
+        return {{{"ok",false},{"category","operation"},{"message",error.what()}}, {}};
+    }
+}
+
+class Service {
+public:
+    explicit Service(const LiveServiceOptions& options)
+        : workspace_(options), listener_(options.socket), status_(workspace_.status()) {}
+
+    void serve() {
+        std::jthread receiver([this] { receive(); });
+        std::jthread validator([this] { work(false); });
+        try {
+            work(true);
+        } catch (...) {
+            stop();
+            throw;
+        }
+        stop();
+    }
+
+private:
+    struct Operation {
+        std::uint64_t id;
+        Json request;
+        std::string state = "queued";
+        std::shared_ptr<const LiveReply> reply;
+    };
+
+    struct Client {
+        std::shared_ptr<std::atomic_bool> done;
+        std::jthread thread;
+    };
+
+    void stop() {
+        closing_ = true;
+        changed_.notify_all();
+    }
+
+    void receive() {
+        std::vector<Client> clients;
+        try {
+            while (!closing_ && !interrupted) {
+                std::erase_if(clients, [](const auto& client) { return client.done->load(); });
+                auto socket = listenerReady();
+                if (socket.get() == -1) continue;
+                if (clients.size() >= 32) {
+                    live::send(socket.get(), {{{"ok",false},{"category","busy"},{"message","Forge connection limit reached"}},{}});
+                    continue;
+                }
+                auto done = std::make_shared<std::atomic_bool>(false);
+                clients.push_back({done, std::jthread([this, done, socket = std::move(socket)] {
+                    try {
+                        const auto input = live::receive(socket.get());
+                        const auto reply = replyTo([&] {
+                            if (!input.attachment.empty()) throw ForgeError(ErrorKind::Recipe,"Forge requests do not accept attachments");
+                            return dispatch(input.document);
+                        });
+                        live::send(socket.get(), reply);
+                    } catch (const std::exception&) {
+                        // A disconnected client may retry its journalled mutation.
+                    }
+                    *done = true;
+                })});
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "Forge listener: " << error.what() << '\n';
+        }
+        stop();
+    }
+
+    live::Descriptor listenerReady() {
+        return listener_.accept();
+    }
+
+    void event(Json event) {
+        event["event"] = ++event_;
+        events_.push_back(std::move(event));
+        if (events_.size() > 128) events_.pop_front();
+        changed_.notify_all();
+    }
+
+    Json operationStatus(const Operation& operation) const {
+        auto result = Json{{"operation",operation.id},{"kind",operation.request.at("op")},
+            {"draft",operation.request.value("draft","")},{"state",operation.state}};
+        if (operation.reply) {
+            result["ok"] = operation.reply->document.value("ok",false);
+            if (auto message = operation.reply->document.find("message"); message != operation.reply->document.end()) {
+                result["message"] = *message;
+            }
+        }
+        return result;
+    }
+
+    void updateStatus(bool announce) {
+        auto status = workspace_.status();
+        std::lock_guard lock(mutex_);
+        if (announce && status.at("change") != status_.at("change")) {
+            event({{"type","workspace"},{"change",status.at("change")},{"world",status.at("world")}});
+        }
+        status_.swap(status);
+    }
+
+    LiveReply dispatch(const Json& input) {
+        const auto op = input.at("op").get<std::string>();
+        if (op == "status" || op == "events") {
+            if (std::unique_lock lock(workspaceLock_, std::try_to_lock); lock.owns_lock()) {
+                if (input.contains("session")) workspace_.run({{"op","status"},{"session",input.at("session")}});
+                updateStatus(false);
+            }
+            std::unique_lock lock(mutex_);
+            const auto after = input.value("after",std::uint64_t{0});
+            if (op == "events" && after == event_) {
+                const auto timeout = std::min(input.value("timeout_ms",0u), 20000u);
+                changed_.wait_for(lock, std::chrono::milliseconds(timeout), [&] { return event_ != after || closing_; });
+            }
+            auto status = status_;
+            status["event"] = event_;
+            status["events"] = Json::array();
+            status["errors"] = Json::array();
+            status["operations"] = Json::array();
+            for (const auto& event : events_) {
+                if (event.at("event").get<std::uint64_t>() > after) status["events"].push_back(event);
+                if (event.at("type") == "error") status["errors"].push_back(event);
+            }
+            for (const auto& operation : operations_) status["operations"].push_back(operationStatus(*operation));
+            return {std::move(status),{}};
+        }
+        if (op == "wait") {
+            std::unique_lock lock(mutex_);
+            const auto id = input.at("operation").get<std::uint64_t>();
+            const auto found = std::ranges::find(operations_, id, [](const auto& operation) { return operation->id; });
+            if (found == operations_.end()) throw ForgeError(ErrorKind::Target,"Forge operation is absent or has expired");
+            const auto operation = *found;
+            const auto timeout = std::min(input.value("timeout_ms",0u), 20000u);
+            changed_.wait_for(lock, std::chrono::milliseconds(timeout), [&] { return operation->reply || closing_; });
+            if (operation->reply) return *operation->reply;
+            return {{{"ok",true},{"state",operation->state},{"operation",id}},{}};
+        }
+        if (op == "capture" || op == "pick" || op == "deliver" ||
+            (op == "inspect" && input.value("query","") == "validate")) {
+            std::lock_guard lock(mutex_);
+            while (operations_.size() >= 16) {
+                const auto finished = std::ranges::find_if(operations_, [](const auto& job) { return job->reply != nullptr; });
+                if (finished == operations_.end()) throw ForgeError(ErrorKind::Operation,"Forge operation queue is full");
+                operations_.erase(finished);
+            }
+            auto operation = std::make_shared<Operation>(Operation{++operation_, input});
+            operations_.push_back(operation);
+            event({{"type","operation"},{"operation",operationStatus(*operation)}});
+            return {{{"ok",true},{"state","queued"},{"operation",operation->id}},{}};
+        }
+        std::lock_guard lock(workspaceLock_);
+        auto document = workspace_.run(input);
+        updateStatus(true);
+        if (!document.value("ok",false)) {
+            std::lock_guard eventsLock(mutex_);
+            event({{"type","error"},{"agent",document.value("agent","")},{"message",document.at("message")}});
+        }
+        return {std::move(document),{}};
+    }
+
+    void work(bool render) {
+        std::optional<CaptureRenderer> renderer;
+        while (!closing_ && !interrupted) {
+            std::shared_ptr<Operation> operation;
+            {
+                std::unique_lock lock(mutex_);
+                changed_.wait_for(lock, 100ms, [&] {
+                    for (auto& pending : operations_) {
+                        if (pending->state != "queued") continue;
+                        const auto op = pending->request.at("op");
+                        if ((op == "capture" || op == "pick") != render) continue;
+                        operation = pending;
+                        return true;
+                    }
+                    return closing_.load();
+                });
+                if (!operation) continue;
+                operation->state = "running";
+                event({{"type","operation"},{"operation",operationStatus(*operation)}});
+            }
+            const auto started = Clock::now();
+            auto result = replyTo([&] {
+                if (!render) {
+                    std::lock_guard lock(workspaceLock_);
+                    auto document = workspace_.run(operation->request);
+                    updateStatus(true);
+                    return LiveReply{std::move(document),{}};
+                }
+                if (!renderer) renderer.emplace();
+                return captureOperation(operation->request, *renderer);
+            });
+            result.document["operation"] = operation->id;
+            result.document["state"] = result.document.value("ok",false) ? "completed" : "failed";
+            result.document["operation_duration_us"] =
+                std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count();
+            {
+                std::lock_guard lock(mutex_);
+                operation->state = result.document.at("state").get<std::string>();
+                operation->reply = std::make_shared<const LiveReply>(std::move(result));
+                operation->request.erase("session");
+                event({{"type","operation"},{"operation",operationStatus(*operation)}});
+            }
+        }
+    }
+
+    LiveReply captureOperation(const Json& request, CaptureRenderer& renderer) {
+        const auto start = Clock::now();
+        std::optional<graphics::RgbaImage> image;
+        std::optional<std::pair<CaptureScene, CaptureRequest>> snapshot;
+        {
+            std::lock_guard lock(workspaceLock_);
+            const auto op = request.at("op");
+            if (op == "capture") image = workspace_.imageCapture(request);
+            if (!image) snapshot = workspace_.prepareCapture(request);
+        }
+        const auto prepared = Clock::now();
+        Json meta{{"ok",true}};
+        if (request.at("op") == "pick") {
+            meta["result"] = pickCapture(snapshot->first, snapshot->second,
+                                         request.at("x").get<float>(), request.at("y").get<float>());
+            return {std::move(meta),{}};
+        }
+        if (!image) {
+            auto result = renderer.render(snapshot->first, snapshot->second);
+            meta["capture"] = captureMetadata(snapshot->first,snapshot->second,result);
+            image = std::move(result.color);
+        }
+        const auto rendered = Clock::now();
+        auto png = graphics::PngWriter{}.encode(*image);
+        meta["scene_us"] = std::chrono::duration_cast<std::chrono::microseconds>(prepared - start).count();
+        meta["render_us"] = std::chrono::duration_cast<std::chrono::microseconds>(rendered - prepared).count();
+        meta["png_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - rendered).count();
+        return {std::move(meta), std::move(png)};
+    }
+
+    live::Workspace workspace_;
+    live::Listener listener_;
+    std::mutex workspaceLock_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::atomic_bool closing_ = false;
+    Json status_;
+    std::uint64_t event_ = 0;
+    std::uint64_t operation_ = 0;
+    std::deque<Json> events_;
+    std::deque<std::shared_ptr<Operation>> operations_;
+};
+
+}
+
+void serveLiveForge(const LiveServiceOptions& options) {
+    const SignalHandlers handlers;
+    const auto source = std::filesystem::canonical(options.cache);
+    for (const auto& path : {options.state, options.socket}) {
+        const auto location = std::filesystem::weakly_canonical(path);
+        const auto relative = location.lexically_relative(source);
+        if (!relative.empty() && *relative.begin() != "..") {
+            throw std::invalid_argument("Keep live Forge journal and socket outside the native source cache");
+        }
+    }
+    Service service(options);
+    std::cout << "Forge listening at " << options.socket.string() << std::endl;
+    service.serve();
+}
+
+}

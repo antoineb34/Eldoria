@@ -1,5 +1,6 @@
 #include "app/ElForgeApp.h"
 #include "apps/content/ProjectContent.h"
+#include "live/LiveConnection.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -25,6 +26,8 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
         else if (arg == "--profile") result.profile = value();
         else if (arg == "--workspace") result.workspace = value();
         else if (arg == "--observe") result.observation = value();
+        else if (arg == "--live") result.liveSocket = eld::forge::liveSocketPath();
+        else if (arg == "--live-socket") result.liveSocket = value();
         else if (arg == "--revision") result.revision = value();
         else if (arg == "--output") result.output = value();
         else if (arg == "--font") result.font = value();
@@ -32,6 +35,9 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
         else throw std::invalid_argument("Unknown option " + std::string(arg));
     }
     if (!result.revision.empty() && result.workspace.empty()) throw std::invalid_argument("--revision requires --workspace");
+    if (!result.liveSocket.empty() && !result.observation.empty()) {
+        throw std::invalid_argument("Choose either a live Forge connection or checkpoint observation");
+    }
     return result;
 }
 
@@ -43,7 +49,8 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) {
         std::cerr << "ElForge: " << error.what() << '\n'
                   << "Usage: elforge [--cache DIR] [--project DIR] [--world NAME] [--profile NAME] "
-                     "[--workspace DIR [--revision NAME]] [--observe FILE] [--output DIR] [--font FILE] [--title TITLE]\n";
+                     "[--workspace DIR [--revision NAME]] [--observe FILE | --live | --live-socket PATH] "
+                     "[--output DIR] [--font FILE] [--title TITLE]\n";
         return 1;
     }
 }

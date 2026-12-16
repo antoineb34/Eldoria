@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <map>
+#include <tuple>
 
 #include <SDL3/SDL.h>
 #include <nlohmann/json.hpp>
@@ -129,10 +131,9 @@ void flip(std::vector<T>& data, const Camera& camera) {
     }
 }
 
-void openGLCapture(const RenderScene& scene, const CaptureRequest& request, CaptureResult& result) {
-    const CaptureContext context(scene.camera);
+void openGLCapture(const RenderScene& scene, const CaptureRequest& request, CaptureResult& result,
+                   opengl::OpenGLRenderer& renderer) {
     using GL = opengl::OpenGLRenderer;
-    GL renderer(request.style == CaptureStyle::LitWorld ? GL::Style::LitWorld : GL::Style::UnlitPreview);
     const auto readString = [](GLenum field) {
         const auto* value = glGetString(field);
         return value ? std::string(reinterpret_cast<const char*>(value)) : std::string{};
@@ -192,24 +193,16 @@ json rangeMetadata(const CaptureObject& object) {
 
 }
 
-CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection& inspection,
-                               std::uint16_t centre, int plane, std::string revision) {
-    const auto& world = inspection.world();
-    const auto* central = world.region(centre);
-    if (!central || plane < 0 || plane > 3) throw ForgeError(ErrorKind::Target,"Capture region or plane is absent");
-    const auto origin = central->origin();
-    CaptureScene result{.revision=std::move(revision),.origin=world::TerrainOrigin{origin.x+32,origin.y+32},
-                        .plane=plane,.focus=math::Vec3{0,central->plane(plane).terrain().corner({32,32}).height,0}};
-    assets::image::TextureStore textureStore(cache);
-    graphics::TextureLibrary textures(textureStore);
-    assets::model::ModelStore modelStore(cache);
-    graphics::ModelLibrary models(modelStore,textures);
-    graphics::RegionBuilder builder(inspection.floors(),modelStore,textures,models);
-    auto ids = world.loadedRegionIds();
-    std::ranges::sort(ids);
-    for (const auto id : ids) {
+struct WorldCapture::Resources {
+    Resources(const cache::Cache& cache, const WorldInspection& source)
+        : inspection(source), textureStore(cache), textures(textureStore), modelStore(cache),
+          models(modelStore, textures), builder(inspection.floors(), modelStore, textures, models) {}
+
+    CaptureScene regionScene(std::uint16_t id, world::TerrainOrigin origin, int plane) {
+        CaptureScene result;
+        const auto& world = inspection.world();
         const auto& region = *world.region(id);
-        auto built = builder.build(region,*result.origin,{.plane=std::size_t(plane)});
+        auto built = builder.build(region,origin,{.plane=std::size_t(plane)});
         if (built.terrain) {
             result.objects.push_back({.region=id,.terrainSourcePlanes=std::move(built.terrain->sourcePlanes)});
             extendBounds(result,built.terrain->object);
@@ -221,12 +214,7 @@ CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection&
             CaptureObject meaning{.region=id};
             const auto add = [&](std::size_t ordinal, std::uint32_t first, std::uint32_t count) {
                 const auto& location = region.location(ordinal);
-                PlacementRange range{first,count,location.id,location.sourcePlane,ordinal};
-                if (const auto p = inspection.session().placementAt(id,ordinal)) {
-                    range.draftId = static_cast<std::uint64_t>(p->id);
-                    if (const auto* group = inspection.session().groupFor(p->id)) range.group = static_cast<std::uint64_t>(group->id);
-                }
-                meaning.placements.push_back(range);
+                meaning.placements.push_back({first,count,location.id,location.sourcePlane,ordinal});
             };
             if (authored.direct) add(*authored.direct,0,std::numeric_limits<std::uint32_t>::max());
             for (const auto& range : authored.ranges) add(range.locationIndex,range.firstIndex,range.indexCount);
@@ -234,8 +222,73 @@ CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection&
             extendBounds(result,object);
             result.scene.objects.push_back(std::move(object));
         }
+        return result;
+    }
+
+    const WorldInspection& inspection;
+    assets::image::TextureStore textureStore;
+    graphics::TextureLibrary textures;
+    assets::model::ModelStore modelStore;
+    graphics::ModelLibrary models;
+    graphics::RegionBuilder builder;
+    std::optional<std::pair<std::uint16_t, int>> view;
+    std::map<std::uint16_t, CaptureScene> regions;
+    std::size_t built = 0;
+};
+
+WorldCapture::WorldCapture(const cache::Cache& cache, const WorldInspection& inspection)
+    : resources_(std::make_unique<Resources>(cache, inspection)) {}
+WorldCapture::~WorldCapture() = default;
+
+void WorldCapture::invalidate(const std::set<std::uint16_t>& regions) {
+    for (const auto id : regions) resources_->regions.erase(id);
+}
+
+std::size_t WorldCapture::builtRegions() const { return resources_->built; }
+
+CaptureScene WorldCapture::scene(std::uint16_t centre, int plane, std::string revision) {
+    auto& resources = *resources_;
+    const auto& world = resources.inspection.world();
+    const auto* central = world.region(centre);
+    if (!central || plane < 0 || plane > 3) throw ForgeError(ErrorKind::Target, "Capture region or plane is absent");
+    const auto origin = central->origin();
+    CaptureScene result{.revision=std::move(revision), .origin=world::TerrainOrigin{origin.x+32,origin.y+32},
+                        .plane=plane, .focus=math::Vec3{0,central->plane(plane).terrain().corner({32,32}).height,0}};
+    if (resources.view != std::pair{centre, plane}) {
+        resources.view = {centre, plane};
+        resources.regions.clear();
+    }
+    auto ids = world.loadedRegionIds();
+    std::ranges::sort(ids);
+    for (const auto id : ids) {
+        auto found = resources.regions.find(id);
+        if (found == resources.regions.end()) {
+            found = resources.regions.emplace(id, resources.regionScene(id, *result.origin, plane)).first;
+            ++resources.built;
+        }
+        const auto& part = found->second;
+        for (auto meaning : part.objects) {
+            for (auto& range : meaning.placements) {
+                if (const auto p = resources.inspection.session().placementAt(id,range.ordinal)) {
+                    range.draftId = static_cast<std::uint64_t>(p->id);
+                    if (const auto* group = resources.inspection.session().groupFor(p->id)) {
+                        range.group = static_cast<std::uint64_t>(group->id);
+                    }
+                }
+            }
+            result.objects.push_back(std::move(meaning));
+        }
+        for (const auto& object : part.scene.objects) {
+            extendBounds(result, object);
+            result.scene.objects.push_back(object);
+        }
     }
     return result;
+}
+
+CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection& inspection,
+                               std::uint16_t centre, int plane, std::string revision) {
+    return WorldCapture(cache, inspection).scene(centre, plane, std::move(revision));
 }
 
 CaptureScene modelCaptureScene(RenderObject object, std::string revision, std::optional<std::uint16_t> modelId) {
@@ -299,7 +352,20 @@ Camera resolveCamera(const CaptureScene& scene, const CaptureRequest& request) {
     return camera;
 }
 
+struct CaptureRenderer::Resources {
+    std::optional<std::tuple<unsigned, unsigned, CaptureStyle>> dimensions;
+    std::unique_ptr<CaptureContext> context;
+    std::unique_ptr<opengl::OpenGLRenderer> renderer;
+};
+
+CaptureRenderer::CaptureRenderer() : resources_(std::make_unique<Resources>()) {}
+CaptureRenderer::~CaptureRenderer() = default;
+
 CaptureResult capture(const CaptureScene& submitted, const CaptureRequest& request) {
+    return CaptureRenderer{}.render(submitted, request);
+}
+
+CaptureResult CaptureRenderer::render(const CaptureScene& submitted, const CaptureRequest& request) {
     RenderScene scene = submitted.scene;
     scene.camera = resolveCamera(submitted,request);
     if (request.environment && request.style != CaptureStyle::LitWorld) {
@@ -308,7 +374,19 @@ CaptureResult capture(const CaptureScene& submitted, const CaptureRequest& reque
     scene.environment = request.environment;
     CaptureResult result{.camera=scene.camera};
     if (request.style != CaptureStyle::SoftwarePreview) {
-        openGLCapture(scene,request,result);
+        auto& state = *resources_;
+        const auto dimensions = std::tuple{scene.camera.viewportWidth, scene.camera.viewportHeight, request.style};
+        if (state.dimensions != dimensions) {
+            state.renderer.reset();
+            state.context.reset();
+            state.dimensions.reset();
+            state.context = std::make_unique<CaptureContext>(scene.camera);
+            using GL = opengl::OpenGLRenderer;
+            state.renderer = std::make_unique<GL>(request.style == CaptureStyle::LitWorld
+                ? GL::Style::LitWorld : GL::Style::UnlitPreview);
+            state.dimensions = dimensions;
+        }
+        openGLCapture(scene, request, result, *state.renderer);
         return result;
     }
     if (request.normals || request.identification || request.wireframe) {

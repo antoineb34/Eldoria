@@ -1,0 +1,62 @@
+#pragma once
+
+#include <chrono>
+#include <map>
+#include <memory>
+#include <optional>
+
+#include "capture/SceneCapture.h"
+#include "live/LiveService.h"
+#include "live/LiveSocket.h"
+#include "publication/PublicationPlan.h"
+
+namespace eld::forge::live {
+
+class Workspace {
+public:
+    explicit Workspace(const LiveServiceOptions& options);
+    ~Workspace();
+
+    nlohmann::json status() const;
+    nlohmann::json run(const nlohmann::json& request);
+    nlohmann::json inspect(const nlohmann::json& request);
+    std::pair<CaptureScene, CaptureRequest> prepareCapture(const nlohmann::json& request);
+    std::optional<graphics::RgbaImage> imageCapture(const nlohmann::json& request);
+
+private:
+    struct Agent;
+    struct Draft;
+    struct Overlay;
+    struct Record;
+
+    using Json = nlohmann::json;
+    using Clock = std::chrono::steady_clock;
+
+    Json change(const std::string& agent, const Json& request);
+    Json deliver(const std::string& name, Draft& draft, const Json& options);
+    Json exportPlan() const;
+    std::unique_ptr<Draft> makeDraft(const cache::Cache& cache, std::string owner, const Json& recipe,
+        const std::vector<PublishedAsset>& assets, const std::vector<std::size_t>& transactions = {}) const;
+    std::string authenticate(const Json& request);
+    Draft& draft(const Json& request);
+    const Draft& draft(const Json& request) const;
+    void save(const Json& entry);
+    void recover();
+    const cache::Cache& cache() const;
+
+    LiveServiceOptions options_;
+    std::string sourceSnapshot_;
+    cache::Cache source_;
+    Descriptor journal_;
+    std::unique_ptr<Overlay> overlay_;
+    std::vector<PublishedAsset> assets_;
+    Json steps_ = Json::array();
+    std::map<std::string, Agent> agents_;
+    std::map<std::string, std::unique_ptr<Draft>, std::less<>> drafts_;
+    std::map<std::pair<std::string, std::string>, Record> accepted_;
+    std::optional<std::string> world_;
+    std::uint64_t change_ = 0;
+    bool journalFailed_ = false;
+};
+
+}

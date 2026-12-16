@@ -11,6 +11,7 @@ class WorldInspection {
 public:
     WorldInspection(const cache::Cache& cache, const CommandSequence& recipe);
 
+    std::set<assets::region::RegionId> execute(const CommandSequence& recipe);
     const world::World& world() const { return world_; }
     const WorldSession& session() const { return session_; }
     const floor::FloorStore& floors() const { return floors_; }

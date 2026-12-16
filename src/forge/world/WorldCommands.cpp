@@ -168,20 +168,24 @@ NativeRegion WorldSession::sourceRegion(RegionId id) const
     return source;
 }
 
-World WorldSession::preview() const
+std::set<RegionId> WorldSession::previewRegionIds() const
 {
-    World result;
     std::set<RegionId> ids(target_.regions.begin(), target_.regions.end());
-    for (const auto& draft : drafts()) {
-        const int x = draft.region.id >> 8;
-        const int y = draft.region.id & 255;
+    for (const auto edited : editedRegionIds()) {
+        const auto [x,y] = World::regionCoordFromId(edited);
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
                 if (const auto id = World::regionId({x + dx, y + dy})) ids.insert(*id);
             }
         }
     }
-    for (const auto id : ids) {
+    return ids;
+}
+
+World WorldSession::preview() const
+{
+    World result;
+    for (const auto id : previewRegionIds()) {
         if (terrainSnapshot(id)) result.insertRegion(buildRegion(id, spawnSource()));
     }
     return result;
@@ -214,36 +218,70 @@ void WorldSession::replayComposite(const CompositeEdit& edit, bool reverse, cons
     }
 }
 
-void WorldSession::execute(const CommandSequence& sequence, const floor::FloorStore* floors,
-                           std::span<const world::TilePosition> protectedTiles)
+void WorldSession::requireRecipeTarget(const CommandSequence& sequence)
 {
     const auto* target = std::get_if<WorldTarget>(&sequence.target);
     if (!target) throw ForgeError(ErrorKind::Target, "World session requires a world recipe");
     if (!opened_) open(*target);
     if (*target != target_) throw ForgeError(ErrorKind::Target, "Recipe targets a different set of regions");
+}
+
+void WorldSession::execute(const CommandSequence& sequence, const floor::FloorStore* floors,
+                           std::span<const world::TilePosition> protectedTiles)
+{
+    requireRecipeTarget(sequence);
     if (sequence.commands.empty()) return;
+    auto world = preview();
+    executeInWorld(sequence, world, floors, protectedTiles, false);
+}
+
+std::set<RegionId> WorldSession::execute(const CommandSequence& sequence, World& world, const floor::FloorStore* floors,
+                                         std::span<const world::TilePosition> protectedTiles)
+{
+    requireRecipeTarget(sequence);
+    return executeInWorld(sequence, world, floors, protectedTiles, true);
+}
+
+std::set<RegionId> WorldSession::executeInWorld(const CommandSequence& sequence, World& world,
+    const floor::FloorStore* floors, std::span<const world::TilePosition> protectedTiles, bool extendPreview)
+{
+    std::set<RegionId> changed;
+    if (sequence.commands.empty()) return changed;
+
     const auto initial = checkpoint();
-    const auto history = history_;
-    const auto cursor = cursor_;
-    const auto generation = generation_;
     try {
-        auto world = preview();
         for (const auto& item : sequence.commands) {
             const auto* command = std::get_if<WorldCommand>(&item);
             if (!command) throw ForgeError(ErrorKind::Recipe, "World recipe contains a command for another asset family");
-            run(*command, world, floors, protectedTiles);
+            run(*command, world, floors, protectedTiles, changed);
         }
-        const auto final = checkpoint();
-        history_ = history;
-        history_.resize(cursor);
-        history_.push_back(std::make_shared<CompositeEdit>(CompositeEdit{initial, final}));
-        cursor_ = cursor + 1;
-        generation_ = generation + 1;
+        // Expand the constructed context where recent edits touch a new seam.
+        if (extendPreview) {
+            const auto visible = previewRegionIds();
+            for (const auto id : world.loadedRegionIds()) {
+                if (!visible.contains(id)) {
+                    world.unloadRegion(id);
+                    changed.insert(id);
+                }
+            }
+            for (const auto id : visible) {
+                if (!world.loaded(id) && terrainSnapshot(id)) {
+                    world.insertRegion(buildRegion(id, spawnSource()));
+                    changed.insert(id);
+                }
+            }
+        }
+        auto final = checkpoint();
+        auto record = std::make_shared<CompositeEdit>(CompositeEdit{initial, std::move(final)});
+        history_.reserve(cursor_ + 1);
+        history_.resize(cursor_);
+        history_.push_back(std::move(record));
+        ++cursor_;
+        ++generation_;
+        return changed;
     } catch (...) {
         restore(*initial);
-        history_ = history;
-        cursor_ = cursor;
-        generation_ = generation;
+        if (extendPreview) world = preview();
         try {
             throw;
         } catch (const ForgeError&) {
@@ -336,10 +374,13 @@ assets::region::RegionPayloads WorldSession::exportRegion(RegionId id) const
 }
 
 void WorldSession::run(const WorldCommand& command, World& world, const floor::FloorStore* floors,
-                       std::span<const world::TilePosition> protectedTiles)
+                       std::span<const world::TilePosition> protectedTiles, std::set<RegionId>& changed)
 {
     const Publish publish = [&](AuthoringRegionUpdate updated) {
-        for (auto& region : updated.regions) world.insertRegion(std::move(region));
+        for (auto& region : updated.regions) {
+            changed.insert(region.id);
+            world.insertRegion(std::move(region));
+        }
     };
     const auto selection = [&](const auto& name) -> const Selection& {
         const auto found = selections_.find(name);
@@ -391,6 +432,7 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
         assets::region::RegionEncoder{}.encode(region);
         newRegions_.emplace(id, std::make_shared<const NativeRegion>(std::move(region)));
         world = preview();
+        for (const auto id : world.loadedRegionIds()) changed.insert(id);
     };
 
     std::visit([&](const auto& item) {

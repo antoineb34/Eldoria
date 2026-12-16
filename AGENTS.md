@@ -88,3 +88,11 @@ final reports.
   compare against a known-good render or reference with the same inputs, camera,
   and settings where applicable.
 - Report what you verified and any checks you were unable to run.
+
+## Live Forge
+
+For shared incremental worldbuilding, run `forge live serve` and join the
+existing service with `forge live join`. Use `forge catalogue` for command
+fields, `forge live status` for current revisions and `elforge --live` for
+the preview. See the [startup and authoring walkthrough](docs/systems/forge-live.md)
+for agent ownership, delivery, recovery and explicit publication.

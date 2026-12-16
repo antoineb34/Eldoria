@@ -266,6 +266,12 @@ bool framesExist(const sequence::SequenceDefinition& definition, const assets::a
 
 }
 
+Json resolvePublicationRecipe(Json recipe, const std::vector<PublishedAsset>& prior) {
+    Json step{{"recipe", std::move(recipe)}};
+    resolve(step, prior);
+    return std::move(step["recipe"]);
+}
+
 PublicationPlan PublicationPlan::read(std::string_view source) {
     try {
         const auto document = parse(source);

@@ -11,6 +11,7 @@ add_library(eldoria_forge STATIC
     capture/DraftCheckpoint.cpp
     capture/ImageComparison.cpp
     capture/SceneCapture.cpp
+    capture/CaptureRequest.cpp
     capture/WorldDiagnostics.cpp
     command/CommandExecutor.cpp
     command/CommandReader.cpp
@@ -25,6 +26,9 @@ add_library(eldoria_forge STATIC
     image/ImageSession.cpp
     inspection/AssetInspection.cpp
     inspection/WorldInspection.cpp
+    live/LiveSocket.cpp
+    live/LiveWorkspace.cpp
+    live/LiveService.cpp
     world/WorldSession.cpp
     world/WorldCommands.cpp
     world/WorldRecipe.cpp
