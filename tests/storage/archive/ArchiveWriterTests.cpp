@@ -1,13 +1,12 @@
 #include <array>
 #include <cstdint>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include "../../support/CacheFixture.h"
 
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveReader.h"
@@ -16,8 +15,6 @@
 #include "cache/Cache.h"
 
 namespace {
-
-namespace fs = std::filesystem;
 
 using Bytes = std::vector<std::uint8_t>;
 using eld::archive::ArchiveCompression;
@@ -31,35 +28,6 @@ using eld::binary::CompressionType;
 
 constexpr std::array Modes{
     ArchiveCompression::None, ArchiveCompression::WholeBzip2, ArchiveCompression::MemberBzip2
-};
-
-class CacheFixture {
-public:
-    CacheFixture() {
-        auto pattern = (fs::temp_directory_path() / "eldoria-archive-test-XXXXXX").string();
-        const char* created = ::mkdtemp(pattern.data());
-        REQUIRE(created);
-        root_ = created;
-        REQUIRE(std::ofstream(root_ / "main_file_cache.dat", std::ios::binary).is_open());
-        for (const auto id : {eld::cache::IndexId::Config, eld::cache::IndexId::Models,
-                              eld::cache::IndexId::Animations, eld::cache::IndexId::Midi,
-                              eld::cache::IndexId::Maps}) {
-            const auto name = "main_file_cache.idx" + std::to_string(static_cast<unsigned int>(id));
-            REQUIRE(std::ofstream(root_ / name, std::ios::binary).is_open());
-        }
-    }
-
-    ~CacheFixture() {
-        std::error_code ignored;
-        fs::remove_all(root_, ignored);
-    }
-
-    eld::cache::Store open() const {
-        return eld::cache::Cache(root_).open(eld::cache::IndexId::Config);
-    }
-
-private:
-    fs::path root_;
 };
 
 }
@@ -176,8 +144,8 @@ TEST_CASE("Archive writer validates native counts and sizes before narrowing", "
 }
 
 TEST_CASE("Archive writer bytes can be created and updated through Store", "[archive]") {
-    const CacheFixture fixture;
-    auto store = fixture.open();
+    const eld::test::CacheFixture fixture;
+    auto store = fixture.cache().open(eld::cache::IndexId::Config);
     const ArchiveReader reader;
     ArchiveWriter writer({{1, Bytes(1040, 7)}, {2, Bytes(200, 8)}});
     const auto archiveId = store.create({writer.serialize(), CompressionType::None});
@@ -219,8 +187,8 @@ TEST_CASE("Archive writer bytes can be created and updated through Store", "[arc
 }
 
 TEST_CASE("Archive Store reads preserve the error category and identify the archive", "[archive]") {
-    const CacheFixture fixture;
-    auto store = fixture.open();
+    const eld::test::CacheFixture fixture;
+    auto store = fixture.cache().open(eld::cache::IndexId::Config);
     for (const auto compression : {CompressionType::None, CompressionType::Gzip, CompressionType::Bzip2}) {
         const auto id = store.create({Bytes(5), compression});
         CAPTURE(id);

@@ -3,7 +3,6 @@
 #include <catch2/matchers/catch_matchers.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -13,6 +12,8 @@
 #include <span>
 #include <stdexcept>
 #include <type_traits>
+
+#include "../../support/CacheFixture.h"
 
 #include "binary/ByteWriter.h"
 #include "cache/Cache.h"
@@ -55,36 +56,14 @@ constexpr auto MaximumFileId = std::numeric_limits<std::uint16_t>::max();
 constexpr auto EntrySize = IndexEntry::TotalSize;
 const std::vector<std::uint8_t> OriginalPayload{42};
 
-class CacheFixture {
+class CacheFixture : public eld::test::CacheFixture {
 public:
-    CacheFixture() {
-        auto pattern = (fs::temp_directory_path() / "eldoria-cache-test-XXXXXX").string();
-        const char* created = ::mkdtemp(pattern.data());
-        REQUIRE(created != nullptr);
-        root = created;
-        dataPath = root / "main_file_cache.dat";
-        indexPath = indexPathFor(IndexId::Models);
-        REQUIRE(std::ofstream(dataPath, std::ios::binary).is_open());
-        for (const auto id : {IndexId::Config, IndexId::Models, IndexId::Animations, IndexId::Midi, IndexId::Maps}) {
-            REQUIRE(std::ofstream(indexPathFor(id), std::ios::binary).is_open());
-        }
-    }
-
-    ~CacheFixture() {
-        std::error_code error;
-        fs::remove_all(root, error);
-    }
-
     Store open() const {
         return cache().open(IndexId::Models);
     }
 
-    Cache cache() const {
-        return Cache(root);
-    }
-
     fs::path indexPathFor(IndexId id) const {
-        return root / ("main_file_cache.idx" + std::to_string(static_cast<unsigned int>(id)));
+        return eld::test::CacheFixture::indexPath(id);
     }
 
     void writeIndex(std::initializer_list<IndexEntry> entries, IndexId id = IndexId::Models) const {
@@ -124,11 +103,8 @@ public:
         REQUIRE(index.good());
     }
 
-    fs::path dataPath;
-    fs::path indexPath;
-
-private:
-    fs::path root;
+    const fs::path dataPath = eld::test::CacheFixture::dataPath();
+    const fs::path indexPath = indexPathFor(IndexId::Models);
 };
 
 std::vector<std::uint8_t> readBytes(const fs::path& path) {
@@ -575,4 +551,22 @@ TEST_CASE("Invalid short DAT tails reject writes without changing any cache byte
     checkCache();
     CHECK_THROWS_AS(maps.update(0, {OriginalPayload, CompressionType::None}), std::runtime_error);
     checkCache();
+}
+
+TEST_CASE("Disposable cache copies leave source files untouched", "[integration]") {
+    const eld::test::CacheFixture source;
+    auto store = source.cache().open(IndexId::Models);
+    const auto file = store.create({OriginalPayload, CompressionType::None}, FileIdAllocationPolicy::Append);
+    REQUIRE(file == 0);
+
+    const auto sourceBytes = readBytes(source.dataPath());
+    const auto sourceIndex = readBytes(source.indexPath(IndexId::Models));
+    const eld::test::CacheFixture copy(source.root());
+    auto copiedStore = copy.cache().open(IndexId::Models);
+    const std::vector<std::uint8_t> changed{11, 21};
+    copiedStore.update(0, {changed, CompressionType::None});
+
+    REQUIRE(readBytes(copy.dataPath()) != sourceBytes);
+    CHECK(readBytes(source.dataPath()) == sourceBytes);
+    CHECK(readBytes(source.indexPath(IndexId::Models)) == sourceIndex);
 }

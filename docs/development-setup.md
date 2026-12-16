@@ -20,9 +20,9 @@ run the cache-independent tests. The renderer qualification uses Mesa's
 llvmpipe driver in an offscreen context.
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-tools/dev-heavy.sh build build
-tools/dev-heavy.sh test build --no-tests=error
+tools/dev-heavy.sh configure --preset development
+tools/dev-heavy.sh build --preset development
+tools/dev-heavy.sh test --preset fast
 ```
 
 Forge requires the nlohmann JSON headers and CMake package, version 3.11 or newer.
@@ -47,33 +47,33 @@ when GitHub is available.
 
 ```bash
 git -c protocol.file.allow=always \
-  -c submodule.libs/imgui.url="$ELDORIA_IMGUI_SOURCE" \
+  -c submodule.imgui.url="$ELDORIA_IMGUI_SOURCE" \
   submodule update --init --no-fetch -- libs/imgui
 ```
 
 `ELDORIA_IMGUI_SOURCE` is an absolute path to the local ImGui checkout. The
 following configure uses only the shared local dependency sources. Use it for
-the full private qualification.
+the full private qualification. The configured Python must have Pillow for
+the scenery registration suite.
 
 ```bash
 export ELDORIA_REVIEW_FIXTURES=/home/clizard34/projects/Eldoria/exports/development-reset/fixtures
 deps="$ELDORIA_REVIEW_FIXTURES/dependencies"
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DELDORIA_CONSOLIDATION_REVIEW=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+tools/dev-heavy.sh configure --preset qualification -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
   -DPython3_EXECUTABLE=/usr/bin/python3 \
   -DFETCHCONTENT_SOURCE_DIR_ASIO="$deps/asio-src" \
   -DFETCHCONTENT_SOURCE_DIR_GLAD="$deps/glad-src" \
   -DFETCHCONTENT_SOURCE_DIR_MIDIFILE="$deps/midifile-src" \
   -DFETCHCONTENT_SOURCE_DIR_CATCH2="$deps/catch2-src"
-tools/dev-heavy.sh build build
+tools/review/consolidation/regressions.sh host build/qualification
 tools/review/consolidation/run.sh --verify
-tools/review/consolidation/regressions.sh host build
 ```
 
-Use `regressions.sh offline build` for the socket-free part of qualification.
+Use `regressions.sh offline build/qualification` for the socket-free part of qualification.
 The `host` run needs loopback and software OpenGL. It checks the complete
 CTest suite, the historical regression gates, and an independent readback
-of the new revision from the disposable editor fixture.
+of the new revision from the disposable editor fixture. See the [test guide](../tests/README.md)
+for the inventories, preset filters and qualification evidence.
 
 ## Launch the build you just made
 
@@ -81,7 +81,7 @@ From a desktop terminal in the candidate checkout, with the fixture path set,
 launch two named ElClients and a fresh loopback ElServer.
 
 ```bash
-ELDORIA_REVIEW_BUILD=build tools/review/consolidation/run.sh software pair combined
+ELDORIA_REVIEW_BUILD=build/qualification tools/review/consolidation/run.sh software pair combined
 ```
 
 For Alderfall, use `software offline` for ordinary Play, `software edit` for

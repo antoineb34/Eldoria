@@ -31,10 +31,14 @@ The pair command starts a fresh loopback server and waits for two clients titled
 The renderer qualification tests build from the checkout's `tests/render/` directory with `BUILD_TESTING=ON`. The private fixture directory provides the native caches and stock launcher inputs in `consolidation-milestone/`, the registration and cold readback inputs in `world005/`, and the source test logs for the 109-case gate in `baselines/`. Set `ELDORIA_REVIEW_FIXTURES` in each session. Use a separate local build directory per checkout.
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DELDORIA_CONSOLIDATION_REVIEW=ON
-tools/dev-heavy.sh build build
-tools/review/consolidation/regressions.sh offline build
+tools/dev-heavy.sh configure --preset qualification -DPython3_EXECUTABLE=/usr/bin/python3
+tools/review/consolidation/regressions.sh host build/qualification
 ```
 
-With isolated loopback available, run `tools/review/consolidation/regressions.sh host build` at the exact build checkpoint. That runs the full suite and applies the 109-name checker to the CTest log. Both modes stage a disposable World 005 Save fixture, validate its cold readback and write evidence under the checkout's `exports/`. The offline invocation excludes socket tests.
+The host runner builds the configured checkout under the shared locks and
+requires isolated loopback and a Python environment with Pillow. Use
+`regressions.sh offline build/qualification` for the socket-free subset.
+Both modes stage a disposable World 005 workspace and run independent cold
+readback. The host mode also requires all 109 historical gates.
+The [test guide](../../../tests/README.md) describes the evidence under
+`exports/`.

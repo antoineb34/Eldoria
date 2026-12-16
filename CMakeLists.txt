@@ -1,153 +1,69 @@
 cmake_minimum_required(VERSION 3.20)
-
 project(Eldoria VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+option(ELDORIA_BUILD_CLIENT "Build ElClient" ON)
+option(ELDORIA_BUILD_SERVER "Build ElServer" ON)
+option(ELDORIA_BUILD_EDITOR "Build ElForge" ON)
+option(ELDORIA_BUILD_TOOLS "Build the Forge and dataset tools" ON)
+option(BUILD_TESTING "Build Eldoria tests" OFF)
+option(ELDORIA_CONSOLIDATION_REVIEW "Enable private consolidation review tools" OFF)
+option(ELDORIA_BUILD_BENCHMARKS "Register opt-in performance measurements" OFF)
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-if(CMAKE_GENERATOR MATCHES "^Ninja" AND NOT DEFINED CMAKE_JOB_POOL_COMPILE)
-    list(APPEND CMAKE_JOB_POOLS eldoria_compile=2)
-    set(CMAKE_JOB_POOL_COMPILE eldoria_compile)
+set(eldoria_graphical OFF)
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_EDITOR OR ELDORIA_BUILD_TOOLS)
+    set(eldoria_graphical ON)
 endif()
-
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+if(ELDORIA_CONSOLIDATION_REVIEW AND NOT (BUILD_TESTING AND ELDORIA_BUILD_CLIENT))
+    message(FATAL_ERROR "ELDORIA_CONSOLIDATION_REVIEW requires BUILD_TESTING and ELDORIA_BUILD_CLIENT")
+endif()
+if(ELDORIA_BUILD_BENCHMARKS AND NOT (BUILD_TESTING AND eldoria_graphical))
+    message(FATAL_ERROR "ELDORIA_BUILD_BENCHMARKS requires tests and a graphical build")
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(CompilerOptions)
+include(Dependencies)
 include(EldoriaTargets)
 
-include(FetchContent)
+eldoria_add_component(src/binary)
+eldoria_add_component(src/storage)
 
-
-# ------------------------------------------------------------
-# Standalone Asio
-# ------------------------------------------------------------
-
-find_package(Threads REQUIRED)
-
-FetchContent_Declare(
-    asio
-    GIT_REPOSITORY
-        https://github.com/chriskohlhoff/asio.git
-    GIT_TAG
-        asio-1-38-2
-)
-
-FetchContent_GetProperties(
-    asio
-)
-
-if(NOT asio_POPULATED)
-    FetchContent_Populate(
-        asio
-    )
+if(eldoria_graphical OR ELDORIA_BUILD_SERVER)
+    eldoria_add_component(src/assets)
+    eldoria_add_component(src/world)
 endif()
-
-add_library(
-    eldoria_asio
-    INTERFACE
-)
-
-add_library(
-    Eldoria::Asio
-    ALIAS eldoria_asio
-)
-
-target_include_directories(
-    eldoria_asio
-    SYSTEM
-    INTERFACE
-        ${asio_SOURCE_DIR}/asio/include
-)
-
-target_compile_definitions(
-    eldoria_asio
-    INTERFACE
-        ASIO_STANDALONE
-        ASIO_NO_DEPRECATED
-)
-
-target_link_libraries(
-    eldoria_asio
-    INTERFACE
-        Threads::Threads
-)
-
-
-# OpenGL 3.3 Core function loader.
-FetchContent_Declare(
-    glad
-    GIT_REPOSITORY https://github.com/Dav1dde/glad.git
-    GIT_TAG v2.0.8
-    SOURCE_SUBDIR cmake
-)
-
-FetchContent_MakeAvailable(glad)
-
-glad_add_library(eldoria_glad STATIC
-    REPRODUCIBLE
-    API gl:core=3.3
-)
-
-
-set(
-    BUILD_MIDILIBRARY_ONLY
-    ON
-    CACHE BOOL ""
-    FORCE
-)
-
-FetchContent_Declare(
-    midifile
-    GIT_REPOSITORY
-        https://github.com/craigsapp/midifile.git
-    GIT_TAG
-        98917df5b1bf0d6e8d4c0e5fff86d6b05343e793
-)
-
-set(
-    CMAKE_POLICY_VERSION_MINIMUM
-    3.5
-)
-
-FetchContent_MakeAvailable(midifile)
-
-
-find_package(ZLIB REQUIRED)
-find_package(SDL3 REQUIRED CONFIG)
-find_package(BZip2 REQUIRED)
-find_package(OpenGL REQUIRED)
-
-# Shared modules.
-eldoria_add_module(binary src/binary)
-eldoria_add_module(storage src/storage)
-eldoria_add_module(assets src/assets)
-eldoria_add_module(host src/host)
-eldoria_add_module(math src/math)
-eldoria_add_module(audio src/audio)
-eldoria_add_module(world src/world)
-eldoria_add_module(game src/game)
-eldoria_add_module(protocol src/protocol)
-eldoria_add_module(network src/network)
-eldoria_add_module(render src/render)
-eldoria_add_module(graphics src/graphics)
-eldoria_add_module(forge src/forge)
-add_subdirectory(tools/forge)
-
-# Eldoria applications.
-eldoria_add_app(elforge src/apps/elforge)
-eldoria_add_app(elclient src/apps/elclient)
-eldoria_add_app(elserver src/apps/elserver)
-
-add_subdirectory(tools/dataset_builder)
-
-option(BUILD_TESTING "Build Eldoria tests" OFF)
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_SERVER OR (eldoria_graphical AND BUILD_TESTING))
+    eldoria_add_component(src/protocol)
+endif()
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_SERVER)
+    eldoria_add_component(src/network)
+endif()
+if(ELDORIA_BUILD_SERVER)
+    eldoria_add_component(src/game)
+    eldoria_add_component(src/apps/elserver)
+endif()
+if(eldoria_graphical)
+    eldoria_add_component(src/math)
+    eldoria_add_component(src/host)
+    eldoria_add_component(src/render)
+    eldoria_add_component(src/graphics)
+    eldoria_add_component(src/forge)
+endif()
+if(ELDORIA_BUILD_CLIENT)
+    eldoria_add_component(src/apps/elclient)
+endif()
+if(ELDORIA_BUILD_EDITOR)
+    eldoria_add_component(src/audio)
+    eldoria_add_component(src/apps/elforge)
+endif()
+if(ELDORIA_BUILD_TOOLS)
+    eldoria_add_component(tools/forge)
+    eldoria_add_component(tools/dataset_builder)
+endif()
 if(BUILD_TESTING)
     enable_testing()
     add_subdirectory(tests)
-    add_subdirectory(tools/review/gameplay EXCLUDE_FROM_ALL)
+    if(TARGET Eldoria::Protocol)
+        add_subdirectory(tools/review/gameplay EXCLUDE_FROM_ALL)
+    endif()
 endif()

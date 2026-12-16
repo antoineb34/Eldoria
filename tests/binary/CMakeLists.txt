@@ -8,5 +8,4 @@ target_link_libraries(eldoria_binary_tests PRIVATE
     Catch2::Catch2WithMain
 )
 
-include(Catch)
-catch_discover_tests(eldoria_binary_tests)
+eldoria_discover_tests(eldoria_binary_tests)

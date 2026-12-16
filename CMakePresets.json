@@ -1,0 +1,255 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "local-ninja",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "development",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "ON",
+        "ELDORIA_BUILD_SERVER": "ON",
+        "ELDORIA_BUILD_EDITOR": "ON",
+        "ELDORIA_BUILD_TOOLS": "ON",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "core",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "OFF",
+        "ELDORIA_BUILD_SERVER": "OFF",
+        "ELDORIA_BUILD_EDITOR": "OFF",
+        "ELDORIA_BUILD_TOOLS": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "client",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "ON",
+        "ELDORIA_BUILD_SERVER": "OFF",
+        "ELDORIA_BUILD_EDITOR": "OFF",
+        "ELDORIA_BUILD_TOOLS": "OFF"
+      }
+    },
+    {
+      "name": "server",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "OFF",
+        "ELDORIA_BUILD_SERVER": "ON",
+        "ELDORIA_BUILD_EDITOR": "OFF",
+        "ELDORIA_BUILD_TOOLS": "OFF"
+      }
+    },
+    {
+      "name": "editor",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "OFF",
+        "ELDORIA_BUILD_SERVER": "OFF",
+        "ELDORIA_BUILD_EDITOR": "ON",
+        "ELDORIA_BUILD_TOOLS": "OFF"
+      }
+    },
+    {
+      "name": "tools",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "OFF",
+        "ELDORIA_BUILD_SERVER": "OFF",
+        "ELDORIA_BUILD_EDITOR": "OFF",
+        "ELDORIA_BUILD_TOOLS": "ON"
+      }
+    },
+    {
+      "name": "qualification",
+      "inherits": "local-ninja",
+      "cacheVariables": {
+        "ELDORIA_BUILD_CLIENT": "ON",
+        "ELDORIA_BUILD_SERVER": "ON",
+        "ELDORIA_BUILD_EDITOR": "ON",
+        "ELDORIA_BUILD_TOOLS": "ON",
+        "BUILD_TESTING": "ON",
+        "ELDORIA_CONSOLIDATION_REVIEW": "ON"
+      }
+    },
+    {
+      "name": "benchmarks",
+      "inherits": "development",
+      "cacheVariables": {
+        "ELDORIA_BUILD_BENCHMARKS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "development",
+      "configurePreset": "development",
+      "jobs": 2
+    },
+    {
+      "name": "core",
+      "configurePreset": "core",
+      "jobs": 2
+    },
+    {
+      "name": "client",
+      "configurePreset": "client",
+      "jobs": 2
+    },
+    {
+      "name": "server",
+      "configurePreset": "server",
+      "jobs": 2
+    },
+    {
+      "name": "editor",
+      "configurePreset": "editor",
+      "jobs": 2
+    },
+    {
+      "name": "tools",
+      "configurePreset": "tools",
+      "jobs": 2
+    },
+    {
+      "name": "qualification",
+      "configurePreset": "qualification",
+      "jobs": 2
+    },
+    {
+      "name": "benchmarks",
+      "configurePreset": "benchmarks",
+      "jobs": 2
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "local-ctest",
+      "hidden": true,
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 2,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "fast",
+      "configurePreset": "development",
+      "inherits": "local-ctest",
+      "filter": {
+        "exclude": {
+          "label": "^(native-cache|private-fixtures|sockets|opengl|external-app|benchmark)$"
+        }
+      }
+    },
+    {
+      "name": "unit",
+      "configurePreset": "development",
+      "inherits": "local-ctest",
+      "filter": {
+        "include": {
+          "label": "^unit$"
+        },
+        "exclude": {
+          "label": "^(native-cache|private-fixtures|sockets|opengl|external-app|benchmark)$"
+        }
+      }
+    },
+    {
+      "name": "integration",
+      "configurePreset": "development",
+      "inherits": "local-ctest",
+      "filter": {
+        "include": {
+          "label": "^integration$"
+        },
+        "exclude": {
+          "label": "^(native-cache|private-fixtures|sockets|opengl|external-app|benchmark)$"
+        }
+      }
+    },
+    {
+      "name": "core",
+      "configurePreset": "core",
+      "inherits": "local-ctest",
+      "filter": {
+        "exclude": {
+          "label": "^(native-cache|private-fixtures|sockets|opengl|external-app|benchmark)$"
+        }
+      }
+    },
+    {
+      "name": "corpus",
+      "configurePreset": "development",
+      "inherits": "local-ctest",
+      "filter": {
+        "include": {
+          "label": "^corpus$"
+        }
+      },
+      "environment": {
+        "ELDORIA_ASSET_TEST_CACHE": "$penv{ELDORIA_REVIEW_FIXTURES}/consolidation-milestone/multiplayer/cache",
+        "ELDORIA_ARCHIVE_TEST_CACHE": "$penv{ELDORIA_REVIEW_FIXTURES}/consolidation-milestone/multiplayer/cache",
+        "ELDORIA_NPC_TEST_CACHE": "$penv{ELDORIA_REVIEW_FIXTURES}/consolidation-milestone/multiplayer/cache",
+        "ELDORIA_MINIMAP_TEST_CACHE": "$penv{ELDORIA_REVIEW_FIXTURES}/consolidation-milestone/multiplayer/cache",
+        "ELDORIA_GPU_TEST_CACHE": "$penv{ELDORIA_REVIEW_FIXTURES}/consolidation-milestone/multiplayer/cache"
+      }
+    },
+    {
+      "name": "visual",
+      "configurePreset": "development",
+      "inherits": "local-ctest",
+      "filter": {
+        "include": {
+          "label": "^visual$"
+        },
+        "exclude": {
+          "label": "^native-cache$"
+        }
+      },
+      "environment": {
+        "SDL_VIDEODRIVER": "offscreen",
+        "EGL_PLATFORM": "surfaceless",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "GALLIUM_DRIVER": "llvmpipe",
+        "LP_NUM_THREADS": "2"
+      }
+    },
+    {
+      "name": "benchmarks",
+      "configurePreset": "benchmarks",
+      "inherits": "local-ctest",
+      "filter": {
+        "include": {
+          "label": "^benchmark$"
+        }
+      },
+      "environment": {
+        "SDL_VIDEODRIVER": "offscreen",
+        "EGL_PLATFORM": "surfaceless",
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "GALLIUM_DRIVER": "llvmpipe",
+        "LP_NUM_THREADS": "2"
+      }
+    }
+  ]
+}

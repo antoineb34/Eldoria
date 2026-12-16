@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <future>
 #include <latch>
 #include <span>
@@ -9,6 +8,8 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include "../../support/NativeFixtures.h"
 
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
@@ -146,12 +147,12 @@ TEST_CASE("Archive retains exact stored bytes when raw and compressed members sh
 }
 
 TEST_CASE("Archive reader and writer round-trip the supplied native config cache", "[archive][cache-fixture]") {
-    const char* cachePath = std::getenv("ELDORIA_ARCHIVE_TEST_CACHE");
-    if (!cachePath || !*cachePath) {
+    const auto cachePath = eld::test::nativeFixturePath("ELDORIA_ARCHIVE_TEST_CACHE");
+    if (!cachePath) {
         SKIP("Set ELDORIA_ARCHIVE_TEST_CACHE to a representative 317 cache");
     }
 
-    const eld::cache::Cache cache(cachePath);
+    const eld::cache::Cache cache(*cachePath);
     const auto store = cache.open(eld::cache::IndexId::Config);
     const ArchiveReader reader;
     CHECK(reader.read(store, 1).contains("title.dat"));
