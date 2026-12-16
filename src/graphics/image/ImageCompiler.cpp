@@ -176,15 +176,18 @@ ImageCompilation ImageCompiler::compile(const RgbaImage& source, const ImageComp
         }
     }
     if (previous) {
-        const auto compareWidth = std::max(previous->width, frame.width);
-        const auto compareHeight = std::max(previous->height, frame.height);
-        for (std::size_t y = 0; y < compareHeight; ++y) {
-            for (std::size_t x = 0; x < compareWidth; ++x) {
-                const bool wasOpaque = x < previous->width && y < previous->height &&
-                    previous->indices[address(*previous, x, y)] != 0;
+        for (std::size_t y = 0; y < previous->height; ++y) {
+            for (std::size_t x = 0; x < previous->width; ++x) {
+                const bool wasOpaque = previous->indices[address(*previous, x, y)] != 0;
                 const bool isOpaque = x < frame.width && y < frame.height &&
                     frame.indices[address(frame, x, y)] != 0;
                 result.changedTransparencyFromOriginal += wasOpaque != isOpaque;
+            }
+        }
+        for (std::size_t y = 0; y < frame.height; ++y) {
+            const auto start = y < previous->height ? previous->width : 0;
+            for (std::size_t x = start; x < frame.width; ++x) {
+                result.changedTransparencyFromOriginal += frame.indices[address(frame, x, y)] != 0;
             }
         }
     }

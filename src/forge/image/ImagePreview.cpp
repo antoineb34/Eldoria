@@ -51,13 +51,19 @@ Difference compareImages(const RgbaImage& original, const RgbaImage& draft) {
     const auto width = std::max(original.width, draft.width), height = std::max(original.height, draft.height);
     Difference result{.dimensionsChanged = original.width != draft.width || original.height != draft.height};
     Point low{width, height}, high{0, 0};
-    for (std::uint32_t y = 0; y < height; ++y) {
-        for (std::uint32_t x = 0; x < width; ++x) {
-            if (!changed(original, draft, x, y)) continue;
-            ++result.pixels;
-            low = {std::min(low.x, x), std::min(low.y, y)};
-            high = {std::max(high.x, x), std::max(high.y, y)};
+    const auto mark = [&](std::uint32_t x, std::uint32_t y) {
+        ++result.pixels;
+        low = {std::min(low.x, x), std::min(low.y, y)};
+        high = {std::max(high.x, x), std::max(high.y, y)};
+    };
+    for (std::uint32_t y = 0; y < original.height; ++y) {
+        for (std::uint32_t x = 0; x < original.width; ++x) {
+            if (changed(original, draft, x, y)) mark(x, y);
         }
+    }
+    for (std::uint32_t y = 0; y < draft.height; ++y) {
+        const auto start = y < original.height ? original.width : 0;
+        for (std::uint32_t x = start; x < draft.width; ++x) mark(x, y);
     }
     if (result.pixels) result.bounds = Rectangle{low, high.x - low.x + 1, high.y - low.y + 1};
     return result;

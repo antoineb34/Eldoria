@@ -421,3 +421,14 @@ TEST_CASE("Forge canonical recipes represent every selection and image operation
     CHECK(typed.draft() == json.draft());
     CHECK(typed.compile().image == json.compile().image);
 }
+
+TEST_CASE("Forge compares the occupied pixels of wide and tall frames", "[forge]") {
+    const auto horizontal = blankImage(65535, 1, Red);
+    const auto vertical = blankImage(1, 65535, Red);
+    const auto diff = compareImages(horizontal, vertical);
+    CHECK(diff.pixels == 131068);
+    CHECK(diff.bounds == Rectangle{{0, 0}, 65535, 65535});
+    const auto indexed = ImageCompiler{}.compile(horizontal).image;
+    const auto compiled = ImageCompiler{}.compile(vertical, {.original = &indexed, .resizeCanvas = true});
+    CHECK(compiled.changedTransparencyFromOriginal == 131068);
+}
