@@ -127,7 +127,7 @@ IDs. Skilling wire negotiation and server streaming are separate work.
 ## Asset and revision ownership
 
 One `Assets` instance owns the Stores for the cache selected by each
-application. Runtime rendering libraries remain in Graphics. The title
+application. Runtime rendering libraries remain in Graphics. The explorer tree uses the same Stores as the selected view. The title
 archive separates its four known font members, its JPEG, and its indexed
 sprites. Media sprites use their own archive. Font and MIDI reads return
 shared immutable owners, and title JPEG bytes retain an archive owner.

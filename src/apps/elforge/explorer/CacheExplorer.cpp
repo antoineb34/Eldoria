@@ -55,7 +55,7 @@ bool CacheExplorer::initialize() {
   state_.camera.viewportWidth = 1;
   state_.camera.viewportHeight = 1;
 
-  state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+  state_.rootNode = treeBuilder_.build(assets_);
 
   lastAnimationUpdateMs_ = SDL_GetTicks();
 
@@ -114,7 +114,7 @@ void CacheExplorer::reloadCacheViews() {
   assets_.midi.refresh();
   animationLibrary_.invalidate();
   modelLibrary_.invalidateMaterials();
-  state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+  state_.rootNode = treeBuilder_.build(assets_);
   handleSelectionChanged();
 }
 

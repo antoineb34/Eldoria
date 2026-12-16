@@ -179,7 +179,7 @@ void CacheExplorer::renderWorldForge()
         ImGui::BeginDisabled(!isolatedWorldCopy_);
         if (ImGui::Button("Publish region batch")) perform([&] {
             const auto changed = worldSession_->commit(assets_.regions);
-            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             preview();
             worldForgeStatus_ = "Published " + std::to_string(changed.size()) + " regions";
         });

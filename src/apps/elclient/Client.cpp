@@ -2076,6 +2076,7 @@ int Client::run(AuthoringStdio* authoring)
             const auto& failure :
             streaming.failures
         ) {
+            if (!logRegions_) break;
             std::cout
                 << "world load failed | region="
                 << failure.regionId

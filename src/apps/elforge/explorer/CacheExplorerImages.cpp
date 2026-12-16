@@ -148,7 +148,7 @@ void CacheExplorer::renderImageForge() {
                 textureLibrary_.invalidate(*result.invalidateTexture);
                 modelLibrary_.invalidateMaterials();
             }
-            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             handleSelectionChanged();
             imageForgeStatus_ = "Image published and reloaded";
         });

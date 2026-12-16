@@ -144,7 +144,7 @@ void CacheExplorer::renderDefinitionForge() {
             definitionForgeStatus_ = "Published definition " + std::to_string(*published.id);
             assets_.refreshDefinitions();
             animationLibrary_.invalidate();
-            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             handleSelectionChanged();
         });
     }

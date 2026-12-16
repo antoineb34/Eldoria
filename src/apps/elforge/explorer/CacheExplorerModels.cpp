@@ -146,7 +146,7 @@ void CacheExplorer::renderModelForge() {
         if (ImGui::Button("Commit to isolated cache copy")) perform([&] {
             const auto result = session.commit(options);
             modelLibrary_.reload(result.id);
-            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             const auto id = std::to_string(result.id);
             state_.selection = {.type = CacheTreeNodeType::Model, .label = "Model " + id,
                                 .key = "index/1/file/" + id, .indexId = 1, .fileId = result.id};

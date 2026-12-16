@@ -109,7 +109,7 @@ void CacheExplorer::renderAnimationForge() {
             const auto fileId = animationSession_->commit(assets_.cache());
             assets_.frames.refresh();
             animationLibrary_.invalidate();
-            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+            state_.rootNode = treeBuilder_.build(assets_);
             handleSelectionChanged();
             animationForgeStatus_ = "Frame set " + std::to_string(fileId) + " published and reloaded";
         });
