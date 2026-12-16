@@ -78,7 +78,8 @@ Store Cache::open(
     return Store{
         dataPath_,
         *iterator,
-        indexes_
+        indexes_,
+        stagedEdit_
     };
 }
 

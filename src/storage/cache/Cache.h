@@ -40,6 +40,9 @@ public:
     void requireStagedWrite() const;
 
 private:
+    friend class Store;
+    static void requireStagedWrite(const std::optional<std::weak_ptr<const std::thread::id>>& edit);
+
     std::optional<std::weak_ptr<const std::thread::id>> stagedEdit_;
     std::filesystem::path dataPath_;
     std::vector<Index> indexes_;

@@ -392,12 +392,18 @@ TEST_CASE("Frame publication requires the active Storage candidate", "[integrati
     CHECK_THROWS_AS(FrameStore(cache).createAllocatingIds(draft), std::logic_error);
 
     std::unique_ptr<FrameStore> retained;
+    std::optional<eld::cache::Store> retainedStore;
     cache.editStaged([&](const Cache& candidate) {
         CHECK_THROWS_AS(FrameStore(other).create(draft), std::logic_error);
         const Cache reopened(candidate.list().front().path.parent_path());
         CHECK_THROWS_AS(FrameStore(reopened).create(draft), std::logic_error);
         CHECK_THROWS_AS(candidate.editStaged([](const Cache&) {}, [](const Cache&) {}), std::logic_error);
         retained = std::make_unique<FrameStore>(candidate);
+        retainedStore = candidate.open(eld::cache::IndexId::Midi);
+        auto rawWrite = std::async(std::launch::async, [&] {
+            return retainedStore->create({{1},eld::binary::CompressionType::None});
+        });
+        CHECK_THROWS_AS(rawWrite.get(), std::logic_error);
         auto otherThread = std::async(std::launch::async, [&] { return retained->create(draft); });
         CHECK_THROWS_AS(otherThread.get(), std::logic_error);
         CHECK(retained->create(draft) == 0);
@@ -406,10 +412,16 @@ TEST_CASE("Frame publication requires the active Storage candidate", "[integrati
     }, [&](const Cache& cold) {
         CHECK_THROWS_AS(retained->update(0, draft), std::logic_error);
         CHECK_THROWS_AS(FrameStore(cold).update(0, draft), std::logic_error);
+        auto coldStore = cold.open(eld::cache::IndexId::Midi);
+        CHECK_THROWS_AS(coldStore.create({{1},eld::binary::CompressionType::None}), std::logic_error);
+        CHECK_THROWS_AS(retainedStore->create({{1},eld::binary::CompressionType::None}), std::logic_error);
         CHECK(*FrameStore(cold).read(0) == draft);
     });
 
     REQUIRE(retained);
+    REQUIRE(retainedStore);
+    CHECK_THROWS_AS(retainedStore->create({{1},eld::binary::CompressionType::None}), std::logic_error);
+    CHECK(cache.open(eld::cache::IndexId::Midi).count() == 0);
     CHECK_THROWS_AS(retained->create(draft), std::logic_error);
     CHECK(FrameStore(other).count() == 0);
     CHECK(*FrameStore(cache).read(0) == draft);

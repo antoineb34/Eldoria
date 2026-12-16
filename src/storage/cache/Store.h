@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include "File.h"
@@ -61,11 +63,13 @@ private:
     Store(
         std::filesystem::path dataPath,
         Index index,
-        std::vector<Index> indexes
+        std::vector<Index> indexes,
+        std::optional<std::weak_ptr<const std::thread::id>> stagedEdit
     );
 
     std::filesystem::path dataPath_;
     Index index_;
+    std::optional<std::weak_ptr<const std::thread::id>> stagedEdit_;
 
     Reader reader_;
     Writer writer_;

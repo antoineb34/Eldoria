@@ -8,6 +8,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include "Cache.h"
 #include "IndexReader.h"
 
 namespace eld::cache {
@@ -42,10 +43,12 @@ private:
 Store::Store(
     std::filesystem::path dataPath,
     Index index,
-    std::vector<Index> indexes
+    std::vector<Index> indexes,
+    std::optional<std::weak_ptr<const std::thread::id>> stagedEdit
 )
     : dataPath_(std::move(dataPath)),
       index_(std::move(index)),
+      stagedEdit_(std::move(stagedEdit)),
       writer_(std::move(indexes)) {
 }
 
@@ -130,6 +133,7 @@ std::uint16_t Store::create(
     FileData data,
     FileIdAllocationPolicy policy
 ) {
+    if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
     return writer_.createFile(
         dataPath_,
@@ -143,6 +147,7 @@ void Store::update(
     std::uint16_t fileId,
     FileData data
 ) {
+    if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
     writer_.updateFile(
         dataPath_,
@@ -153,6 +158,7 @@ void Store::update(
 }
 
 File Store::replace(const File& expected, FileData data) {
+    if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
     const auto entry = reader_.findEntry(index_, expected.id());
     if (!entry || entry->firstSector != expected.entry().firstSector || entry->size != expected.entry().size) {

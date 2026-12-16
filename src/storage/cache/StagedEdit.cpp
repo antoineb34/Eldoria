@@ -65,7 +65,11 @@ public:
 }
 
 void Cache::requireStagedWrite() const {
-    const auto owner = stagedEdit_ ? stagedEdit_->lock() : nullptr;
+    requireStagedWrite(stagedEdit_);
+}
+
+void Cache::requireStagedWrite(const std::optional<std::weak_ptr<const std::thread::id>>& edit) {
+    const auto owner = edit ? edit->lock() : nullptr;
     if (!owner || *owner != std::this_thread::get_id()) {
         throw std::logic_error("Publication requires an active Storage candidate on its editing thread");
     }
@@ -115,14 +119,19 @@ void Cache::editStaged(
     for (const auto& [path, mode] : permissions) {
         fs::permissions(path, mode);
     }
-    verify(Cache(candidate));
+    const auto verifyReadOnly = [&](const fs::path& path) {
+        Cache cold(path);
+        cold.stagedEdit_ = working.stagedEdit_;
+        verify(cold);
+    };
+    verifyReadOnly(candidate);
     if (mode == StagedEditMode::Validate) return;
     // Both names are on one filesystem. The candidate becomes visible as a complete directory.
     if (::renameat2(AT_FDCWD, candidate.c_str(), AT_FDCWD, root.c_str(), RENAME_EXCHANGE) != 0) {
         throw std::system_error(errno, std::generic_category(), "Publish isolated cache edit");
     }
     try {
-        verify(Cache(root));
+        verifyReadOnly(root);
     } catch (...) {
         if (::renameat2(AT_FDCWD, candidate.c_str(), AT_FDCWD, root.c_str(), RENAME_EXCHANGE) != 0) {
             staging.preserve = true;
