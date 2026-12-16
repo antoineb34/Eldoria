@@ -5,12 +5,15 @@
 #include "region/RegionStore.h"
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/model/ModelDecoder.h"
+#include "assets/model/ModelEncoder.h"
 #include "assets/model/ModelStore.h"
 #include "assets/image/texture/TextureStore.h"
 #include "assets/image/sprite/SpriteStore.h"
 #include "assets/image/title/TitleStore.h"
 #include "graphics/image/ImageBuilder.h"
 #include "graphics/image/JpegReader.h"
+#include "graphics/model/ModelCompiler.h"
+#include "graphics/model/ModelReader.h"
 #include "graphics/sprite/SpriteBuilder.h"
 #include "graphics/texture/TextureBuilder.h"
 #include "image/ImageSession.h"
@@ -29,13 +32,9 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
-#include <zlib.h>
-
-#include "binary/ByteWriter.h"
 
 namespace {
 namespace fs = std::filesystem;
-using eld::cache::FileIdAllocationPolicy;
 using eld::cache::IndexId;
 
 std::uint16_t id(std::string_view input) {
@@ -253,68 +252,107 @@ void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& i
         mapId, {std::move(payload), eld::binary::CompressionType::Gzip});
 }
 
-// Registration and the original review staging use the same native model and archive writers.
-std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
-                             std::optional<std::uint16_t> expected)
-{
-    auto mesh = readBytes(input / "model.bin");
-    eld::assets::model::ModelDecoder{}.decode(mesh);
-    auto models = cache.open(IndexId::Models);
-    std::uint16_t modelId;
-    if (!expected) {
-        modelId = models.create({std::move(mesh), eld::binary::CompressionType::Gzip},
-                                FileIdAllocationPolicy::Append);
-    } else {
-        // The native version trailer is outside the gzip stream. Keep on-demand metadata in sync.
-        using eld::binary::ByteWriter;
-        auto configs = cache.open(IndexId::Config);
-        auto update = eld::archive::ArchiveReader{}.read(configs, 5);
-        const auto& modelVersion = update.get("model_version");
-        const auto& modelCrc = update.get("model_crc");
-        const auto& modelIndex = update.get("model_index");
-        ByteWriter versions(modelVersion.payload), checksums(modelCrc.payload), flags(modelIndex.payload);
-        const auto versionOffset = std::size_t{*expected} * 2;
-        const auto crcOffset = std::size_t{*expected} * 4;
-        if (versions.size() % 2 || checksums.size() % 4 ||
-            (versionOffset + 2 <= versions.size() &&
-             (versions.data()[versionOffset] || versions.data()[versionOffset + 1]))) {
-            throw std::runtime_error("Model update tables are malformed or the new model ID is reserved");
-        }
-        auto body = eld::binary::compress(mesh, eld::binary::CompressionType::Gzip);
-        const auto crc = crc32_z(0, body.data(), body.size());
-        body.push_back(0);
-        body.push_back(1);
-        modelId = models.create({std::move(body), eld::binary::CompressionType::None},
-                                FileIdAllocationPolicy::Append);
-        if (modelId != *expected) {
-            throw std::runtime_error("Model allocation changed between planning and registration");
-        }
-        versions.resize(std::max(versions.size(), versionOffset + 2));
-        checksums.resize(std::max(checksums.size(), crcOffset + 4));
-        flags.resize(std::max(flags.size(), std::size_t{modelId} + 1));
-        versions.setU16(versionOffset, 1);
-        checksums.setU32(crcOffset, static_cast<std::uint32_t>(crc));
-
-        ByteWriter table, data;
-        table.writeU16(static_cast<std::uint16_t>(update.count()));
-        for (const auto& member : update.list()) {
-            const auto& bytes = member.id == modelVersion.id ? versions.data()
-                : member.id == modelCrc.id ? checksums.data()
-                : member.id == modelIndex.id ? flags.data() : member.payload;
-            table.writeU32(member.nameHash);
-            table.writeU24(bytes.size());
-            table.writeU24(bytes.size());
-            data.writeBytes(bytes);
-        }
-        ByteWriter archive;
-        archive.writeU24(table.size() + data.size());
-        archive.writeU24(table.size() + data.size());
-        archive.writeBytes(table.data());
-        archive.writeBytes(data.data());
-        configs.update(5, {archive.takeData(), eld::binary::CompressionType::None});
+template<class Number>
+Number field(std::string_view text) {
+    Number result{};
+    const auto [end, error] = std::from_chars(text.begin(), text.end(), result);
+    if (error != std::errc{} || end != text.data() + text.size()) {
+        throw std::invalid_argument("Invalid numeric field in native model records");
     }
-    auto configs = cache.open(IndexId::Config);
-    configs.update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
+    return result;
+}
+
+eld::assets::model::Model readNativeRecords(const fs::path& path) {
+    std::ifstream input(path);
+    if (!input) {
+        throw std::runtime_error("Could not open native model records " + path.string());
+    }
+    eld::assets::model::Model model;
+    std::string line;
+    while (std::getline(input, line)) {
+        std::vector<std::string_view> fields;
+        std::string_view remaining(line);
+        auto separator = remaining.find(',');
+        while (separator != std::string_view::npos) {
+            fields.push_back(remaining.substr(0, separator));
+            remaining.remove_prefix(separator + 1);
+            separator = remaining.find(',');
+        }
+        fields.push_back(remaining);
+        if (fields[0] == "v" && fields.size() == 4) {
+            model.vertices.push_back({field<float>(fields[1]), field<float>(fields[2]), field<float>(fields[3]), {}});
+        } else if (fields[0] == "f" && fields.size() == 8) {
+            eld::assets::model::Face face{
+                .a = field<std::uint32_t>(fields[1]),
+                .b = field<std::uint32_t>(fields[2]),
+                .c = field<std::uint32_t>(fields[3]),
+                .color = field<std::uint16_t>(fields[4]),
+                .renderType = field<std::uint8_t>(fields[5]),
+                .skin = std::nullopt, .textureId = std::nullopt, .textureMappingIndex = std::nullopt
+            };
+            if (fields[6] != "-1") {
+                face.textureId = field<std::uint16_t>(fields[6]);
+            }
+            if (fields[7] != "-1") {
+                face.textureMappingIndex = field<std::uint32_t>(fields[7]);
+            }
+            model.faces.push_back(face);
+        } else if (fields[0] == "m" && fields.size() == 4) {
+            model.textureMappings.push_back({field<std::uint32_t>(fields[1]), field<std::uint32_t>(fields[2]),
+                                             field<std::uint32_t>(fields[3])});
+        } else {
+            throw std::invalid_argument("Invalid native model record in " + path.string());
+        }
+    }
+    if (input.bad()) {
+        throw std::runtime_error("Could not read native model records " + path.string());
+    }
+    return model;
+}
+
+void saveBytes(const fs::path& path, std::span<const std::uint8_t> bytes) {
+    std::ofstream output(path, std::ios::binary);
+    if (!output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+        throw std::runtime_error("Could not write " + path.string());
+    }
+}
+
+std::uint16_t authorModel(const eld::cache::Cache& cache, const fs::path& input,
+                          std::optional<eld::assets::model::ModelId> current) {
+    const auto document = eld::graphics::ModelReader{}.read(input);
+    const eld::assets::image::TextureStore textures(cache);
+    eld::graphics::ModelCompileOptions options{
+        .quantizeColor = true, .quantizeAlpha = true, .dropNonNativeAttributes = true, .textures = {}
+    };
+    for (const auto& texture : document.textures) {
+        const auto* id = std::get_if<eld::assets::image::TextureId>(&texture.source);
+        if (id) {
+            if (const auto resolved = textures.find(*id)) {
+                const auto image = eld::graphics::ImageBuilder{}.build(*resolved, eld::graphics::ImageBounds::Canvas);
+                const bool opaque = std::ranges::all_of(image.pixels, [](const auto& pixel) { return pixel.alpha == 255; });
+                options.textures.emplace(texture.id, eld::graphics::NativeTextureBinding{*id, opaque});
+            }
+        }
+    }
+    auto compiled = eld::graphics::ModelCompiler{}.compile(document, options);
+    eld::assets::model::ModelStore models(cache);
+    if (current) {
+        models.update(*current, compiled);
+        return *current;
+    }
+    return models.create(compiled);
+}
+
+std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
+                             std::optional<std::uint16_t> expected) {
+    if (expected && cache.open(IndexId::Models).slotCount() != *expected) {
+        throw std::runtime_error("Model allocation changed between planning and registration");
+    }
+    const auto records = input / "model.csv";
+    const auto model = fs::exists(records) ? readNativeRecords(records) :
+        eld::assets::model::ModelDecoder{}.decode(readBytes(input / "model.bin"));
+    const auto modelId = eld::assets::model::ModelStore(cache).create(model);
+    cache.open(IndexId::Config).update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
     return modelId;
 }
 
@@ -343,6 +381,18 @@ int main(int argc, char** argv) {
         const std::string_view command = argv[1];
         const fs::path cachePath = argv[2];
         eld::cache::Cache cache(cachePath);
+        if (command == "encode-model" && argc == 5) {
+            saveBytes(argv[4], eld::assets::model::ModelEncoder{}.encode(readNativeRecords(argv[3])));
+            return 0;
+        }
+        if (command == "model-create" && argc == 4) {
+            std::cout << authorModel(cache, argv[3], std::nullopt) << '\n';
+            return 0;
+        }
+        if (command == "model-update" && argc == 5) {
+            std::cout << authorModel(cache, argv[4], id(argv[3])) << '\n';
+            return 0;
+        }
         if (command == "floor-create" && argc == 9) {
             std::cout << authorFloor(cache, cachePath, std::nullopt, argv + 3) << '\n';
             return 0;

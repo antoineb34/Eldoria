@@ -28,7 +28,7 @@ option(ELDORIA_CONSOLIDATION_REVIEW "Enable private consolidation review tools" 
 if(ELDORIA_CONSOLIDATION_REVIEW)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(eldoria_review_cache_bridge ../../tools/asset_pipeline/cache_bridge.cpp)
-    target_link_libraries(eldoria_review_cache_bridge PRIVATE Eldoria::MapRuntime Eldoria::Forge ZLIB::ZLIB)
+    target_link_libraries(eldoria_review_cache_bridge PRIVATE Eldoria::MapRuntime Eldoria::Forge)
     add_test(NAME "Static scenery registration checks"
         COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
             -s "${CMAKE_SOURCE_DIR}/tools/asset_pipeline/tests" -p test_registration.py)

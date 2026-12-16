@@ -8,6 +8,8 @@
 
 namespace eld::graphics {
 
+class ModelDocument;
+
 class ModelBuilder {
 public:
     explicit ModelBuilder(
@@ -15,6 +17,7 @@ public:
 
     std::shared_ptr<const eld::render::Model> build(
         const eld::assets::model::Model& source) const;
+    std::shared_ptr<const eld::render::Model> build(const ModelDocument& document) const;
 
 private:
     TextureLibrary& textures_;

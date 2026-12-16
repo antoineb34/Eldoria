@@ -119,8 +119,11 @@ def prepare(path, bridge, baseline, work):
     prepared = cache.prepare_model_textures(texture_inputs, losses.get("cutout_threshold"), work)
     texture_ids, expected_images = cache.plan_textures(bridge, baseline, prepared, work)
     payloads = {}
-    model_bytes, statistics, expected_mesh = native_mesh(
+    model_records, statistics, expected_mesh = native_mesh(
         mesh, manifest["coordinates"], texture_ids, losses["grid_faces"], losses["uv_texels"])
+    model_input = work / "model.csv"
+    model_input.write_bytes(model_records)
+    cache.invoke(bridge, "encode-model", baseline, model_input, work / "validated-model.bin")
     location_id, native_offset = cache.place_record(configs, asset["label"], model_id, placement)
     added = (location_id, placement["plane"], *placement["tile"], 10, placement["turn"])
     source_checksums = {str(p.relative_to(path.parent)): cache.digest(p) for p in sorted(files)}
@@ -130,7 +133,7 @@ def prepare(path, bridge, baseline, work):
             "placement": placement, "offset_native_xyz": native_offset, "textures": texture_ids,
             "geometry": statistics, "source_spawn_count": len(spawns), "all_spawns": [*spawns, added]}
     payloads.update({"config.bin": cache.pack_archive(configs), "map.bin": cache.pack_spawns(plan["all_spawns"]),
-                     "model.bin": model_bytes})
+                     "model.csv": model_records})
     return plan, payloads, expected_mesh, expected_images, prepared
 
 

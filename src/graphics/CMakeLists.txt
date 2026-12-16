@@ -28,6 +28,11 @@ add_library(eldoria_graphics STATIC
     model/ModelCoordinates.cpp
     model/ModelDocument.cpp
     model/ModelDocumentBuilder.cpp
+    model/ModelDocumentPreview.cpp
+    model/ModelReader.cpp
+    model/GlbModelReader.cpp
+    model/ModelWriter.cpp
+    ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
     model/ModelLibrary.cpp
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
@@ -55,6 +60,10 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+target_include_directories(eldoria_graphics SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR}/libs/cgltf
+    ${PROJECT_SOURCE_DIR}/libs/yyjson
+)
 target_link_libraries(
     eldoria_graphics
     PUBLIC

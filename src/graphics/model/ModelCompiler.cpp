@@ -259,7 +259,7 @@ std::unordered_map<model::Id, std::uint8_t> nativeGroups(
     std::array<bool, 256> checked{};
     for (const auto& vertex : mesh.vertices) {
         const auto group = groups.find(vertex.id);
-        if (vertex.nativeGroup || group == groups.end() || group->second.weight != 1.0) {
+        if (vertex.nativeGroup || group == groups.end() || std::abs(group->second.weight - 1.0) > 8 * std::numeric_limits<double>::epsilon()) {
             fail(Kind::Skin, context, "native skin requires an unambiguous full weight for every vertex");
         }
         const auto index = group->second.id;
@@ -327,6 +327,9 @@ struct Compilation {
             (material.metallic != 0 && material.metallic != 1) ||
             (material.roughness != 1 && !(material.metallic == 0 && material.roughness == 0.5))) {
             fail(Kind::Material, context, "material requires unsupported lighting, maps or sidedness");
+        }
+        if (!options.dropNonNativeAttributes && (material.metallic != 0 || material.roughness != 1)) {
+            fail(Kind::Material, context, "native compilation requires permission to drop metallic or roughness factors");
         }
         const auto nativeTexture = texture(material, preserved, context);
         if (material.opacityMode == model::OpacityMode::Mask && (material.alphaCutoff != 0.5 || material.opacity != 1)) {

@@ -61,3 +61,30 @@ encoding such as explicit normals, require compile options. Texture bindings
 refer to existing native assets supplied by the caller. Compilation never
 creates textures or writes cache files. Modern skins compile only when each
 vertex resolves to one full-weight native group and the bind pose matches.
+
+## External formats and previews
+
+| Format | Read | Write |
+| --- | --- | --- |
+| GLB 2.0 | The active scene, dense triangle geometry, hierarchy, mesh instancing, supported materials and embedded PNG/JPEG or explicit native texture references. Skins and translation, rotation and scale tracks are owned by the document. | |
+| Wavefront OBJ | Positions, polygon loops, positive and relative indices, per-corner UVs and normals, named objects and one smoothing group. | Geometry, UVs and normals for flat, untransformed mesh nodes. Dropping materials or other unrepresentable attributes requires explicit permission. |
+
+The GLB parser and its backing buffers stay inside `ModelReader`. Unsupported
+GLB features include sparse editable accessors, external resources, morphs,
+compressed geometry and unsupported materials or samplers. A native texture
+identifier in material extras links to an existing texture. Compilation
+requires a supplied cache binding for a newly imported texture and does not
+publish it automatically.
+
+`ModelBuilder::build(ModelDocument)` builds an editable preview directly,
+including positions that cannot be quantized in the native format. The
+preview uses the current renderer's base colour, texture, alpha and lighting
+features. It shows the bind pose and has no PBR or animation preview. The
+native ModelBuilder path continues to supply normal gameplay rendering.
+
+The original asset-pipeline OBJ/MTL and verified texture workflows remain
+available. The legacy mesh tool now hands structured native geometry to the
+C++ encoder instead of writing a second native serialization. The bridge
+provides `model-create CACHE FILE` and `model-update CACHE ID FILE` for marked
+staging copies. Those import commands explicitly allow supported colour and
+alpha quantization and dropping attributes without a native representation.
