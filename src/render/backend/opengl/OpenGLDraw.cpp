@@ -9,18 +9,6 @@
 namespace eld::render::opengl
 {
 
-    namespace
-    {
-        constexpr eld::math::Vec3 AmbientLight{0.69f, 0.73f, 0.77f};
-        constexpr eld::math::Vec3 SunlightColor{0.43f, 0.37f, 0.30f};
-
-        // Muted blue-grey haze keeps distant silhouettes and the original palette legible.
-        constexpr eld::math::Vec3 FogColor{0.31f, 0.40f, 0.455f};
-    }
-
-    const eld::math::Vec3 OpenGLRenderer::SunDirection =
-        eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized();
-
     void OpenGLRenderer::configureTextureSampler(const Sampler &sampler, bool pixelMipmaps)
     {
         const GLint filter = sampler.filter == TextureFilter::Linear ? GL_LINEAR : GL_NEAREST;
@@ -34,6 +22,7 @@ namespace eld::render::opengl
 
     void OpenGLRenderer::beginFrame(
         const Camera &camera,
+        const Environment* environment,
         const FrameOptions &options)
     {
         glViewport(
@@ -44,10 +33,14 @@ namespace eld::render::opengl
             static_cast<GLsizei>(
                 camera.viewportHeight));
 
-        pixelMipmaps_ = enhanced_ && options.worldTextureFilter == WorldTextureFilter::PixelMipmaps;
-        const auto color = enhanced_
-            ? eld::math::Vec4{FogColor.x, FogColor.y, FogColor.z, options.clearColor.w}
-            : options.clearColor;
+        environmentEnabled_ = environment != nullptr;
+        pixelMipmaps_ = environment && environment->pixelMipmaps;
+        auto color = options.clearColor;
+        if (environment)
+        {
+            const auto& fog = environment->fogColor;
+            color = {fog.x, fog.y, fog.z, color.w};
+        }
         glClearColor(color.x, color.y, color.z, color.w);
         if (style_ == Style::UnlitPreview)
         {
@@ -66,7 +59,7 @@ namespace eld::render::opengl
         else
         {
             setCameraView(camera);
-            glUniform1i(enhancedLocation_, enhanced_);
+            glUniform1i(environmentEnabledLocation_, environmentEnabled_);
             glUniform1i(shadowsEnabledLocation_, shadowsEnabled_);
             glUniform1i(shadowSamplerLocation_, 1);
             if (shadowsEnabled_)
@@ -75,14 +68,18 @@ namespace eld::render::opengl
                 glBindTexture(GL_TEXTURE_2D, shadowTexture_);
                 glUniformMatrix4fv(shadowMatrixLocation_, 1, GL_FALSE, &shadowViewProjection_.m[0][0]);
             }
-            if (enhanced_)
+            if (environment)
             {
-                glUniform3f(sunlightLocation_, SunDirection.x, SunDirection.y, SunDirection.z);
-                glUniform3f(ambientLightLocation_, AmbientLight.x, AmbientLight.y, AmbientLight.z);
-                glUniform3f(sunlightColorLocation_, SunlightColor.x, SunlightColor.y, SunlightColor.z);
+                const auto& sun = environment->sunlightDirection;
+                const auto& ambient = environment->ambientLight;
+                const auto& light = environment->sunlightColor;
+                const auto& fog = environment->fogColor;
+                glUniform3f(sunlightLocation_, sun.x, sun.y, sun.z);
+                glUniform3f(ambientLightLocation_, ambient.x, ambient.y, ambient.z);
+                glUniform3f(sunlightColorLocation_, light.x, light.y, light.z);
                 glUniform3f(cameraPositionLocation_, camera.position.x, camera.position.y, camera.position.z);
-                glUniform3f(fogColorLocation_, FogColor.x, FogColor.y, FogColor.z);
-                glUniform1f(waterTimeLocation_, options.waterTimeSeconds);
+                glUniform3f(fogColorLocation_, fog.x, fog.y, fog.z);
+                glUniform1f(waterTimeLocation_, environment->waterTimeSeconds);
             }
         }
 
@@ -251,7 +248,7 @@ namespace eld::render::opengl
                 glUniform1i(
                     alphaModeLocation_,
                     0);
-                if (enhanced_)
+                if (environmentEnabled_)
                 {
                     glUniform1i(waterLocation_, GL_FALSE);
                 }
@@ -369,7 +366,7 @@ namespace eld::render::opengl
                 if (!preview)
                 {
                     glUniform1i(unlitLocation_, material.unlit);
-                    if (enhanced_)
+                    if (environmentEnabled_)
                     {
                         glUniform1i(waterLocation_, material.surface == MaterialSurface::Water);
                     }

@@ -4,29 +4,32 @@ A scene describes what to draw. A renderer turns it into pixels. The application
 chooses where those pixels go.
 
 ```text
-ModelStore -> Model -> ModelBuilder -> ModelLibrary -> shared_ptr<const RenderModel>
-                                                                   |
-                                                                   v
-app camera + objects -> RenderScene -> OpenGLRenderer  -> bound GL framebuffer
-                                    -> SoftwareRenderer -> returned CPU framebuffer
+shared RenderModel + Transform + optional shared Pose -> RenderObject
+Camera + RenderObjects + optional Environment -> RenderScene
+RenderScene -> OpenGLRenderer   -> bound GL framebuffer
+            -> SoftwareRenderer -> returned CPU framebuffer
+            -> ScenePicker      -> submitted geometry identity
 ```
 
-Asset stores read and decode source formats. Graphics builders translate
-decoded data into render geometry and materials. The renderers consume models
-through scene objects, and the software renderer produces CPU color and depth
-buffers.
+Render consumes generic geometry, textures and evaluated poses. Its project
+dependency is Math. The OpenGL backend also links SDL, OpenGL and the GL
+function loader.
 
 ## Ownership and lifetime
 
-- A `RenderScene` owns its camera and object list. Each `RenderObject` shares
-  an immutable `RenderModel` and holds its own transform and visibility.
-- `ModelLibrary` weakly caches built models by native ID and rebuilds them
-  after their final owner releases them. Its transient build path creates a
-  separate model for each modified or generated input. Scene objects and
-  animation caches retain the models they use. Intermediate variants can
-  expire once their geometry has been copied into a batch.
-- `RenderModel::create` validates mesh indices and material section ranges and
-  calculates local bounds before publishing a shared model.
+- A `RenderScene` owns its camera, objects and optional environment. Each
+  `RenderObject` shares an immutable `RenderModel` and holds its own transform,
+  visibility, overlay status and optional immutable `Pose`. An object retains
+  its model independently of the code that published the model.
+- `RenderModel::create` validates meshes, material sections and skin influences
+  and computes local bounds before publishing a shared model. A `RenderMesh`
+  stores up to four influences per vertex. Rigid meshes omit those arrays.
+- `Pose::create` binds model-local deformation to the exact published model.
+  Each mesh pose supplies a rigid transform and any joint matrices. Both the
+  color and shadow passes use the evaluated pose. Culling and picking use its
+  deformed bounds and picking intersects deformed triangles. Software projects
+  CPU-deformed vertices. OpenGL also falls back to CPU deformation for palettes
+  beyond the supported uniform block size, or in automatic mode on software GL.
 - Materials own shared immutable `Texture`s with validated dimensions and
   RGBA8 pixels. Each material supplies its own sampler. A null texture
   selects untextured rendering.
@@ -34,9 +37,11 @@ buffers.
 ## OpenGL scenes
 
 `opengl::OpenGLRenderer::render` borrows the scene and uses the textures
-retained by its materials. Frame options supply the clear color and polygon
-mode. The renderer draws into the current GL framebuffer and owns the
-shader program, uploaded buffers and textures for its original context.
+retained by its materials. Frame options supply the clear color, polygon mode
+and skinning diagnostics. The renderer draws into the current GL framebuffer
+and owns the shader programs, uploaded buffers and textures for its original
+context. Frame orchestration, resource uploads, shader setup, draw operations,
+pose uploads and shadows each have a separate OpenGL implementation file.
 It keys uploads by weak shared ownership and releases GPU copies of expired
 models and textures, even with an empty viewport.
 
@@ -59,21 +64,24 @@ the scene camera. A region batch uses the same bounds as any other model.
 Only bounds wholly outside a camera plane are skipped before upload and
 submission. The shadow pass selects casters using its own light volume,
 so a model outside the camera can still cast a shadow into the view.
-Preview keeps its separate projection and section depth bias.
+`buildCameraView` supplies the basis and scales for the negative-Z lit-world
+projection and viewport picking. Unlit preview and software use the separate
+positive-depth projection in `Projection.h`. Preview keeps its section depth bias.
 
-## ElClient world presets
+## Scene environment
 
-Classic is the startup preset. F6 switches to the experimental Enhanced
-Classic preset in the current scene. F7 changes between original filtering
-and pixel mipmaps in Enhanced Classic. F8 toggles its directional shadows.
-ElClient supplies the selection and a repeating phase for water each frame.
-ElForge selects its existing preview style when it constructs its renderer.
+The optional `Environment` supplies ambient light, directional sunlight, fog
+color, shadow and compatible mipmap toggles, and elapsed water effect time
+to the lit-world backend. The visible light and shadow pass share the same
+scene-space light direction. Fog blends between the existing distances of
+21 and 105 scene units with a maximum weight of 0.66. Water materials use
+world-space ripples and a view-angle tint.
 
-Enhanced Classic uses warm directional sunlight and cool ambient fill on model
-normals. It lightly tints baked terrain and blends distant fragments toward a
-muted horizon color. Decoded floor textures for water, gungywater and fountains
-tag the existing terrain materials. The water shader adds small world-space
-ripples and a view-angle tint to the original texture sample.
+ElClient chooses the presentation preset. Classic starts with an absent
+environment. F6 switches to Enhanced Classic, which supplies an environment.
+F7 changes its mipmap setting and F8 toggles its shadows. ElClient supplies the
+repeating water phase and sets it to zero for fixed captures. ElForge map
+preview uses its existing unlit projection and shading.
 
 The shadow pass uses the same mesh buffers as the main pass. A 1024-square
 depth map covers a bounded area around the camera and fades at the edge.
@@ -96,15 +104,6 @@ samples in the distance on opaque nearest-filtered materials. Alpha edges
 and materials with an authored filter keep their existing sampling. The
 renderer generates and owns the extra levels and includes their bytes in
 texture residency. Preset changes reuse the scene, CPU models and GL uploads.
-
-The preset is an opt-in experiment for visual and performance review.
-It adds a second geometry pass with shadows enabled. It uses a single local
-shadow map and opaque water with no reflections or refraction. Keep Classic
-as the compatibility path during the experiment. The renderer implements
-the effects locally. The references informed the visual direction and the
-choice to keep effects configurable.
-[117 HD settings](https://github.com/117HD/RLHD/blob/master/src/main/java/rs117/hd/HdPluginConfig.java)
-[HDOS comparisons](https://hdos.dev/)
 
 ## World interaction presentation
 
@@ -142,8 +141,9 @@ colour and UV all participate in the comparison. Index entries keep the
 same triangle order, section boundaries and placement offsets, so picking
 uses the original triangles.
 
-`ScenePicker` queries the submitted LitWorld scene in viewport-local drawable
-pixels. It checks transformed triangles, clipping, depth and material alpha.
+`eld::render::ScenePicker` queries the submitted lit-world scene in viewport-local
+drawable pixels. It reports the object index, mesh index, first triangle index
+and view depth. It checks transformed triangles, clipping, depth and material alpha.
 Terrain and other non-target geometry can occlude targets. ElClient uses
 `pickTerrainTile` separately for Walk, so scenery does not block the terrain
 query. The CPU scene picker uses model bounds before triangle traversal and
@@ -170,7 +170,9 @@ Its clock selects a frame and has no effect on action duration or rewards.
 textures from its materials. It returns a `Framebuffer` by value with its
 RGBA8 color and depth buffers. The scene camera supplies the dimensions and
 the caller supplies the clear color. Projection, texture sampling, and
-triangle rasterization are CPU operations.
+triangle rasterization are CPU operations. Software keeps its existing preview
+material interpretation. It samples one texture level and does not execute
+the lit-world fog, water or shadow effects.
 
 ElForge uses this path for both model and interface previews. The viewport
 uploads the returned color pixels to an SDL texture and controls the

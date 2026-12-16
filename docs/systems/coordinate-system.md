@@ -14,7 +14,7 @@ the near plane and ranked them using the absolute value of the mean depth.
 That let an invalid, nearly zero-depth triangle win over the visible terrain.
 [Legacy picker](../../src/apps/elclient/Client.cpp) ·
 [Software projection](../../src/render/camera/Projection.cpp) ·
-[OpenGL camera](../../src/render/camera/CameraView.h)
+[Lit-world camera basis](../../src/render/camera/CameraView.h)
 
 In the reproduced Oakwatch session, both the north and east clicks selected
 `(3260,3217,0)`. The winning triangle's signed camera depths were approximately

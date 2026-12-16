@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "render/picking/ScenePicker.h"
+#include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/scene/Pose.h"
@@ -180,11 +181,9 @@ TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "
     const auto deformed = deformVertices(model->meshes[0], scene.objects[0].pose->meshes()[0]);
     CHECK(deformed[0].normal.x == Catch::Approx(-1 / std::sqrt(5.0f)));
     CHECK(deformed[0].normal.z == Catch::Approx(2 / std::sqrt(5.0f)));
-    const OpenGLRenderer::FrameOptions lit{
-        .worldPreset = OpenGLRenderer::WorldPreset::EnhancedClassic,
-        .shadows = false,
-        .skinning = OpenGLRenderer::SkinningMode::Shader
-    };
+    scene.environment = eld::test::FixtureEnvironment;
+    scene.environment->shadows = false;
+    const OpenGLRenderer::FrameOptions lit{.skinning = OpenGLRenderer::SkinningMode::Shader};
     renderer.render(scene, lit);
     const auto shaded = readFramebuffer();
     renderer.render(cpuReference(scene), lit);
@@ -206,8 +205,8 @@ TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the 
     const auto caster = RenderModel::create({{std::move(wall)}, {{.doubleSided = true}}});
     scene.objects = {{.model = receiver}, {.model = caster, .pose = Pose::create(caster, {moved(0)})}};
     OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
-    const OpenGLRenderer::FrameOptions options{.worldPreset = OpenGLRenderer::WorldPreset::EnhancedClassic,
-                                               .skinning = OpenGLRenderer::SkinningMode::Shader};
+    scene.environment = eld::test::FixtureEnvironment;
+    const OpenGLRenderer::FrameOptions options{.skinning = OpenGLRenderer::SkinningMode::Shader};
     const auto stats = renderer.render(scene, options);
     const auto pixels = readFramebuffer();
     CHECK(stats.shadowDrawCalls == 1);

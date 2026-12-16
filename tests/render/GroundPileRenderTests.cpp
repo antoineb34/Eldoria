@@ -11,6 +11,7 @@
 #include "interface/CanvasRenderer.h"
 #include "interface/NativeCanvasAssets.h"
 #include "world/region/RegionLoader.h"
+#include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/CameraView.h"
 #include "sdl/SdlOpenGLContext.h"
@@ -23,10 +24,15 @@ using eld::render::opengl::OpenGLRenderer;
 void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemStore& items,
                     const eld::world::World& world, eld::render::RenderScene& scene,
                     OpenGLRenderer& renderer,
-                    OpenGLRenderer::WorldPreset preset) {
+                    bool useEnvironment) {
     constexpr eld::world::TerrainOrigin Origin{3200, 3200};
     constexpr eld::world::TilePosition DropTile{3234, 3230, 0};
-    const OpenGLRenderer::FrameOptions options{.worldPreset = preset};
+    if (useEnvironment) {
+        scene.environment = eld::test::FixtureEnvironment;
+    } else {
+        scene.environment.reset();
+    }
+    const OpenGLRenderer::FrameOptions options{};
     const auto baseline = renderer.render(scene, options);
     const auto staticSlots = scene.objects.size();
 
@@ -105,13 +111,13 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     scene.camera.position = eld::math::Vec3{34.5f, 1.4f, -30.5f}
         - eld::render::buildCameraView(scene.camera).forward * 6.0f;
     view.buildLoadedRegions(world, {3200, 3200}, scene);
-    checkPileCycle(view, items, world, scene, renderer, OpenGLRenderer::WorldPreset::Classic);
+    checkPileCycle(view, items, world, scene, renderer, false);
 
     view.reset();
     scene.objects.clear();
     view.buildLoadedRegions(world, {3200, 3200}, scene);
     checkPileCycle(view, items, world, scene, renderer,
-                   OpenGLRenderer::WorldPreset::EnhancedClassic);
+                   true);
 }
 
 TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets") {
@@ -167,12 +173,16 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
         const int x = viewport.x + static_cast<int>(anchor->x);
         const int y = viewport.y + static_cast<int>(anchor->y);
 
-        for (const auto preset : {OpenGLRenderer::WorldPreset::Classic,
-                                  OpenGLRenderer::WorldPreset::EnhancedClassic}) {
-            CAPTURE(static_cast<int>(preset));
+        for (const bool useEnvironment : {false, true}) {
+            CAPTURE(useEnvironment);
+            if (useEnvironment) {
+                scene.environment = eld::test::FixtureEnvironment;
+            } else {
+                scene.environment.reset();
+            }
             OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
             canvas.beginWorld(viewport.width, viewport.height);
-            const auto frame = renderer.render(scene, {.worldPreset = preset});
+            const auto frame = renderer.render(scene, {});
             REQUIRE(frame.triangles == 2);
             canvas.beginFrame(transform);
             canvas.drawWorld(layout.world);

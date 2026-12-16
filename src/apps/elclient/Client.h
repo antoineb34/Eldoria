@@ -268,11 +268,10 @@ private:
         scene_;
 
     bool wireframe_ = false;
-    eld::render::opengl::OpenGLRenderer::WorldPreset worldPreset_ =
-        eld::render::opengl::OpenGLRenderer::WorldPreset::Classic;
-
-    eld::render::opengl::OpenGLRenderer::WorldTextureFilter worldTextureFilter_ =
-        eld::render::opengl::OpenGLRenderer::WorldTextureFilter::PixelMipmaps;
+    enum class WorldPreset { Classic, EnhancedClassic };
+    enum class WorldTextureFilter { Material, PixelMipmaps };
+    WorldPreset worldPreset_ = WorldPreset::Classic;
+    WorldTextureFilter worldTextureFilter_ = WorldTextureFilter::PixelMipmaps;
 
     bool worldShadows_ = true;
 

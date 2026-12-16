@@ -336,7 +336,7 @@ void main() {
             viewLocation_ = glGetUniformLocation(program_, "uView");
             projectionLocation_ = glGetUniformLocation(program_, "uProjection");
             unlitLocation_ = glGetUniformLocation(program_, "uUnlit");
-            enhancedLocation_ = glGetUniformLocation(program_, "uEnhanced");
+            environmentEnabledLocation_ = glGetUniformLocation(program_, "uEnhanced");
             sunlightLocation_ = glGetUniformLocation(program_, "uSunDirection");
             ambientLightLocation_ = glGetUniformLocation(program_, "uAmbientLight");
             sunlightColorLocation_ = glGetUniformLocation(program_, "uSunlightColor");
@@ -348,7 +348,7 @@ void main() {
             shadowMatrixLocation_ = glGetUniformLocation(program_, "uShadowMatrix");
             shadowSamplerLocation_ = glGetUniformLocation(program_, "uShadowMap");
             styleUniformsFound = viewLocation_ >= 0 && projectionLocation_ >= 0 &&
-                unlitLocation_ >= 0 && enhancedLocation_ >= 0 && sunlightLocation_ >= 0 &&
+                unlitLocation_ >= 0 && environmentEnabledLocation_ >= 0 && sunlightLocation_ >= 0 &&
                 ambientLightLocation_ >= 0 && sunlightColorLocation_ >= 0 &&
                 cameraPositionLocation_ >= 0 && fogColorLocation_ >= 0 &&
                 waterLocation_ >= 0 && waterTimeLocation_ >= 0 && shadowsEnabledLocation_ >= 0 &&

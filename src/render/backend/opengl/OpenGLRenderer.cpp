@@ -204,14 +204,15 @@ namespace eld::render::opengl
             uploadPosePalettes(scene);
         }
 
-        enhanced_ = style_ == Style::LitWorld && options.worldPreset == WorldPreset::EnhancedClassic;
-        shadowsEnabled_ = enhanced_ && options.shadows && options.polygonMode == PolygonMode::Fill;
+        const auto* environment = style_ == Style::LitWorld && scene.environment
+            ? &*scene.environment : nullptr;
+        shadowsEnabled_ = environment && environment->shadows && options.polygonMode == PolygonMode::Fill;
         if (shadowsEnabled_)
         {
-            renderShadowMap(scene);
+            renderShadowMap(scene, environment->sunlightDirection);
         }
 
-        beginFrame(scene.camera, options);
+        beginFrame(scene.camera, environment, options);
         currentPoseMode_ = 0;
         glUniform1i(mainPose_.mode, 0);
         const auto view = style_ == Style::LitWorld
