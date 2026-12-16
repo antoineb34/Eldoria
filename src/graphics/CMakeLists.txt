@@ -23,6 +23,11 @@ add_library(eldoria_graphics STATIC
 
     model/InventoryModel.cpp
     model/ModelBuilder.cpp
+    model/ModelCompileError.cpp
+    model/ModelCompiler.cpp
+    model/ModelCoordinates.cpp
+    model/ModelDocument.cpp
+    model/ModelDocumentBuilder.cpp
     model/ModelLibrary.cpp
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp

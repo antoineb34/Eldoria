@@ -38,3 +38,26 @@ exchange. Authors must leave the marked working copy idle apart from staged
 edits. The parent directory lock serializes staged edits. Deploying a staged
 revision to a live cache and fsync-level crash durability are outside this
 workflow.
+
+## Editable documents and native compilation
+
+Graphics owns `ModelDocument`. Stable IDs identify nodes, meshes, vertices,
+edges, faces and corners independently of vector order. Each ordered corner
+links to the next corner's edge and owns any UV, normal or colour override.
+Coincident vertices stay distinct. A mesh can be instanced by multiple nodes.
+Transforms compose through the hierarchy. Polygon triangulation is derived
+from the loop, and cyclic hierarchies and invalid edge references are rejected.
+
+`ModelDocumentBuilder` expands a native model into editable geometry. Explicit
+planar projection records retain native texture basis vertices and order,
+including unused projections. Packed colour, face priority, opacity, shading
+and native vertex and face groups survive a no-op round trip. The compiler
+uses packed colour only while it still matches the editable colour. It checks
+layout and native binary limits, reconstructs integral texture bases for new
+UVs and reuses equivalent projections when possible.
+
+New RGB and opacity quantization, and dropping attributes without a native
+encoding such as explicit normals, require compile options. Texture bindings
+refer to existing native assets supplied by the caller. Compilation never
+creates textures or writes cache files. Modern skins compile only when each
+vertex resolves to one full-weight native group and the bind pose matches.
