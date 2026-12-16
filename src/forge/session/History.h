@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -8,8 +10,11 @@ namespace eld::forge {
 template<class Draft>
 class History {
 public:
-    void record(const Draft& before) {
+    void record(const Draft& before, std::size_t capacity = std::numeric_limits<std::size_t>::max()) {
         previous_.push_back(before);
+        if (previous_.size() > capacity) {
+            previous_.erase(previous_.begin());
+        }
         following_.clear();
     }
 

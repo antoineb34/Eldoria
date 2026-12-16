@@ -131,12 +131,17 @@ void ImageSession::execute(const ImageCommand& command) {
 }
 
 void ImageSession::execute(const CommandSequence& sequence) {
-    if (std::get<ImageTarget>(sequence.target) != target_) {
+    const auto* imageTarget = std::get_if<ImageTarget>(&sequence.target);
+    if (!imageTarget || *imageTarget != target_) {
         throw ForgeError(ErrorKind::Target, "Recipe targets a different image");
     }
     if (sequence.commands.empty()) return;
     auto next = draft_;
-    for (const auto& command : sequence.commands) apply(next, std::get<ImageCommand>(command));
+    for (const auto& command : sequence.commands) {
+        const auto* image = std::get_if<ImageCommand>(&command);
+        if (!image) throw ForgeError(ErrorKind::Recipe, "Model command in an image recipe");
+        apply(next, *image);
+    }
     history_.record(draft_);
     draft_ = std::move(next);
 }

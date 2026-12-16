@@ -4,6 +4,14 @@ add_library(eldoria_forge STATIC
     command/CommandExecutor.cpp
     command/CommandReader.cpp
     command/CommandWriter.cpp
+    model/ModelBoolean.cpp
+    model/ModelDeformation.cpp
+    model/ModelEditing.cpp
+    model/ModelMeshEditing.cpp
+    model/ModelPrimitives.cpp
+    model/ModelSession.cpp
+    model/ModelTopology.cpp
+    model/ModelUv.cpp
     image/ImageAnalysis.cpp
     image/ImageOperation.cpp
     image/ImagePreview.cpp

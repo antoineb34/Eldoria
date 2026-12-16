@@ -1,5 +1,6 @@
 #include "command/CommandWriter.h"
 
+#include <array>
 #include <fstream>
 #include <type_traits>
 #include <nlohmann/json.hpp>
@@ -131,17 +132,159 @@ Json operation(const ImageOperation& command) {
     }, command);
 }
 
+Json target(const ModelTarget& model) {
+    if (const auto* cached = std::get_if<CachedModel>(&model)) {
+        return {{"type", "model.cache"}, {"id", cached->id}};
+    }
+    if (const auto* imported = std::get_if<ImportedModel>(&model)) {
+        return {{"type", "model.import"}, {"file", imported->file.generic_string()}};
+    }
+    return {{"type", "model.new"}};
+}
+
+Json vector2(math::Vec2 v) { return {v.x, v.y}; }
+Json vector3(math::Vec3 v) { return {v.x, v.y, v.z}; }
+
+std::string_view elementName(ModelElement element) {
+    switch (element) {
+        case ModelElement::Vertex: return "vertex";
+        case ModelElement::Edge: return "edge";
+        case ModelElement::Face: return "face";
+    }
+    throw ForgeError(ErrorKind::Recipe, "Invalid model element");
+}
+
+Json modelCommand(const ModelCommand& command) {
+    namespace c = model_command;
+    auto result = std::visit([](const auto& op) -> Json {
+        using T = std::decay_t<decltype(op)>;
+        if constexpr (std::is_same_v<T, CreatePrimitive>) {
+            constexpr std::array names{"cube", "plane", "sphere", "cylinder", "cone", "torus"};
+            return {{"type", std::string("model.primitive.") + names.at(static_cast<unsigned>(op.shape))},
+                    {"size", vector3(op.size)}, {"position", vector3(op.position)},
+                    {"segments", op.segments}, {"rings", op.rings}, {"tube_radius", op.tubeRadius}};
+        } else if constexpr (std::is_same_v<T, c::SelectElements>) {
+            return {{"type", "model.select.elements"}, {"mesh", op.mesh}, {"element", elementName(op.element)}, {"ids", op.ids}};
+        } else if constexpr (std::is_same_v<T, c::SelectByBounds>) {
+            return {{"type", "model.select.bounds"}, {"mesh", op.mesh}, {"element", elementName(op.element)},
+                    {"minimum", vector3(op.minimum)}, {"maximum", vector3(op.maximum)}};
+        } else if constexpr (std::is_same_v<T, c::SelectByMaterial>) {
+            return {{"type", "model.select.material"}, {"mesh", op.mesh}, {"material", op.material}};
+        } else if constexpr (std::is_same_v<T, c::SelectConnected>) {
+            return {{"type", "model.select.connected"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Translate>) {
+            return {{"type", "model.transform.translate"}, {"target", op.target}, {"displacement", vector3(op.displacement)}};
+        } else if constexpr (std::is_same_v<T, c::Rotate>) {
+            return {{"type", "model.transform.rotate"}, {"target", op.target}, {"axis", vector3(op.axis)},
+                    {"pivot", vector3(op.pivot)}, {"radians", op.radians}};
+        } else if constexpr (std::is_same_v<T, c::Scale>) {
+            return {{"type", "model.transform.scale"}, {"target", op.target}, {"factors", vector3(op.factors)},
+                    {"pivot", vector3(op.pivot)}};
+        } else if constexpr (std::is_same_v<T, c::Mirror>) {
+            return {{"type", "model.transform.mirror"}, {"target", op.target}, {"normal", vector3(op.normal)},
+                    {"point", vector3(op.point)}};
+        } else if constexpr (std::is_same_v<T, c::Align>) {
+            return {{"type", "model.transform.align"}, {"target", op.target}, {"axis", op.axis}, {"position", op.position}};
+        } else if constexpr (std::is_same_v<T, c::Collapse>) {
+            return {{"type", "model.topology.collapse"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Weld>) {
+            return {{"type", "model.topology.weld"}, {"selection", op.selection}, {"distance", op.distance}};
+        } else if constexpr (std::is_same_v<T, c::Dissolve>) {
+            return {{"type", "model.topology.dissolve"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Split>) {
+            return {{"type", "model.topology.split"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Bridge>) {
+            return {{"type", "model.topology.bridge"}, {"first", op.first}, {"second", op.second}, {"offset", op.offset}};
+        } else if constexpr (std::is_same_v<T, c::LoopCut>) {
+            return {{"type", "model.topology.loop_cut"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Inset>) {
+            return {{"type", "model.topology.inset"}, {"selection", op.selection}, {"width", op.width}};
+        } else if constexpr (std::is_same_v<T, c::Subdivide>) {
+            return {{"type", "model.topology.subdivide"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Bevel>) {
+            return {{"type", "model.topology.bevel"}, {"selection", op.selection}, {"width", op.width}};
+        } else if constexpr (std::is_same_v<T, c::Fill>) {
+            return {{"type", "model.topology.fill"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Extrude>) {
+            return {{"type", "model.topology.extrude"}, {"selection", op.selection}, {"displacement", vector3(op.displacement)}};
+        } else if constexpr (std::is_same_v<T, c::Triangulate>) {
+            return {{"type", "model.topology.triangulate"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::DeleteFaces>) {
+            return {{"type", "model.topology.delete_faces"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::MergeMeshes>) {
+            return {{"type", "model.mesh.merge"}, {"targets", op.targets}};
+        } else if constexpr (std::is_same_v<T, c::SeparateMesh>) {
+            return {{"type", "model.mesh.separate"}, {"mesh", op.mesh}};
+        } else if constexpr (std::is_same_v<T, c::RecalculateNormals>) {
+            return {{"type", "model.mesh.recalculate_normals"}, {"selection", op.selection}, {"smooth", op.smooth}};
+        } else if constexpr (std::is_same_v<T, c::FlipNormals>) {
+            return {{"type", "model.mesh.flip_normals"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::DuplicateMesh>) {
+            return {{"type", "model.mesh.duplicate"}, {"mesh", op.mesh}};
+        } else if constexpr (std::is_same_v<T, c::Recolor>) {
+            return {{"type", "model.material.recolour"}, {"selection", op.selection}, {"colour", vector3(op.color)}};
+        } else if constexpr (std::is_same_v<T, c::Retexture>) {
+            return {{"type", "model.material.retexture"}, {"selection", op.selection}, {"texture", op.texture}};
+        } else if constexpr (std::is_same_v<T, c::BooleanSolid>) {
+            constexpr std::array names{"model.boolean.union", "model.boolean.difference", "model.boolean.intersection"};
+            return {{"type", names.at(static_cast<unsigned>(op.operation))}, {"first", op.first}, {"second", op.second}};
+        } else if constexpr (std::is_same_v<T, c::Bend>) {
+            return {{"type", "model.deform.bend"}, {"selection", op.selection}, {"axis", op.axis},
+                    {"pivot", vector3(op.pivot)}, {"rate", op.curvature}};
+        } else if constexpr (std::is_same_v<T, c::Twist>) {
+            return {{"type", "model.deform.twist"}, {"selection", op.selection}, {"axis", op.axis},
+                    {"pivot", vector3(op.pivot)}, {"rate", op.radiansPerUnit}};
+        } else if constexpr (std::is_same_v<T, c::Taper>) {
+            return {{"type", "model.deform.taper"}, {"selection", op.selection}, {"axis", op.axis},
+                    {"pivot", vector3(op.pivot)}, {"rate", op.rate}};
+        } else if constexpr (std::is_same_v<T, c::Decimate>) {
+            return {{"type", "model.deform.decimate"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::Inflate>) {
+            return {{"type", "model.deform.inflate"}, {"selection", op.selection}, {"distance", op.distance}};
+        } else if constexpr (std::is_same_v<T, c::Smooth>) {
+            return {{"type", "model.deform.smooth"}, {"selection", op.selection}, {"amount", op.amount},
+                    {"iterations", op.iterations}};
+        } else if constexpr (std::is_same_v<T, c::ProjectUv>) {
+            return {{"type", "model.uv.project"}, {"selection", op.selection}, {"axis", op.axis}, {"units_per_tile", op.unitsPerTile}};
+        } else if constexpr (std::is_same_v<T, c::UnwrapUv>) {
+            return {{"type", "model.uv.unwrap"}, {"selection", op.selection}};
+        } else if constexpr (std::is_same_v<T, c::TranslateUv>) {
+            return {{"type", "model.uv.translate"}, {"selection", op.selection}, {"offset", vector2(op.offset)}};
+        } else if constexpr (std::is_same_v<T, c::RotateUv>) {
+            return {{"type", "model.uv.rotate"}, {"selection", op.selection}, {"pivot", vector2(op.pivot)},
+                    {"radians", op.radians}};
+        } else if constexpr (std::is_same_v<T, c::ScaleUv>) {
+            return {{"type", "model.uv.scale"}, {"selection", op.selection}, {"factors", vector2(op.factors)},
+                    {"pivot", vector2(op.pivot)}};
+        } else if constexpr (std::is_same_v<T, c::CreateMaterial>) {
+            return {{"type", "model.material.create"}, {"colour", vector3(op.color)}, {"opacity", op.opacity}};
+        } else {
+            return {{"type", "model.material.assign"}, {"selection", op.selection}, {"material", op.material}};
+        }
+    }, command.action);
+    if (!command.saveAs.empty()) result["save_as"] = command.saveAs;
+    return result;
+}
+
 }
 
 std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json commands = Json::array();
+    const bool model = std::holds_alternative<ModelTarget>(sequence.target);
     for (const auto& command : sequence.commands) {
-        const auto& image = std::get<ImageCommand>(command);
-        if (const auto* select = std::get_if<Selection>(&image.action)) commands.push_back(selection(*select));
-        else commands.push_back(operation(std::get<ImageOperation>(image.action)));
+        if (model) {
+            const auto* typed = std::get_if<ModelCommand>(&command);
+            if (!typed) throw ForgeError(ErrorKind::Recipe, "Image command in a model recipe");
+            commands.push_back(modelCommand(*typed));
+        } else {
+            const auto* image = std::get_if<ImageCommand>(&command);
+            if (!image) throw ForgeError(ErrorKind::Recipe, "Model command in an image recipe");
+            if (const auto* select = std::get_if<Selection>(&image->action)) commands.push_back(selection(*select));
+            else commands.push_back(operation(std::get<ImageOperation>(image->action)));
+        }
     }
     return Json{{"format", "eldoria.forge"}, {"version", 1},
-                {"target", target(std::get<ImageTarget>(sequence.target))},
+                {"target", std::visit([](const auto& input) { return target(input); }, sequence.target)},
                 {"commands", std::move(commands)}}.dump(2) + "\n";
 }
 
