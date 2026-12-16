@@ -8,11 +8,8 @@ namespace eld::spot_animation {
 
 class SpotAnimationStore : public definition::IndexedDefinitionStore<SpotAnimationDefinition, SpotAnimationDecoder, SpotAnimationEncoder> {
 public:
-    explicit SpotAnimationStore(const cache::Cache& cache)
-        : SpotAnimationStore(std::make_shared<definition::DefinitionArchive>(cache)) {}
-
-    explicit SpotAnimationStore(std::shared_ptr<definition::DefinitionArchive> archive)
-        : IndexedDefinitionStore(std::move(archive), "spotanim.dat", "spotanim.idx", "spot-animation") {}
+    explicit SpotAnimationStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot = {})
+        : IndexedDefinitionStore(cache, std::move(snapshot), "spotanim.dat", "spotanim.idx", "spot-animation") {}
 };
 
 }

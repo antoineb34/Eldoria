@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "definition/DefinitionFields.h"
+#include "definition/DefinitionReferences.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/identity_kit/IdentityKitStore.h"
 #include "definition/item/ItemStore.h"
@@ -17,16 +18,13 @@
 #include "definition/spot_animation/SpotAnimationStore.h"
 #include "definition/varbit/VarbitStore.h"
 #include "definition/varp/VarpStore.h"
-#include "definition/widget/WidgetStore.h"
-#include "definition/widget/WidgetEncoder.h"
-#include "definition/widget/WidgetDecoder.h"
 
 namespace eld::forge {
 namespace {
 
 constexpr std::array<std::string_view, std::variant_size_v<DefinitionDraft>> Names{
     "floor", "identity_kit", "item", "location", "message", "message_animation",
-    "npc", "parameter", "sequence", "spot_animation", "varbit", "varp", "widget"
+    "npc", "parameter", "sequence", "spot_animation", "varbit", "varp"
 };
 
 using Families = std::tuple<
@@ -41,8 +39,7 @@ using Families = std::tuple<
     std::tuple<sequence::SequenceStore, sequence::SequenceEncoder, sequence::SequenceDecoder>,
     std::tuple<spot_animation::SpotAnimationStore, spot_animation::SpotAnimationEncoder, spot_animation::SpotAnimationDecoder>,
     std::tuple<varbit::VarbitStore, varbit::VarbitEncoder, varbit::VarbitDecoder>,
-    std::tuple<varp::VarpStore, varp::VarpEncoder, varp::VarpDecoder>,
-    std::tuple<interface::WidgetStore, interface::WidgetEncoder, interface::WidgetDecoder>
+    std::tuple<varp::VarpStore, varp::VarpEncoder, varp::VarpDecoder>
 >;
 
 template<class Action, std::size_t... Indices>
@@ -70,19 +67,15 @@ DefinitionFamily definitionFamily(std::string_view name) {
 }
 
 DefinitionSession::DefinitionSession(const cache::Cache& cache, DefinitionTarget target)
-    : DefinitionSession(std::make_shared<definition::DefinitionArchive>(cache, target.family == DefinitionFamily::Widget ? 3 : 2), target) {}
-
-DefinitionSession::DefinitionSession(std::shared_ptr<definition::DefinitionArchive> archive, DefinitionTarget target)
-    : archive_(std::move(archive)), target_(target) {
-    if (!archive_) throw ForgeError(ErrorKind::Target, "Definition authoring requires a configuration archive");
-    dispatch(target.family, [&]<class Family> {
-        using Store = std::tuple_element_t<0, Family>;
-        if (target.id) {
-            original_ = *Store(archive_).read(*target.id);
-        } else {
-            original_ = typename Store::DefinitionType{};
-        }
-    });
+    : cache_(cache), target_(target), original_(emptyDefinition(target.family)) {
+    if (target.id && target.copyFrom) throw ForgeError(ErrorKind::Target, "Definition target has both a destination and a duplicate source");
+    const auto source = target.id ? target.id : target.copyFrom;
+    if (source) {
+        dispatch(target.family, [&]<class Family> {
+            using Store = std::tuple_element_t<0, Family>;
+            original_ = *Store(cache_).read(*source);
+        });
+    }
     draft_ = original_;
 }
 
@@ -95,21 +88,23 @@ void DefinitionSession::replace(DefinitionDraft draft) {
 
 void DefinitionSession::execute(const DefinitionCommand& command) {
     auto next = draft_;
-    applyDefinitionFields(next, readDefinitionFields(command.fields));
+    applyDefinitionCommand(next, command);
     replace(std::move(next));
 }
 
 void DefinitionSession::execute(const CommandSequence& sequence) {
     if (sequence.target != CommandTarget{target_}) throw ForgeError(ErrorKind::Target, "Recipe targets a different definition");
+    auto next = draft_;
     for (std::size_t index = 0; index < sequence.commands.size(); ++index) {
         try {
             const auto* command = std::get_if<DefinitionCommand>(&sequence.commands[index]);
             if (!command) throw ForgeError(ErrorKind::Recipe, "Expected a definition command");
-            execute(*command);
+            applyDefinitionCommand(next, *command);
         } catch (const ForgeError& error) {
             throw ForgeError(error.kind(), "Command " + std::to_string(index + 1) + ": " + error.what());
         }
     }
+    replace(std::move(next));
 }
 
 std::string DefinitionSession::inspect() const {
@@ -121,32 +116,37 @@ std::string DefinitionSession::compare() const {
 }
 
 CommandSequence DefinitionSession::recipe() const {
-    return {target_, {DefinitionCommand{inspect()}}};
+    return {target_, {DefinitionCommand{draft_, std::nullopt}}};
 }
 
-Validation DefinitionSession::validate() const {
+DefinitionPreview DefinitionSession::preview() const {
+    DefinitionPreview result;
     try {
         dispatch(target_.family, [&]<class Family> {
             using Definition = typename std::tuple_element_t<0, Family>::DefinitionType;
             using Encoder = std::tuple_element_t<1, Family>;
             using Decoder = std::tuple_element_t<2, Family>;
             const auto& value = std::get<Definition>(draft_);
-            if constexpr (std::is_same_v<Definition, interface::WidgetDefinition>) {
-                if (target_.id && std::get<Definition>(original_).parentId != value.parentId) {
-                    throw std::invalid_argument("Updating a widget cannot change its native parent group");
-                }
-            }
             const auto encoded = Encoder{}.encode(value);
-            if constexpr (!std::is_same_v<Definition, interface::WidgetDefinition>) {
-                if (Decoder{}.decode(encoded) != value) {
-                    throw std::invalid_argument("Definition cannot round-trip through its native codec");
-                }
+            if (Decoder{}.decode(encoded) != value) {
+                throw std::invalid_argument("Definition cannot round-trip through its native codec");
             }
+            result.nativeBytes = encoded.size();
         });
-        return {};
     } catch (const std::exception& error) {
-        return {{{ErrorKind::Compilation, error.what()}}};
+        result.native.errors.push_back({ErrorKind::Compilation, error.what()});
     }
+    result.references = validateDefinitionReferences(cache_, draft_, original_);
+    return result;
+}
+
+Validation DefinitionSession::validate() const {
+    auto result = preview();
+    auto validation = std::move(result.native);
+    validation.errors.insert(validation.errors.end(),
+                             std::make_move_iterator(result.references.errors.begin()),
+                             std::make_move_iterator(result.references.errors.end()));
+    return validation;
 }
 
 bool DefinitionSession::undo() { return history_.undo(draft_); }
@@ -159,7 +159,7 @@ void DefinitionSession::rollback() {
 
 DefinitionTarget DefinitionSession::commit() {
     const auto validation = validate();
-    if (!validation.valid()) throw ForgeError(ErrorKind::Compilation, validation.errors.front().message);
+    if (!validation.valid()) throw ForgeError(validation.errors.front().kind, validation.errors.front().message);
 
     // Allocate the post-commit draft copy before doing any I/O.
     auto published = draft_;
@@ -167,16 +167,12 @@ DefinitionTarget DefinitionSession::commit() {
         dispatch(target_.family, [&]<class Family> {
             using Store = std::tuple_element_t<0, Family>;
             using Definition = typename Store::DefinitionType;
-            Store store(archive_);
+            Store store(cache_);
             const auto& value = std::get<Definition>(published);
             if (target_.id) {
                 store.update(*target_.id, value, &std::get<Definition>(original_));
             } else {
                 target_.id = store.create(value);
-            }
-            if constexpr (std::is_same_v<Definition, interface::WidgetDefinition>) {
-                published = *store.read(*target_.id);
-                draft_ = published;
             }
         });
     } catch (const cache::WriteConflict& error) {
@@ -184,6 +180,7 @@ DefinitionTarget DefinitionSession::commit() {
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Publication, error.what());
     }
+    target_.copyFrom.reset();
     original_ = std::move(published);
     history_.clear();
     return target_;

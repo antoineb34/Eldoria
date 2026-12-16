@@ -1,18 +1,18 @@
 #pragma once
 
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 
-#include "definition/DefinitionArchive.h"
-#include "definition/widget/WidgetDefinition.h"
+#include "archive/Archive.h"
+#include "cache/Cache.h"
+#include "widget/WidgetDefinition.h"
 
 namespace eld::interface {
 
 class WidgetStore {
 public:
-    using DefinitionType = WidgetDefinition;
-
     explicit WidgetStore(const cache::Cache& cache);
-    explicit WidgetStore(std::shared_ptr<definition::DefinitionArchive> archive);
 
     std::shared_ptr<const WidgetDefinition> read(std::uint16_t id) const;
     std::shared_ptr<const WidgetDefinition> find(std::uint16_t id) const;
@@ -25,10 +25,12 @@ public:
 
 private:
     void load() const;
+    void install(std::shared_ptr<const archive::Archive> snapshot) const;
     std::uint16_t write(std::optional<std::uint16_t> requested, const WidgetDefinition& value,
                         const WidgetDefinition* expected);
 
-    std::shared_ptr<definition::DefinitionArchive> archive_;
+    static constexpr std::uint16_t ArchiveId = 3;
+    cache::Store config_;
     mutable std::mutex mutex_;
     mutable std::shared_ptr<const archive::Archive> snapshot_;
     mutable std::vector<std::uint16_t> ids_;

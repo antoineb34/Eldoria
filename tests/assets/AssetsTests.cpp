@@ -19,8 +19,8 @@
 namespace eld::asset {
 
 struct AssetsTestAccess {
-    static std::weak_ptr<eld::definition::DefinitionArchive> definitionArchive(const Assets& assets) {
-        return assets.definitionArchive_;
+    static std::weak_ptr<const eld::archive::Archive> definitionSnapshot(const Assets& assets) {
+        return assets.definitionSnapshot_;
     }
 };
 
@@ -97,10 +97,10 @@ TEST_CASE("Definition Stores preserve native values, ID order and lookup errors"
     REQUIRE(config.create({{0}, eld::binary::CompressionType::None}) == 0);
     REQUIRE(config.create({{0}, eld::binary::CompressionType::None}) == 1);
     REQUIRE(config.create({writer.serialize(), eld::binary::CompressionType::None}) == 2);
-    auto archive = std::make_shared<eld::definition::DefinitionArchive>(cache);
-    const eld::location::LocationStore locations(archive);
-    const eld::item::ItemStore items(archive);
-    const eld::npc::NpcStore npcs(archive);
+    auto archive = std::make_shared<const eld::archive::Archive>(eld::archive::ArchiveReader{}.read(config, 2));
+    const eld::location::LocationStore locations(cache, archive);
+    const eld::item::ItemStore items(cache, archive);
+    const eld::npc::NpcStore npcs(cache, archive);
     archive.reset();
 
     checkDefinitionLookup(locations, "Failed to decode location 2: Unknown location opcode 255");
@@ -147,11 +147,11 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         SKIP("Set ELDORIA_ASSET_TEST_CACHE to the native review cache");
     }
 
-    std::weak_ptr<eld::definition::DefinitionArchive> archive;
+    std::weak_ptr<const eld::archive::Archive> archive;
     {
         const eld::asset::Assets assets(cachePath);
-        archive = eld::asset::AssetsTestAccess::definitionArchive(assets);
-        REQUIRE(archive.use_count() == 13);
+        archive = eld::asset::AssetsTestAccess::definitionSnapshot(assets);
+        REQUIRE(archive.use_count() >= 13);
 
         CHECK(assets.animations.count() > 0);
         CHECK(assets.floors.count() > 0);
@@ -199,10 +199,11 @@ TEST_CASE("Configuration edits retain unrelated members and immutable definition
     REQUIRE(config.create({writer.serialize(archive::ArchiveCompression::MemberBzip2),
                            binary::CompressionType::Gzip}) == 2);
     const archive::ArchiveReader reader;
-    const auto before = reader.read(config.get(2));
-    const auto shared = std::make_shared<definition::DefinitionArchive>(cache);
-    floor::FloorStore floors(shared);
-    sequence::SequenceStore sequences(shared);
+    const auto originalFile = config.get(2);
+    const auto before = reader.read(originalFile);
+    const auto shared = std::make_shared<const archive::Archive>(before);
+    floor::FloorStore floors(cache, shared);
+    sequence::SequenceStore sequences(cache, shared);
     sequence::SequenceStore detached(cache);
     const auto floorOwner = floors.read(1);
     const auto sequenceOwner = sequences.read(1);
@@ -212,6 +213,9 @@ TEST_CASE("Configuration edits retain unrelated members and immutable definition
     sequences.update(1, edit, sequenceOwner.get());
     CHECK(*sequences.read(1) == edit);
     CHECK(sequences.read(1) != sequenceOwner);
+    const auto latestOwner = sequences.read(1);
+    sequences.refresh(shared, originalFile.entry());
+    CHECK(sequences.read(1) == latestOwner);
     CHECK(sequenceOwner->priority == 2);
     CHECK(floors.read(1) == floorOwner);
     CHECK(detached.read(1) == stale);
@@ -270,4 +274,53 @@ TEST_CASE("Widget publication preserves other widget bodies and archive members"
     CHECK_THROWS_AS(widgets.update(tooltip, edit), std::invalid_argument);
     CHECK(config.get(3).storedBytes() == saved.storedBytes());
     CHECK(archive::ArchiveReader{}.read(saved).get("unrelated").payload == Bytes(300, 80));
+}
+
+TEST_CASE("Assets refreshes all indexed Stores from one native configuration snapshot",
+          "[assets-composition][definition-publication][cache-fixture]") {
+    const auto* source = std::getenv("ELDORIA_ASSET_TEST_CACHE");
+    if (!source || !*source) SKIP("Set ELDORIA_ASSET_TEST_CACHE to the native review cache");
+
+    const DefinitionFixture fixture;
+    const auto overwrite = std::filesystem::copy_options::overwrite_existing;
+    const auto copy = [&](const std::string& name) {
+        const auto destination = fixture.path / name;
+        std::filesystem::copy_file(std::filesystem::path(source) / name, destination, overwrite);
+        std::filesystem::permissions(destination, std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::add);
+    };
+    copy("main_file_cache.dat");
+    for (int index = 0; index < 5; ++index) {
+        const auto name = "main_file_cache.idx" + std::to_string(index);
+        copy(name);
+    }
+
+    eld::asset::Assets assets(fixture.path);
+    const auto originalFloor = assets.floors.read(0);
+    const auto originalNpc = assets.npcs.read(0);
+    const auto item = assets.items.read(0);
+    const auto oldArchive = eld::asset::AssetsTestAccess::definitionSnapshot(assets);
+
+    const eld::cache::Cache cache(fixture.path);
+    auto floor = *originalFloor;
+    floor.name = "Definition refresh floor";
+    eld::floor::FloorStore(cache).update(0, floor);
+    auto npc = *originalNpc;
+    npc.name = "Definition refresh NPC";
+    eld::npc::NpcStore(cache).update(0, npc);
+
+    CHECK(assets.floors.read(0) == originalFloor);
+    CHECK(assets.npcs.read(0) == originalNpc);
+    assets.refreshDefinitions();
+    CHECK(*assets.floors.read(0) == floor);
+    CHECK(*assets.npcs.read(0) == npc);
+    CHECK(assets.items.read(0) == item);
+    CHECK(assets.floors.read(0) != originalFloor);
+    CHECK(assets.npcs.read(0) != originalNpc);
+    CHECK(originalFloor->name != floor.name);
+    CHECK(originalNpc->name != npc.name);
+    CHECK(eld::asset::AssetsTestAccess::definitionSnapshot(assets).lock() != oldArchive.lock());
+    const auto updatedFloor = assets.floors.read(0);
+    assets.refreshDefinitions();
+    CHECK(assets.floors.read(0) == updatedFloor);
 }

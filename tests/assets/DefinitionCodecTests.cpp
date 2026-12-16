@@ -16,9 +16,9 @@
 #include "definition/spot_animation/SpotAnimationStore.h"
 #include "definition/varbit/VarbitStore.h"
 #include "definition/varp/VarpStore.h"
-#include "definition/widget/WidgetDecoder.h"
-#include "definition/widget/WidgetEncoder.h"
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetDecoder.h"
+#include "widget/WidgetEncoder.h"
+#include "widget/WidgetStore.h"
 
 namespace {
 
@@ -52,32 +52,33 @@ TEST_CASE("All indexed configuration definitions round trip on the native cache"
     const auto* path = std::getenv("ELDORIA_ASSET_TEST_CACHE");
     if (!path || !*path) SKIP("Set ELDORIA_ASSET_TEST_CACHE to the native review cache");
     const eld::cache::Cache cache(path);
-    const auto source = std::make_shared<eld::definition::DefinitionArchive>(cache);
-    const auto archive = eld::archive::ArchiveReader{}.read(cache.open(eld::cache::IndexId::Config), 2);
+    const auto source = std::make_shared<const eld::archive::Archive>(
+        eld::archive::ArchiveReader{}.read(cache.open(eld::cache::IndexId::Config), 2));
+    const auto& archive = *source;
     std::size_t count = 0;
-    count += checkTable(eld::floor::FloorStore(source), eld::floor::FloorDecoder{},
+    count += checkTable(eld::floor::FloorStore(cache, source), eld::floor::FloorDecoder{},
                         eld::floor::FloorEncoder{}, archive, "flo.dat", "flo.idx");
-    count += checkTable(eld::identity_kit::IdentityKitStore(source), eld::identity_kit::IdentityKitDecoder{},
+    count += checkTable(eld::identity_kit::IdentityKitStore(cache, source), eld::identity_kit::IdentityKitDecoder{},
                         eld::identity_kit::IdentityKitEncoder{}, archive, "idk.dat", "idk.idx");
-    count += checkTable(eld::item::ItemStore(source), eld::item::ItemDecoder{},
+    count += checkTable(eld::item::ItemStore(cache, source), eld::item::ItemDecoder{},
                         eld::item::ItemEncoder{}, archive, "obj.dat", "obj.idx");
-    count += checkTable(eld::location::LocationStore(source), eld::location::LocationDecoder{},
+    count += checkTable(eld::location::LocationStore(cache, source), eld::location::LocationDecoder{},
                         eld::location::LocationEncoder{}, archive, "loc.dat", "loc.idx");
-    count += checkTable(eld::message::MessageStore(source), eld::message::MessageDecoder{},
+    count += checkTable(eld::message::MessageStore(cache, source), eld::message::MessageDecoder{},
                         eld::message::MessageEncoder{}, archive, "mes.dat", "mes.idx");
-    count += checkTable(eld::message_animation::MessageAnimationStore(source), eld::message_animation::MessageAnimationDecoder{},
+    count += checkTable(eld::message_animation::MessageAnimationStore(cache, source), eld::message_animation::MessageAnimationDecoder{},
                         eld::message_animation::MessageAnimationEncoder{}, archive, "mesanim.dat", "mesanim.idx");
-    count += checkTable(eld::npc::NpcStore(source), eld::npc::NpcDecoder{},
+    count += checkTable(eld::npc::NpcStore(cache, source), eld::npc::NpcDecoder{},
                         eld::npc::NpcEncoder{}, archive, "npc.dat", "npc.idx");
-    count += checkTable(eld::parameter::ParameterStore(source), eld::parameter::ParameterDecoder{},
+    count += checkTable(eld::parameter::ParameterStore(cache, source), eld::parameter::ParameterDecoder{},
                         eld::parameter::ParameterEncoder{}, archive, "param.dat", "param.idx");
-    count += checkTable(eld::sequence::SequenceStore(source), eld::sequence::SequenceDecoder{},
+    count += checkTable(eld::sequence::SequenceStore(cache, source), eld::sequence::SequenceDecoder{},
                         eld::sequence::SequenceEncoder{}, archive, "seq.dat", "seq.idx");
-    count += checkTable(eld::spot_animation::SpotAnimationStore(source), eld::spot_animation::SpotAnimationDecoder{},
+    count += checkTable(eld::spot_animation::SpotAnimationStore(cache, source), eld::spot_animation::SpotAnimationDecoder{},
                         eld::spot_animation::SpotAnimationEncoder{}, archive, "spotanim.dat", "spotanim.idx");
-    count += checkTable(eld::varbit::VarbitStore(source), eld::varbit::VarbitDecoder{},
+    count += checkTable(eld::varbit::VarbitStore(cache, source), eld::varbit::VarbitDecoder{},
                         eld::varbit::VarbitEncoder{}, archive, "varbit.dat", "varbit.idx");
-    count += checkTable(eld::varp::VarpStore(source), eld::varp::VarpDecoder{},
+    count += checkTable(eld::varp::VarpStore(cache, source), eld::varp::VarpDecoder{},
                         eld::varp::VarpEncoder{}, archive, "varp.dat", "varp.idx");
     std::cout << "Total indexed definitions " << count << '\n';
 }

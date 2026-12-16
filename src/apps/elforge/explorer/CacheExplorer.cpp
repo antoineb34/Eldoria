@@ -25,15 +25,16 @@ CacheExplorer::CacheExplorer()
       mediaSpriteStore_(cache_, eld::assets::image::SpriteArchive::Media),
 
       titleStore_(cache_), titleFontStore_(cache_),
-      definitionArchive_(std::make_shared<eld::definition::DefinitionArchive>(cache_)),
-      floorStore_(definitionArchive_), identityKitStore_(definitionArchive_), locationStore_(definitionArchive_),
-      npcStore_(definitionArchive_), itemStore_(definitionArchive_),
-      sequenceStore_(definitionArchive_),
+      definitionSnapshot_(std::make_shared<const eld::archive::Archive>(
+          eld::archive::ArchiveReader{}.read(cache_.open(eld::cache::IndexId::Config), 2))),
+      floorStore_(cache_, definitionSnapshot_), identityKitStore_(cache_, definitionSnapshot_), locationStore_(cache_, definitionSnapshot_),
+      npcStore_(cache_, definitionSnapshot_), itemStore_(cache_, definitionSnapshot_),
+      sequenceStore_(cache_, definitionSnapshot_),
       sequencePresentation_(sequenceStore_, animationFrameTable_),
-      spotAnimationStore_(definitionArchive_), varpStore_(definitionArchive_), varbitStore_(definitionArchive_),
-      parameterStore_(definitionArchive_), messageStore_(definitionArchive_),
-      messageAnimationStore_(definitionArchive_),
-      widgetArchive_(std::make_shared<eld::definition::DefinitionArchive>(cache_, 3)), widgetStore_(widgetArchive_),
+      spotAnimationStore_(cache_, definitionSnapshot_), varpStore_(cache_, definitionSnapshot_), varbitStore_(cache_, definitionSnapshot_),
+      parameterStore_(cache_, definitionSnapshot_), messageStore_(cache_, definitionSnapshot_),
+      messageAnimationStore_(cache_, definitionSnapshot_),
+      widgetStore_(cache_),
       textureLibrary_(textureStore_),
       modelLibrary_(modelStore_, textureLibrary_) {}
 

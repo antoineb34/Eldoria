@@ -33,7 +33,7 @@
 #include "explorer/CacheExplorerState.h"
 #include "views/interface/InterfaceView.h"
 
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetStore.h"
 #include "model/ModelLibrary.h"
 #include "image/sprite/SpriteStore.h"
 

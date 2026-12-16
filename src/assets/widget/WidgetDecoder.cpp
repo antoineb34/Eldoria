@@ -1,4 +1,4 @@
-#include "definition/widget/WidgetDecoder.h"
+#include "widget/WidgetDecoder.h"
 
 #include <cstddef>
 #include <cstdint>

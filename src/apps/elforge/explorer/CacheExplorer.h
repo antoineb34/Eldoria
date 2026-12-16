@@ -38,7 +38,7 @@
 #include "definition/floor/FloorStore.h"
 #include "font/FontStore.h"
 #include "definition/identity_kit/IdentityKitStore.h"
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetStore.h"
 #include "definition/item/ItemStore.h"
 #include "definition/location/LocationStore.h"
 #include "definition/message/MessageStore.h"
@@ -217,7 +217,7 @@ private:
   eld::assets::image::SpriteStore mediaSpriteStore_;
   eld::assets::image::TitleStore titleStore_;
   eld::font::FontStore titleFontStore_;
-  std::shared_ptr<eld::definition::DefinitionArchive> definitionArchive_;
+  std::shared_ptr<const eld::archive::Archive> definitionSnapshot_;
   eld::floor::FloorStore floorStore_;
   eld::identity_kit::IdentityKitStore identityKitStore_;
   eld::location::LocationStore locationStore_;
@@ -231,7 +231,6 @@ private:
   eld::parameter::ParameterStore parameterStore_;
   eld::message::MessageStore messageStore_;
   eld::message_animation::MessageAnimationStore messageAnimationStore_;
-  std::shared_ptr<eld::definition::DefinitionArchive> widgetArchive_;
   eld::interface::WidgetStore widgetStore_;
 
   eld::graphics::TextureLibrary textureLibrary_;

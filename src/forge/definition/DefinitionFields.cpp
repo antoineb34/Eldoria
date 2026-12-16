@@ -1,4 +1,5 @@
 #include "definition/DefinitionFields.h"
+#include "session/Validation.h"
 
 #include <limits>
 #include <type_traits>
@@ -52,315 +53,244 @@ std::string nativeText(const Json& node) {
 }
 
 template<class Visit>
-void fields(floor::FloorDefinition& value, Visit field) {
-    field("rgb", value.rgb);
-    field("textureId", value.textureId);
-    field("secondaryRgb", value.secondaryRgb);
-    field("overlay", value.overlay);
-    field("occlude", value.occlude);
-    field("name", value.name);
+void members(const floor::FloorDefinition*, Visit field) {
+    field("rgb", &floor::FloorDefinition::rgb);
+    field("textureId", &floor::FloorDefinition::textureId);
+    field("secondaryRgb", &floor::FloorDefinition::secondaryRgb);
+    field("overlay", &floor::FloorDefinition::overlay);
+    field("occlude", &floor::FloorDefinition::occlude);
+    field("name", &floor::FloorDefinition::name);
 }
 
 template<class Visit>
-void fields(identity_kit::IdentityKitDefinition& value, Visit field) {
-    field("bodyPartId", value.bodyPartId);
-    field("selectable", value.selectable);
-    field("modelIds", value.modelIds);
-    field("recolorSources", value.recolorSources);
-    field("recolorDestinations", value.recolorDestinations);
-    field("headModelIds", value.headModelIds);
+void members(const identity_kit::IdentityKitDefinition*, Visit field) {
+    field("bodyPartId", &identity_kit::IdentityKitDefinition::bodyPartId);
+    field("selectable", &identity_kit::IdentityKitDefinition::selectable);
+    field("modelIds", &identity_kit::IdentityKitDefinition::modelIds);
+    field("recolorSources", &identity_kit::IdentityKitDefinition::recolorSources);
+    field("recolorDestinations", &identity_kit::IdentityKitDefinition::recolorDestinations);
+    field("headModelIds", &identity_kit::IdentityKitDefinition::headModelIds);
 }
 
 template<class Visit>
-void fields(item::ItemRecolor& value, Visit field) {
-    field("source", value.source);
-    field("destination", value.destination);
+void members(const item::ItemRecolor*, Visit field) {
+    field("source", &item::ItemRecolor::source);
+    field("destination", &item::ItemRecolor::destination);
 }
 
 template<class Visit>
-void fields(item::ItemStackVariant& value, Visit field) {
-    field("itemId", value.itemId);
-    field("amount", value.amount);
+void members(const item::ItemStackVariant*, Visit field) {
+    field("itemId", &item::ItemStackVariant::itemId);
+    field("amount", &item::ItemStackVariant::amount);
 }
 
 template<class Visit>
-void fields(item::ItemDefinition& value, Visit field) {
-    field("name", value.name);
-    field("description", value.description);
-    field("inventoryModelId", value.inventoryModelId);
-    field("zoom", value.zoom);
-    field("rotationX", value.rotationX);
-    field("rotationY", value.rotationY);
-    field("rotationZ", value.rotationZ);
-    field("offsetX", value.offsetX);
-    field("offsetY", value.offsetY);
-    field("opcode10Value", value.opcode10Value);
-    field("stackable", value.stackable);
-    field("value", value.value);
-    field("membersOnly", value.membersOnly);
-    field("wearPosition", value.wearPosition);
-    field("wearPosition2", value.wearPosition2);
-    field("wearPosition3", value.wearPosition3);
-    field("groundActions", value.groundActions);
-    field("inventoryActions", value.inventoryActions);
-    field("recolors", value.recolors);
-    field("maleModelIds", value.maleModelIds);
-    field("femaleModelIds", value.femaleModelIds);
-    field("maleModelOffset", value.maleModelOffset);
-    field("femaleModelOffset", value.femaleModelOffset);
-    field("maleHeadModelIds", value.maleHeadModelIds);
-    field("femaleHeadModelIds", value.femaleHeadModelIds);
-    field("noteItemId", value.noteItemId);
-    field("noteTemplateId", value.noteTemplateId);
-    field("stackVariants", value.stackVariants);
-    field("scaleX", value.scaleX);
-    field("scaleY", value.scaleY);
-    field("scaleZ", value.scaleZ);
-    field("ambient", value.ambient);
-    field("contrast", value.contrast);
-    field("team", value.team);
+void members(const item::ItemDefinition*, Visit field) {
+    field("name", &item::ItemDefinition::name);
+    field("description", &item::ItemDefinition::description);
+    field("inventoryModelId", &item::ItemDefinition::inventoryModelId);
+    field("zoom", &item::ItemDefinition::zoom);
+    field("rotationX", &item::ItemDefinition::rotationX);
+    field("rotationY", &item::ItemDefinition::rotationY);
+    field("rotationZ", &item::ItemDefinition::rotationZ);
+    field("offsetX", &item::ItemDefinition::offsetX);
+    field("offsetY", &item::ItemDefinition::offsetY);
+    field("opcode10Value", &item::ItemDefinition::opcode10Value);
+    field("stackable", &item::ItemDefinition::stackable);
+    field("value", &item::ItemDefinition::value);
+    field("membersOnly", &item::ItemDefinition::membersOnly);
+    field("wearPosition", &item::ItemDefinition::wearPosition);
+    field("wearPosition2", &item::ItemDefinition::wearPosition2);
+    field("wearPosition3", &item::ItemDefinition::wearPosition3);
+    field("groundActions", &item::ItemDefinition::groundActions);
+    field("inventoryActions", &item::ItemDefinition::inventoryActions);
+    field("recolors", &item::ItemDefinition::recolors);
+    field("maleModelIds", &item::ItemDefinition::maleModelIds);
+    field("femaleModelIds", &item::ItemDefinition::femaleModelIds);
+    field("maleModelOffset", &item::ItemDefinition::maleModelOffset);
+    field("femaleModelOffset", &item::ItemDefinition::femaleModelOffset);
+    field("maleHeadModelIds", &item::ItemDefinition::maleHeadModelIds);
+    field("femaleHeadModelIds", &item::ItemDefinition::femaleHeadModelIds);
+    field("noteItemId", &item::ItemDefinition::noteItemId);
+    field("noteTemplateId", &item::ItemDefinition::noteTemplateId);
+    field("stackVariants", &item::ItemDefinition::stackVariants);
+    field("scaleX", &item::ItemDefinition::scaleX);
+    field("scaleY", &item::ItemDefinition::scaleY);
+    field("scaleZ", &item::ItemDefinition::scaleZ);
+    field("ambient", &item::ItemDefinition::ambient);
+    field("contrast", &item::ItemDefinition::contrast);
+    field("team", &item::ItemDefinition::team);
 }
 
 template<class Visit>
-void fields(location::LocationModel& value, Visit field) {
-    field("id", value.id);
-    field("type", value.type);
+void members(const location::LocationModel*, Visit field) {
+    field("id", &location::LocationModel::id);
+    field("type", &location::LocationModel::type);
 }
 
 template<class Visit>
-void fields(location::LocationRecolor& value, Visit field) {
-    field("source", value.source);
-    field("destination", value.destination);
+void members(const location::LocationRecolor*, Visit field) {
+    field("source", &location::LocationRecolor::source);
+    field("destination", &location::LocationRecolor::destination);
 }
 
 template<class Visit>
-void fields(location::LocationDefinition& value, Visit field) {
-    field("name", value.name);
-    field("description", value.description);
-    field("models", value.models);
-    field("recolors", value.recolors);
-    field("width", value.width);
-    field("length", value.length);
-    field("solid", value.solid);
-    field("impenetrable", value.impenetrable);
-    field("contouredGround", value.contouredGround);
-    field("nonFlatShading", value.nonFlatShading);
-    field("modelClipped", value.modelClipped);
-    field("rotated", value.rotated);
-    field("castsShadow", value.castsShadow);
-    field("obstructsGround", value.obstructsGround);
-    field("hollow", value.hollow);
-    field("interactionType", value.interactionType);
-    field("animationId", value.animationId);
-    field("decorDisplacement", value.decorDisplacement);
-    field("ambient", value.ambient);
-    field("contrast", value.contrast);
-    field("actions", value.actions);
-    field("mapFunctionId", value.mapFunctionId);
-    field("mapSceneId", value.mapSceneId);
-    field("scaleX", value.scaleX);
-    field("scaleY", value.scaleY);
-    field("scaleZ", value.scaleZ);
-    field("offsetX", value.offsetX);
-    field("offsetY", value.offsetY);
-    field("offsetZ", value.offsetZ);
-    field("surroundings", value.surroundings);
-    field("supportItems", value.supportItems);
-    field("morphVarbitId", value.morphVarbitId);
-    field("morphVarpId", value.morphVarpId);
-    field("morphIds", value.morphIds);
-    field("morphFallbackId", value.morphFallbackId);
+void members(const location::LocationDefinition*, Visit field) {
+    field("name", &location::LocationDefinition::name);
+    field("description", &location::LocationDefinition::description);
+    field("models", &location::LocationDefinition::models);
+    field("recolors", &location::LocationDefinition::recolors);
+    field("width", &location::LocationDefinition::width);
+    field("length", &location::LocationDefinition::length);
+    field("solid", &location::LocationDefinition::solid);
+    field("impenetrable", &location::LocationDefinition::impenetrable);
+    field("contouredGround", &location::LocationDefinition::contouredGround);
+    field("nonFlatShading", &location::LocationDefinition::nonFlatShading);
+    field("modelClipped", &location::LocationDefinition::modelClipped);
+    field("rotated", &location::LocationDefinition::rotated);
+    field("castsShadow", &location::LocationDefinition::castsShadow);
+    field("obstructsGround", &location::LocationDefinition::obstructsGround);
+    field("hollow", &location::LocationDefinition::hollow);
+    field("interactionType", &location::LocationDefinition::interactionType);
+    field("animationId", &location::LocationDefinition::animationId);
+    field("decorDisplacement", &location::LocationDefinition::decorDisplacement);
+    field("ambient", &location::LocationDefinition::ambient);
+    field("contrast", &location::LocationDefinition::contrast);
+    field("actions", &location::LocationDefinition::actions);
+    field("mapFunctionId", &location::LocationDefinition::mapFunctionId);
+    field("mapSceneId", &location::LocationDefinition::mapSceneId);
+    field("scaleX", &location::LocationDefinition::scaleX);
+    field("scaleY", &location::LocationDefinition::scaleY);
+    field("scaleZ", &location::LocationDefinition::scaleZ);
+    field("offsetX", &location::LocationDefinition::offsetX);
+    field("offsetY", &location::LocationDefinition::offsetY);
+    field("offsetZ", &location::LocationDefinition::offsetZ);
+    field("surroundings", &location::LocationDefinition::surroundings);
+    field("supportItems", &location::LocationDefinition::supportItems);
+    field("morphVarbitId", &location::LocationDefinition::morphVarbitId);
+    field("morphVarpId", &location::LocationDefinition::morphVarpId);
+    field("morphIds", &location::LocationDefinition::morphIds);
+    field("morphFallbackId", &location::LocationDefinition::morphFallbackId);
 }
 
 template<class Visit>
-void fields(message::MessageDefinition&, Visit) {}
+void members(const message::MessageDefinition*, Visit) {}
 
 template<class Visit>
-void fields(message_animation::MessageAnimationDefinition&, Visit) {}
+void members(const message_animation::MessageAnimationDefinition*, Visit) {}
 
 template<class Visit>
-void fields(npc::NpcRecolor& value, Visit field) {
-    field("source", value.source);
-    field("destination", value.destination);
+void members(const npc::NpcRecolor*, Visit field) {
+    field("source", &npc::NpcRecolor::source);
+    field("destination", &npc::NpcRecolor::destination);
 }
 
 template<class Visit>
-void fields(npc::NpcDefinition& value, Visit field) {
-    field("name", value.name);
-    field("description", value.description);
-    field("modelIds", value.modelIds);
-    field("headModelIds", value.headModelIds);
-    field("recolors", value.recolors);
-    field("size", value.size);
-    field("idleAnimationId", value.idleAnimationId);
-    field("walkAnimationId", value.walkAnimationId);
-    field("turnAroundAnimationId", value.turnAroundAnimationId);
-    field("turnRightAnimationId", value.turnRightAnimationId);
-    field("turnLeftAnimationId", value.turnLeftAnimationId);
-    field("actions", value.actions);
-    field("visibleOnMinimap", value.visibleOnMinimap);
-    field("renderPriority", value.renderPriority);
-    field("clickable", value.clickable);
-    field("combatLevel", value.combatLevel);
-    field("headIconId", value.headIconId);
-    field("scaleX", value.scaleX);
-    field("scaleY", value.scaleY);
-    field("ambient", value.ambient);
-    field("contrast", value.contrast);
-    field("rotationSpeed", value.rotationSpeed);
-    field("additionalModelIds", value.additionalModelIds);
-    field("morphVarbitId", value.morphVarbitId);
-    field("morphVarpId", value.morphVarpId);
-    field("morphIds", value.morphIds);
-    field("hasMorphFallback", value.hasMorphFallback);
+void members(const npc::NpcDefinition*, Visit field) {
+    field("name", &npc::NpcDefinition::name);
+    field("description", &npc::NpcDefinition::description);
+    field("modelIds", &npc::NpcDefinition::modelIds);
+    field("headModelIds", &npc::NpcDefinition::headModelIds);
+    field("recolors", &npc::NpcDefinition::recolors);
+    field("size", &npc::NpcDefinition::size);
+    field("idleAnimationId", &npc::NpcDefinition::idleAnimationId);
+    field("walkAnimationId", &npc::NpcDefinition::walkAnimationId);
+    field("turnAroundAnimationId", &npc::NpcDefinition::turnAroundAnimationId);
+    field("turnRightAnimationId", &npc::NpcDefinition::turnRightAnimationId);
+    field("turnLeftAnimationId", &npc::NpcDefinition::turnLeftAnimationId);
+    field("actions", &npc::NpcDefinition::actions);
+    field("visibleOnMinimap", &npc::NpcDefinition::visibleOnMinimap);
+    field("renderPriority", &npc::NpcDefinition::renderPriority);
+    field("clickable", &npc::NpcDefinition::clickable);
+    field("combatLevel", &npc::NpcDefinition::combatLevel);
+    field("headIconId", &npc::NpcDefinition::headIconId);
+    field("scaleX", &npc::NpcDefinition::scaleX);
+    field("scaleY", &npc::NpcDefinition::scaleY);
+    field("ambient", &npc::NpcDefinition::ambient);
+    field("contrast", &npc::NpcDefinition::contrast);
+    field("rotationSpeed", &npc::NpcDefinition::rotationSpeed);
+    field("additionalModelIds", &npc::NpcDefinition::additionalModelIds);
+    field("morphVarbitId", &npc::NpcDefinition::morphVarbitId);
+    field("morphVarpId", &npc::NpcDefinition::morphVarpId);
+    field("morphIds", &npc::NpcDefinition::morphIds);
+    field("hasMorphFallback", &npc::NpcDefinition::hasMorphFallback);
 }
 
 template<class Visit>
-void fields(parameter::ParameterDefinition& value, Visit field) {
-    field("type", value.type);
-    field("defaultInteger", value.defaultInteger);
-    field("defaultString", value.defaultString);
-    field("autoDisable", value.autoDisable);
+void members(const parameter::ParameterDefinition*, Visit field) {
+    field("type", &parameter::ParameterDefinition::type);
+    field("defaultInteger", &parameter::ParameterDefinition::defaultInteger);
+    field("defaultString", &parameter::ParameterDefinition::defaultString);
+    field("autoDisable", &parameter::ParameterDefinition::autoDisable);
 }
 
 template<class Visit>
-void fields(sequence::SequenceFrameReference& value, Visit field) {
-    field("primaryFrameId", value.primaryFrameId);
-    field("secondaryFrameId", value.secondaryFrameId);
-    field("duration", value.duration);
+void members(const sequence::SequenceFrameReference*, Visit field) {
+    field("primaryFrameId", &sequence::SequenceFrameReference::primaryFrameId);
+    field("secondaryFrameId", &sequence::SequenceFrameReference::secondaryFrameId);
+    field("duration", &sequence::SequenceFrameReference::duration);
 }
 
 template<class Visit>
-void fields(sequence::SequenceDefinition& value, Visit field) {
-    field("frames", value.frames);
-    field("frameStep", value.frameStep);
-    field("interleaveOrder", value.interleaveOrder);
-    field("stretches", value.stretches);
-    field("priority", value.priority);
-    field("shieldItemId", value.shieldItemId);
-    field("weaponItemId", value.weaponItemId);
-    field("maximumLoops", value.maximumLoops);
-    field("animatingPrecedence", value.animatingPrecedence);
-    field("walkingPrecedence", value.walkingPrecedence);
-    field("replayMode", value.replayMode);
-    field("packedData", value.packedData);
+void members(const sequence::SequenceDefinition*, Visit field) {
+    field("frames", &sequence::SequenceDefinition::frames);
+    field("frameStep", &sequence::SequenceDefinition::frameStep);
+    field("interleaveOrder", &sequence::SequenceDefinition::interleaveOrder);
+    field("stretches", &sequence::SequenceDefinition::stretches);
+    field("priority", &sequence::SequenceDefinition::priority);
+    field("shieldItemId", &sequence::SequenceDefinition::shieldItemId);
+    field("weaponItemId", &sequence::SequenceDefinition::weaponItemId);
+    field("maximumLoops", &sequence::SequenceDefinition::maximumLoops);
+    field("animatingPrecedence", &sequence::SequenceDefinition::animatingPrecedence);
+    field("walkingPrecedence", &sequence::SequenceDefinition::walkingPrecedence);
+    field("replayMode", &sequence::SequenceDefinition::replayMode);
+    field("packedData", &sequence::SequenceDefinition::packedData);
 }
 
 template<class Visit>
-void fields(spot_animation::SpotAnimationDefinition& value, Visit field) {
-    field("modelId", value.modelId);
-    field("sequenceId", value.sequenceId);
-    field("scaleX", value.scaleX);
-    field("scaleY", value.scaleY);
-    field("rotation", value.rotation);
-    field("ambient", value.ambient);
-    field("contrast", value.contrast);
-    field("recolorSources", value.recolorSources);
-    field("recolorDestinations", value.recolorDestinations);
+void members(const spot_animation::SpotAnimationDefinition*, Visit field) {
+    field("modelId", &spot_animation::SpotAnimationDefinition::modelId);
+    field("sequenceId", &spot_animation::SpotAnimationDefinition::sequenceId);
+    field("scaleX", &spot_animation::SpotAnimationDefinition::scaleX);
+    field("scaleY", &spot_animation::SpotAnimationDefinition::scaleY);
+    field("rotation", &spot_animation::SpotAnimationDefinition::rotation);
+    field("ambient", &spot_animation::SpotAnimationDefinition::ambient);
+    field("contrast", &spot_animation::SpotAnimationDefinition::contrast);
+    field("recolorSources", &spot_animation::SpotAnimationDefinition::recolorSources);
+    field("recolorDestinations", &spot_animation::SpotAnimationDefinition::recolorDestinations);
 }
 
 template<class Visit>
-void fields(varbit::VarbitDefinition& value, Visit field) {
-    field("varpId", value.varpId);
-    field("leastSignificantBit", value.leastSignificantBit);
-    field("mostSignificantBit", value.mostSignificantBit);
-    field("tracked", value.tracked);
-    field("opcode3Value", value.opcode3Value);
-    field("opcode4Value", value.opcode4Value);
-    field("name", value.name);
+void members(const varbit::VarbitDefinition*, Visit field) {
+    field("varpId", &varbit::VarbitDefinition::varpId);
+    field("leastSignificantBit", &varbit::VarbitDefinition::leastSignificantBit);
+    field("mostSignificantBit", &varbit::VarbitDefinition::mostSignificantBit);
+    field("tracked", &varbit::VarbitDefinition::tracked);
+    field("opcode3Value", &varbit::VarbitDefinition::opcode3Value);
+    field("opcode4Value", &varbit::VarbitDefinition::opcode4Value);
+    field("name", &varbit::VarbitDefinition::name);
 }
 
 template<class Visit>
-void fields(varp::VarpDefinition& value, Visit field) {
-    field("opcode1Value", value.opcode1Value);
-    field("opcode2Value", value.opcode2Value);
-    field("tracked", value.tracked);
-    field("persistent", value.persistent);
-    field("clientCode", value.clientCode);
-    field("opcode6Flag", value.opcode6Flag);
-    field("opcode7Value", value.opcode7Value);
-    field("active", value.active);
-    field("mode", value.mode);
-    field("name", value.name);
-    field("opcode12Value", value.opcode12Value);
+void members(const varp::VarpDefinition*, Visit field) {
+    field("opcode1Value", &varp::VarpDefinition::opcode1Value);
+    field("opcode2Value", &varp::VarpDefinition::opcode2Value);
+    field("tracked", &varp::VarpDefinition::tracked);
+    field("persistent", &varp::VarpDefinition::persistent);
+    field("clientCode", &varp::VarpDefinition::clientCode);
+    field("opcode6Flag", &varp::VarpDefinition::opcode6Flag);
+    field("opcode7Value", &varp::VarpDefinition::opcode7Value);
+    field("active", &varp::VarpDefinition::active);
+    field("mode", &varp::VarpDefinition::mode);
+    field("name", &varp::VarpDefinition::name);
+    field("opcode12Value", &varp::VarpDefinition::opcode12Value);
 }
 
-template<class Visit>
-void fields(interface::WidgetCondition& value, Visit field) {
-    field("comparison", value.comparison);
-    field("value", value.value);
-}
-
-template<class Visit>
-void fields(interface::WidgetScript& value, Visit field) {
-    field("instructions", value.instructions);
-}
-
-template<class Visit>
-void fields(interface::WidgetChild& value, Visit field) {
-    field("id", value.id);
-    field("x", value.x);
-    field("y", value.y);
-}
-
-template<class Visit>
-void fields(interface::WidgetSpriteSlot& value, Visit field) {
-    field("slot", value.slot);
-    field("x", value.x);
-    field("y", value.y);
-    field("sprite", value.sprite);
-}
-
-template<class Visit>
-void fields(interface::WidgetDefinition& value, Visit field) {
-    field("parentId", value.parentId);
-    field("type", value.type);
-    field("actionType", value.actionType);
-    field("contentType", value.contentType);
-    field("width", value.width);
-    field("height", value.height);
-    field("opacity", value.opacity);
-    field("hoverId", value.hoverId);
-    field("conditions", value.conditions);
-    field("scripts", value.scripts);
-    field("scrollHeight", value.scrollHeight);
-    field("hidden", value.hidden);
-    field("children", value.children);
-    field("inventorySwap", value.inventorySwap);
-    field("inventoryInterface", value.inventoryInterface);
-    field("inventoryUsable", value.inventoryUsable);
-    field("inventoryReplace", value.inventoryReplace);
-    field("inventoryPaddingX", value.inventoryPaddingX);
-    field("inventoryPaddingY", value.inventoryPaddingY);
-    field("inventorySprites", value.inventorySprites);
-    field("actions", value.actions);
-    field("legacyTextValue", value.legacyTextValue);
-    field("legacyTextFlag", value.legacyTextFlag);
-    field("filled", value.filled);
-    field("centeredText", value.centeredText);
-    field("fontId", value.fontId);
-    field("textShadow", value.textShadow);
-    field("text", value.text);
-    field("secondaryText", value.secondaryText);
-    field("color", value.color);
-    field("secondaryColor", value.secondaryColor);
-    field("hoverColor", value.hoverColor);
-    field("secondaryHoverColor", value.secondaryHoverColor);
-    field("sprite", value.sprite);
-    field("secondarySprite", value.secondarySprite);
-    field("modelId", value.modelId);
-    field("secondaryModelId", value.secondaryModelId);
-    field("animationId", value.animationId);
-    field("secondaryAnimationId", value.secondaryAnimationId);
-    field("modelZoom", value.modelZoom);
-    field("modelRotationX", value.modelRotationX);
-    field("modelRotationY", value.modelRotationY);
-    field("itemPaddingX", value.itemPaddingX);
-    field("itemPaddingY", value.itemPaddingY);
-    field("selectedAction", value.selectedAction);
-    field("spellName", value.spellName);
-    field("spellTargets", value.spellTargets);
-    field("tooltip", value.tooltip);
+template<class T, class Visit>
+std::size_t fields(T& value, Visit visit) {
+    std::size_t index = 0;
+    members(&value, [&](const char* name, auto member) { visit(index++, name, member); });
+    return index;
 }
 
 template<class T> void readValue(const Json& node, T& value);
@@ -414,10 +344,10 @@ template<class T> Json writeValue(const std::vector<T>& value) {
 template<class T> void readObject(const Json& node, T& value, bool requireAll) {
     if (!node.is_object()) invalid("Expected an object of definition fields");
     std::size_t matched = 0;
-    fields(value, [&](const char* name, auto& field) {
+    fields(value, [&](std::size_t, const char* name, auto member) {
         if (const auto found = node.find(name); found != node.end()) {
             try {
-                readValue(*found, field);
+                readValue(*found, value.*member);
             } catch (const ForgeError& error) {
                 invalid(std::string(name) + ": " + error.what());
             }
@@ -470,7 +400,7 @@ template<class T> Json writeValue(T value) {
         return value;
     } else {
         auto result = Json::object();
-        fields(value, [&](const char* name, const auto& field) { result[name] = writeValue(field); });
+        fields(value, [&](std::size_t, const char* name, auto member) { result[name] = writeValue(value.*member); });
         return result;
     }
 }
@@ -481,11 +411,77 @@ Json definitionFields(const DefinitionDraft& draft) {
     return std::visit([](const auto& value) { return writeValue(value); }, draft);
 }
 
-void applyDefinitionFields(DefinitionDraft& draft, const Json& node) {
-    std::visit([&](auto& value) { readObject(node, value, false); }, draft);
+DefinitionDraft emptyDefinition(DefinitionFamily family) {
+    switch (family) {
+    case DefinitionFamily::Floor: return floor::FloorDefinition{};
+    case DefinitionFamily::IdentityKit: return identity_kit::IdentityKitDefinition{};
+    case DefinitionFamily::Item: return item::ItemDefinition{};
+    case DefinitionFamily::Location: return location::LocationDefinition{};
+    case DefinitionFamily::Message: return message::MessageDefinition{};
+    case DefinitionFamily::MessageAnimation: return message_animation::MessageAnimationDefinition{};
+    case DefinitionFamily::Npc: return npc::NpcDefinition{};
+    case DefinitionFamily::Parameter: return parameter::ParameterDefinition{};
+    case DefinitionFamily::Sequence: return sequence::SequenceDefinition{};
+    case DefinitionFamily::SpotAnimation: return spot_animation::SpotAnimationDefinition{};
+    case DefinitionFamily::Varbit: return varbit::VarbitDefinition{};
+    case DefinitionFamily::Varp: return varp::VarpDefinition{};
+    }
+    throw ForgeError(ErrorKind::Target, "Unknown definition family");
 }
 
-Json readDefinitionFields(std::string_view text) {
+void applyDefinitionCommand(DefinitionDraft& draft, const DefinitionCommand& command) {
+    if (command.values.index() != draft.index()) invalid("Definition edit has the wrong family");
+    if (!command.fields) {
+        draft = command.values;
+        return;
+    }
+    std::visit([&](auto& value) {
+        using Definition = std::remove_cvref_t<decltype(value)>;
+        const auto& incoming = std::get<Definition>(command.values);
+        const auto fieldCount = fields(value, [&](std::size_t index, const char*, auto member) {
+            if (command.fields->test(index)) value.*member = incoming.*member;
+        });
+        if ((*command.fields >> fieldCount).any()) invalid("Definition edit selects an unknown field");
+    }, draft);
+}
+
+Json definitionFields(const DefinitionCommand& command) {
+    if (!command.fields) return definitionFields(command.values);
+    return std::visit([&](const auto& value) {
+        auto result = Json::object();
+        const auto fieldCount = fields(value, [&](std::size_t index, const char* name, auto member) {
+            if (command.fields->test(index)) result[name] = writeValue(value.*member);
+        });
+        if ((*command.fields >> fieldCount).any()) invalid("Definition edit selects an unknown field");
+        return result;
+    }, command.values);
+}
+
+DefinitionCommand parseDefinitionFields(DefinitionFamily family, const Json& node) {
+    if (!node.is_object()) invalid("Expected an object of definition fields");
+    DefinitionCommand command{emptyDefinition(family), std::bitset<64>{}};
+    std::visit([&](auto& value) {
+        fields(value, [&](std::size_t index, const char* name, auto member) {
+            if (const auto found = node.find(name); found != node.end()) {
+                try {
+                    readValue(*found, value.*member);
+                } catch (const ForgeError& error) {
+                    invalid(std::string(name) + ": " + error.what());
+                }
+                command.fields->set(index);
+            }
+        });
+    }, command.values);
+    if (command.fields->count() != node.size()) {
+        const auto known = definitionFields(command.values);
+        for (const auto& [name, value] : node.items()) {
+            if (!known.contains(name)) invalid("Unknown definition field " + name);
+        }
+    }
+    return command;
+}
+
+DefinitionCommand parseDefinitionFieldText(DefinitionFamily family, std::string_view text) {
     if (text.size() > 1024 * 1024) invalid("Definition field input exceeds 1 MiB");
     try {
         std::vector<std::unordered_set<std::string>> members;
@@ -497,8 +493,7 @@ Json readDefinitionFields(std::string_view text) {
                 invalid("Duplicate definition field");
             return true;
         });
-        if (!result.is_object()) invalid("Definition fields must be an object");
-        return result;
+        return parseDefinitionFields(family, result);
     } catch (const Json::exception& error) {
         invalid(error.what());
     }

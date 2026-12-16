@@ -8,11 +8,8 @@ namespace eld::sequence {
 
 class SequenceStore : public definition::IndexedDefinitionStore<SequenceDefinition, SequenceDecoder, SequenceEncoder> {
 public:
-    explicit SequenceStore(const cache::Cache& cache)
-        : SequenceStore(std::make_shared<definition::DefinitionArchive>(cache)) {}
-
-    explicit SequenceStore(std::shared_ptr<definition::DefinitionArchive> archive)
-        : IndexedDefinitionStore(std::move(archive), "seq.dat", "seq.idx", "sequence") {}
+    explicit SequenceStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot = {})
+        : IndexedDefinitionStore(cache, std::move(snapshot), "seq.dat", "seq.idx", "sequence") {}
 };
 
 }

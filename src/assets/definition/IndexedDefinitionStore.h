@@ -12,8 +12,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
-#include "definition/DefinitionArchive.h"
+#include "cache/Cache.h"
 #include "definition/DefinitionIndex.h"
 #include "definition/DefinitionWriter.h"
 
@@ -65,12 +66,28 @@ public:
         write(id, definition, expected);
     }
 
-    void refresh() const { archive_->refresh(); }
+    void refresh() const {
+        std::lock_guard lock(mutex_);
+        install(std::make_shared<const archive::Archive>(archive::ArchiveReader{}.read(config_, ArchiveId)));
+    }
+
+    // A composition root can distribute one immutable read to several Stores.
+    void refresh(std::shared_ptr<const archive::Archive> snapshot, const cache::IndexEntry& basis) const {
+        std::lock_guard lock(mutex_);
+        const auto current = config_.find(ArchiveId);
+        if (!current || current->indexEntry.size != basis.size ||
+            current->indexEntry.firstSector != basis.firstSector) {
+            // A write landed after the composition root took its snapshot.
+            snapshot = std::make_shared<const archive::Archive>(archive::ArchiveReader{}.read(config_, ArchiveId));
+        }
+        install(std::move(snapshot));
+    }
 
 protected:
-    IndexedDefinitionStore(std::shared_ptr<DefinitionArchive> archive, std::string_view dataName,
-                           std::string_view indexName, std::string_view name)
-        : archive_(std::move(archive)), dataName_(dataName), indexName_(indexName), name_(name) {}
+    IndexedDefinitionStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot,
+                           std::string_view dataName, std::string_view indexName, std::string_view name)
+        : config_(cache.open(cache::IndexId::Config)), dataName_(dataName),
+          indexName_(indexName), name_(name), snapshot_(std::move(snapshot)) {}
 
 private:
     struct Tables {
@@ -83,12 +100,15 @@ private:
         }
     };
 
-    // Preserve decoded identities for records whose bytes did not change.
+    // Comparisons use stored record bytes and retain unchanged definition owners.
     const Tables& currentTables() const {
-        auto source = archive_->snapshot();
-        if (!tables_ || source != tables_->archive) {
-            const auto& data = source->get(dataName_).payload;
-            Tables next{source, data, DefinitionIndex(data, source->get(indexName_).payload, name_)};
+        if (!snapshot_) {
+            snapshot_ = std::make_shared<const archive::Archive>(
+                archive::ArchiveReader{}.read(config_, ArchiveId));
+        }
+        if (!tables_ || snapshot_ != tables_->archive) {
+            const auto& data = snapshot_->get(dataName_).payload;
+            Tables next{snapshot_, data, DefinitionIndex(data, snapshot_->get(indexName_).payload, name_)};
             if (tables_) {
                 std::erase_if(definitions_, [&](const auto& entry) {
                     return entry.first >= next.index.count() ||
@@ -98,6 +118,11 @@ private:
             tables_.emplace(std::move(next));
         }
         return *tables_;
+    }
+
+    void install(std::shared_ptr<const archive::Archive> updated) const {
+        if (updated && snapshot_ && updated->payload() == snapshot_->payload()) return;
+        snapshot_ = std::move(updated);
     }
 
     Definition decode(std::span<const std::uint8_t> bytes, std::uint16_t id) const {
@@ -115,40 +140,53 @@ private:
         if (Decoder{}.decode(record) != definition) {
             throw std::invalid_argument("Definition cannot round-trip through its native codec");
         }
-        std::uint16_t id = 0;
-        archive_->publish([&](const archive::Archive& original) {
-            const auto& data = original.get(dataName_);
-            const auto& index = original.get(indexName_);
-            if (requested) {
-                const auto previous = DefinitionIndex(data.payload, index.payload, name_).record(*requested, data.payload);
-                if (expected && decode(previous, *requested) != *expected) {
-                    throw cache::WriteConflict();
-                }
-            }
-            const DefinitionWriter editor;
-            auto update = requested
-                ? editor.replace(data.payload, index.payload, *requested, record)
-                : editor.append(data.payload, index.payload, record);
-            id = update.id;
-            archive::ArchiveWriter writer(original);
-            writer.replace(data.id, std::move(update.data));
-            writer.replace(index.id, std::move(update.index));
-            return writer.serializePreservingMembers(original, archive::ArchiveReplacementCompression::Preserve);
-        }, [&](const archive::Archive& source) {
-            const auto& data = source.get(dataName_).payload;
-            const DefinitionIndex index(data, source.get(indexName_).payload, name_);
-            if (decode(index.record(id, data), id) != definition) {
+        std::lock_guard lock(mutex_);
+        const archive::ArchiveReader reader;
+        const auto file = config_.get(ArchiveId);
+        const auto original = reader.read(file);
+        const auto& data = original.get(dataName_);
+        const auto& index = original.get(indexName_);
+        if (requested && expected) {
+            const auto previous = DefinitionIndex(data.payload, index.payload, name_).record(*requested, data.payload);
+            if (decode(previous, *requested) != *expected) throw cache::WriteConflict();
+        }
+        const DefinitionWriter editor;
+        auto update = requested
+            ? editor.replace(data.payload, index.payload, *requested, record)
+            : editor.append(data.payload, index.payload, record);
+        archive::ArchiveWriter writer(original);
+        writer.replace(data.id, std::move(update.data));
+        writer.replace(index.id, std::move(update.index));
+        auto candidate = writer.serializePreservingMembers(original, archive::ArchiveReplacementCompression::Preserve);
+
+        const auto verify = [&](const archive::Archive& source) {
+            const auto& updated = source.get(dataName_).payload;
+            const DefinitionIndex table(updated, source.get(indexName_).payload, name_);
+            if (decode(table.record(update.id, updated), update.id) != definition) {
                 throw std::runtime_error("Configuration archive readback differs from authored definition");
             }
-        });
-        return id;
+        };
+        verify(reader.read(candidate));
+        const auto compression = reader.wrapperCompression(file);
+        try {
+            auto saved = std::make_shared<const archive::Archive>(
+                reader.read(config_.replace(file, {std::move(candidate), compression})));
+            verify(*saved);
+            install(std::move(saved));
+        } catch (...) {
+            snapshot_.reset();
+            throw;
+        }
+        return update.id;
     }
 
-    std::shared_ptr<DefinitionArchive> archive_;
+    static constexpr std::uint16_t ArchiveId = 2;
+    cache::Store config_;
     std::string_view dataName_;
     std::string_view indexName_;
     std::string_view name_;
     mutable std::mutex mutex_;
+    mutable std::shared_ptr<const archive::Archive> snapshot_;
     mutable std::optional<Tables> tables_;
     mutable std::unordered_map<std::uint16_t, std::shared_ptr<const Definition>> definitions_;
 };

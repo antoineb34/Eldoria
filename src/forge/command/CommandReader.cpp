@@ -1,4 +1,5 @@
 #include "command/CommandReader.h"
+#include "definition/DefinitionFields.h"
 
 #include <algorithm>
 #include <cmath>
@@ -533,12 +534,15 @@ CommandSequence CommandReader::read(std::string_view json) const {
         const auto& recipeTarget = value.at("target");
         const auto assetType = text(recipeTarget.at("type"));
         const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model";
-        const bool isDefinition = assetType == "definition" || assetType == "new_definition";
+        const bool isDefinition = assetType == "definition" || assetType == "new_definition" ||
+                                  assetType == "duplicate_definition";
         const auto readDefinitionTarget = [&] {
-            keys(recipeTarget, {"type", "family", "id"});
-            DefinitionTarget result{definitionFamily(text(recipeTarget.at("family"))), std::nullopt};
+            keys(recipeTarget, {"type", "family", "id", "source_id"});
+            DefinitionTarget result{definitionFamily(text(recipeTarget.at("family"))), {}, {}};
             if (assetType == "definition") result.id = number<std::uint16_t>(recipeTarget.at("id"));
-            else if (recipeTarget.contains("id")) bad("A new definition cannot specify an ID");
+            else if (recipeTarget.contains("id")) bad("A new definition cannot specify a destination ID");
+            if (assetType == "duplicate_definition") result.copyFrom = number<std::uint16_t>(recipeTarget.at("source_id"));
+            else if (recipeTarget.contains("source_id")) bad("Only a duplicate definition can specify a source ID");
             return result;
         };
         CommandSequence result{isDefinition ? CommandTarget{readDefinitionTarget()} :
@@ -552,7 +556,12 @@ CommandSequence CommandReader::read(std::string_view json) const {
                 if (text(entry.at("type")) != "definition.set" || !entry.at("fields").is_object()) {
                     bad("Expected a definition.set command with a fields object");
                 }
-                result.commands.emplace_back(DefinitionCommand{entry.at("fields").dump()});
+                try {
+                    auto edit = parseDefinitionFields(std::get<DefinitionTarget>(result.target).family, entry.at("fields"));
+                    result.commands.emplace_back(std::move(edit));
+                } catch (const ForgeError& error) {
+                    bad("Command " + std::to_string(result.commands.size() + 1) + ": " + error.what());
+                }
                 continue;
             }
             if (isModel) {
@@ -573,6 +582,10 @@ CommandSequence CommandReader::read(std::string_view json) const {
     } catch (const Json::exception& error) {
         bad(error.what());
     }
+}
+
+DefinitionCommand CommandReader::readDefinitionEdit(DefinitionFamily family, std::string_view fields) const {
+    return parseDefinitionFieldText(family, fields);
 }
 
 CommandSequence CommandReader::load(const std::filesystem::path& file) const {

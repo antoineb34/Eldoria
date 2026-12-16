@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <unordered_set>
 
-#include "definition/widget/WidgetDefinition.h"
+#include "widget/WidgetDefinition.h"
 #include "interface/WidgetResource.h"
 
 namespace eld::interface {

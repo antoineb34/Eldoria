@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-#include "definition/widget/WidgetDefinition.h"
+#include "widget/WidgetDefinition.h"
 #include "math/Vec3.h"
 
 namespace eld::elforge {

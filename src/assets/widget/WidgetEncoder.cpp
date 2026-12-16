@@ -1,10 +1,10 @@
-#include "definition/widget/WidgetEncoder.h"
+#include "widget/WidgetEncoder.h"
 
 #include <array>
 #include <stdexcept>
 
 #include "binary/ByteWriter.h"
-#include "definition/widget/WidgetDecoder.h"
+#include "widget/WidgetDecoder.h"
 
 namespace eld::interface {
 

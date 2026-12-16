@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "definition/widget/WidgetDefinition.h"
+#include "widget/WidgetDefinition.h"
 
 namespace eld::interface {
 

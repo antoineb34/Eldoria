@@ -2,12 +2,16 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-#include "definition/DefinitionSession.h"
+#include "definition/DefinitionCommand.h"
 
 namespace eld::forge {
 
+DefinitionDraft emptyDefinition(DefinitionFamily family);
+void applyDefinitionCommand(DefinitionDraft& draft, const DefinitionCommand& command);
+
 nlohmann::json definitionFields(const DefinitionDraft& draft);
-void applyDefinitionFields(DefinitionDraft& draft, const nlohmann::json& fields);
-nlohmann::json readDefinitionFields(std::string_view fields);
+nlohmann::json definitionFields(const DefinitionCommand& command);
+DefinitionCommand parseDefinitionFields(DefinitionFamily family, const nlohmann::json& fields);
+DefinitionCommand parseDefinitionFieldText(DefinitionFamily family, std::string_view fields);
 
 }

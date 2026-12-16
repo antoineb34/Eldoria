@@ -22,7 +22,7 @@
 #include "definition/identity_kit/IdentityKitDefinition.h"
 #include "image/RgbaImage.h"
 #include "render/texture/Texture.h"
-#include "definition/widget/WidgetDefinition.h"
+#include "widget/WidgetDefinition.h"
 #include "definition/item/ItemDefinition.h"
 #include "definition/location/LocationDefinition.h"
 #include "definition/message/MessageDefinition.h"

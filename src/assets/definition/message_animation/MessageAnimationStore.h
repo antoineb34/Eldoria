@@ -8,11 +8,8 @@ namespace eld::message_animation {
 
 class MessageAnimationStore : public definition::IndexedDefinitionStore<MessageAnimationDefinition, MessageAnimationDecoder, MessageAnimationEncoder> {
 public:
-    explicit MessageAnimationStore(const cache::Cache& cache)
-        : MessageAnimationStore(std::make_shared<definition::DefinitionArchive>(cache)) {}
-
-    explicit MessageAnimationStore(std::shared_ptr<definition::DefinitionArchive> archive)
-        : IndexedDefinitionStore(std::move(archive), "mesanim.dat", "mesanim.idx", "message-animation") {}
+    explicit MessageAnimationStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot = {})
+        : IndexedDefinitionStore(cache, std::move(snapshot), "mesanim.dat", "mesanim.idx", "message-animation") {}
 };
 
 }

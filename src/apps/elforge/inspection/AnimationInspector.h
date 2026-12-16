@@ -9,7 +9,7 @@
 #include "animation/AnimationData.h"
 #include "animation/AnimationStore.h"
 #include "animation/AnimationPresentationCatalog.h"
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetStore.h"
 #include "definition/item/ItemStore.h"
 #include "definition/location/LocationStore.h"
 #include "definition/npc/NpcStore.h"

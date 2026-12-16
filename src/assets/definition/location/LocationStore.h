@@ -8,11 +8,8 @@ namespace eld::location {
 
 class LocationStore : public definition::IndexedDefinitionStore<LocationDefinition, LocationDecoder, LocationEncoder> {
 public:
-    explicit LocationStore(const cache::Cache& cache)
-        : LocationStore(std::make_shared<definition::DefinitionArchive>(cache)) {}
-
-    explicit LocationStore(std::shared_ptr<definition::DefinitionArchive> archive)
-        : IndexedDefinitionStore(std::move(archive), "loc.dat", "loc.idx", "location") {}
+    explicit LocationStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot = {})
+        : IndexedDefinitionStore(cache, std::move(snapshot), "loc.dat", "loc.idx", "location") {}
 };
 
 }

@@ -2,15 +2,16 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 #include "animation/AnimationFrameTable.h"
 #include "animation/AnimationStore.h"
-#include "definition/DefinitionArchive.h"
+#include "archive/Archive.h"
 #include "cache/Cache.h"
 #include "definition/floor/FloorStore.h"
 #include "font/FontStore.h"
 #include "definition/identity_kit/IdentityKitStore.h"
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetStore.h"
 #include "definition/item/ItemStore.h"
 #include "definition/location/LocationStore.h"
 #include "definition/message/MessageStore.h"
@@ -35,10 +36,14 @@ private:
     friend struct AssetsTestAccess;
 
     eld::cache::Cache cache_;
-    std::shared_ptr<eld::definition::DefinitionArchive> definitionArchive_;
+    std::shared_ptr<const eld::archive::Archive> definitionSnapshot_;
+    std::mutex definitionRefreshMutex_;
 
 public:
     explicit Assets(const std::filesystem::path& cachePath = "cache");
+
+    // Share a fresh configuration snapshot across the twelve indexed Stores.
+    void refreshDefinitions();
 
     // Stores and lookup tables retain references to other members.
     Assets(const Assets&) = delete;

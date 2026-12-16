@@ -1,7 +1,7 @@
 #include "explorer/tree/CacheTreeBuilder.h"
 
 #include "definition/identity_kit/IdentityKitStore.h"
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetStore.h"
 #include "definition/item/ItemStore.h"
 #include "definition/location/LocationStore.h"
 #include "map/MapIndexData.h"
@@ -954,31 +954,29 @@ makeArchiveNode(eld::cache::IndexId index, const eld::cache::Cache &cache,
       messageAnimationStore;
 
   if (entry.fileId == 2) {
-    const auto definitions = std::make_shared<eld::definition::DefinitionArchive>(cache);
+    floorStore.emplace(cache, archive);
 
-    floorStore.emplace(definitions);
+    identityKitStore.emplace(cache, archive);
 
-    identityKitStore.emplace(definitions);
+    locationStore.emplace(cache, archive);
 
-    locationStore.emplace(definitions);
+    npcStore.emplace(cache, archive);
 
-    npcStore.emplace(definitions);
+    itemStore.emplace(cache, archive);
 
-    itemStore.emplace(definitions);
+    sequenceStore.emplace(cache, archive);
 
-    sequenceStore.emplace(definitions);
+    spotAnimationStore.emplace(cache, archive);
 
-    spotAnimationStore.emplace(definitions);
+    varpStore.emplace(cache, archive);
 
-    varpStore.emplace(definitions);
+    varbitStore.emplace(cache, archive);
 
-    varbitStore.emplace(definitions);
+    parameterStore.emplace(cache, archive);
 
-    parameterStore.emplace(definitions);
+    messageStore.emplace(cache, archive);
 
-    messageStore.emplace(definitions);
-
-    messageAnimationStore.emplace(definitions);
+    messageAnimationStore.emplace(cache, archive);
   }
 
   for (const eld::archive::ArchiveFile &file : archive->list()) {

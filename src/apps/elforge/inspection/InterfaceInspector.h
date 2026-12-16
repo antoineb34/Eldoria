@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "definition/widget/WidgetStore.h"
+#include "widget/WidgetStore.h"
 
 namespace eld::elforge {
 

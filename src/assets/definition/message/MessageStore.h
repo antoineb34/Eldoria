@@ -8,11 +8,8 @@ namespace eld::message {
 
 class MessageStore : public definition::IndexedDefinitionStore<MessageDefinition, MessageDecoder, MessageEncoder> {
 public:
-    explicit MessageStore(const cache::Cache& cache)
-        : MessageStore(std::make_shared<definition::DefinitionArchive>(cache)) {}
-
-    explicit MessageStore(std::shared_ptr<definition::DefinitionArchive> archive)
-        : IndexedDefinitionStore(std::move(archive), "mes.dat", "mes.idx", "message") {}
+    explicit MessageStore(const cache::Cache& cache, std::shared_ptr<const archive::Archive> snapshot = {})
+        : IndexedDefinitionStore(cache, std::move(snapshot), "mes.dat", "mes.idx", "message") {}
 };
 
 }

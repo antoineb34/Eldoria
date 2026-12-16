@@ -4,9 +4,9 @@ add_library(eldoria_assets STATIC
     animation/AnimationStore.cpp
     animation/AnimationFrameTable.cpp
     content/animation/AnimationPresentationCatalog.cpp
-    definition/widget/WidgetDecoder.cpp
-    definition/widget/WidgetEncoder.cpp
-    definition/widget/WidgetStore.cpp
+    widget/WidgetDecoder.cpp
+    widget/WidgetEncoder.cpp
+    widget/WidgetStore.cpp
     map/MapIndexDecoder.cpp
     map/MapIndexEncoder.cpp
     map/TerrainDecoder.cpp
@@ -28,7 +28,6 @@ add_library(eldoria_assets STATIC
     definition/floor/FloorEncoder.cpp
     definition/identity_kit/IdentityKitDecoder.cpp
     definition/identity_kit/IdentityKitEncoder.cpp
-    definition/DefinitionArchive.cpp
     definition/DefinitionIndex.cpp
     definition/DefinitionWriter.cpp
     definition/location/LocationDecoder.cpp

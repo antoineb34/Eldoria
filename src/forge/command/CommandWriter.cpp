@@ -312,7 +312,10 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
         if (definition) {
             const auto* edit = std::get_if<DefinitionCommand>(&command);
             if (!edit) throw ForgeError(ErrorKind::Recipe, "Definition recipe contains a command for another asset family");
-            commands.push_back({{"type", "definition.set"}, {"fields", readDefinitionFields(edit->fields)}});
+            if (edit->values.index() != static_cast<std::size_t>(definition->family)) {
+                throw ForgeError(ErrorKind::Recipe, "Definition recipe contains an edit for another definition family");
+            }
+            commands.push_back({{"type", "definition.set"}, {"fields", definitionFields(*edit)}});
         } else if (isModel) {
             const auto* model = std::get_if<ModelCommand>(&command);
             if (!model) throw ForgeError(ErrorKind::Recipe, "Model recipe contains a command for another asset family");
@@ -326,9 +329,14 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
     }
     Json subject;
     if (definition) {
-        subject = {{"type", definition->id ? "definition" : "new_definition"},
+        if (definition->id && definition->copyFrom) {
+            throw ForgeError(ErrorKind::Recipe, "Definition target has both a destination and a duplicate source");
+        }
+        const auto type = definition->id ? "definition" : definition->copyFrom ? "duplicate_definition" : "new_definition";
+        subject = {{"type", type},
                    {"family", definitionFamilyName(definition->family)}};
         if (definition->id) subject["id"] = *definition->id;
+        if (definition->copyFrom) subject["source_id"] = *definition->copyFrom;
     } else {
         subject = isModel ? modelTarget(std::get<ModelTarget>(sequence.target)) :
                             target(std::get<ImageTarget>(sequence.target));

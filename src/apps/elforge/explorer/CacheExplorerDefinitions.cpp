@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <limits>
+#include <tuple>
 #include <imgui.h>
+
+#include "archive/ArchiveReader.h"
 
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
@@ -26,7 +29,6 @@ constexpr std::pair<CacheTreeNodeType, DefinitionFamily> Families[]{
     {CacheTreeNodeType::SpotAnimation, DefinitionFamily::SpotAnimation},
     {CacheTreeNodeType::Varbit, DefinitionFamily::Varbit},
     {CacheTreeNodeType::Varp, DefinitionFamily::Varp},
-    {CacheTreeNodeType::Widget, DefinitionFamily::Widget},
 };
 
 }
@@ -51,24 +53,25 @@ void CacheExplorer::renderDefinitionForge() {
         definitionFields_.assign(std::max(fields.size() + 1, std::size_t{1024 * 1024 + 1}), '\0');
         std::ranges::copy(fields, definitionFields_.begin());
     };
-    const auto archiveFor = [&](DefinitionFamily family) {
-        return family == DefinitionFamily::Widget ? widgetArchive_ : definitionArchive_;
-    };
     const auto open = [&](DefinitionTarget target) {
-        auto archive = archiveFor(target.family);
-        archive->refresh();
-        definitionSession_ = std::make_unique<DefinitionSession>(std::move(archive), target);
+        definitionSession_ = std::make_unique<DefinitionSession>(cache_, target);
         syncFields();
         definitionForgeStatus_.clear();
     };
-    if (ImGui::Button("Open selected definition")) perform([&] {
+    const auto selectedTarget = [&] {
         const auto& selected = state_.selection;
         const auto match = std::ranges::find(Families, selected.type, &std::pair<CacheTreeNodeType, DefinitionFamily>::first);
         if (match == std::end(Families) || selected.definitionId < 0 ||
             selected.definitionId > std::numeric_limits<std::uint16_t>::max()) {
             throw ForgeError(ErrorKind::Target, "Select a configuration definition in the explorer");
         }
-        open({match->second, static_cast<std::uint16_t>(selected.definitionId)});
+        return DefinitionTarget{match->second, static_cast<std::uint16_t>(selected.definitionId), {}};
+    };
+    if (ImGui::Button("Open selected definition")) perform([&] { open(selectedTarget()); });
+    ImGui::SameLine();
+    if (ImGui::Button("Duplicate selected definition")) perform([&] {
+        const auto source = selectedTarget();
+        open({source.family, {}, source.id});
     });
     const auto newFamily = static_cast<DefinitionFamily>(definitionNewFamily_);
     ImGui::SetNextItemWidth(220.f);
@@ -88,7 +91,7 @@ void CacheExplorer::renderDefinitionForge() {
         const auto recipe = CommandReader{}.load(definitionRecipePath_.data());
         const auto* target = std::get_if<DefinitionTarget>(&recipe.target);
         if (!target) throw ForgeError(ErrorKind::Target, "Choose a definition recipe");
-        auto session = std::make_unique<DefinitionSession>(archiveFor(target->family), *target);
+        auto session = std::make_unique<DefinitionSession>(cache_, *target);
         CommandExecutor{}.execute(*session, recipe);
         definitionSession_ = std::move(session);
         syncFields();
@@ -104,13 +107,15 @@ void CacheExplorer::renderDefinitionForge() {
         });
         if (target.id) {
             ImGui::Text("%s %u", definitionFamilyName(target.family).data(), unsigned(*target.id));
+        } else if (target.copyFrom) {
+            ImGui::Text("Copy of %s %u", definitionFamilyName(target.family).data(), unsigned(*target.copyFrom));
         } else {
             ImGui::Text("New %s", definitionFamilyName(target.family).data());
         }
         ImGui::SeparatorText("Fields");
         ImGui::InputTextMultiline("##DefinitionFields", definitionFields_.data(), definitionFields_.size(), {-1.f, 235.f});
         if (ImGui::Button("Apply fields")) perform([&] {
-            session.execute(DefinitionCommand{definitionFields_.data()});
+            session.execute(CommandReader{}.readDefinitionEdit(target.family, definitionFields_.data()));
             syncFields();
             definitionForgeStatus_ = "Draft updated";
         });
@@ -125,14 +130,26 @@ void CacheExplorer::renderDefinitionForge() {
         }
         if (ImGui::Button("Compare")) perform([&] { definitionForgeStatus_ = session.compare(); });
         ImGui::SameLine();
-        if (ImGui::Button("Validate")) perform([&] {
-            const auto result = session.validate();
-            definitionForgeStatus_ = result.valid() ? "Draft is representable" : result.errors.front().message;
+        if (ImGui::Button("Preview draft")) perform([&] {
+            const auto result = session.preview();
+            definitionForgeStatus_ = result.nativeBytes
+                ? "Encoded size " + std::to_string(*result.nativeBytes) + " bytes"
+                : "Native encoding failed";
+            for (const auto& error : result.native.errors) definitionForgeStatus_ += "\n" + error.message;
+            for (const auto& error : result.references.errors) definitionForgeStatus_ += "\n" + error.message;
+            definitionForgeStatus_ += "\nChanged fields\n" + session.compare();
         });
         ImGui::SameLine();
         if (ImGui::Button("Commit draft to cache")) perform([&] {
             const auto published = session.commit();
             definitionForgeStatus_ = "Published definition " + std::to_string(*published.id);
+            const auto file = cache_.open(cache::IndexId::Config).get(2);
+            auto snapshot = std::make_shared<const archive::Archive>(archive::ArchiveReader{}.read(file));
+            std::apply([&](auto&... stores) { (stores.refresh(snapshot, file.entry()), ...); },
+                       std::tie(floorStore_, identityKitStore_, itemStore_, locationStore_, messageStore_,
+                                messageAnimationStore_, npcStore_, parameterStore_, sequenceStore_,
+                                spotAnimationStore_, varbitStore_, varpStore_));
+            definitionSnapshot_ = std::move(snapshot);
             state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
             handleSelectionChanged();
         });
