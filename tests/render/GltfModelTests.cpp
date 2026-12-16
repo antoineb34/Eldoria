@@ -15,12 +15,12 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <cgltf.h>
 
 #include "archive/ArchiveHashes.h"
 #include "archive/ArchiveWriter.h"
 #include "cache/Cache.h"
-#include "graphics/gltf/GltfReader.h"
+#include "graphics/model/ModelReader.h"
+#include "graphics/gltf/GltfReadError.h"
 #include "graphics/model/ModelBuilder.h"
 #include "graphics/model/ModelCompiler.h"
 #include "graphics/model/ModelLibrary.h"
@@ -32,13 +32,13 @@
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
-using eld::graphics::GltfReader;
+using eld::graphics::ModelReader;
 using eld::graphics::GltfReadError;
 using eld::graphics::GltfReadErrorKind;
 using eld::graphics::ModelCompileError;
 using eld::graphics::ModelCompileErrorKind;
 using eld::graphics::ModelCompiler;
-using eld::model::NativeModel;
+using eld::assets::model::Model;
 
 void little32(Bytes& bytes, std::uint32_t value) {
     for (int offset = 0; offset < 32; offset += 8) {
@@ -135,18 +135,18 @@ Fixture triangle(bool indexed = true, float x = 4.0f) {
     return outcome;
 }
 
-NativeModel compile(const Fixture& fixture, const ModelCompiler& compiler = {}) {
-    const auto document = GltfReader{}.read(fixture.bytes());
+Model compile(const Fixture& fixture, const ModelCompiler& compiler = {}) {
+    const auto document = ModelReader{}.read(fixture.bytes());
     const auto model = compiler.compile(document);
-    const auto native = eld::model::ModelEncoder{}.encode(model);
-    CHECK(eld::model::ModelDecoder{}.decode(native) == model);
+    const auto native = eld::assets::model::ModelEncoder{}.encode(model);
+    CHECK(eld::assets::model::ModelDecoder{}.decode(native) == model);
     CHECK(compiler.compile(document) == model);
     return model;
 }
 
 void rejectedRead(const Bytes& bytes, GltfReadErrorKind kind) {
     try {
-        GltfReader{}.read(bytes);
+        ModelReader{}.read(bytes);
         FAIL("Expected GLB read rejection");
     } catch (const GltfReadError& error) {
         CHECK(error.kind() == kind);
@@ -154,9 +154,8 @@ void rejectedRead(const Bytes& bytes, GltfReadErrorKind kind) {
 }
 
 void rejectedCompile(const Fixture& fixture, ModelCompileErrorKind kind, const ModelCompiler& compiler = {}) {
-    const auto document = GltfReader{}.read(fixture.bytes());
     try {
-        compiler.compile(document);
+        compiler.compile(ModelReader{}.read(fixture.bytes()));
         FAIL("Expected model compilation rejection");
     } catch (const ModelCompileError& error) {
         CHECK(error.kind() == kind);
@@ -170,6 +169,7 @@ struct CacheFixture {
         REQUIRE(path);
         root = path;
         REQUIRE(std::ofstream(root / "main_file_cache.dat", std::ios::binary));
+        REQUIRE(std::ofstream(root / ".asset-pipeline-copy"));
         for (int i = 0; i < 5; ++i) {
             REQUIRE(std::ofstream(root / ("main_file_cache.idx" + std::to_string(i)), std::ios::binary));
         }
@@ -216,9 +216,9 @@ void addTexture(Fixture& fixture, std::initializer_list<float> uv, std::uint16_t
 TEST_CASE("GLB reader validates container, JSON, buffers and typed accessors", "[gltf]") {
     const auto fixture = triangle();
     const auto original = fixture.bytes();
-    const auto document = GltfReader{}.read(original);
-    CHECK(document.structures().accessors_count == 2);
-    CHECK(document.structures().buffers_count == 1);
+    const auto document = ModelReader{}.read(original);
+    REQUIRE(document.meshes.size() == 1);
+    CHECK(document.meshes.begin()->second.vertices.size() == 3);
     SECTION("truncated header") {
         rejectedRead(Bytes(original.begin(), original.begin() + 10), GltfReadErrorKind::Header);
     }
@@ -318,9 +318,9 @@ TEST_CASE("GLB compiler preserves indexed geometry, scene transforms, materials 
         fixture.nodes = R"([{"translation":[10,5,2],"children":[1]},
               {"mesh":0,"rotation":[0,0,0.70710678,0.70710678],"scale":[2,3,1]}])";
         const auto model = compile(fixture);
-        CHECK(model.vertices[0] == (eld::model::Vertex{10, -5, 2, {}}));
-        CHECK(model.vertices[1] == (eld::model::Vertex{10, -13, 2, {}}));
-        CHECK(model.vertices[2] == (eld::model::Vertex{-2, -5, 2, {}}));
+        CHECK(model.vertices[0] == (eld::assets::model::Vertex{10, -5, 2, {}}));
+        CHECK(model.vertices[1] == (eld::assets::model::Vertex{10, -13, 2, {}}));
+        CHECK(model.vertices[2] == (eld::assets::model::Vertex{-2, -5, 2, {}}));
     }
     SECTION("matrix with reflection adjusts the triangle winding") {
         auto fixture = triangle();
@@ -351,7 +351,7 @@ TEST_CASE("GLB compiler resolves native UV mappings, textures and mapping reuse"
         fixture.primitives.push_back(fixture.primitives.front());
         const auto model = compile(fixture, compiler);
         REQUIRE(model.textureMappings.size() == 1);
-        CHECK(model.textureMappings[0] == (eld::model::TextureMapping{0, 1, 2}));
+        CHECK(model.textureMappings[0] == (eld::assets::model::TextureMapping{0, 1, 2}));
         REQUIRE(model.faces.size() == 2);
         CHECK(model.faces[0].textureId == 0);
         CHECK(model.faces[1].textureMappingIndex == 0);
@@ -469,7 +469,7 @@ TEST_CASE("GLB compiler rejects unsupported geometry instead of changing it", "[
         auto data = triangle();
         data.nodes = R"([{"mesh":0},{"mesh":0}])";
         data.roots = "0,1";
-        rejectedCompile(data, ModelCompileErrorKind::Scene);
+        CHECK(compile(data).faces.size() == 2);
         data = triangle(false);
         data.primitives = {R"({"attributes":{"POSITION":0},"material":0})"};
         data.extras = R"(,"materials":[{"pbrMetallicRoughness":{"roughnessFactor":0.2}}])";
@@ -488,13 +488,13 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
         std::ofstream stream(glbPath, std::ios::binary);
         REQUIRE(stream.write(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
     }
-    const auto source = ModelCompiler{}.compile(GltfReader{}.read(glbPath));
-    eld::model::ModelStore models(cache);
+    const auto source = ModelCompiler{}.compile(ModelReader{}.read(glbPath));
+    eld::assets::model::ModelStore models(cache);
     const auto id = models.create(source);
     CHECK(id == 0);
     const eld::cache::Cache opened(fixture.root);
-    const eld::model::ModelStore reopened(opened);
-    CHECK(reopened.get(id) == source);
+    const eld::assets::model::ModelStore reopened(opened);
+    CHECK(*reopened.read(id) == source);
     const eld::assets::image::TextureStore textureStore(opened);
     eld::graphics::TextureLibrary textures(textureStore);
     eld::graphics::ModelLibrary modelsForRender(reopened, textures);
@@ -513,7 +513,7 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
 
     const auto changed = compile(triangle(false, 7.0f));
     models.update(id, changed);
-    CHECK(eld::model::ModelStore(eld::cache::Cache(fixture.root)).get(id) == changed);
+    CHECK(*eld::assets::model::ModelStore(eld::cache::Cache(fixture.root)).read(id) == changed);
     CHECK(models.count() == 1);
     const auto snapshot = [&] {
         std::vector<Bytes> files;
@@ -527,6 +527,6 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
     };
     const auto original = snapshot();
     auto invalid = triangle(false, 0.5f);
-    CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(GltfReader{}.read(invalid.bytes()))), ModelCompileError);
+    CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(ModelReader{}.read(invalid.bytes()))), ModelCompileError);
     CHECK(snapshot() == original);
 }

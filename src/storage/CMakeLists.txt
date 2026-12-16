@@ -1,5 +1,6 @@
 add_library(eldoria_storage STATIC
     cache/Cache.cpp
+    cache/CacheStaging.cpp
     cache/File.cpp
     cache/IndexReader.cpp
     cache/Payload.cpp

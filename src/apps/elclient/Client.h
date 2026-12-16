@@ -19,7 +19,7 @@
 #include "PlayerController.h"
 #include "OnlineMovement.h"
 #include "WorldScene.h"
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 #include "world/region/Region.h"
 
 #include "world/World.h"
@@ -94,7 +94,7 @@ private:
     void dispatch(InterfaceAction action, InterfacePoint point);
 
     void buildPlayerIdleAnimation(
-        const eld::model::NativeModel& appearance
+        const eld::assets::model::Model& appearance
     );
 
     void updatePlayerAnimation(float dt);
@@ -123,8 +123,8 @@ private:
     bool currentNpc(NpcRef ref) const;
     const eld::protocol::CombatPlayerState* combatPlayer(std::uint32_t playerId) const;
     bool receiveCombat(const eld::protocol::GameplayTick& tick);
-    void prepareSkillingPlayerModels(const eld::model::NativeModel& body);
-    void prepareMeleePlayerModels(const eld::model::NativeModel& body);
+    void prepareSkillingPlayerModels(const eld::assets::model::Model& body);
+    void prepareMeleePlayerModels(const eld::assets::model::Model& body);
     std::optional<eld::graphics::ChopFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
     void presentGameplayScene();
     std::optional<WorldTarget> pickGameplayTarget(

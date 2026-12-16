@@ -75,17 +75,18 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     fs::resize_file(cacheDirectory.root / "main_file_cache.idx1", 2 * eld::cache::IndexEntry::TotalSize);
     const auto otherId = nativeModels.create(
         {nativeTriangle, CompressionType::None}, eld::cache::FileIdAllocationPolicy::Append);
-    const eld::model::ModelStore store(cache);
+    const eld::assets::model::ModelStore store(cache);
     CHECK(store.listIds() == std::vector<std::uint16_t>{0, 2});
     CHECK(store.count() == 2);
     CHECK(store.contains(id));
     CHECK(store.contains(otherId));
     CHECK_FALSE(store.contains(1));
     CHECK(!store.find(1));
-    CHECK_THROWS_AS(store.get(1), std::runtime_error);
+    CHECK_THROWS_AS(store.read(1), std::out_of_range);
 
-    const auto& source = store.get(id);
-    CHECK(store.find(id) == source);
+    const auto sourceOwner = store.read(id);
+    const auto& source = *sourceOwner;
+    CHECK(store.find(id) == sourceOwner);
     const auto& [vertices, faces, mappings] = source;
     REQUIRE(vertices.size() == 3);
     CHECK(vertices[1].x == 2);

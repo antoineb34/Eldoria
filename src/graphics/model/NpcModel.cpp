@@ -7,9 +7,9 @@ namespace eld::graphics {
 
 namespace {
 
-void prepareMesh(eld::model::NativeModel &mesh,
+void prepareMesh(eld::assets::model::Model &mesh,
                  const eld::npc::NpcData &definition) {
-  for (eld::model::Vertex &vertex : mesh.vertices) {
+  for (eld::assets::model::Vertex &vertex : mesh.vertices) {
     vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f;
 
     vertex.y = vertex.y * static_cast<float>(definition.scaleY) / 128.0f;
@@ -17,7 +17,7 @@ void prepareMesh(eld::model::NativeModel &mesh,
     vertex.z = vertex.z * static_cast<float>(definition.scaleX) / 128.0f;
   }
 
-  for (eld::model::Face &face : mesh.faces) {
+  for (eld::assets::model::Face &face : mesh.faces) {
     for (const eld::npc::NpcRecolor &recolor : definition.recolors) {
       if (face.color == recolor.source) {
         face.color = recolor.destination;
@@ -27,15 +27,15 @@ void prepareMesh(eld::model::NativeModel &mesh,
   }
 }
 
-void appendMesh(eld::model::NativeModel &destination,
-                eld::model::NativeModel source) {
+void appendMesh(eld::assets::model::Model &destination,
+                eld::assets::model::Model source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
   const std::uint32_t mappingOffset =
       static_cast<std::uint32_t>(destination.textureMappings.size());
 
-  for (eld::model::Face &face : source.faces) {
+  for (eld::assets::model::Face &face : source.faces) {
     face.a += vertexOffset;
     face.b += vertexOffset;
     face.c += vertexOffset;
@@ -45,7 +45,7 @@ void appendMesh(eld::model::NativeModel &destination,
     }
   }
 
-  for (eld::model::TextureMapping &mapping : source.textureMappings) {
+  for (eld::assets::model::TextureMapping &mapping : source.textureMappings) {
     mapping.originVertex += vertexOffset;
     mapping.uVertex += vertexOffset;
     mapping.vVertex += vertexOffset;
@@ -64,23 +64,23 @@ void appendMesh(eld::model::NativeModel &destination,
 
 } // namespace
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 prepareNpcModel(const eld::npc::NpcData &definition,
-                const eld::model::ModelStore &repository) {
-  eld::model::NativeModel combined;
+                const eld::assets::model::ModelStore &repository) {
+  eld::assets::model::Model combined;
 
   bool found = false;
 
   for (const std::uint16_t modelId : definition.modelIds) {
-    std::optional<eld::model::NativeModel> model = repository.find(modelId);
-
-    if (!model.has_value()) {
+    const auto source = repository.find(modelId);
+    if (!source) {
       continue;
     }
+    auto model = *source;
 
-    prepareMesh(*model, definition);
+    prepareMesh(model, definition);
 
-    appendMesh(combined, std::move(*model));
+    appendMesh(combined, std::move(model));
 
     found = true;
   }

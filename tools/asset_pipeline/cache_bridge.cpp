@@ -14,7 +14,8 @@
 #include "graphics/sprite/SpriteBuilder.h"
 #include "graphics/texture/TextureBuilder.h"
 #include "image/ImageSession.h"
-#include "graphics/gltf/GltfReader.h"
+#include "graphics/model/ModelReader.h"
+#include "graphics/gltf/GltfReadError.h"
 #include "graphics/model/ModelCompiler.h"
 #include "world/region/RegionLoader.h"
 #include "storage/archive/ArchiveReader.h"
@@ -190,8 +191,9 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
 }
 
 void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
-    const eld::model::ModelStore models(cache);
-    const auto& data = models.get(modelId);
+    const eld::assets::model::ModelStore models(cache);
+    const auto owner = models.read(modelId);
+    const auto& data = *owner;
     for (const auto& vertex : data.vertices) {
         std::cout << "v," << vertex.x << ',' << vertex.y << ',' << vertex.z << '\n';
     }
@@ -261,12 +263,12 @@ Number field(std::string_view text) {
     return result;
 }
 
-eld::model::NativeModel readNativeRecords(const fs::path& path) {
+eld::assets::model::Model readNativeRecords(const fs::path& path) {
     std::ifstream input(path);
     if (!input) {
         throw std::runtime_error("Could not open native model records " + path.string());
     }
-    eld::model::NativeModel model;
+    eld::assets::model::Model model;
     std::string line;
     while (std::getline(input, line)) {
         std::vector<std::string_view> fields;
@@ -281,7 +283,7 @@ eld::model::NativeModel readNativeRecords(const fs::path& path) {
         if (fields[0] == "v" && fields.size() == 4) {
             model.vertices.push_back({field<float>(fields[1]), field<float>(fields[2]), field<float>(fields[3]), {}});
         } else if (fields[0] == "f" && fields.size() == 8) {
-            eld::model::Face face{
+            eld::assets::model::Face face{
                 .a = field<std::uint32_t>(fields[1]),
                 .b = field<std::uint32_t>(fields[2]),
                 .c = field<std::uint32_t>(fields[3]),
@@ -317,13 +319,13 @@ void saveBytes(const fs::path& path, std::span<const std::uint8_t> bytes) {
 }
 
 std::uint16_t authorModel(const eld::cache::Cache& cache, const fs::path& input,
-                          std::optional<eld::model::ModelId> current) {
+                          std::optional<eld::assets::model::ModelId> current) {
     if (!fs::is_regular_file(cache.rootPath() / ".asset-pipeline-copy")) {
         throw std::runtime_error("Native writes require a marked staging copy");
     }
     const eld::assets::image::TextureStore textures(cache);
-    const auto model = eld::graphics::ModelCompiler(textures).compile(eld::graphics::GltfReader{}.read(input));
-    eld::model::ModelStore models(cache);
+    const auto model = eld::graphics::ModelCompiler(textures).compile(eld::graphics::ModelReader{}.read(input));
+    eld::assets::model::ModelStore models(cache);
     if (current) {
         models.update(*current, model);
         return *current;
@@ -337,7 +339,7 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
         throw std::runtime_error("Model allocation changed between planning and registration");
     }
     const auto model = readNativeRecords(input / "model.csv");
-    const auto modelId = eld::model::ModelStore(cache).create(model);
+    const auto modelId = eld::assets::model::ModelStore(cache).create(model);
     auto configs = cache.open(IndexId::Config);
     configs.update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
     return modelId;
@@ -373,7 +375,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "encode-model" && argc == 5) {
-            saveBytes(argv[4], eld::model::ModelEncoder{}.encode(readNativeRecords(argv[3])));
+            saveBytes(argv[4], eld::assets::model::ModelEncoder{}.encode(readNativeRecords(argv[3])));
             return 0;
         }
         if (command == "model-create" && argc == 4) {

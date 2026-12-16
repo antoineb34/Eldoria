@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 #include "sequence/SequenceResource.h"
 #include "spot_animation/SpotAnimationData.h"
 
@@ -11,7 +11,7 @@ namespace eld::spot_animation {
 struct SpotAnimationResource {
     SpotAnimationData data;
 
-    std::optional<eld::model::NativeModel> model;
+    std::optional<eld::assets::model::Model> model;
 
     const eld::sequence::SequenceResource*
         sequence = nullptr;

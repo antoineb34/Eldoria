@@ -64,7 +64,7 @@ void drawShadow(eld::graphics::RgbaImage& image) {
 } // namespace
 
 ItemIconRenderer::ItemIconRenderer(const eld::item::ItemStore& items,
-                                   const eld::model::ModelStore& models,
+                                   const eld::assets::model::ModelStore& models,
                                    eld::graphics::TextureLibrary& textures)
     : items_(items), models_(models), textures_(textures) {}
 

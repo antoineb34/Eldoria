@@ -9,9 +9,9 @@ namespace eld::elforge {
 
 namespace {
 
-void prepareMesh(eld::model::NativeModel &mesh,
+void prepareMesh(eld::assets::model::Model &mesh,
                  const eld::location::LocationData &definition) {
-  for (eld::model::Vertex &vertex : mesh.vertices) {
+  for (eld::assets::model::Vertex &vertex : mesh.vertices) {
     vertex.x = vertex.x * static_cast<float>(definition.scaleX) / 128.0f +
                static_cast<float>(definition.offsetX);
 
@@ -22,7 +22,7 @@ void prepareMesh(eld::model::NativeModel &mesh,
                static_cast<float>(definition.offsetZ);
   }
 
-  for (eld::model::Face &face : mesh.faces) {
+  for (eld::assets::model::Face &face : mesh.faces) {
     for (const eld::location::LocationRecolor &recolor : definition.recolors) {
       if (face.color == recolor.source) {
         face.color = recolor.destination;
@@ -32,15 +32,15 @@ void prepareMesh(eld::model::NativeModel &mesh,
   }
 }
 
-void appendMesh(eld::model::NativeModel &destination,
-                eld::model::NativeModel source) {
+void appendMesh(eld::assets::model::Model &destination,
+                eld::assets::model::Model source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
   const std::uint32_t mappingOffset =
       static_cast<std::uint32_t>(destination.textureMappings.size());
 
-  for (eld::model::Face &face : source.faces) {
+  for (eld::assets::model::Face &face : source.faces) {
     face.a += vertexOffset;
     face.b += vertexOffset;
     face.c += vertexOffset;
@@ -50,7 +50,7 @@ void appendMesh(eld::model::NativeModel &destination,
     }
   }
 
-  for (eld::model::TextureMapping &mapping : source.textureMappings) {
+  for (eld::assets::model::TextureMapping &mapping : source.textureMappings) {
     mapping.originVertex += vertexOffset;
     mapping.uVertex += vertexOffset;
     mapping.vVertex += vertexOffset;
@@ -104,21 +104,21 @@ selectModels(const eld::location::LocationData &definition) {
 
 } // namespace
 
-std::optional<eld::model::NativeModel> LocationView::buildAnimationSource(
+std::optional<eld::assets::model::Model> LocationView::buildAnimationSource(
     const eld::location::LocationData &definition,
-    const eld::model::ModelStore &repository) const {
-  eld::model::NativeModel combined;
+    const eld::assets::model::ModelStore &repository) const {
+  eld::assets::model::Model combined;
 
   bool found = false;
 
   for (const std::uint16_t modelId : selectModels(definition)) {
-    std::optional<eld::model::NativeModel> model = repository.find(modelId);
-
-    if (!model.has_value()) {
+    const auto source = repository.find(modelId);
+    if (!source) {
       continue;
     }
+    auto model = *source;
 
-    appendMesh(combined, std::move(*model));
+    appendMesh(combined, std::move(model));
 
     found = true;
   }
@@ -128,14 +128,14 @@ std::optional<eld::model::NativeModel> LocationView::buildAnimationSource(
 
 void LocationView::prepareAnimatedMesh(
     const eld::location::LocationData &definition,
-    eld::model::NativeModel &mesh) const {
+    eld::assets::model::Model &mesh) const {
   prepareMesh(mesh, definition);
 }
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 LocationView::build(const eld::location::LocationData &definition,
-                    const eld::model::ModelStore &repository) const {
-  std::optional<eld::model::NativeModel> model =
+                    const eld::assets::model::ModelStore &repository) const {
+  std::optional<eld::assets::model::Model> model =
       buildAnimationSource(definition, repository);
 
   if (!model.has_value()) {

@@ -33,7 +33,7 @@ eld::render::RenderObject toPreviewObject(eld::render::RenderObject object) {
 MapView::MapView(const eld::region::RegionStore &regions,
                  const eld::floor::FloorStore &floors,
                  const eld::location::LocationStore &locations,
-                 const eld::model::ModelStore &models,
+                 const eld::assets::model::ModelStore &models,
                  eld::graphics::ModelLibrary &modelLibrary,
                  eld::graphics::TextureLibrary &textureLibrary)
     : regions_(regions), regionLoader_(regions, locations),

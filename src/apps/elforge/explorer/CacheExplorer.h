@@ -24,7 +24,7 @@
 #include "graphics/animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 
 #include "explorer/CacheExplorerState.h"
 #include "explorer/tree/CacheTreeBuilder.h"
@@ -151,7 +151,7 @@ private:
   struct NpcActionEffectState {
     eld::animation::presentation::AnimationEffectBinding binding;
     eld::spot_animation::SpotAnimationData definition;
-    eld::model::NativeModel sourceMesh;
+    eld::assets::model::Model sourceMesh;
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
@@ -199,7 +199,7 @@ private:
   int manualActionDelayMilliseconds_ = 0;
   int manualActionDurationMilliseconds_ = 700;
 
-  std::optional<eld::model::NativeModel> animationSource_;
+  std::optional<eld::assets::model::Model> animationSource_;
 
   std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::Model>>
       animationModels_;
@@ -207,7 +207,7 @@ private:
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
   eld::assets::image::TextureStore textureStore_;
-  eld::model::ModelStore modelStore_;
+  eld::assets::model::ModelStore modelStore_;
   eld::assets::image::SpriteStore titleSpriteStore_;
   eld::assets::image::SpriteStore mediaSpriteStore_;
   eld::assets::image::TitleStore titleStore_;

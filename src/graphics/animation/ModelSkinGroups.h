@@ -5,14 +5,14 @@
 #include <cstdint>
 #include <vector>
 
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 
 namespace eld::graphics {
 
 class ModelSkinGroups {
 public:
     static ModelSkinGroups build(
-        const eld::model::NativeModel& mesh
+        const eld::assets::model::Model& mesh
     );
 
     const std::vector<std::size_t>& vertices(

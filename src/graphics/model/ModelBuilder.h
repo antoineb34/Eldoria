@@ -2,7 +2,8 @@
 
 #include <memory>
 
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
+#include "ModelDocument.h"
 #include "render/model/Model.h"
 #include "texture/TextureLibrary.h"
 
@@ -14,7 +15,9 @@ public:
         TextureLibrary& textures);
 
     std::shared_ptr<const eld::render::Model> build(
-        const eld::model::NativeModel& source) const;
+        const eld::assets::model::Model& source) const;
+
+    std::shared_ptr<const render::Model> build(const ModelDocument& document) const;
 
 private:
     TextureLibrary& textures_;

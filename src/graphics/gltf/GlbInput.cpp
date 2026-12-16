@@ -1,4 +1,5 @@
-#include "GltfReader.h"
+#include "GlbInput.h"
+#include "GltfReadError.h"
 
 #include <algorithm>
 #include <charconv>
@@ -7,6 +8,7 @@
 #include <memory>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -352,30 +354,9 @@ void validate(cgltf_data& data, Bytes binary) {
 
 }
 
-GltfDocument::GltfDocument(std::shared_ptr<const cgltf_data> data)
-    : data_(std::move(data)) {}
-
-GltfDocument GltfReader::read(std::span<const std::uint8_t> bytes) const {
+std::shared_ptr<const cgltf_data> detail::parseGlb(std::span<const std::uint8_t> bytes) {
     split(bytes);
-    return readBytes({bytes.begin(), bytes.end()});
-}
-
-GltfDocument GltfReader::read(const std::filesystem::path& path) const {
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
-    const auto size = input.tellg();
-    if (size < 0 || size > std::numeric_limits<int>::max()) {
-        fail(Kind::Io, "Could not open a supported GLB file at " + path.string());
-    }
-    input.seekg(0);
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-    if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
-        fail(Kind::Io, "Could not read GLB bytes at " + path.string());
-    }
-    return readBytes(std::move(bytes));
-}
-
-GltfDocument GltfReader::readBytes(std::vector<std::uint8_t> bytes) const {
-    auto storage = std::make_shared<std::vector<std::uint8_t>>(std::move(bytes));
+    auto storage = std::make_shared<std::vector<std::uint8_t>>(bytes.begin(), bytes.end());
     const auto chunks = split(*storage);
     if (chunks.json.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         fail(Kind::Bounds, "GLB JSON exceeds the parser's supported size");
@@ -398,7 +379,7 @@ GltfDocument GltfReader::readBytes(std::vector<std::uint8_t> bytes) const {
     if (!chunks.binary.empty()) {
         graph->buffers[0].data = const_cast<std::uint8_t*>(chunks.binary.data());
     }
-    return GltfDocument(std::move(graph));
+    return graph;
 }
 
 }

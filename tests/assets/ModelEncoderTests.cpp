@@ -34,25 +34,25 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 using eld::binary::ByteReader;
-using eld::model::Face;
-using eld::model::NativeModel;
-using eld::model::ModelDecoder;
-using eld::model::ModelEncoder;
-using eld::model::ModelStore;
-using eld::model::TextureMapping;
-using eld::model::Vertex;
+using eld::assets::model::Face;
+using eld::assets::model::Model;
+using eld::assets::model::ModelDecoder;
+using eld::assets::model::ModelEncoder;
+using eld::assets::model::ModelStore;
+using eld::assets::model::TextureMapping;
+using eld::assets::model::Vertex;
 
 constexpr std::size_t FooterSize = 18;
 constexpr std::size_t MaxU16 = 65535;
 
-NativeModel triangle() {
-    NativeModel data;
+Model triangle() {
+    Model data;
     data.vertices = {{0, 0, 0}, {32, -32, 0}, {0, 0, 32}};
     data.faces = {{0, 1, 2, 4105}, {0, 2, 1, 65535}};
     return data;
 }
 
-void checkModel(const NativeModel& expected, const NativeModel& actual) {
+void checkModel(const Model& expected, const Model& actual) {
     const auto vertexFields = [](const Vertex& vertex) {
         return std::tie(vertex.x, vertex.y, vertex.z, vertex.skin);
     };
@@ -68,7 +68,7 @@ void checkModel(const NativeModel& expected, const NativeModel& actual) {
     CHECK(std::ranges::equal(expected.textureMappings, actual.textureMappings, {}, mappingFields, mappingFields));
 }
 
-Bytes roundTrip(const NativeModel& data) {
+Bytes roundTrip(const Model& data) {
     const ModelEncoder encoder;
     const auto payload = encoder.encode(data);
     checkModel(data, ModelDecoder{}.decode(payload));
@@ -83,6 +83,7 @@ struct EmptyCache {
         REQUIRE(created);
         root = created;
         REQUIRE(std::ofstream(root / "main_file_cache.dat", std::ios::binary));
+        REQUIRE(std::ofstream(root / ".asset-pipeline-copy"));
         for (int i = 0; i < 5; ++i) {
             REQUIRE(std::ofstream(root / ("main_file_cache.idx" + std::to_string(i)), std::ios::binary));
         }
@@ -102,7 +103,7 @@ TEST_CASE("ModelEncoder canonicalizes native defaults and leaves the ID to the c
     CHECK(roundTrip({}) == Bytes(FooterSize, 0));
 
     // One zero vertex with a two-byte zero X delta and a skin flag on an
-    // empty face table. Both layouts decode to the same NativeModel.
+    // empty face table. Both layouts decode to the same Model.
     const Bytes native{
         1, 0xc0, 0,
         0, 1, 0, 0, 0, 0, 42, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0
@@ -178,7 +179,7 @@ TEST_CASE("ModelEncoder preserves textured and typed faces with distinct mapping
 }
 
 TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]") {
-    NativeModel data;
+    Model data;
     data.vertices.resize(16);
     data.faces = {{10, 11, 12}, {10, 12, 13}, {13, 12, 14}, {12, 13, 15}};
 
@@ -188,7 +189,7 @@ TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]"
 }
 
 TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "[model]") {
-    NativeModel data;
+    Model data;
     data.vertices.resize(32001);
 
     SECTION("Opcode 3 with a positive delta beyond the limit") {
@@ -206,7 +207,7 @@ TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "
 }
 
 TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
-    NativeModel data;
+    Model data;
     SECTION("coordinate deltas and unchanged vertices") {
         data.vertices = {{-64, 63, -65}, {-129, -1, -1}, {-16513, 16382, -16385},
                          {-130, -2, -2}, {-130, -2, -2}};
@@ -229,7 +230,7 @@ TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
 }
 
 TEST_CASE("ModelEncoder reconstructs integer deltas when native coordinates round to floats", "[model]") {
-    NativeModel data;
+    Model data;
     for (int i = 1; i <= 1024; ++i) {
         data.vertices.push_back({.x = static_cast<float>(i * 16383)});
     }
@@ -243,7 +244,7 @@ TEST_CASE("ModelEncoder reconstructs integer deltas when native coordinates roun
 }
 
 TEST_CASE("ModelEncoder accepts maximum native counts, indices and stream lengths", "[model]") {
-    NativeModel data;
+    Model data;
     SECTION("maximum counts and the highest texture triangle vertex index") {
         data.vertices.resize(MaxU16);
         data.faces.resize(MaxU16);
@@ -353,7 +354,7 @@ TEST_CASE("ModelEncoder payloads read back through the cache and ModelStore", "[
     for (const auto id : {uncompressedId, compressedId}) {
         CAPTURE(id);
         CHECK(files.get(id).decodedBytes() == payload);
-        checkModel(source, models.get(id));
+        checkModel(source, *models.read(id));
     }
     CHECK(files.get(compressedId).compression() == CompressionType::Gzip);
 }
@@ -428,7 +429,7 @@ std::vector<std::uint8_t> storedMember(const eld::archive::Archive& archive, con
     return {bytes.begin(), bytes.end()};
 }
 
-void verifyModelMetadata(const eld::cache::Cache& cache, eld::model::ModelId id,
+void verifyModelMetadata(const eld::cache::Cache& cache, eld::assets::model::ModelId id,
                          std::uint16_t version, std::uint8_t flags) {
     const auto archive = ArchiveReader{}.read(cache.open(IndexId::Config), MetadataArchive);
     const auto& versionBytes = archive.get("model_version").payload;
@@ -463,12 +464,16 @@ TEST_CASE("ModelStore publishes payload and metadata together on a staged cache"
     const auto id = models.create(mesh);
     CHECK(id == 1);
     const auto unchanged = cache.open(IndexId::Models).get(otherId).storedBytes();
-    CHECK(ModelStore(eld::cache::Cache(fixture.root)).get(id) == mesh);
+    CHECK(*ModelStore(eld::cache::Cache(fixture.root)).read(id) == mesh);
     verifyModelMetadata(cache, id, 1, 0);
 
+    const auto previouslyRead = models.read(id);
+    CHECK(models.find(id) == previouslyRead);
     mesh.faces.front().alpha = 70;
-    models.update(id, mesh);
-    CHECK(ModelStore(eld::cache::Cache(fixture.root)).get(id) == mesh);
+    models.update(id, mesh, previouslyRead.get());
+    CHECK(previouslyRead->faces.front().alpha == 0);
+    CHECK(models.read(id) != previouslyRead);
+    CHECK(*ModelStore(eld::cache::Cache(fixture.root)).read(id) == mesh);
     CHECK(cache.open(IndexId::Models).get(otherId).storedBytes() == unchanged);
     verifyModelMetadata(cache, otherId, 1, 0);
     verifyModelMetadata(cache, id, 2, 0);
@@ -477,6 +482,11 @@ TEST_CASE("ModelStore publishes payload and metadata together on a staged cache"
     CHECK(storedMember(before, "unrelated.dat") == storedMember(after, "unrelated.dat"));
 
     const auto published = snapshot(fixture);
+    CHECK_THROWS_AS(models.update(id, original, previouslyRead.get()), eld::cache::WriteConflict);
+    std::filesystem::remove(fixture.root / ".asset-pipeline-copy");
+    CHECK_THROWS_AS(models.update(id, original), std::invalid_argument);
+    CHECK(snapshot(fixture) == published);
+    REQUIRE(std::ofstream(fixture.root / ".asset-pipeline-copy"));
     mesh.vertices[0].x = 0.25f;
     CHECK_THROWS_AS(models.update(id, mesh), std::invalid_argument);
     CHECK_THROWS_AS(models.update(2, original), std::out_of_range);
@@ -491,7 +501,7 @@ TEST_CASE("ModelStore append honors terminal model ID and rejects malformed meta
         modelMetadata(cache);
         std::filesystem::resize_file(fixture.root / "main_file_cache.idx1", MaxU16 * 6);
         CHECK(models.create(triangle()) == MaxU16);
-        CHECK(models.get(MaxU16) == triangle());
+        CHECK(*models.read(MaxU16) == triangle());
         verifyModelMetadata(cache, MaxU16, 1, 0);
         const auto published = snapshot(fixture);
         CHECK_THROWS_AS(models.create(triangle()), std::out_of_range);
@@ -548,15 +558,15 @@ TEST_CASE("ModelDecoder categorizes truncated sections and invalid triangle opco
     try {
         ModelDecoder{}.decode(bytes);
         FAIL("Invalid triangle opcode was accepted");
-    } catch (const eld::model::ModelDecodeError& error) {
-        CHECK(error.kind() == eld::model::ModelDecodeErrorKind::Opcode);
+    } catch (const eld::assets::model::ModelDecodeError& error) {
+        CHECK(error.kind() == eld::assets::model::ModelDecodeErrorKind::Opcode);
     }
     bytes = ModelEncoder{}.encode(model);
     bytes.erase(bytes.begin());
     try {
         ModelDecoder{}.decode(bytes);
         FAIL("Truncated model body was accepted");
-    } catch (const eld::model::ModelDecodeError& error) {
-        CHECK(error.kind() == eld::model::ModelDecodeErrorKind::Layout);
+    } catch (const eld::assets::model::ModelDecodeError& error) {
+        CHECK(error.kind() == eld::assets::model::ModelDecodeErrorKind::Layout);
     }
 }

@@ -12,7 +12,7 @@ public:
     SpotAnimationAssembler() = default;
 
     SpotAnimationAssembler(
-        const eld::model::ModelStore& models,
+        const eld::assets::model::ModelStore& models,
         const eld::sequence::SequenceStore& sequences
     );
 
@@ -21,7 +21,7 @@ public:
     ) const;
 
 private:
-    const eld::model::ModelStore* models_ = nullptr;
+    const eld::assets::model::ModelStore* models_ = nullptr;
     const eld::sequence::SequenceStore* sequences_ = nullptr;
 };
 

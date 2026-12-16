@@ -338,7 +338,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const SpotAnimationView view;
 
-      std::optional<eld::model::NativeModel> model =
+      std::optional<eld::assets::model::Model> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {
@@ -346,7 +346,7 @@ void CacheExplorer::handleSelectionChanged() {
 
         state_.activeModel = std::move(*model);
 
-        std::optional<eld::model::NativeModel> animationSource =
+        std::optional<eld::assets::model::Model> animationSource =
             view.buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
@@ -411,7 +411,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const NpcView view;
 
-      std::optional<eld::model::NativeModel> model =
+      std::optional<eld::assets::model::Model> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {
@@ -450,7 +450,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const LocationView view;
 
-      std::optional<eld::model::NativeModel> model =
+      std::optional<eld::assets::model::Model> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {
@@ -458,7 +458,7 @@ void CacheExplorer::handleSelectionChanged() {
 
         state_.activeModel = std::move(*model);
 
-        std::optional<eld::model::NativeModel> animationSource =
+        std::optional<eld::assets::model::Model> animationSource =
             view.buildAnimationSource(*definition, modelStore_);
 
         if (animationSource.has_value()) {
@@ -488,7 +488,7 @@ void CacheExplorer::handleSelectionChanged() {
 
       const IdentityKitView view;
 
-      std::optional<eld::model::NativeModel> model =
+      std::optional<eld::assets::model::Model> model =
           view.build(*definition, modelStore_);
 
       if (model.has_value()) {

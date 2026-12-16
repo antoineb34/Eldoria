@@ -70,12 +70,12 @@ modelIdsForType(
     return ids;
 }
 
-eld::model::NativeModel combineMeshes(
+eld::assets::model::Model combineMeshes(
     const std::vector<
-        eld::model::NativeModel
+        eld::assets::model::Model
     >& meshes
 ) {
-    eld::model::NativeModel result;
+    eld::assets::model::Model result;
 
 
     std::size_t vertexCount = 0;
@@ -181,7 +181,7 @@ eld::model::NativeModel combineMeshes(
 }
 
 void mirrorModel(
-    eld::model::NativeModel& mesh
+    eld::assets::model::Model& mesh
 ) {
     for (
         auto& vertex :
@@ -205,7 +205,7 @@ void mirrorModel(
 }
 
 void rotateY90(
-    eld::model::NativeModel& mesh
+    eld::assets::model::Model& mesh
 ) {
     for (
         auto& vertex :
@@ -223,7 +223,7 @@ void rotateY90(
 }
 
 void recolor(
-    eld::model::NativeModel& mesh,
+    eld::assets::model::Model& mesh,
     const eld::location::LocationData& definition
 ) {
     for (
@@ -246,7 +246,7 @@ void recolor(
 }
 
 void scaleAndTranslate(
-    eld::model::NativeModel& mesh,
+    eld::assets::model::Model& mesh,
     const eld::location::LocationData& definition
 ) {
     constexpr int BaseScale =
@@ -381,7 +381,7 @@ float sourceContourDelta(
 }
 
 void contourToGround(
-    eld::model::NativeModel& mesh,
+    eld::assets::model::Model& mesh,
     const eld::world::Location& location
 ) {
     for (
@@ -397,8 +397,8 @@ void contourToGround(
     }
 }
 
-eld::model::NativeModel transformModel(
-    eld::model::NativeModel mesh,
+eld::assets::model::Model transformModel(
+    eld::assets::model::Model mesh,
 
     const eld::location::LocationData& definition,
 
@@ -483,7 +483,7 @@ LocationModelBuilder::VariantKeyHash::operator()(
 
 
 LocationModelBuilder::LocationModelBuilder(
-    const eld::model::ModelStore& models,
+    const eld::assets::model::ModelStore& models,
     ModelLibrary& modelLibrary
 )
     : models_(models),
@@ -538,7 +538,7 @@ LocationModelBuilder::build(
     }
 
 
-    std::vector<eld::model::NativeModel>
+    std::vector<eld::assets::model::Model>
         sourceMeshes;
 
     sourceMeshes.reserve(
@@ -556,7 +556,7 @@ LocationModelBuilder::build(
         }
 
         sourceMeshes.push_back(
-            models_.get(sourceId)
+            *models_.read(sourceId)
         );
     }
 

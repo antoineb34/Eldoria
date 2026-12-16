@@ -7,7 +7,7 @@
 namespace eld::spot_animation {
 
 SpotAnimationAssembler::SpotAnimationAssembler(
-    const eld::model::ModelStore& models,
+    const eld::assets::model::ModelStore& models,
     const eld::sequence::SequenceStore& sequences
 )
     : models_(&models),
@@ -39,7 +39,7 @@ SpotAnimationResource SpotAnimationAssembler::assemble(
             );
         }
 
-        resource.model = models_->get(*resource.data.modelId);
+        resource.model = *models_->read(*resource.data.modelId);
     }
 
     if (resource.data.sequenceId.has_value()) {

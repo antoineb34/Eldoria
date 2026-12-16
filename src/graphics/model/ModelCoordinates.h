@@ -4,12 +4,12 @@
 
 #include "math/Vec2.h"
 #include "math/Vec3.h"
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 
 namespace eld::graphics {
 
 inline eld::math::Vec3 toGraphicsPosition(
-    const eld::model::Vertex& vertex
+    const eld::assets::model::Vertex& vertex
 ) {
     return {
         vertex.x,

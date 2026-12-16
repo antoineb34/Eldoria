@@ -9,7 +9,7 @@ add_library(eldoria_graphics STATIC
     animation/ModelAnimator.cpp
     region/RegionBuilder.cpp
 
-    gltf/GltfReader.cpp
+    gltf/GlbInput.cpp
     gltf/GltfReadError.cpp
     ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
 
@@ -29,6 +29,12 @@ add_library(eldoria_graphics STATIC
     model/ModelCompiler.cpp
     model/ModelCompileError.cpp
     model/ModelBuilder.cpp
+    model/ModelReader.cpp
+    model/ObjModel.cpp
+    model/ModelDocumentBuilder.cpp
+    model/TriangulateFace.cpp
+    model/ModelDocument.cpp
+    model/ModelDocumentPreview.cpp
     model/ModelLibrary.cpp
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
@@ -57,8 +63,7 @@ target_include_directories(
 )
 
 target_include_directories(eldoria_graphics SYSTEM
-    PUBLIC ${PROJECT_SOURCE_DIR}/libs/cgltf
-    PRIVATE ${PROJECT_SOURCE_DIR}/libs/yyjson
+    PRIVATE ${PROJECT_SOURCE_DIR}/libs/cgltf ${PROJECT_SOURCE_DIR}/libs/yyjson
 )
 target_link_libraries(
     eldoria_graphics

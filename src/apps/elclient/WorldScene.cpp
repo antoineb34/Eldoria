@@ -162,7 +162,7 @@ namespace eld::client
 
     WorldScene::WorldScene(
         const eld::floor::FloorStore& floors,
-        const eld::model::ModelStore& models,
+        const eld::assets::model::ModelStore& models,
         eld::graphics::TextureLibrary& textureLibrary,
         eld::graphics::ModelLibrary& modelLibrary
     )

@@ -19,7 +19,7 @@ SpotAnimationStore::SpotAnimationStore(
 
 SpotAnimationStore::SpotAnimationStore(
     const eld::cache::Cache& cache,
-    const eld::model::ModelStore& models,
+    const eld::assets::model::ModelStore& models,
     const eld::sequence::SequenceStore& sequences
 )
     : SpotAnimationStore(cache) {

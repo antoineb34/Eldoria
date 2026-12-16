@@ -5,9 +5,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 
-namespace eld::model {
+namespace eld::assets::model {
 
 enum class ModelDecodeErrorKind { Header, Layout, Opcode, Reference };
 
@@ -24,7 +24,7 @@ private:
 
 class ModelDecoder {
 public:
-    NativeModel decode(
+    Model decode(
         std::span<const std::uint8_t> payload
     ) const;
 };

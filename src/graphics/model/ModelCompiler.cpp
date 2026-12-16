@@ -1,102 +1,38 @@
 #include "ModelCompiler.h"
-#include "ModelCoordinates.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <map>
-#include <memory>
-#include <numeric>
-#include <optional>
-#include <string>
+#include <set>
 #include <tuple>
-#include <utility>
-#include <vector>
 
-#include <cgltf.h>
-#include <yyjson.h>
-
+#include "ModelCoordinates.h"
+#include "ModelTransforms.h"
+#include "TriangulateFace.h"
+#include "image/ImageBuilder.h"
 #include "image/texture/TextureStore.h"
+#include "model/ModelEncoder.h"
 
 namespace eld::graphics {
 namespace {
 
 using Kind = ModelCompileErrorKind;
-using eld::model::Face;
-using eld::model::NativeModel;
-using eld::model::Vertex;
+using assets::model::Face;
+using assets::model::Model;
+using assets::model::Vertex;
 using Point = std::array<double, 3>;
 using Color = std::array<double, 4>;
 using Basis = std::array<std::uint32_t, 3>;
-using Matrix = std::array<double, 16>;
+namespace doc = model_document;
 
 constexpr std::size_t NativeCount = std::numeric_limits<std::uint16_t>::max();
 constexpr double PositionTolerance = 0.0001;
 constexpr double UvTolerance = 0.00001;
-constexpr Matrix Identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
-[[noreturn]] void fail(Kind type, const std::string& context, const std::string& message) {
-    throw ModelCompileError(type, context + ": " + message);
-}
-
-Matrix multiply(const Matrix& a, const Matrix& b) {
-    Matrix result{};
-    for (std::size_t column = 0; column < 4; ++column) {
-        for (std::size_t row = 0; row < 4; ++row) {
-            for (std::size_t k = 0; k < 4; ++k) {
-                result[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
-            }
-        }
-    }
-    return result;
-}
-
-Matrix local(const cgltf_node& node, const std::string& context) {
-    if (node.has_matrix && (node.has_translation || node.has_rotation || node.has_scale)) {
-        fail(Kind::Scene, context, "matrix and TRS are mutually exclusive");
-    }
-    if (node.has_rotation) {
-        const double norm = std::inner_product(node.rotation, node.rotation + 4, node.rotation, 0.0);
-        if (!std::isfinite(norm) || std::abs(norm - 1.0) > PositionTolerance) {
-            fail(Kind::Coordinate, context, "node quaternion is not a finite unit rotation");
-        }
-    }
-
-    std::array<float, 16> values{};
-    cgltf_node_transform_local(&node, values.data());
-    Matrix result;
-    std::ranges::copy(values, result.begin());
-    if (!std::ranges::all_of(result, [](double value) { return std::isfinite(value); }) ||
-        result[3] != 0 || result[7] != 0 || result[11] != 0 || result[15] != 1) {
-        fail(Kind::Coordinate, context, "node transform must be finite and affine");
-    }
-    return result;
-}
-
-Matrix world(const cgltf_node& node, const std::string& context) {
-    auto result = local(node, context);
-    for (auto* parent = node.parent; parent; parent = parent->parent) {
-        result = multiply(local(*parent, context), result);
-    }
-    return result;
-}
-
-double determinant(const Matrix& m) {
-    return m[0] * (m[5] * m[10] - m[9] * m[6]) -
-           m[4] * (m[1] * m[10] - m[9] * m[2]) +
-           m[8] * (m[1] * m[6] - m[5] * m[2]);
-}
-
-Point transformed(const Matrix& matrix, const std::array<float, 3>& point) {
-    Point result{};
-    for (std::size_t row = 0; row < 3; ++row) {
-        result[row] = matrix[12 + row];
-        for (std::size_t column = 0; column < 3; ++column) {
-            result[row] += matrix[column * 4 + row] * point[column];
-        }
-    }
-    return result;
+[[noreturn]] void fail(Kind kind, const std::string& context, const std::string& message) {
+    throw ModelCompileError(kind, context + ": " + message);
 }
 
 Vertex nativeVertex(Point point, std::optional<std::uint8_t> skin,
@@ -114,125 +50,6 @@ Vertex nativeVertex(Point point, std::optional<std::uint8_t> skin,
         native[axis] = static_cast<float>(rounded);
     }
     return {native[0], native[1], native[2], skin};
-}
-
-bool present(const cgltf_accessor* accessor, cgltf_type shape) {
-    return accessor && accessor->type == shape && accessor->buffer_view && !accessor->is_sparse;
-}
-
-bool floats(const cgltf_accessor* accessor, cgltf_type shape) {
-    return present(accessor, shape) && accessor->component_type == cgltf_component_type_r_32f;
-}
-
-bool unitValues(const cgltf_accessor* accessor, cgltf_type shape) {
-    return present(accessor, shape) && (accessor->component_type == cgltf_component_type_r_32f ||
-        (accessor->normalized && (accessor->component_type == cgltf_component_type_r_8u ||
-                                  accessor->component_type == cgltf_component_type_r_16u)));
-}
-
-template<std::size_t Count>
-std::array<float, Count> readFloats(const cgltf_accessor& accessor, std::size_t index,
-                                   Kind kind, const std::string& context) {
-    std::array<float, Count> values{};
-    if (!cgltf_accessor_read_float(&accessor, index, values.data(), values.size()) ||
-        !std::ranges::all_of(values, [](float value) { return std::isfinite(value); })) {
-        fail(kind, context, "accessor contains a nonfinite or unreadable value");
-    }
-    return values;
-}
-
-bool inUnitRange(double value) {
-    return std::isfinite(value) && value >= 0.0 && value <= 1.0;
-}
-
-struct Material {
-    Color rgba{1.0, 1.0, 1.0, 1.0};
-    cgltf_alpha_mode alpha = cgltf_alpha_mode_opaque;
-    std::optional<std::uint16_t> texture;
-    bool solidTexture = true;
-};
-
-std::uint16_t textureId(const cgltf_material& material, const std::string& context) {
-    using Json = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>;
-    const std::string_view extras = material.extras.data ? material.extras.data : "";
-    const Json doc(yyjson_read(extras.data(), extras.size(), 0), &yyjson_doc_free);
-    if (!doc || !yyjson_is_obj(yyjson_doc_get_root(doc.get()))) {
-        fail(Kind::Texture, context, "base-colour texture requires material.extras.eldoriaTextureId");
-    }
-    auto* root = yyjson_doc_get_root(doc.get());
-    std::optional<std::uint16_t> result;
-    std::size_t index, count;
-    yyjson_val *key, *value;
-    yyjson_obj_foreach(root, index, count, key, value) {
-        if (yyjson_equals_str(key, "eldoriaTextureId")) {
-            if (result || !yyjson_is_uint(value) || yyjson_get_uint(value) > NativeCount) {
-                fail(Kind::Texture, context, "eldoriaTextureId must be one native unsigned 16-bit ID");
-            }
-            result = static_cast<std::uint16_t>(yyjson_get_uint(value));
-        }
-    }
-    if (!result) {
-        fail(Kind::Texture, context, "base-colour texture requires material.extras.eldoriaTextureId");
-    }
-    return *result;
-}
-
-Material readMaterial(const cgltf_material* source, const eld::assets::image::TextureStore* textures,
-                      const std::string& context) {
-    if (!source) {
-        return {};
-    }
-    const auto& pbr = source->pbr_metallic_roughness;
-    const bool neutralPbr = (pbr.metallic_factor == 0 || pbr.metallic_factor == 1) &&
-        (pbr.roughness_factor == 1 || (pbr.metallic_factor == 0 && pbr.roughness_factor == 0.5f));
-    if (source->extensions_count || source->unlit || source->double_sided ||
-        source->normal_texture.texture || source->occlusion_texture.texture ||
-        source->emissive_texture.texture || pbr.metallic_roughness_texture.texture ||
-        std::ranges::any_of(source->emissive_factor, [](float value) { return value != 0; }) ||
-        (source->has_pbr_metallic_roughness && !neutralPbr)) {
-        fail(Kind::Material, context, "material has unsupported PBR, lighting or sidedness");
-    }
-
-    Material result;
-    std::ranges::copy(pbr.base_color_factor, result.rgba.begin());
-    if (!std::ranges::all_of(result.rgba, inUnitRange)) {
-        fail(Kind::Material, context, "base colour factor is outside [0, 1]");
-    }
-    result.alpha = source->alpha_mode;
-    const auto& base = pbr.base_color_texture;
-    if (result.alpha == cgltf_alpha_mode_mask &&
-        (!base.texture || source->alpha_cutoff != 0.5f || result.rgba[3] != 1.0)) {
-        fail(Kind::Material, context, "native masks require a texture and the default cutoff and opacity");
-    }
-    if (base.texture) {
-        if (base.texcoord != 0 || base.has_transform || !base.texture->image || base.texture->extensions_count) {
-            fail(Kind::Texture, context, "base colour must use a regular TEXCOORD_0 texture");
-        }
-        const auto* sampler = base.texture->sampler;
-        if (sampler && (sampler->wrap_s != cgltf_wrap_mode_clamp_to_edge ||
-                        sampler->wrap_t != cgltf_wrap_mode_repeat ||
-                        (sampler->mag_filter != cgltf_filter_type_undefined && sampler->mag_filter != cgltf_filter_type_nearest) ||
-                        (sampler->min_filter != cgltf_filter_type_undefined && sampler->min_filter != cgltf_filter_type_nearest))) {
-            fail(Kind::Texture, context, "sampler differs from native nearest, clamp-U and repeat-V");
-        }
-        result.texture = textureId(*source, context);
-        if (!textures || !textures->contains(*result.texture)) {
-            fail(Kind::Texture, context, "referenced native texture is unavailable");
-        }
-        try {
-            const auto& pixels = textures->get(*result.texture).pixels;
-            if (pixels.empty()) {
-                fail(Kind::Texture, context, "referenced native texture is empty");
-            }
-            result.solidTexture = std::ranges::all_of(pixels, [](const auto& pixel) { return pixel.alpha == 255; });
-        } catch (const std::exception& error) {
-            fail(Kind::Texture, context, error.what());
-        }
-        if (result.alpha == cgltf_alpha_mode_opaque && !result.solidTexture) {
-            fail(Kind::Material, context, "opaque alpha mode cannot ignore native texture cutouts");
-        }
-    }
-    return result;
 }
 
 std::uint16_t nativeColor(const Color& color) {
@@ -258,157 +75,6 @@ std::uint16_t nativeColor(const Color& color) {
     const auto s = std::clamp(std::lround(saturation * 7), 0L, 7L);
     const auto l = std::clamp(std::lround(light * 127), 0L, 127L);
     return static_cast<std::uint16_t>((h << 10) | (s << 7) | l);
-}
-
-struct Attributes {
-    const cgltf_accessor* position = nullptr;
-    const cgltf_accessor* uv = nullptr;
-    const cgltf_accessor* color = nullptr;
-    const cgltf_accessor* joints = nullptr;
-    const cgltf_accessor* weights = nullptr;
-};
-
-Attributes attributes(const cgltf_primitive& primitive, const cgltf_skin* skin,
-                      const std::string& context) {
-    Attributes result;
-    for (std::size_t index = 0; index < primitive.attributes_count; ++index) {
-        const auto& attribute = primitive.attributes[index];
-        const cgltf_accessor** target = nullptr;
-        switch (attribute.type) {
-            case cgltf_attribute_type_position: target = &result.position; break;
-            case cgltf_attribute_type_texcoord: target = &result.uv; break;
-            case cgltf_attribute_type_color: target = &result.color; break;
-            case cgltf_attribute_type_joints: target = &result.joints; break;
-            case cgltf_attribute_type_weights: target = &result.weights; break;
-            case cgltf_attribute_type_normal:
-            case cgltf_attribute_type_tangent:
-                // The runtime derives normals from native geometry. Tangent-space maps are unsupported.
-                continue;
-            default:
-                fail(Kind::Accessor, context, "unsupported vertex attribute");
-        }
-        if (*target || attribute.index != 0) {
-            fail(Kind::Accessor, context, "duplicate attribute or unsupported attribute set");
-        }
-        *target = attribute.data;
-    }
-
-    if (!floats(result.position, cgltf_type_vec3)) {
-        fail(Kind::Accessor, context, "POSITION requires dense FLOAT VEC3 data");
-    }
-    if (result.uv && !unitValues(result.uv, cgltf_type_vec2)) {
-        fail(Kind::Accessor, context, "TEXCOORD_0 requires dense VEC2 float or normalized unsigned data");
-    }
-    if (result.color && !unitValues(result.color, cgltf_type_vec3) && !unitValues(result.color, cgltf_type_vec4)) {
-        fail(Kind::Accessor, context, "COLOR_0 requires dense VEC3 or VEC4 colour data");
-    }
-    if (skin) {
-        if (!present(result.joints, cgltf_type_vec4) || result.joints->normalized ||
-            (result.joints->component_type != cgltf_component_type_r_8u &&
-             result.joints->component_type != cgltf_component_type_r_16u) ||
-            !unitValues(result.weights, cgltf_type_vec4) || skin->joints_count == 0) {
-            fail(Kind::Skin, context, "skinning requires JOINTS_0, WEIGHTS_0 and a nonempty joint table");
-        }
-    } else if (result.joints || result.weights) {
-        fail(Kind::Skin, context, "joint attributes require a skin");
-    }
-    return result;
-}
-
-std::uint8_t jointGroup(const Attributes& attributes, const cgltf_skin& skin, std::size_t index,
-                        const Matrix& meshWorld, std::vector<bool>& bound, const std::string& context) {
-    std::array<cgltf_uint, 4> joints{};
-    if (!cgltf_accessor_read_uint(attributes.joints, index, joints.data(), joints.size())) {
-        fail(Kind::Skin, context, "could not read joint influences");
-    }
-    const auto& weightAccessor = *attributes.weights;
-    std::array<double, 4> weights{};
-    double fullWeight = 1.0;
-    if (weightAccessor.component_type == cgltf_component_type_r_32f) {
-        std::ranges::copy(readFloats<4>(weightAccessor, index, Kind::Skin, context), weights.begin());
-    } else {
-        std::array<cgltf_uint, 4> normalized{};
-        if (!cgltf_accessor_read_uint(&weightAccessor, index, normalized.data(), normalized.size())) {
-            fail(Kind::Skin, context, "could not read normalized joint weights");
-        }
-        std::ranges::copy(normalized, weights.begin());
-        fullWeight = weightAccessor.component_type == cgltf_component_type_r_8u ? 255.0 : 65535.0;
-    }
-    std::optional<cgltf_uint> group;
-    double weightSum = 0.0;
-    for (std::size_t influence = 0; influence < weights.size(); ++influence) {
-        if (joints[influence] >= skin.joints_count) {
-            fail(Kind::Skin, context, "joint influence references an invalid joint");
-        }
-        if (weights[influence] == 0.0) {
-            continue;
-        }
-        const auto joint = joints[influence];
-        if (weights[influence] < 0.0 || joint > 255 || (group && *group != joint)) {
-            fail(Kind::Skin, context, "requires one full-weight joint in native group range 0–255");
-        }
-        group = joint;
-        weightSum += weights[influence];
-    }
-    if (!group || weightSum != fullWeight) {
-        fail(Kind::Skin, context, "effective native joint weight is not one");
-    }
-
-    if (!bound[*group]) {
-        Matrix bind = Identity;
-        if (skin.inverse_bind_matrices) {
-            if (!floats(skin.inverse_bind_matrices, cgltf_type_mat4) ||
-                skin.inverse_bind_matrices->count != skin.joints_count) {
-                fail(Kind::Skin, context, "invalid inverse bind matrix accessor");
-            }
-            std::ranges::copy(readFloats<16>(*skin.inverse_bind_matrices, *group, Kind::Skin, context), bind.begin());
-        }
-        const auto pose = multiply(world(*skin.joints[*group], context), bind);
-        for (std::size_t element = 0; element < pose.size(); ++element) {
-            if (!std::isfinite(pose[element]) || std::abs(pose[element] - meshWorld[element]) > PositionTolerance) {
-                fail(Kind::Skin, context, "skin bind pose differs from the mesh node transform");
-            }
-        }
-        bound[*group] = true;
-    }
-    return static_cast<std::uint8_t>(*group);
-}
-
-Color colorAt(const Attributes& attributes, const Material& material, std::size_t index,
-              const std::string& context) {
-    if (!attributes.color) {
-        return material.rgba;
-    }
-    auto source = readFloats<4>(*attributes.color, index, Kind::Material, context);
-    if (attributes.color->type == cgltf_type_vec3) {
-        source[3] = 1;
-    }
-    Color rgba = material.rgba;
-    for (std::size_t component = 0; component < rgba.size(); ++component) {
-        if (!inUnitRange(source[component])) {
-            fail(Kind::Material, context, "vertex colour is outside [0, 1]");
-        }
-        rgba[component] *= source[component];
-    }
-    return rgba;
-}
-
-Color faceColor(const Attributes& attributes, const Material& material,
-                const Basis& corners, const std::string& context) {
-    auto color = colorAt(attributes, material, corners[0], context);
-    auto second = colorAt(attributes, material, corners[1], context);
-    auto third = colorAt(attributes, material, corners[2], context);
-    if (material.alpha == cgltf_alpha_mode_opaque) {
-        color[3] = second[3] = third[3] = 1.0;
-    }
-    if (color != second || color != third) {
-        fail(Kind::Material, context, "native faces cannot represent interpolated vertex colour or alpha");
-    }
-    if (material.texture && (color[0] != 1.0 || color[1] != 1.0 || color[2] != 1.0 ||
-                             (material.alpha == cgltf_alpha_mode_mask && color[3] != 1.0))) {
-        fail(Kind::Material, context, "native textured faces cannot represent RGB tint or a modulated cutout");
-    }
-    return color;
 }
 
 using UV = std::array<float, 2>;
@@ -462,7 +128,7 @@ bool nondegenerate(const Vertex& a, const Vertex& b, const Vertex& c) {
     return u[0] * v[1] != u[1] * v[0] || u[1] * v[2] != u[2] * v[1] || u[2] * v[0] != u[0] * v[2];
 }
 
-Basis basisVertices(NativeModel& model, const Basis& corners, const PendingMapping& pending,
+Basis basisVertices(Model& model, const Basis& corners, const PendingMapping& pending,
                     std::map<VertexKey, std::uint32_t>& vertices) {
     const std::array positions{
         point(model.vertices[corners[0]]), point(model.vertices[corners[1]]), point(model.vertices[corners[2]])
@@ -494,7 +160,7 @@ Basis basisVertices(NativeModel& model, const Basis& corners, const PendingMappi
     return indices;
 }
 
-void resolveMappings(NativeModel& model, const std::vector<PendingMapping>& pending) {
+void resolveMappings(Model& model, const std::vector<PendingMapping>& pending) {
     if (pending.empty()) {
         return;
     }
@@ -503,6 +169,10 @@ void resolveMappings(NativeModel& model, const std::vector<PendingMapping>& pend
         vertices.try_emplace(vertexKey(model.vertices[index]), static_cast<std::uint32_t>(index));
     }
     std::map<Basis, std::uint32_t> mappings;
+    for (std::size_t i = 0; i < model.textureMappings.size() && i < 64; ++i) {
+        const auto& mapping = model.textureMappings[i];
+        mappings.try_emplace(Basis{mapping.originVertex, mapping.uVertex, mapping.vVertex}, static_cast<std::uint32_t>(i));
+    }
     for (const auto& entry : pending) {
         auto& face = model.faces[entry.face];
         const Basis corners{face.a, face.b, face.c};
@@ -521,7 +191,7 @@ void resolveMappings(NativeModel& model, const std::vector<PendingMapping>& pend
                 fail(Kind::Texture, entry.context, "integer basis does not reproduce the requested UVs");
             }
         }
-        const auto [found, inserted] = mappings.try_emplace(indices, static_cast<std::uint32_t>(mappings.size()));
+        const auto [found, inserted] = mappings.try_emplace(indices, static_cast<std::uint32_t>(model.textureMappings.size()));
         if (inserted) {
             if (model.textureMappings.size() == 64) {
                 fail(Kind::NativeLimit, entry.context, "texture references exceed the six-bit mapping index");
@@ -532,231 +202,255 @@ void resolveMappings(NativeModel& model, const std::vector<PendingMapping>& pend
     }
 }
 
-bool signedSmart(std::int64_t delta) {
-    return delta >= -16384 && delta <= 16383;
+std::optional<std::uint8_t> nativeGroup(std::optional<std::uint16_t> group, const std::string& context) {
+    if (!group) {
+        return {};
+    }
+    if (*group > 255) {
+        fail(Kind::Skin, context, "deformation group exceeds the native byte range");
+    }
+    return static_cast<std::uint8_t>(*group);
 }
 
-std::size_t smartLength(std::int64_t delta) {
-    return delta >= -64 && delta <= 63 ? 1 : 2;
+Color cornerColor(const doc::Material& material, const doc::Corner& corner) {
+    const auto color = corner.color.value_or(math::Vec4{1, 1, 1, 1});
+    return {double(material.color.x) * color.x, double(material.color.y) * color.y,
+            double(material.color.z) * color.z,
+            material.alphaMode == doc::AlphaMode::Opaque ? 1.0 : double(material.opacity) * color.w};
 }
 
-void validateNativeLimits(const NativeModel& model) {
-    std::array<std::size_t, 3> coordinateBytes{};
-    std::array<std::int64_t, 3> previous{};
-    for (std::size_t index = 0; index < model.vertices.size(); ++index) {
-        const auto& vertex = model.vertices[index];
-        const std::array<std::int64_t, 3> current{
-            static_cast<std::int64_t>(vertex.x), static_cast<std::int64_t>(vertex.y), static_cast<std::int64_t>(vertex.z)
-        };
-        for (std::size_t axis = 0; axis < current.size(); ++axis) {
-            const auto delta = current[axis] - previous[axis];
-            if (!signedSmart(delta)) {
-                fail(Kind::NativeLimit, "Vertex " + std::to_string(index), "coordinate delta exceeds signed-smart range");
+struct CompiledMaterial {
+    std::uint16_t color;
+    std::uint8_t alpha;
+    std::optional<std::uint16_t> texture;
+};
+
+CompiledMaterial compileMaterial(const ModelDocument& document, const doc::Face& face,
+                                 const std::array<std::size_t, 3>& corners,
+                                 const assets::image::TextureStore* textures, const std::string& context) {
+    const auto material = face.material ? document.materials.at(*face.material) : doc::Material{};
+    if (material.metallic != 0 || material.roughness != 1 || material.normalTexture ||
+        material.emissive.length() != 0 || material.unlit || material.doubleSided) {
+        fail(Kind::Material, context, "native format cannot represent the selected material properties");
+    }
+    std::optional<std::uint16_t> texture;
+    if (material.baseColorTexture) {
+        const auto& source = document.textures.at(*material.baseColorTexture).source;
+        const auto* id = std::get_if<std::uint16_t>(&source);
+        if (!id) {
+            fail(Kind::Texture, context, "publish and resolve the imported image before compiling");
+        }
+        texture = *id;
+        if (!face.projection) {
+            const auto image = textures ? textures->find(*id) : nullptr;
+            if (!image) {
+                fail(Kind::Texture, context, "referenced texture is unavailable");
             }
-            if (delta != 0) {
-                coordinateBytes[axis] += smartLength(delta);
-            }
-            if (coordinateBytes[axis] > NativeCount) {
-                fail(Kind::NativeLimit, "Vertex " + std::to_string(index), "coordinate stream exceeds its native footer width");
+            if (material.alphaMode == doc::AlphaMode::Opaque) {
+                const auto pixels = ImageBuilder{}.build(*image, ImageBounds::Canvas).pixels;
+                if (pixels.empty() || !std::ranges::all_of(pixels, [](auto p) { return p.alpha == 255; })) {
+                    fail(Kind::Material, context, "opaque mode cannot ignore texture cutouts");
+                }
             }
         }
-        previous = current;
+    }
+    if (material.alphaMode == doc::AlphaMode::Mask && (!texture || material.alphaCutoff != 0.5f)) {
+        fail(Kind::Material, context, "native masking requires a texture and the default cutoff");
     }
 
-    std::size_t faceBytes = 0;
-    Face prior;
-    for (std::size_t index = 0; index < model.faces.size(); ++index) {
-        const auto& face = model.faces[index];
-        const auto delta = std::int64_t{face.c} - prior.c;
-        const bool reuse = signedSmart(delta) &&
-            ((face.a == prior.a && face.b == prior.c) || (face.a == prior.c && face.b == prior.b) ||
-             (face.a == prior.b && face.b == prior.a));
-        if (reuse) {
-            faceBytes += smartLength(delta);
-        } else {
-            const std::array deltas{std::int64_t{face.a} - prior.c, std::int64_t{face.b} - face.a,
-                                    std::int64_t{face.c} - face.b};
-            for (const auto step : deltas) {
-                if (!signedSmart(step)) {
-                    fail(Kind::NativeLimit, "Face " + std::to_string(index), "index delta exceeds signed-smart range");
-                }
-                faceBytes += smartLength(step);
-            }
+    const auto color = cornerColor(material, face.corners[corners[0]]);
+    for (const auto corner : corners) {
+        if (face.corners[corner].normal || face.shading == doc::Shading::Authored) {
+            fail(Kind::Material, context, "native format derives normals and cannot encode authored normals");
         }
-        if (faceBytes > NativeCount) {
-            fail(Kind::NativeLimit, "Face " + std::to_string(index), "index stream exceeds its native footer width");
+        if (cornerColor(material, face.corners[corner]) != color) {
+            fail(Kind::Material, context, "native faces cannot interpolate vertex color");
         }
-        prior = face;
     }
+    if (texture && (color[0] != 1 || color[1] != 1 || color[2] != 1 ||
+                    (material.alphaMode == doc::AlphaMode::Mask && color[3] != 1))) {
+        fail(Kind::Material, context, "native textures cannot be tinted or modulate a cutout");
+    }
+    auto packed = nativeColor(color);
+    if (material.hsl && color[0] == material.color.x && color[1] == material.color.y && color[2] == material.color.z) {
+        const auto hsl = *material.hsl;
+        packed = static_cast<std::uint16_t>(((std::lround(hsl.x * 64) % 64) << 10) |
+                                           (std::lround(hsl.y * 7) << 7) | std::lround(hsl.z * 127));
+    }
+    return {texture.value_or(packed), static_cast<std::uint8_t>(std::lround((1.0 - color[3]) * 255)), texture};
 }
 
-struct Compilation {
-    const cgltf_data& document;
-    const eld::assets::image::TextureStore* textures;
-    NativeModel model;
-    std::vector<PendingMapping> mappings;
-
-    std::size_t accessorId(const cgltf_accessor* accessor) const {
-        return accessor ? static_cast<std::size_t>(accessor - document.accessors) + 1 : 0;
-    }
-
-    void addNode(const cgltf_node& node) {
-        const auto nodeId = std::to_string(&node - document.nodes);
-        const std::string context = "Node " + nodeId;
-        if (!node.mesh || !node.mesh->primitives_count || node.weights_count || node.mesh->weights_count ||
-            node.has_mesh_gpu_instancing || node.extensions_count) {
-            fail(Kind::Primitive, context, "empty, morphed or extended meshes are unsupported");
-        }
-        const auto transform = world(node, context);
-        const auto handedness = determinant(transform);
-        if (!std::isfinite(handedness) || handedness == 0) {
-            fail(Kind::Coordinate, context, "node transform is singular or nonfinite");
-        }
-
-        std::map<std::array<std::size_t, 3>, std::size_t> vertexRanges;
-        std::vector<bool> bound(node.skin ? node.skin->joints_count : 0);
-        for (std::size_t number = 0; number < node.mesh->primitives_count; ++number) {
-            const auto& primitive = node.mesh->primitives[number];
-            const auto label = context + " primitive " + std::to_string(number);
-            if (primitive.type != cgltf_primitive_type_triangles || primitive.targets_count ||
-                primitive.has_draco_mesh_compression || primitive.extensions_count || primitive.mappings_count) {
-                fail(Kind::Primitive, label, "requires ordinary TRIANGLES without morph targets or extensions");
-            }
-            const auto attrs = attributes(primitive, node.skin, label);
-            const auto material = readMaterial(primitive.material, textures, label);
-            if (material.texture && !attrs.uv) {
-                fail(Kind::Texture, label, "textured primitive is missing TEXCOORD_0");
-            }
-            const auto* indices = primitive.indices;
-            if (indices && (!present(indices, cgltf_type_scalar) || indices->normalized ||
-                (indices->component_type != cgltf_component_type_r_8u &&
-                 indices->component_type != cgltf_component_type_r_16u &&
-                 indices->component_type != cgltf_component_type_r_32u))) {
-                fail(Kind::Index, label, "triangle indices must be dense unnormalized unsigned scalars");
-            }
-            const auto count = indices ? indices->count : attrs.position->count;
-            if (count % 3 || count == 0) {
-                fail(Kind::Index, label, "triangle index count must be a positive multiple of three");
-            }
-            if (count / 3 > NativeCount - model.faces.size()) {
-                fail(Kind::NativeLimit, label, "too many native faces");
-            }
-
-            const std::array key{accessorId(attrs.position), accessorId(attrs.joints), accessorId(attrs.weights)};
-            const auto [range, inserted] = vertexRanges.try_emplace(key, model.vertices.size());
-            if (inserted) {
-                if (attrs.position->count > NativeCount - model.vertices.size()) {
-                    fail(Kind::NativeLimit, label, "too many native vertices");
-                }
-                for (std::size_t index = 0; index < attrs.position->count; ++index) {
-                    const auto position = readFloats<3>(*attrs.position, index, Kind::Coordinate, label);
-                    std::optional<std::uint8_t> group;
-                    if (node.skin) {
-                        group = jointGroup(attrs, *node.skin, index, transform, bound, label);
-                    }
-                    model.vertices.push_back(nativeVertex(transformed(transform, position), group, Kind::Coordinate, label));
-                }
-            }
-            addFaces(primitive, attrs, material, label, range->second, count, handedness < 0);
+bool matchesProjection(const Model& model, std::uint32_t id, const Basis& corners, const FaceUv& uv,
+                       const doc::Mesh& mesh, const doc::Face& face, const std::array<std::size_t, 3>& loop) {
+    const auto& mapping = model.textureMappings[id];
+    const auto origin = toGraphicsPosition(model.vertices[mapping.originVertex]);
+    const auto u = toGraphicsPosition(model.vertices[mapping.uVertex]);
+    const auto v = toGraphicsPosition(model.vertices[mapping.vVertex]);
+    const auto& source = mesh.projections.at(*face.projection).basis;
+    // Compare in mesh-local space first. An authored projection follows the geometry on transform.
+    const auto local = [&](auto vertex) { return mesh.vertices.at(vertex).position; };
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const auto authored = projectUv(local(face.corners[loop[i]].vertex), local(source[0]), local(source[1]), local(source[2]));
+        const auto result = projectUv(toGraphicsPosition(model.vertices[corners[i]]), origin, u, v);
+        if ((std::abs(authored.x - uv[i][0]) > UvTolerance || std::abs(authored.y - uv[i][1]) > UvTolerance) &&
+            (std::abs(result.x - uv[i][0]) > UvTolerance || std::abs(result.y - uv[i][1]) > UvTolerance)) {
+            return false;
         }
     }
+    return true;
+}
 
-    void addFaces(const cgltf_primitive& primitive, const Attributes& attrs, const Material& material,
-                  const std::string& label, std::size_t offset, std::size_t count, bool reflected) {
-        for (std::size_t index = 0; index < count; index += 3) {
-            const auto context = label + " face " + std::to_string(index / 3);
-            Basis localCorners{};
-            for (std::size_t corner = 0; corner < 3; ++corner) {
-                const auto value = primitive.indices
-                    ? cgltf_accessor_read_index(primitive.indices, index + corner) : index + corner;
-                if (value >= attrs.position->count) {
-                    fail(Kind::Index, context, "index is outside POSITION");
+std::map<ModelElementId, std::uint16_t> compileSkin(const ModelDocument& document, ModelElementId mesh,
+                                                      const math::Mat4& transform) {
+    const auto skin = std::ranges::find_if(document.skins, [&](const auto& entry) { return entry.second.mesh == mesh; });
+    if (skin == document.skins.end()) {
+        return {};
+    }
+    if (std::ranges::count_if(document.skins, [&](const auto& entry) { return entry.second.mesh == mesh; }) != 1) {
+        fail(Kind::Skin, "Mesh", "multiple skin bindings cannot be encoded");
+    }
+    const auto& binding = skin->second;
+    const auto joints = document.skeletons.at(binding.skeleton).worldTransforms();
+    std::map<ModelElementId, std::uint16_t> groups;
+    for (const auto& weight : binding.weights) {
+        const auto joint = joints.find(weight.joint);
+        const auto ordinal = std::distance(joints.begin(), joint);
+        if (ordinal > 255 || weight.weight != 1 || !groups.emplace(weight.vertex, ordinal).second) {
+            fail(Kind::Skin, "Vertex " + std::to_string(weight.vertex), "requires one full-weight joint in group range 0–255");
+        }
+        const auto inverse = binding.inverseBind.find(weight.joint);
+        const auto pose = inverse == binding.inverseBind.end() ? joint->second : inverse->second * joint->second;
+        for (unsigned column = 0; column < 4; ++column) {
+            for (unsigned row = 0; row < 4; ++row) {
+                if (std::abs(pose.m[column][row] - transform.m[column][row]) > PositionTolerance) {
+                    fail(Kind::Skin, "Mesh", "skin bind pose differs from the mesh transform");
                 }
-                localCorners[corner] = static_cast<std::uint32_t>(value);
             }
-            if (reflected) {
-                std::swap(localCorners[1], localCorners[2]);
+        }
+    }
+    if (groups.size() != document.meshes.at(mesh).vertices.size()) {
+        fail(Kind::Skin, "Mesh", "native skinning must bind every vertex");
+    }
+    return groups;
+}
+
+void compileMesh(const ModelDocument& document, ModelElementId meshId, const math::Mat4& transform,
+                 const assets::image::TextureStore* textures, Model& result, std::vector<PendingMapping>& pending) {
+    const auto& mesh = document.meshes.at(meshId);
+    const auto groups = compileSkin(document, meshId, transform);
+    if (determinant(transform) == 0) {
+        fail(Kind::Coordinate, "Node", "native model transform is singular");
+    }
+    if (mesh.vertices.size() > NativeCount - result.vertices.size()) {
+        fail(Kind::NativeLimit, "Mesh", "too many native vertices");
+    }
+    std::map<ModelElementId, std::uint32_t> vertices;
+    for (const auto& [id, vertex] : mesh.vertices) {
+        const auto context = "Vertex " + std::to_string(id);
+        vertices.emplace(id, static_cast<std::uint32_t>(result.vertices.size()));
+        if (vertex.deformationGroup && !groups.empty()) {
+            fail(Kind::Skin, context, "vertex defines both a discrete group and skeletal weights");
+        }
+        const auto group = groups.empty() ? vertex.deformationGroup : std::optional{groups.at(id)};
+        result.vertices.push_back(nativeVertex(transformed(transform, vertex.position),
+                                               nativeGroup(group, context), Kind::Coordinate, context));
+    }
+
+    std::map<ModelElementId, std::uint32_t> projections;
+    for (const auto& [id, projection] : mesh.projections) {
+        if (result.textureMappings.size() == 255) {
+            fail(Kind::NativeLimit, "Mesh", "too many native texture projections");
+        }
+        projections.emplace(id, static_cast<std::uint32_t>(result.textureMappings.size()));
+        const auto& [a, b, c] = projection.basis;
+        result.textureMappings.push_back({vertices.at(a), vertices.at(b), vertices.at(c)});
+    }
+
+    for (const auto& [id, source] : mesh.faces) {
+        const auto context = "Face " + std::to_string(id);
+        std::vector<std::array<std::size_t, 3>> triangles;
+        try {
+            triangles = source.preserveCollapsedTriangle && source.corners.size() == 3
+                ? std::vector<std::array<std::size_t, 3>>{{{0, 1, 2}}} : triangulateFace(mesh, source);
+        } catch (const std::invalid_argument& error) {
+            fail(Kind::Primitive, context, error.what());
+        }
+        for (auto loop : triangles) {
+            if (result.faces.size() == NativeCount) {
+                fail(Kind::NativeLimit, context, "too many native faces");
             }
-            const auto a = static_cast<std::uint32_t>(offset + localCorners[0]);
-            const auto b = static_cast<std::uint32_t>(offset + localCorners[1]);
-            const auto c = static_cast<std::uint32_t>(offset + localCorners[2]);
-            if (!nondegenerate(model.vertices[a], model.vertices[b], model.vertices[c])) {
-                fail(Kind::Primitive, context, "triangle is degenerate");
+            if (determinant(transform) < 0) {
+                std::swap(loop[1], loop[2]);
             }
-            const auto color = faceColor(attrs, material, localCorners, context);
-            const auto alpha = static_cast<std::uint8_t>(std::lround((1.0 - color[3]) * 255.0));
+            const Basis corners{vertices.at(source.corners[loop[0]].vertex),
+                                vertices.at(source.corners[loop[1]].vertex),
+                                vertices.at(source.corners[loop[2]].vertex)};
+            if (!source.preserveCollapsedTriangle &&
+                !nondegenerate(result.vertices[corners[0]], result.vertices[corners[1]], result.vertices[corners[2]])) {
+                fail(Kind::Primitive, context, "triangle collapses in target coordinates");
+            }
+
+            const auto material = compileMaterial(document, source, loop, textures, context);
+            Face face{.a = corners[0], .b = corners[1], .c = corners[2], .color = material.color,
+                      .priority = source.sortPriority, .alpha = material.alpha,
+                      .renderType = static_cast<std::uint8_t>(source.shading == doc::Shading::Flat),
+                      .skin = nativeGroup(source.deformationGroup, context),
+                      .textureId = material.texture, .textureMappingIndex = {}};
             if (material.texture) {
                 FaceUv uv{};
                 for (std::size_t corner = 0; corner < 3; ++corner) {
-                    uv[corner] = readFloats<2>(*attrs.uv, localCorners[corner], Kind::Texture, context);
+                    const auto& value = source.corners[loop[corner]].uv;
+                    if (!value) {
+                        fail(Kind::Texture, context, "textured face requires UV coordinates");
+                    }
+                    uv[corner] = {value->x, value->y};
                 }
-                mappings.push_back({model.faces.size(), uv, context});
+                if (source.projection && matchesProjection(result, projections.at(*source.projection), corners, uv, mesh, source, loop)) {
+                    face.textureMappingIndex = projections.at(*source.projection);
+                } else {
+                    pending.push_back({result.faces.size(), uv, context});
+                }
             }
-            model.faces.push_back(Face{.a = a, .b = b, .c = c,
-                .color = material.texture.value_or(nativeColor(color)), .alpha = alpha,
-                .skin = std::nullopt, .textureId = material.texture, .textureMappingIndex = std::nullopt});
+            result.faces.push_back(face);
         }
     }
-};
-
-std::vector<const cgltf_node*> modelNodes(const cgltf_data& data) {
-    const auto* scene = data.scene ? data.scene : data.scenes_count == 1 ? data.scenes : nullptr;
-    if (!scene || scene->nodes_count == 0 || data.extensions_required_count || data.animations_count) {
-        fail(Kind::Scene, "Scene", "requires one active scene without required extensions or animation clips");
-    }
-
-    std::vector<const cgltf_node*> model;
-    std::vector<bool> visited(data.nodes_count);
-    for (std::size_t root = 0; root < scene->nodes_count; ++root) {
-        std::vector<const cgltf_node*> nodes;
-        std::vector<const cgltf_node*> pending{scene->nodes[root]};
-        while (!pending.empty()) {
-            const auto* node = pending.back();
-            pending.pop_back();
-            const auto index = static_cast<std::size_t>(node - data.nodes);
-            if (visited[index]) {
-                fail(Kind::Scene, "Scene", "node appears more than once in the active hierarchy");
-            }
-            visited[index] = true;
-            if (node->mesh) {
-                nodes.push_back(node);
-            }
-            for (std::size_t child = node->children_count; child > 0; --child) {
-                pending.push_back(node->children[child - 1]);
-            }
-        }
-        if (!nodes.empty()) {
-            if (!model.empty()) {
-                fail(Kind::Scene, "Scene", "more than one root contains meshes");
-            }
-            model = std::move(nodes);
-        }
-    }
-    if (model.empty()) {
-        fail(Kind::Scene, "Scene", "active hierarchy has no mesh");
-    }
-    return model;
 }
 
 }
 
-ModelCompiler::ModelCompiler(const eld::assets::image::TextureStore& textures)
-    : textures_(&textures) {}
+ModelCompiler::ModelCompiler(const assets::image::TextureStore& textures) : textures_(&textures) {}
 
-NativeModel ModelCompiler::compile(const GltfDocument& document) const {
-    const auto& graph = document.structures();
-    const auto nodes = modelNodes(graph);
-    const auto* skin = nodes.front()->skin;
-    Compilation compilation{.document = graph, .textures = textures_, .model = {}, .mappings = {}};
-    for (const auto* node : nodes) {
-        if (node->skin != skin) {
-            fail(Kind::Skin, "Scene", "native vertex skinning requires one joint table for all mesh nodes");
-        }
-        compilation.addNode(*node);
+Model ModelCompiler::compile(const ModelDocument& document) const {
+    try {
+        document.validate();
+    } catch (const std::invalid_argument& error) {
+        fail(Kind::Scene, "Invalid model document", error.what());
     }
-    resolveMappings(compilation.model, compilation.mappings);
-    validateNativeLimits(compilation.model);
-    return std::move(compilation.model);
+    if (!document.animations.empty() || document.skeletons.size() > 1) {
+        fail(Kind::Skin, "Model", "native model records only encode discrete deformation groups");
+    }
+    Model result;
+    std::vector<PendingMapping> pending;
+    const auto transforms = document.worldTransforms();
+    std::set<ModelElementId> referenced;
+    for (const auto& [id, node] : document.nodes) {
+        if (node.mesh) {
+            referenced.insert(*node.mesh);
+            compileMesh(document, *node.mesh, transforms.at(id), textures_, result, pending);
+        }
+    }
+    for (const auto& [id, mesh] : document.meshes) {
+        if (!referenced.contains(id)) {
+            compileMesh(document, id, math::Mat4::identity(), textures_, result, pending);
+        }
+    }
+    resolveMappings(result, pending);
+    try {
+        assets::model::ModelEncoder{}.encode(result);
+    } catch (const std::invalid_argument& error) {
+        fail(Kind::NativeLimit, "Model", error.what());
+    }
+    return result;
 }
 
 }

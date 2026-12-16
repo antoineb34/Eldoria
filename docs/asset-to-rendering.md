@@ -40,23 +40,21 @@ releases it.
 ## Models
 
 ```text
-GLB → GltfReader → GltfDocument → ModelCompiler → NativeModel
-                                                     ↕
-                                            ModelStore ↔ Cache
-                                                     ↓
-                        ModelBuilder → shared const Model → RenderObject
+Cache → ModelStore.read → ModelDecoder → assets::model::Model
+                                            ↓
+                ModelLibrary → ModelBuilder → shared render::Model → RenderObject
+
+GLB or OBJ → ModelReader → ModelDocument → ModelCompiler → assets::model::Model
+                               ↑                              ↓
+                        ModelDocumentBuilder       ModelStore.create/update
 ```
 
-`ModelStore::get(id)` decodes native model contents by `ModelId`. The store
-encodes and validates models before staged creation or replacement.
-`NativeModel` carries structured geometry and native attributes.
-
-`ModelBuilder::build` resolves materials through `TextureLibrary` and
-publishes validated immutable render geometry with bounds. A synchronized
-weak cache lets concurrent lookups in one `ModelLibrary` share a live model.
-The library rebuilds an expired model and builds independent transient models
-for animation and composition. Each `RenderObject` retains its model and owns
-its transform and visibility. [Native model authoring](systems/native-model-authoring.md)
+`ModelStore` retains immutable decoded snapshots. `ModelLibrary` shares a
+finished render model while scene objects own it. A changed source snapshot,
+explicit model reload, or expired render model triggers a new build. Edited
+and animated meshes can be built as independent transient render models.
+See [Model authoring](systems/native-model-authoring.md) for conversion and
+publication rules.
 
 ## Regions
 

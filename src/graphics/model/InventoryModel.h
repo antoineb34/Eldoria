@@ -3,19 +3,19 @@
 #include <optional>
 
 #include "item/ItemData.h"
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 #include "model/ModelStore.h"
 
 namespace eld::graphics {
 
-void applyItemRecolors(eld::model::NativeModel& model, const eld::item::ItemData& item);
+void applyItemRecolors(eld::assets::model::Model& model, const eld::item::ItemData& item);
 
-std::optional<eld::model::NativeModel> prepareInventoryModel(
-    const eld::item::ItemData& item, const eld::model::ModelStore& models);
+std::optional<eld::assets::model::Model> prepareInventoryModel(
+    const eld::item::ItemData& item, const eld::assets::model::ModelStore& models);
 
 // Attach the cache-authored worn item with its native skin labels for player animation.
-std::optional<eld::model::NativeModel> prepareWornMaleModel(
-    const eld::model::NativeModel& body, const eld::item::ItemData& item,
-    const eld::model::ModelStore& models);
+std::optional<eld::assets::model::Model> prepareWornMaleModel(
+    const eld::assets::model::Model& body, const eld::item::ItemData& item,
+    const eld::assets::model::ModelStore& models);
 
 } // namespace eld::graphics

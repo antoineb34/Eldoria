@@ -7,9 +7,9 @@ namespace eld::elforge {
 namespace {
 
 void rotate90Degrees(
-    eld::model::NativeModel& mesh
+    eld::assets::model::Model& mesh
 ) {
-    for (eld::model::Vertex& vertex : mesh.vertices) {
+    for (eld::assets::model::Vertex& vertex : mesh.vertices) {
         const float x = vertex.x;
         vertex.x = vertex.z;
         vertex.z = -x;
@@ -18,31 +18,24 @@ void rotate90Degrees(
 
 }
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 SpotAnimationView::buildAnimationSource(
     const eld::spot_animation::SpotAnimationData& definition,
-    const eld::model::ModelStore& repository
+    const eld::assets::model::ModelStore& repository
 ) const {
     if (!definition.modelId.has_value()) {
         return std::nullopt;
     }
 
-    std::optional<eld::model::NativeModel> model =
-        repository.find(*definition.modelId
-        );
-
-    if (!model.has_value()) {
-        return std::nullopt;
-    }
-
-    return model;
+    const auto source = repository.find(*definition.modelId);
+    return source ? std::optional{*source} : std::nullopt;
 }
 
 void SpotAnimationView::prepareAnimatedMesh(
     const eld::spot_animation::SpotAnimationData& definition,
-    eld::model::NativeModel& mesh
+    eld::assets::model::Model& mesh
 ) const {
-    for (eld::model::Vertex& vertex : mesh.vertices) {
+    for (eld::assets::model::Vertex& vertex : mesh.vertices) {
         vertex.x =
             vertex.x *
             static_cast<float>(definition.scaleX) /
@@ -59,7 +52,7 @@ void SpotAnimationView::prepareAnimatedMesh(
             128.0f;
     }
 
-    for (eld::model::Face& face : mesh.faces) {
+    for (eld::assets::model::Face& face : mesh.faces) {
         for (
             std::size_t index = 0;
             index < definition.recolorSources.size();
@@ -92,12 +85,12 @@ void SpotAnimationView::prepareAnimatedMesh(
     }
 }
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 SpotAnimationView::build(
     const eld::spot_animation::SpotAnimationData& definition,
-    const eld::model::ModelStore& repository
+    const eld::assets::model::ModelStore& repository
 ) const {
-    std::optional<eld::model::NativeModel> model =
+    std::optional<eld::assets::model::Model> model =
         buildAnimationSource(
             definition,
             repository

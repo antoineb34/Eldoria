@@ -33,7 +33,7 @@ PlayerAppearanceBuilder::defaultKit(
 
 
 void PlayerAppearanceBuilder::applyRecolors(
-    eld::model::NativeModel& model,
+    eld::assets::model::Model& model,
     const eld::identity_kit::IdentityKitData& kit
 ) const {
     for (
@@ -67,8 +67,8 @@ void PlayerAppearanceBuilder::applyRecolors(
 
 
 void PlayerAppearanceBuilder::appendModel(
-    eld::model::NativeModel& destination,
-    eld::model::NativeModel source
+    eld::assets::model::Model& destination,
+    eld::assets::model::Model source
 ) const {
     const auto vertexOffset =
         static_cast<std::uint32_t>(
@@ -139,12 +139,12 @@ void PlayerAppearanceBuilder::appendModel(
 }
 
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 PlayerAppearanceBuilder::buildDefaultMale(
     const eld::identity_kit::IdentityKitStore& identityKits,
-    const eld::model::ModelStore& models
+    const eld::assets::model::ModelStore& models
 ) const {
-    eld::model::NativeModel combined;
+    eld::assets::model::Model combined;
 
     bool foundAny =
         false;

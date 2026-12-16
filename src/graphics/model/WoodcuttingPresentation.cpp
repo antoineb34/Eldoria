@@ -11,9 +11,9 @@
 
 namespace eld::graphics {
 bool WoodcuttingPresentation::prepare(
-    std::uint32_t itemId, std::uint16_t nativeItem, const eld::model::NativeModel& body,
+    std::uint32_t itemId, std::uint16_t nativeItem, const eld::assets::model::Model& body,
     const eld::animation::presentation::AnimationPresentationCatalog& catalog,
-    const eld::item::ItemStore& items, const eld::model::ModelStore& assets,
+    const eld::item::ItemStore& items, const eld::assets::model::ModelStore& assets,
     const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
@@ -40,7 +40,7 @@ bool WoodcuttingPresentation::prepare(
 
 bool WoodcuttingPresentation::prepareSequence(
     std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
-    const eld::model::NativeModel& body, const eld::model::ModelStore& assets,
+    const eld::assets::model::Model& body, const eld::assets::model::ModelStore& assets,
     const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
@@ -54,7 +54,7 @@ bool WoodcuttingPresentation::prepareSequence(
 }
 
 bool WoodcuttingPresentation::prepareModelSequence(
-    std::uint32_t bindingId, std::uint16_t sequenceId, const eld::model::NativeModel& model,
+    std::uint32_t bindingId, std::uint16_t sequenceId, const eld::assets::model::Model& model,
     const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(bindingId)) {

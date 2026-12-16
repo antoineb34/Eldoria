@@ -8,9 +8,9 @@
 
 #include "binary/ByteReader.h"
 
-namespace eld::model {
+namespace eld::assets::model {
 
-NativeModel ModelDecoder::decode(
+Model ModelDecoder::decode(
     std::span<const std::uint8_t> payload
 ) const try {
     constexpr std::size_t FooterSize = 18;
@@ -97,9 +97,9 @@ NativeModel ModelDecoder::decode(
     }
 
 
-    // NativeModel
+    // Model
 
-    NativeModel model;
+    Model model;
 
     model.vertices.resize(vertexCount);
     model.faces.resize(faceCount);

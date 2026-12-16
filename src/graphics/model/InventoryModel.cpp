@@ -4,7 +4,7 @@ namespace eld::graphics {
 namespace {
 
 void appendWornModel(
-    eld::model::NativeModel& player, const eld::model::NativeModel& worn, std::int8_t maleYOffset
+    eld::assets::model::Model& player, const eld::assets::model::Model& worn, std::int8_t maleYOffset
 ) {
     const auto vertexStart = static_cast<std::uint32_t>(player.vertices.size());
     const auto mappingStart = static_cast<std::uint32_t>(player.textureMappings.size());
@@ -34,7 +34,7 @@ void appendWornModel(
 
 } // namespace
 
-void applyItemRecolors(eld::model::NativeModel& model, const eld::item::ItemData& item) {
+void applyItemRecolors(eld::assets::model::Model& model, const eld::item::ItemData& item) {
     for (auto& face : model.faces) {
         for (const auto& recolor : item.recolors) {
             if (face.color == recolor.source) {
@@ -45,9 +45,9 @@ void applyItemRecolors(eld::model::NativeModel& model, const eld::item::ItemData
     }
 }
 
-std::optional<eld::model::NativeModel> prepareInventoryModel(
-    const eld::item::ItemData& item, const eld::model::ModelStore& models) {
-    const auto source = item.inventoryModelId ? models.find(*item.inventoryModelId) : std::nullopt;
+std::optional<eld::assets::model::Model> prepareInventoryModel(
+    const eld::item::ItemData& item, const eld::assets::model::ModelStore& models) {
+    const auto source = item.inventoryModelId ? models.find(*item.inventoryModelId) : nullptr;
     if (!source) {
         return std::nullopt;
     }
@@ -62,9 +62,9 @@ std::optional<eld::model::NativeModel> prepareInventoryModel(
     return model;
 }
 
-std::optional<eld::model::NativeModel> prepareWornMaleModel(
-    const eld::model::NativeModel& body, const eld::item::ItemData& item,
-    const eld::model::ModelStore& models) {
+std::optional<eld::assets::model::Model> prepareWornMaleModel(
+    const eld::assets::model::Model& body, const eld::item::ItemData& item,
+    const eld::assets::model::ModelStore& models) {
     auto appearance = body;
     bool attached = false;
     for (const auto id : item.maleModelIds) {

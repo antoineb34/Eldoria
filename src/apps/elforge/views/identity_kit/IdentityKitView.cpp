@@ -9,9 +9,9 @@ namespace eld::elforge {
 
 namespace {
 
-void applyRecolors(eld::model::NativeModel &mesh,
+void applyRecolors(eld::assets::model::Model &mesh,
                    const eld::identity_kit::IdentityKitData &definition) {
-  for (eld::model::Face &face : mesh.faces) {
+  for (eld::assets::model::Face &face : mesh.faces) {
     for (std::size_t index = 0; index < definition.recolorSources.size();
          ++index) {
       if (definition.recolorSources[index].has_value() &&
@@ -25,15 +25,15 @@ void applyRecolors(eld::model::NativeModel &mesh,
   }
 }
 
-void appendMesh(eld::model::NativeModel &destination,
-                eld::model::NativeModel source) {
+void appendMesh(eld::assets::model::Model &destination,
+                eld::assets::model::Model source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
   const std::uint32_t mappingOffset =
       static_cast<std::uint32_t>(destination.textureMappings.size());
 
-  for (eld::model::Face &face : source.faces) {
+  for (eld::assets::model::Face &face : source.faces) {
     face.a += vertexOffset;
     face.b += vertexOffset;
     face.c += vertexOffset;
@@ -43,7 +43,7 @@ void appendMesh(eld::model::NativeModel &destination,
     }
   }
 
-  for (eld::model::TextureMapping &mapping : source.textureMappings) {
+  for (eld::assets::model::TextureMapping &mapping : source.textureMappings) {
     mapping.originVertex += vertexOffset;
     mapping.uVertex += vertexOffset;
     mapping.vVertex += vertexOffset;
@@ -62,9 +62,9 @@ void appendMesh(eld::model::NativeModel &destination,
 
 } // namespace
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 IdentityKitView::build(const eld::identity_kit::IdentityKitData &definition,
-                       const eld::model::ModelStore &repository) const {
+                       const eld::assets::model::ModelStore &repository) const {
   std::vector<std::uint16_t> modelIds = definition.modelIds;
 
   if (modelIds.empty()) {
@@ -76,20 +76,20 @@ IdentityKitView::build(const eld::identity_kit::IdentityKitData &definition,
     }
   }
 
-  eld::model::NativeModel combined;
+  eld::assets::model::Model combined;
 
   bool foundModel = false;
 
   for (const std::uint16_t modelId : modelIds) {
-    std::optional<eld::model::NativeModel> model = repository.find(modelId);
-
-    if (!model.has_value()) {
+    const auto source = repository.find(modelId);
+    if (!source) {
       continue;
     }
+    auto model = *source;
 
-    applyRecolors(*model, definition);
+    applyRecolors(model, definition);
 
-    appendMesh(combined, std::move(*model));
+    appendMesh(combined, std::move(model));
 
     foundModel = true;
   }

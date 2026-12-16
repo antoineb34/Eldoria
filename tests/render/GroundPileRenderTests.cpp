@@ -86,7 +86,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     const eld::item::ItemStore items(cache);
     const eld::assets::image::TextureStore textureAssets(cache);
     const eld::region::RegionStore maps(cache);
-    eld::model::ModelStore models(cache);
+    eld::assets::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textureAssets);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
     OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
@@ -129,7 +129,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
     const eld::assets::image::TextureStore textureAssets(cache);
-    eld::model::ModelStore models(cache);
+    eld::assets::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textureAssets);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
     eld::client::WorldScene view(floors, models, textureLibrary, modelLibrary);

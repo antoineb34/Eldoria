@@ -43,7 +43,7 @@ bool hasChopAction(const eld::location::LocationData& definition) {
     });
 }
 
-void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& models, std::uint16_t region) {
+void listScenery(const eld::cache::Cache& cache, const eld::assets::model::ModelStore& models, std::uint16_t region) {
     const eld::region::RegionStore maps(cache);
     const eld::location::LocationStore locations(cache);
     std::set<std::uint16_t> presented;
@@ -63,8 +63,9 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& m
             continue;
         }
         for (const auto& reference : definition.models) {
-            const auto& mesh = models.get(reference.id);
-            const auto [bottom, top] = std::ranges::minmax_element(mesh.vertices, {}, &eld::model::Vertex::y);
+            const auto owner = models.read(reference.id);
+            const auto& mesh = *owner;
+            const auto [bottom, top] = std::ranges::minmax_element(mesh.vertices, {}, &eld::assets::model::Vertex::y);
             std::cout << "scenery\t" << locId << '\t' << definition.name << '\t' << reference.id << '\t'
                       << (reference.type ? static_cast<int>(*reference.type) : -1) << '\t' << +definition.width
                       << '\t' << +definition.length << '\t' << definition.solid << '\t' << mesh.faces.size()
@@ -74,7 +75,7 @@ void listScenery(const eld::cache::Cache& cache, const eld::model::ModelStore& m
     }
 }
 
-void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& models,
+void checkAxe(const eld::cache::Cache& cache, const eld::assets::model::ModelStore& models,
               std::uint16_t itemId) {
     const eld::item::ItemStore items(cache);
     const eld::identity_kit::IdentityKitStore kits(cache);
@@ -82,7 +83,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
     const eld::animation::AnimationFrameTable table(animations);
     const eld::sequence::SequenceStore sequences(cache, table);
     const auto& item = items.data(itemId);
-    if (!item.inventoryModelId || models.get(*item.inventoryModelId).faces.empty()) {
+    if (!item.inventoryModelId || models.read(*item.inventoryModelId)->faces.empty()) {
         throw std::runtime_error("Missing native inventory model for " + item.name);
     }
     const auto axeBindings = eld::elforge::ItemAnimationPresets::actions(item);
@@ -109,7 +110,7 @@ void checkAxe(const eld::cache::Cache& cache, const eld::model::ModelStore& mode
             if (modelId) {
                 if (axeVertices) modelIds << ',';
                 modelIds << *modelId;
-                axeVertices += models.get(*modelId).vertices.size();
+                axeVertices += models.read(*modelId)->vertices.size();
             }
         }
         if (axeVertices == 0 || axeVertices >= equipped->vertices.size()) {
@@ -151,7 +152,7 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("Usage: woodcutting-probe CACHE REGION AXE_ID [AXE_ID ...]");
         }
         const eld::cache::Cache cache(argv[1]);
-        const eld::model::ModelStore models(cache);
+        const eld::assets::model::ModelStore models(cache);
         listScenery(cache, models, id(argv[2]));
         for (int index = 3; index < argc; ++index) {
             checkAxe(cache, models, id(argv[index]));

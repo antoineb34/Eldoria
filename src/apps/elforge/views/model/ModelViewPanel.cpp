@@ -848,7 +848,7 @@ void ModelViewPanel::renderWorkspaceModelCard(
     }
 
 
-    const eld::model::NativeModel& model =
+    const eld::assets::model::Model& model =
         *state.activeModel;
 
 

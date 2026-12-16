@@ -1,107 +1,115 @@
-# Native model authoring
+# Model authoring
+
+Assets owns the indexed cache and `assets::model::Model`, including the
+native coordinate, face, priority, group and texture projection records.
+Graphics owns the editable `ModelDocument`, model conversions and preview.
+Render consumes finished shared geometry. Forge operates on the document
+and exposes explicit compilation and commit through its editing session.
 
 ```text
-GLB → GltfReader → GltfDocument → ModelCompiler → NativeModel
-       Graphics                       Graphics       Assets
+Cache → ModelStore → ModelDecoder → assets::model::Model
+                                         ↓
+                                    ModelBuilder → render::Model
 
-NativeModel → ModelStore.create/update → ModelEncoder → native cache
-native cache → ModelStore.get → ModelDecoder → NativeModel
-NativeModel → ModelBuilder → shared_ptr<const render::Model>
+assets::model::Model → ModelDocumentBuilder → ModelDocument
+GLB or OBJ             → ModelReader          → ModelDocument
+ModelDocument          → ModelWriter          → OBJ
+ModelDocument          → ModelBuilder         → editable preview
+ModelDocument          → ModelCompiler        → assets::model::Model
+assets::model::Model   → ModelStore            → ModelEncoder → Cache
 ```
 
-`ModelStore` owns cache identity. `NativeModel` holds vertices, ordered
-faces, texture mapping triangles, and native face and skin attributes.
-`ModelLibrary` associates native IDs with weak references to finished
-models. Scene objects retain shared ownership. Releasing the last owner
-lets the model expire and its GPU upload be reclaimed on a subsequent
-render. An edited or animated model uses `ModelLibrary::create` for an
-independent transient model.
+## Editable coordinates and topology
 
-## GLB input
+Documents use right-handed, Y-up mesh-local coordinates and counterclockwise
+face loops. One document unit is one native coordinate unit. Document UVs
+use a top-left origin with V increasing downward. OBJ import and export
+reflect V at the boundary. Local affine transforms compose with their
+parent transforms. A transform with a negative determinant reverses the
+emitted triangle winding. Multiple nodes can share one mesh.
 
-`GltfReader` validates the GLB 2.0 header and chunk boundaries, checks JSON,
-and loads the typed glTF graph with an owned embedded buffer. External
-buffers and image URIs are rejected. Embedded image bytes are retained as
-glTF data. The compiler uses existing native texture pixels.
+Every ID is local to its document, monotonically allocated, and retained
+while its element survives. Faces own loops of corners, and each corner
+references its vertex and the edge to the next corner. Corner UVs, normals
+and colors can differ across the same vertex. Edges are shared by unordered
+vertex pairs. Triangulation uses ear clipping for simple planar faces with
+3 to 4096 corners. It rejects self-intersections and collapsed geometry.
+An imported, collapsed native triangle can retain its ordered native record
+and is omitted from editable previews.
 
-The reader builds offline with vendored MIT-licensed
+## Format coverage
+
+| Format | Read | Write |
+| --- | --- | --- |
+| Native classic 18-byte footer | Via ModelStore and ModelDecoder | Via ModelStore and ModelEncoder |
+| GLB 2.0 | Active scene, node transforms and instances, dense triangle attributes, base color and supported embedded PNG or JPEG textures, skeleton and weights | — |
+| OBJ | One mesh and object name, polygon faces, indexed positions, optional UVs and normals, and one smoothing group | The same geometry subset |
+
+GLB uses vendored MIT-licensed
 [cgltf v1.15](https://github.com/jkuhlmann/cgltf/tree/360db1a95480fe102ae9c69b27c5d101167ff5ba)
-and [yyjson 0.12.0](https://github.com/ibireme/yyjson/tree/8b4a38dc994a110abaec8a400615567bd996105f).
-cgltf supplies the glTF structure and accessor reader. yyjson supplies
-strict JSON validation and typed extras. These libraries are confined to
-Graphics.
+and
+[yyjson 0.12.0](https://github.com/ibireme/yyjson/tree/8b4a38dc994a110abaec8a400615567bd996105f).
+Parser-owned structures remain in Graphics' import implementation. External
+URIs, sparse or compressed geometry, multiple UV sets, morph targets,
+nontriangle primitives, and unsupported GLB material maps and extensions
+are rejected. Imported images use the existing Graphics image readers.
+OBJ rejects MTL, multiple objects and groups, and export of transforms,
+explicit edge flags, materials, colors, rigging or texture projections.
 
-## Compilation
+## Native compilation
 
-- **Geometry** The active scene has one root containing mesh geometry. Child
-  and primitive order determine native face order. Primitives use TRIANGLES
-  with dense FLOAT VEC3 POSITION and optional unsigned integer scalar
-  indices. Faces must remain nondegenerate. Primitives may share the same
-  vertex accessor. Imported normals are generated from native geometry.
-- **Positions** Apply the node hierarchy's matrix or TRS transform first.
-  ModelBuilder's native-to-render map is `(x, -y, z)`. Its inverse is the
-  same reflection. One GLB unit equals one native coordinate unit. Positions
-  must be within `0.0001` of an integer stored exactly by the model and fit
-  native signed-smart deltas. The compiler reverses face winding for a
-  negative node determinant.
-- **Colour and alpha** Multiply linear base-colour factors by COLOR_0.
-  All corners of a face must agree. Convert RGB to HSL and round to the
-  nearest of 64 cyclic hue levels, 8 saturation levels, and 128 lightness
-  levels. Native alpha is `round((1 - opacity) * 255)`, with zero opaque.
-  OPAQUE uses unit opacity. BLEND supports constant face opacity. MASK
-  requires a native texture at the standard 0.5 cutoff and unit opacity.
-  Priority and render type default to zero.
-- **Materials** Base colour is supported with neutral metallic-roughness
-  settings. Use roughness 1 with metallic 0 or 1, or Blender's default
-  roughness 0.5 with metallic 0. Extended PBR effects, normal, occlusion,
-  and emissive maps, authored RGB texture tint, and double-sided materials
-  cannot be represented by this compiler.
-- **Textures** Set the Blender material custom property
-  `eldoriaTextureId` as an integer and export custom properties. The
-  corresponding glTF field is `materials[i].extras.eldoriaTextureId`.
-  It identifies an existing native texture. Supply TEXCOORD_0 and reference
-  a base-colour texture. The native sampler uses nearest filtering with
-  clamp in U and repeat in V. A supplied sampler must match those settings.
-  Solve the affine face at UV `(0,0)`, `(1,0)`, and `(0,1)` to get the
-  native basis vertices, then verify the same projection ModelBuilder
-  uses within `0.00001` UV units. The compiler reuses matching vertices and
-  mappings in encounter order. Static meshes may add exact integer basis
-  vertices. The six-bit face field can address 64 mappings.
-- **Skinning** JOINTS_0 and WEIGHTS_0 must select one effective full-weight joint per
-  vertex. The joint ordinal is the native skin group, from 0 through 255.
-  Meshes sharing a model use one skin, and its rest pose must match the mesh
-  node transform. Skinned texture bases must reuse existing geometry so
-  they add no vertices to a native transform group.
+- The compiler flattens document nodes in stable order and converts positions
+  with `(x, -y, z)`. Coordinates must be within `0.0001` of an exactly
+  stored integer. The native encoder checks section sizes, integer widths,
+  signed-smart deltas, and count and reference limits.
+- Base RGB multiplied by corner color must be constant across a triangle.
+  Compilation rounds RGB-derived HSL to 64 cyclic hue levels, 8 saturation
+  levels and 128 lightness levels. Authored HSL from a cached model
+  preserves the original packed color. Face alpha is
+  `round((1 - opacity) * 255)`, where zero is opaque.
+- Textured models use resolved native IDs. GLB accepts the
+  `materials[i].extras.eldoriaTextureId` integer. An imported image is
+  explicitly compiled and published through the image pipeline before the
+  document's texture reference is resolved to a native ID.
+- Existing geometric UV projections preserve ordered native bases, including
+  equivalent and unused entries. New projections solve for the positions at
+  UV `(0,0)`, `(1,0)`, and `(0,1)` and must reproduce authored UVs within
+  `0.00001`. Exact integer vertices and equivalent mappings are reused.
+  Faces can reference the first 64 bases.
+- Native vertex and face groups are discrete byte values. Skeletal weights
+  convert only with a single full-weight joint per vertex and a matching
+  bind pose. Native payloads have no animation clips or explicit corner
+  normals. The compiler rejects incompatible properties.
 
-Multiple UV sets, compressed or sparse geometry accessors, ambiguous model
-roots, nontriangle primitives, morph targets, blended skin weights, and
-animation clips are outside this format. Reader and compiler errors identify
-the category and the failing structure. Native section widths, counts,
-references and delta streams are validated before cache publication.
+Editable previews handle fractional coordinates, polygon meshes, explicit
+normals, and base-color textures through TextureLibrary. Full PBR shading
+and live skeletal deformation are outside the preview path.
 
 ## Cache publication
 
-Create encodes and independently decodes the model, preflights the next
-append ID, and stages the cache operation on the source filesystem. Update
-retains the ID and increments its version with wrap from 65535 to 1. The
-model payload is gzip data followed by the two-byte version. The archive
-contains the model flags, version, and CRC of the gzip bytes. Existing model
-flags and unrelated archive members are preserved.
+ModelStore retains immutable decoded snapshots. Call `refresh()` after a
+separate writer changes the copy, or use `ModelLibrary::reload(id)` to also
+rebuild the selected runtime model. An existing RenderObject, or an editor
+holding a prior snapshot, keeps its original resource.
 
-The candidate must pass a cold Storage read and independent model decode
-before publication. Publish replaces the DAT and the two affected IDX files
-with their validated copies. Failed validation leaves the original cache
-files and editor revision pointers intact. Storage owns short-tail validation
-and append allocation. Use an exclusive writer and a disposable revision.
-Publication uses per-file atomic renames with rollback on a rename failure.
-A higher-level workspace publisher owns revision pointers and crash recovery.
+ModelStore independently checks encode/decode parity and prepares the
+version, CRC and flag changes. IDs are appended, and updates retain their
+IDs. The gzip payload carries a two-byte version trailer. Its CRC covers
+the gzip bytes before that trailer. Versions wrap from 65535 to 1. Existing
+flags, archive compression and unrelated archive members are retained.
 
-The authoring bridge supports these commands on marked staging copies.
+Storage accepts multi-record edits only inside a marked, isolated copy
+(`.asset-pipeline-copy`). The caller keeps ordinary readers and writers out
+of the copy during installation. Storage verifies a private candidate,
+checks for source file changes, installs the affected files, and verifies
+the installed copy by cold read. A failed installation or verification
+restores the original files when the filesystem permits rollback. Process
+termination during file replacement requires recovery from the copy's
+`.cache-publication` directory. This operation provides staged publication
+under exclusive access. A higher-level workspace publisher owns revision
+pointers and crash recovery.
 
 ```sh
 eldoria_review_cache_bridge model-create staged-cache model.glb
 eldoria_review_cache_bridge model-update staged-cache 7548 edited-model.glb
 ```
-
-The existing scenery package tools pass structured native geometry to the
-bridge and use the same C++ model encoder and ModelStore publication.

@@ -3,7 +3,7 @@
 namespace eld::graphics {
 
 ModelSkinGroups ModelSkinGroups::build(
-    const eld::model::NativeModel& mesh
+    const eld::assets::model::Model& mesh
 ) {
     ModelSkinGroups groups;
 
@@ -12,7 +12,7 @@ ModelSkinGroups ModelSkinGroups::build(
         vertexIndex < mesh.vertices.size();
         ++vertexIndex
     ) {
-        const eld::model::Vertex& vertex =
+        const eld::assets::model::Vertex& vertex =
             mesh.vertices[vertexIndex];
 
         if (!vertex.skin.has_value()) {
@@ -29,7 +29,7 @@ ModelSkinGroups ModelSkinGroups::build(
         faceIndex < mesh.faces.size();
         ++faceIndex
     ) {
-        const eld::model::Face& face =
+        const eld::assets::model::Face& face =
             mesh.faces[faceIndex];
 
         if (!face.skin.has_value()) {

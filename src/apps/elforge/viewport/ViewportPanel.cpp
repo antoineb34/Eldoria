@@ -1461,7 +1461,7 @@ struct ModelDebugPoint {
   bool visible = false;
 };
 
-eld::math::Vec3 toGraphicsPosition(const eld::model::Vertex &vertex) {
+eld::math::Vec3 toGraphicsPosition(const eld::assets::model::Vertex &vertex) {
   return {vertex.x, -vertex.y, vertex.z};
 }
 
@@ -1483,7 +1483,7 @@ ModelDebugPoint projectModelPoint(const eld::math::Vec3 &point,
 }
 
 std::vector<ModelDebugPoint>
-projectModelVertices(const eld::model::NativeModel &mesh,
+projectModelVertices(const eld::assets::model::Model &mesh,
                      const CacheExplorerState &state) {
   const eld::math::Mat4 modelMatrix =
       eld::render::buildModelMatrix(state.modelTransform);
@@ -1497,7 +1497,7 @@ projectModelVertices(const eld::model::NativeModel &mesh,
 
   result.reserve(mesh.vertices.size());
 
-  for (const eld::model::Vertex &vertex : mesh.vertices) {
+  for (const eld::assets::model::Vertex &vertex : mesh.vertices) {
     result.push_back(projectModelPoint(toGraphicsPosition(vertex), state,
                                        modelMatrix, viewMatrix,
                                        projectionMatrix));
@@ -1507,7 +1507,7 @@ projectModelVertices(const eld::model::NativeModel &mesh,
 }
 
 void renderModelWireframe(SDL_Renderer *renderer,
-                          const eld::model::NativeModel &mesh,
+                          const eld::assets::model::Model &mesh,
                           const CacheExplorerState &state) {
   const std::vector<ModelDebugPoint> points = projectModelVertices(mesh, state);
 
@@ -1517,7 +1517,7 @@ void renderModelWireframe(SDL_Renderer *renderer,
 
   std::size_t drawn = 0;
 
-  for (const eld::model::Face &face : mesh.faces) {
+  for (const eld::assets::model::Face &face : mesh.faces) {
     if (face.a >= points.size() || face.b >= points.size() ||
         face.c >= points.size()) {
       continue;
@@ -1548,7 +1548,7 @@ void renderModelWireframe(SDL_Renderer *renderer,
 }
 
 void renderModelVertices(SDL_Renderer *renderer,
-                         const eld::model::NativeModel &mesh,
+                         const eld::assets::model::Model &mesh,
                          const CacheExplorerState &state) {
   const std::vector<ModelDebugPoint> points = projectModelVertices(mesh, state);
 
@@ -1566,7 +1566,7 @@ void renderModelVertices(SDL_Renderer *renderer,
 }
 
 void renderModelBounds(SDL_Renderer *renderer,
-                       const eld::model::NativeModel &mesh,
+                       const eld::assets::model::Model &mesh,
                        const CacheExplorerState &state) {
   if (mesh.vertices.empty()) {
     return;
@@ -1576,7 +1576,7 @@ void renderModelBounds(SDL_Renderer *renderer,
 
   eld::math::Vec3 maximum = minimum;
 
-  for (const eld::model::Vertex &vertex : mesh.vertices) {
+  for (const eld::assets::model::Vertex &vertex : mesh.vertices) {
     const eld::math::Vec3 point = toGraphicsPosition(vertex);
 
     minimum.x = std::min(minimum.x, point.x);
@@ -1645,7 +1645,7 @@ void renderModelBounds(SDL_Renderer *renderer,
   }
 }
 
-void renderModelAxes(SDL_Renderer *renderer, const eld::model::NativeModel &mesh,
+void renderModelAxes(SDL_Renderer *renderer, const eld::assets::model::Model &mesh,
                      const CacheExplorerState &state) {
   if (mesh.vertices.empty()) {
     return;
@@ -1653,7 +1653,7 @@ void renderModelAxes(SDL_Renderer *renderer, const eld::model::NativeModel &mesh
 
   float maximumExtent = 1.0f;
 
-  for (const eld::model::Vertex &vertex : mesh.vertices) {
+  for (const eld::assets::model::Vertex &vertex : mesh.vertices) {
     maximumExtent = std::max(maximumExtent, std::abs(vertex.x));
 
     maximumExtent = std::max(maximumExtent, std::abs(vertex.y));
@@ -1703,7 +1703,7 @@ void renderModelAxes(SDL_Renderer *renderer, const eld::model::NativeModel &mesh
 }
 
 void renderModelOverlays(SDL_Renderer *renderer,
-                         const eld::model::NativeModel &mesh,
+                         const eld::assets::model::Model &mesh,
                          const CacheExplorerState &state,
                          const ModelViewOptions &options) {
   if (options.showWireframe) {

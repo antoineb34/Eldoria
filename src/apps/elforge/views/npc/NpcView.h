@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "model/NativeModel.h"
+#include "assets/model/Model.h"
 #include "model/ModelStore.h"
 #include "npc/NpcData.h"
 
@@ -10,9 +10,9 @@ namespace eld::elforge {
 
 class NpcView {
 public:
-  std::optional<eld::model::NativeModel>
+  std::optional<eld::assets::model::Model>
   build(const eld::npc::NpcData &definition,
-        const eld::model::ModelStore &repository) const;
+        const eld::assets::model::ModelStore &repository) const;
 };
 
 } // namespace eld::elforge

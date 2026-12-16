@@ -4,9 +4,9 @@
 
 namespace eld::elforge {
 
-std::optional<eld::model::NativeModel>
+std::optional<eld::assets::model::Model>
 NpcView::build(const eld::npc::NpcData &definition,
-               const eld::model::ModelStore &repository) const {
+               const eld::assets::model::ModelStore &repository) const {
   return eld::graphics::prepareNpcModel(definition, repository);
 }
 

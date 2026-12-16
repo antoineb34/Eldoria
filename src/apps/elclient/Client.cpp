@@ -166,7 +166,7 @@ constexpr std::uint16_t InitialRegionId =
 
 
 float playerGroundOffset(
-    const eld::model::NativeModel& model
+    const eld::assets::model::Model& model
 )
 {
     if (model.vertices.empty()) {
@@ -810,7 +810,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
 
 
 void Client::buildPlayerIdleAnimation(
-    const eld::model::NativeModel& appearance
+    const eld::assets::model::Model& appearance
 )
 {
     playerAnimation_.clear();
@@ -984,7 +984,7 @@ void Client::buildPlayerIdleAnimation(
 
 
 
-void Client::prepareMeleePlayerModels(const eld::model::NativeModel& body)
+void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
 {
     using namespace eld::app::oakwatch::melee;
     const auto sword = assets_.items.find(NativeBronzeSword);
@@ -994,7 +994,7 @@ void Client::prepareMeleePlayerModels(const eld::model::NativeModel& body)
     }
 
     const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
-                                const eld::model::NativeModel& appearance) {
+                                const eld::assets::model::Model& appearance) {
         const auto sequence = assets_.sequences.find(sequenceId);
         if (!sequence || sequence->resolvedFrames.empty() ||
             sequence->resolvedFrames.size() != sequence->data.frames.size()) {

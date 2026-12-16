@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-namespace eld::model {
+namespace eld::assets::model {
 
 struct Vertex {
     float x = 0.0f;
@@ -43,12 +43,12 @@ struct TextureMapping {
     bool operator==(const TextureMapping&) const = default;
 };
 
-struct NativeModel {
+struct Model {
     std::vector<Vertex> vertices;
     std::vector<Face> faces;
     std::vector<TextureMapping> textureMappings;
 
-    bool operator==(const NativeModel&) const = default;
+    bool operator==(const Model&) const = default;
 };
 
 }
