@@ -51,7 +51,7 @@ std::size_t forEachVertexInGroups(
 void applyPivot(
     eld::model::ModelData& mesh,
     const ModelSkinGroups& groups,
-    const eld::animation::SkeletonSlot& slot,
+    const eld::assets::animation::SkeletonSlot& slot,
     int x,
     int y,
     int z,
@@ -106,7 +106,7 @@ void applyPivot(
 std::size_t applyTranslation(
     eld::model::ModelData& mesh,
     const ModelSkinGroups& groups,
-    const eld::animation::SkeletonSlot& slot,
+    const eld::assets::animation::SkeletonSlot& slot,
     int x,
     int y,
     int z
@@ -225,7 +225,7 @@ const std::array<int, 2048>& rsCosineTable() {
 std::size_t applyRotation(
     eld::model::ModelData& mesh,
     const ModelSkinGroups& groups,
-    const eld::animation::SkeletonSlot& slot,
+    const eld::assets::animation::SkeletonSlot& slot,
     int x,
     int y,
     int z,
@@ -333,7 +333,7 @@ std::size_t applyRotation(
 std::size_t applyScale(
     eld::model::ModelData& mesh,
     const ModelSkinGroups& groups,
-    const eld::animation::SkeletonSlot& slot,
+    const eld::assets::animation::SkeletonSlot& slot,
     int x,
     int y,
     int z,
@@ -391,7 +391,7 @@ std::size_t applyScale(
 std::size_t applyAlpha(
     eld::model::ModelData& mesh,
     const ModelSkinGroups& groups,
-    const eld::animation::SkeletonSlot& slot,
+    const eld::assets::animation::SkeletonSlot& slot,
     int x
 ) {
     std::size_t count = 0;
@@ -429,7 +429,7 @@ std::size_t applyAlpha(
 void applyTransform(
     eld::model::ModelData& mesh,
     const ModelSkinGroups& groups,
-    const eld::animation::SkeletonSlot& slot,
+    const eld::assets::animation::SkeletonSlot& slot,
     int x,
     int y,
     int z,
@@ -438,7 +438,7 @@ void applyTransform(
     bool implicit
 ) {
     switch (slot.type) {
-        case eld::animation::TransformType::Pivot:
+        case eld::assets::animation::TransformType::Pivot:
             applyPivot(
                 mesh,
                 groups,
@@ -454,7 +454,7 @@ void applyTransform(
             }
             break;
 
-        case eld::animation::TransformType::Translate:
+        case eld::assets::animation::TransformType::Translate:
             stats.translatedVertices +=
                 applyTranslation(
                     mesh,
@@ -466,7 +466,7 @@ void applyTransform(
                 );
             break;
 
-        case eld::animation::TransformType::Rotate:
+        case eld::assets::animation::TransformType::Rotate:
             stats.rotatedVertices +=
                 applyRotation(
                     mesh,
@@ -479,7 +479,7 @@ void applyTransform(
                 );
             break;
 
-        case eld::animation::TransformType::Scale:
+        case eld::assets::animation::TransformType::Scale:
             stats.scaledVertices +=
                 applyScale(
                     mesh,
@@ -492,11 +492,11 @@ void applyTransform(
                 );
             break;
 
-        case eld::animation::TransformType::Unknown4:
+        case eld::assets::animation::TransformType::Unknown4:
             ++stats.ignoredUnknownType4;
             break;
 
-        case eld::animation::TransformType::Alpha:
+        case eld::assets::animation::TransformType::Alpha:
             stats.alphaFaces +=
                 applyAlpha(
                     mesh,
@@ -515,8 +515,8 @@ void applyTransform(
 
 AnimatedModelFrame ModelAnimator::apply(
     const eld::model::ModelData& source,
-    const eld::animation::AnimationFrameData& frame,
-    std::span<const eld::animation::SkeletonSlot> skeleton
+    const eld::assets::animation::Frame& frame,
+    std::span<const eld::assets::animation::SkeletonSlot> skeleton
 ) const {
     AnimatedModelFrame result;
     result.mesh = source;
@@ -533,8 +533,8 @@ AnimatedModelFrame ModelAnimator::apply(
 
 AnimationApplyStats ModelAnimator::applyInPlace(
     eld::model::ModelData& mesh,
-    const eld::animation::AnimationFrameData& frame,
-    std::span<const eld::animation::SkeletonSlot> skeleton
+    const eld::assets::animation::Frame& frame,
+    std::span<const eld::assets::animation::SkeletonSlot> skeleton
 ) const {
     const ModelSkinGroups groups =
         ModelSkinGroups::build(mesh);
@@ -545,7 +545,7 @@ AnimationApplyStats ModelAnimator::applyInPlace(
     int lastExplicitSlot = -1;
 
     for (
-        const eld::animation::FrameTransform& transform :
+        const eld::assets::animation::FrameTransform& transform :
         frame.transforms
     ) {
         ++stats.explicitTransforms;
@@ -558,13 +558,13 @@ AnimationApplyStats ModelAnimator::applyInPlace(
         const int currentSlot =
             static_cast<int>(transform.slot);
 
-        const eld::animation::SkeletonSlot& current =
+        const eld::assets::animation::SkeletonSlot& current =
             skeleton[transform.slot];
 
         // Classic decoder/application behavior: when a non-pivot explicit
         // slot is reached, execute the nearest skipped type-0 slot between
         // the previous explicit transform and this one as an implicit pivot.
-        if (current.type != eld::animation::TransformType::Pivot) {
+        if (current.type != eld::assets::animation::TransformType::Pivot) {
             for (
                 int candidate = currentSlot - 1;
                 candidate > lastExplicitSlot;
@@ -574,12 +574,12 @@ AnimationApplyStats ModelAnimator::applyInPlace(
                     break;
                 }
 
-                const eld::animation::SkeletonSlot& skipped =
+                const eld::assets::animation::SkeletonSlot& skipped =
                     skeleton[
                         static_cast<std::size_t>(candidate)
                     ];
 
-                if (skipped.type == eld::animation::TransformType::Pivot) {
+                if (skipped.type == eld::assets::animation::TransformType::Pivot) {
                     applyTransform(
                         mesh,
                         groups,

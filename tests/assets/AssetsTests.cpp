@@ -129,7 +129,7 @@ TEST_CASE("Assets wires native Stores and shares one immutable definition archiv
         archive = eld::asset::AssetsTestAccess::definitionArchive(assets);
         REQUIRE(archive.use_count() == 4);
 
-        CHECK(assets.animations.count() > 0);
+        CHECK(assets.frames.count() > 0);
         CHECK(assets.floors.count() > 0);
         CHECK(assets.fonts.count() > 0);
         CHECK(assets.identityKits.count() > 0);

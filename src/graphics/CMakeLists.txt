@@ -1,4 +1,6 @@
 add_library(eldoria_graphics STATIC
+    animation/AnimationBuilder.cpp
+    animation/AnimationLibrary.cpp
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
     animation/ModelAnimator.cpp

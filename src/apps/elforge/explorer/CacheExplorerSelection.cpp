@@ -74,7 +74,7 @@ void CacheExplorer::handleSelectionChanged() {
 
     try {
       const AnimationInspector relations(
-          animationStore_, sequenceStore_, npcStore_, locationStore_,
+          frameStore_, sequenceStore_, animationLibrary_, npcStore_, locationStore_,
           spotAnimationStore_, itemStore_, widgetStore_,
           animationPresentationCatalog_);
 
@@ -370,11 +370,9 @@ void CacheExplorer::handleSelectionChanged() {
       break;
     }
 
-    const auto definition = sequenceStore_.find(
-        static_cast<std::uint16_t>(state_.selection.definitionId));
-
-    if (definition) {
-      state_.activeSequence = *definition;
+    const auto id = static_cast<std::uint16_t>(state_.selection.definitionId);
+    if (sequenceStore_.contains(id)) {
+      state_.activeSequence = sequenceStore_.data(id);
     }
 
     break;

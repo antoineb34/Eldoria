@@ -30,7 +30,7 @@
 
 
 namespace eld::npc { struct NpcData; }
-namespace eld::sequence { class SequenceStore; }
+namespace eld::graphics { class AnimationLibrary; }
 
 namespace eld::client
 {
@@ -177,7 +177,7 @@ namespace eld::client
         // Apply a complete, recipient-visible list of living and dying NPCs.
         void presentNpcs(
             std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-            const eld::sequence::SequenceStore& sequences,
+            eld::graphics::AnimationLibrary& animations,
             const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
             eld::render::RenderScene& scene, std::uint16_t tickMilliseconds = 600
         );
@@ -309,7 +309,7 @@ namespace eld::client
         void retirePileModels();
         const NpcAppearance* prepareNpcAppearance(
             const ConfirmedNpc& npc,
-            const eld::sequence::SequenceStore& sequences
+            eld::graphics::AnimationLibrary& animations
         );
         void updateNpcObject(
             const LiveNpc& npc, const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,

@@ -2,72 +2,54 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
-#include "sequence/SequenceResource.h"
+#include "animation/AnimationBuilder.h"
 
 namespace eld::graphics {
 
+struct AnimationSample {
+    std::size_t index;
+    bool completed;
+};
+
 class AnimationPlayer {
 public:
-    static constexpr std::uint32_t
-        ClientCycleMilliseconds = 20;
+    static constexpr auto ClientCycleMilliseconds = AnimationBuilder::ClientCycleMilliseconds;
 
-    AnimationPlayer() = default;
+    static AnimationSample sample(const Animation& animation, double elapsedMilliseconds, bool looping);
 
-    void setSequence(
-        const eld::sequence::SequenceResource& sequence
-    );
-
+    void setAnimation(std::shared_ptr<const Animation> animation);
     void clear();
-
-    const eld::sequence::SequenceResource*
-    sequence() const;
-
-    const eld::sequence::SequenceFrameData*
-    currentSequenceFrame() const;
-
-    std::optional<eld::animation::AnimationFrameResource>
-    currentFrame() const;
-
+    const std::shared_ptr<const Animation>& animation() const { return animation_; }
+    std::optional<eld::assets::animation::FrameReference> currentFrame() const;
     std::size_t frameIndex() const;
     std::size_t frameCount() const;
+    std::uint32_t currentFrameDurationMilliseconds() const;
+    bool isComplete() const;
 
-    std::uint32_t
-    currentFrameDurationMilliseconds() const;
-
-    bool update(
-        std::uint64_t deltaMilliseconds
-    );
-
+    bool update(std::uint64_t deltaMilliseconds);
     bool stepForward();
     bool stepBackward();
+    void seek(std::size_t frame);
 
-    void play();
-    void pause();
-    void setPlaying(bool playing);
-    void restart();
+    void play() { playing_ = true; }
+    void pause() { playing_ = false; }
+    void setPlaying(bool playing) { playing_ = playing; }
+    void restart() { elapsedMilliseconds_ = 0; }
+    bool isPlaying() const { return playing_; }
 
-    bool isPlaying() const;
-
-    void setLooping(bool looping);
-    bool isLooping() const;
+    void setLooping(bool looping) { looping_ = looping; }
+    bool isLooping() const { return looping_; }
     bool looping() const { return looping_; }
 
     void setSpeed(float speed);
-    float speed() const;
+    float speed() const { return speed_; }
 
 private:
-    std::size_t loopStart() const;
-    bool advanceFrame();
-
-    std::optional<
-        eld::sequence::SequenceResource
-    > sequence_;
-
-    std::size_t frameIndex_ = 0;
-    double elapsedMilliseconds_ = 0.0;
-
+    std::shared_ptr<const Animation> animation_;
+    double elapsedMilliseconds_ = 0;
     bool playing_ = true;
     bool looping_ = true;
     float speed_ = 1.0f;

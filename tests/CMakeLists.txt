@@ -22,3 +22,5 @@ add_subdirectory(render)
 
 add_subdirectory(spatial)
 add_subdirectory(gameplay-network)
+
+add_subdirectory(forge)

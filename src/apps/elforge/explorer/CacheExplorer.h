@@ -18,8 +18,8 @@
 #include "midi/MidiStore.h"
 #include "midi/MidiPlayer.h"
 
-#include "animation/AnimationFrameTable.h"
-#include "animation/AnimationStore.h"
+#include "graphics/animation/AnimationLibrary.h"
+#include "animation/FrameStore.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
@@ -133,8 +133,7 @@ private:
 
   eld::audio::MidiPlayer midiPlayer_;
 
-  eld::animation::AnimationStore animationStore_;
-  eld::animation::AnimationFrameTable animationFrameTable_;
+  eld::assets::animation::FrameStore frameStore_;
   eld::graphics::AnimationPlayer animationPlayer_;
   eld::graphics::ModelAnimator modelAnimator_;
 
@@ -216,6 +215,7 @@ private:
   eld::npc::NpcStore npcStore_;
   eld::item::ItemStore itemStore_;
   eld::sequence::SequenceStore sequenceStore_;
+  eld::graphics::AnimationLibrary animationLibrary_;
   eld::spot_animation::SpotAnimationStore spotAnimationStore_;
   eld::varp::VarpStore varpStore_;
   eld::varbit::VarbitStore varbitStore_;

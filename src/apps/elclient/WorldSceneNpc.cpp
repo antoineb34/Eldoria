@@ -14,7 +14,7 @@
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
 #include "render/camera/LitWorldCamera.h"
-#include "sequence/SequenceStore.h"
+#include "graphics/animation/AnimationLibrary.h"
 
 namespace eld::client
 {
@@ -35,7 +35,7 @@ namespace eld::client
 
     const WorldScene::NpcAppearance* WorldScene::prepareNpcAppearance(
         const ConfirmedNpc& npc,
-        const eld::sequence::SequenceStore& sequences
+        eld::graphics::AnimationLibrary& animations
     ) {
         const auto cacheDefinition = npc.cacheDefinition;
         const auto [entry, inserted] = npcAppearances_.try_emplace(cacheDefinition);
@@ -73,17 +73,17 @@ namespace eld::client
                 }
                 std::vector<NpcFrame> frames;
                 try {
-                    if (sequences.contains(*id)) {
-                        const auto& sequence = sequences.resource(*id);
-                        if (!sequence.resolvedFrames.empty()) {
+                    if (animations.contains(*id)) {
+                        const auto sequence = animations.get(*id);
+                        if (!sequence->frames.empty()) {
                             eld::graphics::AnimationPlayer timing;
-                            timing.setSequence(sequence);
+                            timing.setAnimation(sequence);
                             const eld::graphics::ModelAnimator animator;
-                            frames.reserve(sequence.resolvedFrames.size());
+                            frames.reserve(sequence->frames.size());
                             std::uint32_t end = 0;
-                            for (const auto& resolved : sequence.resolvedFrames) {
-                                const auto pose = resolved.primary.resource();
-                                const auto animated = animator.apply(*body, pose.frame, pose.skeleton);
+                            for (const auto& resolved : sequence->frames) {
+                                const auto pose = resolved.primary;
+                                const auto animated = animator.apply(*body, pose.frame(), pose.skeleton().slots);
                                 end += timing.currentFrameDurationMilliseconds();
                                 frames.push_back(makeFrame(animated.mesh, end));
                                 timing.stepForward();
@@ -118,7 +118,7 @@ namespace eld::client
 
     void WorldScene::presentNpcs(
         std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
-        const eld::sequence::SequenceStore& sequences,
+        eld::graphics::AnimationLibrary& animations,
         const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
         eld::render::RenderScene& scene, std::uint16_t tickMilliseconds
     ) {
@@ -132,7 +132,7 @@ namespace eld::client
             }
             const auto* region = world.regionAt(state.tile);
             if (state.tile.plane != effectivePlane_ || !region || !renderedRegions_.contains(region->id)
-                || !prepareNpcAppearance(state, sequences)) {
+                || !prepareNpcAppearance(state, animations)) {
                 continue;
             }
 
