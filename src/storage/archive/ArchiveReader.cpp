@@ -16,6 +16,20 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 using eld::binary::ByteReader;
+using eld::binary::CompressionType;
+
+CompressionType detectWrapper(CompressionType detected, std::span<const std::uint8_t> stored) {
+    // Native size fields can resemble outer compression magic.
+    if (detected != CompressionType::None && stored.size() >= format::HeaderSize) {
+        ByteReader reader(stored);
+        reader.skip(3);
+        const auto storedSize = reader.readU24();
+        if (storedSize == reader.remaining()) {
+            return CompressionType::None;
+        }
+    }
+    return detected;
+}
 
 void requireSize(std::size_t actual, std::size_t expected, const std::string& section) {
     if (actual != expected) {
@@ -161,28 +175,28 @@ Archive ArchiveReader::read(
     const eld::cache::Store& store,
     std::uint16_t archiveId
 ) const {
-    const auto file = store.get(archiveId);
+    return read(store.get(archiveId));
+}
 
+CompressionType ArchiveReader::wrapperCompression(const cache::File& file) const {
+    const auto detected = file.compression();
+    if (detected == CompressionType::None) {
+        return detected;
+    }
+    return detectWrapper(detected, file.storedBytes());
+}
+
+Archive ArchiveReader::read(const eld::cache::File& file) const {
     try {
         const auto bytes = file.storedBytes();
-        if (file.compression() != eld::binary::CompressionType::None) {
-            // A native size field can resemble an outer compression signature.
-            // Decode the wrapper only when the native stored size does not match.
-            ByteReader reader(bytes);
-            if (reader.canRead(format::HeaderSize)) {
-                reader.skip(3);
-                const auto storedSize = reader.readU24();
-                if (storedSize == reader.remaining()) {
-                    return read(bytes);
-                }
-            }
-            return read(file.decodedBytes());
+        if (detectWrapper(file.compression(), bytes) == CompressionType::None) {
+            return read(bytes);
         }
-        return read(bytes);
+        return read(file.decodedBytes());
     }
     catch (const ArchiveReadError& error) {
         throw ArchiveReadError(
-            error.kind(), "Archive " + std::to_string(archiveId) + ": " + error.what()
+            error.kind(), "Archive " + std::to_string(file.id()) + ": " + error.what()
         );
     }
 }

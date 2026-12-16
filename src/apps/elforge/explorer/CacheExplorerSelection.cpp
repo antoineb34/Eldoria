@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "image/JpegReader.h"
+#include "sprite/SpriteBuilder.h"
 #include "inspection/InterfaceInspector.h"
 #include "views/floor/FloorView.h"
 #include "views/font/FontView.h"
@@ -40,7 +42,7 @@ void CacheExplorer::handleSelectionChanged() {
   state_.activeModel.reset();
   state_.activeRenderModel.reset();
   state_.activeTexture.reset();
-  state_.activeSprite.reset();
+  state_.activeSpritePreview.reset();
   state_.activeImage.reset();
   state_.activeFont.reset();
   state_.activeFloor.reset();
@@ -192,11 +194,7 @@ void CacheExplorer::handleSelectionChanged() {
         static_cast<std::uint16_t>(state_.selection.fileId);
 
     try {
-      if (const auto* texture = textureStore_.find(textureId)) {
-        state_.activeTexture = *texture;
-      } else {
-        state_.activeTexture.reset();
-      }
+      state_.activeTexture = textureLibrary_.find(textureId);
     } catch (const std::exception &) {
       state_.activeTexture.reset();
     }
@@ -517,15 +515,10 @@ void CacheExplorer::handleSelectionChanged() {
       state_.activeFloor = *floor;
 
       if (floor->textureId.has_value()) {
-        if (const auto* texture =
-                textureStore_.find(*floor->textureId)) {
-          state_.activeTexture = *texture;
-        } else {
-          state_.activeTexture.reset();
-        }
+        state_.activeTexture = textureLibrary_.find(*floor->textureId);
       }
 
-      if (!state_.activeTexture.has_value() &&
+      if (!state_.activeTexture &&
           (floor->rgb.has_value() || floor->secondaryRgb.has_value())) {
         state_.activeImage = FloorView{}.build(*floor);
       }
@@ -535,8 +528,8 @@ void CacheExplorer::handleSelectionChanged() {
   }
 
   case CacheTreeNodeType::Image: {
-    if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
-      state_.activeImage = titleStore_.find(state_.selection.name);
+    if (state_.selection.archiveId == 1 && state_.selection.name == "title.dat") {
+      state_.activeImage = eld::graphics::JpegReader{}.read(titleStore_.jpegBytes());
     }
 
     break;
@@ -552,16 +545,12 @@ void CacheExplorer::handleSelectionChanged() {
     }
 
     const auto frameId = static_cast<std::uint16_t>(selectedFrame);
-
-    if (state_.selection.archiveId == 1 && !state_.selection.name.empty()) {
-      state_.activeSprite =
-          titleSpriteStore_.find(state_.selection.name, frameId);
-    } else if (state_.selection.archiveId == 4 &&
-               state_.selection.fileId >= 0 &&
-               state_.selection.fileId <=
-                   std::numeric_limits<std::uint16_t>::max()) {
-      state_.activeSprite = mediaSpriteStore_.find(
-          static_cast<std::uint16_t>(state_.selection.fileId), frameId);
+    const int member = state_.selection.fileId;
+    if (member >= 0 && member <= std::numeric_limits<std::uint16_t>::max()) {
+      const auto& store = state_.selection.archiveId == 1 ? titleSpriteStore_ : mediaSpriteStore_;
+      if (const auto group = store.find(static_cast<std::uint16_t>(member), frameId)) {
+        state_.activeSpritePreview = eld::graphics::SpriteBuilder{}.build(*group, frameId);
+      }
     }
 
     break;

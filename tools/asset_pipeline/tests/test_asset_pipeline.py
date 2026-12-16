@@ -7,7 +7,7 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from classic_cache import CACHE_FILES, add_textures, copy_cache, name_hash, pack_spawns
+from classic_cache import CACHE_FILES, copy_cache, pack_spawns, prepare_model_texture
 from mesh import Face, Mesh, native_mesh, wavefront
 from pipeline import new_output
 
@@ -56,13 +56,17 @@ class AssetPipelineTests(unittest.TestCase):
         im = Image.new("RGBA", (128, 128), (1, 2, 3, 255))
         im.putpixel((0, 0), (1, 2, 3, 60))
         im.save(file)
-        index = {name_hash("index.dat"): b"", name_hash("0.dat"): b"old"}
+        cutout = self.root / "cutout.png"
         with self.assertRaisesRegex(ValueError, "partial-alpha"):
-            add_textures(index.copy(), {"tile": file}, None)
-        textures, raw = add_textures(index, {"tile": file}, 128)
-        self.assertEqual(textures["tile"]["id"], 1)
-        self.assertEqual(textures["tile"]["partial_alpha_pixels_changed"], 1)
-        self.assertEqual(raw["tile"][:8], b"\x00\x00\x00\x00\x01\x02\x03\xff")
+            prepare_model_texture(file, cutout, None)
+        self.assertFalse(cutout.exists())
+        prepared, metadata, raw = prepare_model_texture(file, cutout, 128)
+        self.assertEqual(prepared, cutout)
+        self.assertEqual(metadata["partial_alpha_pixels_changed"], 1)
+        self.assertEqual(raw[:8], b"\x00\x00\x00\x00\x01\x02\x03\xff")
+        with Image.open(prepared) as result:
+            self.assertEqual(result.getpixel((0, 0))[3], 0)
+            self.assertEqual(result.getpixel((1, 0))[3], 255)
 
     def test_packs_equal_tile_spawns_without_losing_order(self):
         data = pack_spawns([(3, 0, 1, 2, 10, 0), (3, 0, 1, 2, 10, 3), (4, 0, 0, 0, 22, 1)])

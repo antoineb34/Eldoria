@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -47,14 +48,15 @@
 #include "parameter/ParameterStore.h"
 #include "sequence/SequenceStore.h"
 #include "spot_animation/SpotAnimationStore.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureStore.h"
-#include "title/TitleStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/texture/TextureStore.h"
+#include "image/title/TitleStore.h"
 #include "varbit/VarbitStore.h"
 #include "varp/VarpStore.h"
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
+#include "image/ImageSession.h"
 
 
 namespace eld::elforge {
@@ -77,6 +79,7 @@ public:
 
 private:
   void handleSelectionChanged();
+  void renderImageForge();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);
@@ -203,11 +206,11 @@ private:
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
-  eld::texture::TextureStore textureStore_;
+  eld::assets::image::TextureStore textureStore_;
   eld::model::ModelStore modelStore_;
-  eld::sprite::SpriteStore titleSpriteStore_;
-  eld::sprite::SpriteStore mediaSpriteStore_;
-  eld::title::TitleStore titleStore_;
+  eld::assets::image::SpriteStore titleSpriteStore_;
+  eld::assets::image::SpriteStore mediaSpriteStore_;
+  eld::assets::image::TitleStore titleStore_;
   eld::font::FontStore titleFontStore_;
   std::shared_ptr<const eld::archive::Archive> definitionArchive_;
   eld::floor::FloorStore floorStore_;
@@ -235,6 +238,16 @@ private:
   ViewportPanel viewportPanel_;
   AssetDetailsPanel detailsPanel_;
 
+  std::unique_ptr<eld::forge::ImageSession> imageSession_;
+  std::array<char, 512> imageRecipePath_{};
+  std::array<char, 512> imageExportPath_{};
+  std::array<int, 4> imageSelectionBounds_{0, 0, 1, 1};
+  std::array<float, 4> imageFillColour_{1, 1, 1, 1};
+  float imageBrightness_ = 0;
+  int imagePreviewKind_ = 1;
+  bool imageForgeOpen_ = false;
+  bool imageQuantize_ = false;
+  std::string imageForgeStatus_;
   std::string lastSelectedKey_;
 };
 

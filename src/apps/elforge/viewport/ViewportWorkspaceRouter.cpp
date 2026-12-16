@@ -23,7 +23,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
         return ViewportViewKind::Interface;
     }
 
-    if (state.activeTexture.has_value()) {
+    if (static_cast<bool>(state.activeTexture)) {
         return ViewportViewKind::Texture;
     }
 
@@ -58,7 +58,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
         return ViewportViewKind::Model;
     }
 
-    if (state.activeSprite.has_value()) {
+    if (state.activeSpritePreview) {
         return ViewportViewKind::Sprite;
     }
 
@@ -122,7 +122,7 @@ renderTextureWorkspace(
 ) {
     textureViewPanel_.renderWorkspace(
         state,
-        state.activeTexture.has_value(),
+        static_cast<bool>(state.activeTexture),
         controlsPosition,
         controlsSize
     );

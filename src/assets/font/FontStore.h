@@ -9,7 +9,7 @@
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
-#include "font/FontData.h"
+#include "font/BitmapFont.h"
 #include "font/FontDecoder.h"
 
 namespace eld::font {
@@ -18,8 +18,8 @@ class FontStore {
 public:
   explicit FontStore(const eld::cache::Cache &cache);
 
-  const FontData &data(std::uint16_t id) const;
-  std::optional<FontData> find(std::uint16_t id) const;
+  const BitmapFont &data(std::uint16_t id) const;
+  std::optional<BitmapFont> find(std::uint16_t id) const;
 
   std::vector<std::uint16_t> listIds() const;
 
@@ -28,7 +28,7 @@ public:
   std::size_t count() const;
 
 private:
-  FontData loadData(std::uint16_t id) const;
+  BitmapFont loadData(std::uint16_t id) const;
 
   static constexpr auto Index = eld::cache::IndexId::Config;
 
@@ -38,7 +38,7 @@ private:
 
   eld::archive::Archive archive_;
   FontDecoder decoder_;
-  mutable std::unordered_map<std::uint16_t, FontData> dataCache_;
+  mutable std::unordered_map<std::uint16_t, BitmapFont> dataCache_;
 };
 
 } // namespace eld::font

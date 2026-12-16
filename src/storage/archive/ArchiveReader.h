@@ -6,9 +6,11 @@
 #include <string>
 
 #include "Archive.h"
+#include "binary/Compression.h"
 
 namespace eld::cache {
 class Store;
+class File;
 }
 
 namespace eld::archive {
@@ -32,6 +34,8 @@ private:
 
 class ArchiveReader {
 public:
+    binary::CompressionType wrapperCompression(const cache::File& file) const;
+    Archive read(const eld::cache::File& file) const;
     Archive read(
         std::span<const std::uint8_t> bytes
     ) const;

@@ -1,13 +1,13 @@
 #pragma once
 
 #include "floor/FloorData.h"
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
 
 namespace eld::elforge {
 
 class FloorView {
 public:
-  eld::image::ImageData build(const eld::floor::FloorData &floor) const;
+  eld::graphics::RgbaImage build(const eld::floor::FloorData &floor) const;
 };
 
 } // namespace eld::elforge

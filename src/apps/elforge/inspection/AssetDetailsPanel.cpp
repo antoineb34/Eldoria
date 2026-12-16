@@ -1119,7 +1119,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Occlude: %s", floor.occlude ? "true" : "false");
   }
 
-  if (state.activeTexture.has_value()) {
+  if (static_cast<bool>(state.activeTexture)) {
     const auto &texture = *state.activeTexture;
 
     ImGui::Spacing();
@@ -1129,22 +1129,22 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Size: %u x %u", static_cast<unsigned int>(texture.width),
                 static_cast<unsigned int>(texture.height));
 
-    ImGui::Text("Decoded pixels: %zu", texture.pixels.size());
+    ImGui::Text("Decoded pixels: %zu", texture.rgba.size() / 4);
   }
 
-  if (state.activeSprite.has_value()) {
-    const auto &sprite = *state.activeSprite;
+  if (state.activeSpritePreview) {
+    const auto &sprite = *state.activeSpritePreview;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("SPRITE");
 
-    ImGui::Text("Size: %u x %u", static_cast<unsigned int>(sprite.image.width),
-                static_cast<unsigned int>(sprite.image.height));
+    ImGui::Text("Size: %u x %u", static_cast<unsigned int>(sprite.width),
+                static_cast<unsigned int>(sprite.height));
 
     ImGui::Text("Frame: %d", std::max(state.selection.frameId, 0));
 
-    ImGui::Text("Decoded pixels: %zu", sprite.image.pixels.size());
+    ImGui::Text("Decoded pixels: %zu", sprite.pixels.size());
   }
 
   if (state.activeImage.has_value()) {

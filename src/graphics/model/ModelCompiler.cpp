@@ -17,7 +17,7 @@
 #include <cgltf.h>
 #include <yyjson.h>
 
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace eld::graphics {
 namespace {
@@ -177,7 +177,7 @@ std::uint16_t textureId(const cgltf_material& material, const std::string& conte
     return *result;
 }
 
-Material readMaterial(const cgltf_material* source, const eld::texture::TextureStore* textures,
+Material readMaterial(const cgltf_material* source, const eld::assets::image::TextureStore* textures,
                       const std::string& context) {
     if (!source) {
         return {};
@@ -592,7 +592,7 @@ void validateNativeLimits(const NativeModel& model) {
 
 struct Compilation {
     const cgltf_data& document;
-    const eld::texture::TextureStore* textures;
+    const eld::assets::image::TextureStore* textures;
     NativeModel model;
     std::vector<PendingMapping> mappings;
 
@@ -740,7 +740,7 @@ std::vector<const cgltf_node*> modelNodes(const cgltf_data& data) {
 
 }
 
-ModelCompiler::ModelCompiler(const eld::texture::TextureStore& textures)
+ModelCompiler::ModelCompiler(const eld::assets::image::TextureStore& textures)
     : textures_(&textures) {}
 
 NativeModel ModelCompiler::compile(const GltfDocument& document) const {

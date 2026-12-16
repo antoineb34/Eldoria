@@ -6,7 +6,14 @@
 #include "assets/map/LocationSpawnDecoder.h"
 #include "assets/model/ModelEncoder.h"
 #include "assets/model/ModelStore.h"
-#include "assets/texture/TextureStore.h"
+#include "assets/image/texture/TextureStore.h"
+#include "assets/image/sprite/SpriteStore.h"
+#include "assets/image/title/TitleStore.h"
+#include "graphics/image/ImageBuilder.h"
+#include "graphics/image/JpegReader.h"
+#include "graphics/sprite/SpriteBuilder.h"
+#include "graphics/texture/TextureBuilder.h"
+#include "image/ImageSession.h"
 #include "graphics/gltf/GltfReader.h"
 #include "graphics/model/ModelCompiler.h"
 #include "world/region/RegionLoader.h"
@@ -85,7 +92,7 @@ std::uint16_t authorFloor(const eld::cache::Cache& cache, const fs::path& path,
     const std::string_view texture = fields[1];
     if (texture != "-") {
         data.textureId = id(texture);
-        if (!eld::texture::TextureStore(cache).contains(*data.textureId)) {
+        if (!eld::assets::image::TextureStore(cache).contains(*data.textureId)) {
             throw std::invalid_argument("Floor texture does not exist in the native cache");
         }
     }
@@ -199,17 +206,42 @@ void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
     }
 }
 
-void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
-    const eld::texture::TextureStore loader(cache);
-    const auto& image = loader.get(textureId);
+void writePixels(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> bytes,
+                 const fs::path& output) {
     std::ofstream file(output, std::ios::binary);
-    for (const auto& pixel : image.pixels) {
-        file.put(pixel.red).put(pixel.green).put(pixel.blue).put(pixel.alpha);
-    }
+    file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     if (!file) {
-        throw std::runtime_error("Could not write native texture readback");
+        throw std::runtime_error("Could not write image readback");
     }
-    std::cout << image.width << ',' << image.height << '\n';
+    std::cout << width << ',' << height << '\n';
+}
+
+void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
+    const eld::assets::image::TextureStore store(cache);
+    const auto rgba = eld::graphics::ImageBuilder{}.build(*store.read(textureId), eld::graphics::ImageBounds::Canvas);
+    const auto image = eld::graphics::TextureBuilder{}.build(rgba);
+    writePixels(image->width, image->height, image->rgba, output);
+}
+
+eld::forge::CommitResult publishImage(const eld::cache::Cache& cache, const fs::path& input,
+                                       eld::forge::ImageDestination destination,
+                                       std::optional<eld::forge::ImageTarget> replace = {}) {
+    using namespace eld::forge;
+    if (!replace) {
+        ImageSession imported(cache, ImportedImage{input, std::move(destination)});
+        return imported.commit();
+    }
+    ImageSession imported(cache, ImportedImage{input, {}});
+    ImageSession existing(cache, *replace);
+    existing.execute({ImageOperation{ReplaceRaster{imported.draft()}}});
+    return existing.commit({.resizeCanvas = true});
+}
+
+eld::assets::image::SpriteArchive spriteArchive(std::string_view input) {
+    using eld::assets::image::SpriteArchive;
+    if (input == "title") return SpriteArchive::Title;
+    if (input == "media") return SpriteArchive::Media;
+    throw std::invalid_argument("Sprite archive must be title or media");
 }
 
 void installMap(eld::cache::Cache& cache, std::uint16_t mapId, const fs::path& input) {
@@ -289,7 +321,7 @@ std::uint16_t authorModel(const eld::cache::Cache& cache, const fs::path& input,
     if (!fs::is_regular_file(cache.rootPath() / ".asset-pipeline-copy")) {
         throw std::runtime_error("Native writes require a marked staging copy");
     }
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const auto model = eld::graphics::ModelCompiler(textures).compile(eld::graphics::GltfReader{}.read(input));
     eld::model::ModelStore models(cache);
     if (current) {
@@ -308,9 +340,6 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
     const auto modelId = eld::model::ModelStore(cache).create(model);
     auto configs = cache.open(IndexId::Config);
     configs.update(2, {readBytes(input / "config.bin"), eld::binary::CompressionType::None});
-    if (fs::exists(input / "textures.bin")) {
-        configs.update(6, {readBytes(input / "textures.bin"), eld::binary::CompressionType::None});
-    }
     return modelId;
 }
 
@@ -353,6 +382,40 @@ int main(int argc, char** argv) {
         }
         if (command == "model-update" && argc == 5) {
             std::cout << authorModel(cache, argv[4], id(argv[3])) << '\n';
+            return 0;
+        }
+        if (command == "texture-create" && argc == 4) {
+            std::cout << std::get<eld::forge::TextureTarget>(publishImage(cache, argv[3], eld::forge::NewTexture{}).identity).id << '\n';
+            return 0;
+        }
+        if (command == "texture-update" && argc == 5) {
+            std::cout << std::get<eld::forge::TextureTarget>(publishImage(cache, argv[4], {}, eld::forge::TextureTarget{id(argv[3])}).identity).id << '\n';
+            return 0;
+        }
+        if ((command == "sprite-create" || command == "sprite-update") && argc == 6) {
+            using namespace eld::forge;
+            const auto category = spriteArchive(argv[3]);
+            const auto result = command == "sprite-create"
+                ? publishImage(cache, argv[5], NewSprite{category, argv[4]})
+                : publishImage(cache, argv[5], {}, SpriteTarget{category, id(argv[4]), 0});
+            std::cout << std::get<SpriteTarget>(result.identity).member << '\n';
+            return 0;
+        }
+        if (command == "sprite" && argc == 7) {
+            const eld::assets::image::SpriteStore store(cache, spriteArchive(argv[3]));
+            const auto frame = id(argv[5]);
+            const auto group = store.find(id(argv[4]), frame);
+            if (!group) {
+                throw std::out_of_range("Sprite group or frame does not exist");
+            }
+            const auto image = eld::graphics::SpriteBuilder{}.build(*group, frame);
+            writePixels(image.width, image.height, image.bytes(), argv[6]);
+            return 0;
+        }
+        if (command == "title" && argc == 4) {
+            const eld::assets::image::TitleStore store(cache);
+            const auto image = eld::graphics::JpegReader{}.read(store.jpegBytes());
+            writePixels(image.width, image.height, image.bytes(), argv[3]);
             return 0;
         }
         const auto arg = id(argv[3]);

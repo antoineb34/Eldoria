@@ -11,11 +11,13 @@ It depends on Binary for byte I/O and compression.
   members from an `Archive` or a caller-provided list.
 
 Each replacement appends a new sector chain, flushes the DAT stream, and
-publishes one logical file by updating its IDX entry. Callers must serialize
-writes to a shared cache. Higher-level publishers own staging and publishing
-changes that span several files.
+publishes one logical file by updating its IDX entry. On local Linux filesystems
+Store readers hold a shared advisory lock on the DAT inode while copying their
+bytes. Store writers hold the exclusive lock through DAT and IDX publication.
+`Store::replace` also checks the original entry so an optimistic update can
+reject a stale snapshot. Decompression happens from owned data outside the
+read lock.
 
-Cross-process locking, multi-file DAT/IDX/archive transactions, and rollback
-across logical files are outside the current API. Storage provides no
-fsync-level crash durability, deletion, sector reuse, orphan-sector recovery,
-or compaction.
+The locks coordinate cooperating processes. Higher-level publishers own staged
+multi-file transactions and rollback. Storage has no fsync-level crash
+durability, deletion, sector reuse, orphan-sector recovery, or compaction.

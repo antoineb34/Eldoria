@@ -130,6 +130,9 @@ Bytes ArchiveWriter::serializeArchive(
                 member.payload, "Archive member " + std::to_string(id)
             );
             stored = compressed;
+        } else if (member.compressMember) {
+            compressed = compressNativeBzip2(member.payload, "Archive member " + std::to_string(id), true);
+            stored = compressed;
         } else if (original && id < original->count()) {
             const auto& previous = original->list()[id];
             if (previous.compressed() && previous.nameHash == member.nameHash) {

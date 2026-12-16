@@ -6,11 +6,15 @@ add_executable(eldoria_asset_tests
     LocationDefinitionTests.cpp
     LocationEncoderTests.cpp
     ModelEncoderTests.cpp
+    IndexedImageTests.cpp
     RegionStoreTests.cpp
+    TextureStoreTests.cpp
 )
 
 target_link_libraries(eldoria_asset_tests PRIVATE
     Eldoria::Assets
+    Eldoria::Graphics
+    ZLIB::ZLIB
     Catch2::Catch2WithMain
 )
 

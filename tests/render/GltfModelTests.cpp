@@ -27,7 +27,7 @@
 #include "model/ModelDecoder.h"
 #include "model/ModelEncoder.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace {
 
@@ -302,7 +302,7 @@ TEST_CASE("GLB compiler preserves indexed geometry, scene transforms, materials 
         CHECK(model.faces[1].alpha == 128);
 
         const CacheFixture cache;
-        const eld::texture::TextureStore source(eld::cache::Cache(cache.root));
+        const eld::assets::image::TextureStore source(eld::cache::Cache(cache.root));
         eld::graphics::TextureLibrary textures(source);
         const auto rendered = eld::graphics::ModelBuilder(textures).build(model);
         REQUIRE(rendered->bounds);
@@ -343,7 +343,7 @@ TEST_CASE("GLB compiler preserves indexed geometry, scene transforms, materials 
 TEST_CASE("GLB compiler resolves native UV mappings, textures and mapping reuse", "[gltf][model]") {
     const CacheFixture fixtureCache;
     const eld::cache::Cache cache(fixtureCache.root);
-    const eld::texture::TextureStore store(cache);
+    const eld::assets::image::TextureStore store(cache);
     const ModelCompiler compiler(store);
     auto fixture = triangle(false);
     addTexture(fixture, {0, 0, 1, 0, 0, 1});
@@ -495,7 +495,7 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
     const eld::cache::Cache opened(fixture.root);
     const eld::model::ModelStore reopened(opened);
     CHECK(reopened.get(id) == source);
-    const eld::texture::TextureStore textureStore(opened);
+    const eld::assets::image::TextureStore textureStore(opened);
     eld::graphics::TextureLibrary textures(textureStore);
     eld::graphics::ModelLibrary modelsForRender(reopened, textures);
     const auto model = modelsForRender.get(id);

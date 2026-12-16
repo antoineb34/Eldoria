@@ -24,7 +24,7 @@ namespace eld::interface {
 class WidgetStore;
 }
 
-namespace eld::sprite {
+namespace eld::assets::image {
 class SpriteStore;
 }
 
@@ -49,7 +49,7 @@ public:
       CacheExplorerState &state,
       eld::graphics::ModelLibrary &modelLibrary,
       const eld::interface::WidgetStore &interfaces,
-      eld::sprite::SpriteStore &interfaceSprites);
+      eld::assets::image::SpriteStore &interfaceSprites);
 
 private:
   ViewportSurface viewportSurface_;

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
 #include "item/ItemStore.h"
 #include "model/ModelStore.h"
 #include "texture/TextureLibrary.h"
@@ -15,10 +15,10 @@ public:
                      eld::graphics::TextureLibrary& textures);
 
     std::uint16_t visualItem(std::uint16_t itemId, std::uint32_t quantity) const;
-    eld::image::ImageData render(std::uint16_t visualId) const;
+    eld::graphics::RgbaImage render(std::uint16_t visualId) const;
 
 private:
-    eld::image::ImageData renderModel(const eld::item::ItemData& item, float zoomScale) const;
+    eld::graphics::RgbaImage renderModel(const eld::item::ItemData& item, float zoomScale) const;
 
     const eld::item::ItemStore& items_;
     const eld::model::ModelStore& models_;

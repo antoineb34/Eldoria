@@ -49,7 +49,7 @@ input, since equal size fields mark a raw section. Callers can choose another
 mode in that case. The writer checks the 16-bit count, the 24-bit size fields,
 and the cache's 24-bit file size limit including the six-byte archive header.
 
-`serializePreservingMembers(original)` keeps the original outer compression
+`serializePreservingMembers(original)` keeps the original whole-archive compression
 and copies unchanged members' stored bytes at their original IDs. New or
 changed members are stored raw within the archive body.
 `ArchiveReplacementCompression::Preserve` keeps per-member Bzip2 on
@@ -57,9 +57,10 @@ replacements whose original members were compressed. If a headerless
 recompression for that mode would have the same length as the raw bytes,
 the writer retains the framing so the decoder can distinguish the stream.
 
-Pass the resulting bytes to `Store::create` or `Store::update` with
-`CompressionType::None`. The Store overload recognizes native archive headers
-before decoding an outer compression wrapper.
+Callers can publish the resulting bytes without an outer cache wrapper or
+preserve the existing wrapper with `ArchiveReader::wrapperCompression(file)`.
+That method and `ArchiveReader::read(file)` use the same native header check
+to distinguish a native size field from outer Gzip or Bzip2 compression.
 
 ## Shared compression
 
@@ -90,7 +91,7 @@ storage and binary changes have been reviewed.
   config store with the serialized bytes. Keep model ID allocation and
   metadata preparation in the bridge.
 - `pack_archive` in [classic_cache.py](../../tools/asset_pipeline/classic_cache.py)
-  builds the config and texture blobs for
+  builds the remaining location config blob for
   [pipeline.py](../../tools/asset_pipeline/pipeline.py) and
   [registration.py](../../tools/asset_pipeline/registration.py). Extend the
   bridge to take the source archive ID plus a manifest of replacements by
@@ -100,7 +101,8 @@ storage and binary changes have been reviewed.
   to carry the original IDs and hashes in order. The current hash-named
   extraction files overwrite duplicate hashes and the current packer sorts
   by hash. Migrate both halves together so a collision survives readback.
-  Keep texture and location encoding in the existing Python pipeline.
+  Images publish through the C++ TextureStore and SpriteStore.
+  [Native image authoring](native-image-authoring.md)
 - The archive fixture helpers in
   [PlacementEditorTests.cpp](../../tests/spatial/PlacementEditorTests.cpp)
   and [TerrainAuthoringTests.cpp](../../tests/spatial/TerrainAuthoringTests.cpp)

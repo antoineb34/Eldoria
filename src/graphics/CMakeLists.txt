@@ -1,3 +1,8 @@
+add_library(eldoria_spng STATIC ../../libs/spng/spng.c)
+target_compile_definitions(eldoria_spng PUBLIC SPNG_STATIC)
+target_include_directories(eldoria_spng SYSTEM PUBLIC ../../libs/spng)
+target_link_libraries(eldoria_spng PRIVATE ZLIB::ZLIB)
+
 add_library(eldoria_graphics STATIC
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
@@ -28,6 +33,14 @@ add_library(eldoria_graphics STATIC
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
 
+    image/ImageBuilder.cpp
+    image/ImageCompiler.cpp
+    image/JpegReader.cpp
+    image/PngReader.cpp
+    image/PngWriter.cpp
+
+    sprite/SpriteBuilder.cpp
+
     texture/TextureBuilder.cpp
     texture/TextureLibrary.cpp
 )
@@ -53,4 +66,6 @@ target_link_libraries(
         Eldoria::World
         Eldoria::Assets
         Eldoria::Render
+    PRIVATE
+        eldoria_spng
 )

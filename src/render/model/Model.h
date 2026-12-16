@@ -8,7 +8,7 @@
 #include "math/Vec2.h"
 #include "math/Vec3.h"
 #include "math/Vec4.h"
-#include "texture/TextureSampler.h"
+#include "texture/Sampler.h"
 #include "texture/Texture.h"
 
 namespace eld::render {
@@ -47,7 +47,7 @@ struct RenderMaterial {
     };
 
     std::shared_ptr<const Texture> texture;
-    TextureSampler sampler;
+    Sampler sampler;
 
     AlphaMode alphaMode =
         AlphaMode::Opaque;

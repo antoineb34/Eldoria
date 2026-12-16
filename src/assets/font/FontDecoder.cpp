@@ -12,7 +12,7 @@
 
 namespace eld::font {
 
-FontData FontDecoder::decode(std::span<const std::uint8_t> data,
+BitmapFont FontDecoder::decode(std::span<const std::uint8_t> data,
                              std::span<const std::uint8_t> index) const {
   eld::binary::ByteReader dataReader(data);
   eld::binary::ByteReader indexReader(index);
@@ -28,7 +28,7 @@ FontData FontDecoder::decode(std::span<const std::uint8_t> data,
     indexReader.skip(static_cast<std::size_t>(colorCount - 1) * 3);
   }
 
-  // FontData
+  // BitmapFont
 
   std::vector<Glyph> glyphs;
   glyphs.reserve(256);
@@ -128,7 +128,7 @@ FontData FontDecoder::decode(std::span<const std::uint8_t> data,
     glyphs.push_back(std::move(glyph));
   }
 
-  return FontData{.lineHeight = lineHeight, .glyphs = std::move(glyphs)};
+  return BitmapFont{.lineHeight = lineHeight, .glyphs = std::move(glyphs)};
 }
 
 } // namespace eld::font

@@ -25,6 +25,9 @@ tools/dev-heavy.sh build build
 tools/dev-heavy.sh test build --no-tests=error
 ```
 
+Forge requires the nlohmann JSON headers and CMake package, version 3.11 or newer.
+Install `json-devel` on Fedora or `nlohmann-json3-dev` on Debian or Ubuntu.
+
 ## Shared private fixtures
 
 On the Eldoria host, the shared package is

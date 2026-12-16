@@ -1,0 +1,18 @@
+#pragma once
+
+#include <vector>
+#include "command/Command.h"
+#include "image/ImageTarget.h"
+
+namespace eld::forge {
+
+using CommandTarget = std::variant<ImageTarget>;
+
+struct CommandSequence {
+    CommandTarget target;
+    std::vector<Command> commands;
+
+    void append(const CommandSequence& next);
+};
+
+}

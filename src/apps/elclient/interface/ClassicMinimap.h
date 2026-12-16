@@ -6,12 +6,12 @@
 #include <vector>
 
 #include "ClassicLayout.h"
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
 #include "map/ClassicMinimapMap.h"
 #include "world/Position.h"
 
 namespace eld::render { struct Camera; }
-namespace eld::sprite { class SpriteStore; }
+namespace eld::assets::image { class SpriteStore; }
 
 namespace eld::client {
 
@@ -39,29 +39,30 @@ public:
 
     enum class Aperture { Frame, Map, Compass };
     using Mask = std::array<Aperture, Width * Height>;
-    static Mask maskFromFrame(const eld::image::ImageData& frame);
+    static Mask maskFromFrame(const eld::graphics::RgbaImage& frame);
 
-    explicit ClassicMinimap(const eld::sprite::SpriteStore& sprites);
+    explicit ClassicMinimap(const eld::assets::image::SpriteStore& sprites);
 
     // Returns true when the logical image changed and needs uploading.
     bool prepare(const eld::graphics::ClassicMinimapMap* map,
                  std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable,
                  std::optional<eld::world::TilePosition> walkingDestination = std::nullopt);
     void invalidate();
-    const eld::image::ImageData& image() const { return image_; }
+    void reloadSprites();
+    const eld::graphics::RgbaImage& image() const { return image_; }
     std::optional<eld::world::TilePosition> destination(InterfacePoint point, InterfaceRect drawable) const;
 
 private:
     void compose(const eld::graphics::ClassicMinimapMap* map, const ClassicMinimapProjection& projection);
     void drawIcons(const eld::graphics::ClassicMinimapMap& map, const ClassicMinimapProjection& projection);
-    void drawMapSprite(const eld::image::ImageData& sprite, int centerX, int centerY);
+    void drawMapSprite(const eld::graphics::RgbaImage& sprite, int centerX, int centerY);
 
-    const eld::sprite::SpriteStore& sprites_;
+    const eld::assets::image::SpriteStore& sprites_;
     Mask mask_{};
-    const eld::image::ImageData* compass_ = nullptr;
-    const eld::image::ImageData* flag_ = nullptr;
-    std::vector<const eld::image::ImageData*> iconSprites_;
-    eld::image::ImageData image_;
+    std::optional<eld::graphics::RgbaImage> compass_;
+    std::optional<eld::graphics::RgbaImage> flag_;
+    std::vector<std::optional<eld::graphics::RgbaImage>> iconSprites_;
+    eld::graphics::RgbaImage image_;
     std::optional<ClassicMinimapProjection> projection_;
     std::optional<std::pair<int, int>> flagPixel_;
     std::optional<InterfaceRect> presented_;

@@ -23,4 +23,9 @@ std::shared_ptr<const eld::render::Model> ModelLibrary::create(const eld::model:
     return builder_.build(source);
 }
 
+void ModelLibrary::invalidateMaterials() {
+    const std::lock_guard lock(mutex_);
+    models_.clear();
+}
+
 }

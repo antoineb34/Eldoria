@@ -4,19 +4,19 @@
 #include "model/NativeModel.h"
 #include "ModelCompileError.h"
 
-namespace eld::texture { class TextureStore; }
+namespace eld::assets::image { class TextureStore; }
 
 namespace eld::graphics {
 
 class ModelCompiler {
 public:
     ModelCompiler() = default;
-    explicit ModelCompiler(const eld::texture::TextureStore& textures);
+    explicit ModelCompiler(const eld::assets::image::TextureStore& textures);
 
     eld::model::NativeModel compile(const GltfDocument& document) const;
 
 private:
-    const eld::texture::TextureStore* textures_ = nullptr;
+    const eld::assets::image::TextureStore* textures_ = nullptr;
 };
 
 }

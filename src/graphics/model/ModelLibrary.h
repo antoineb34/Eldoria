@@ -19,6 +19,7 @@ public:
 
     // Publish modified or transient model data without caching it under a native ID.
     std::shared_ptr<const eld::render::Model> create(const eld::model::NativeModel& source);
+    void invalidateMaterials();
 
 private:
     const eld::model::ModelStore& store_;

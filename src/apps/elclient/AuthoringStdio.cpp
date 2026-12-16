@@ -547,6 +547,19 @@ void AuthoringStdio::dispatch(Client& client, bool& running, const std::string& 
         for (const auto region : regions) {
             out << " region=" << region;
         }
+    } else if (command == "reload-sprites") {
+        args.requireEnd();
+        client.interface_.reloadSprites(client.interfaceRenderer_);
+        client.invalidateMinimapMap();
+        out << " archive=media";
+    } else if (command == "reload-texture") {
+        const auto id = static_cast<std::uint16_t>(args.integer("texture ID", 0, 65535));
+        args.requireEnd();
+        client.textureLibrary_.reload(id);
+        client.modelLibrary_.invalidateMaterials();
+        client.worldScene_.rebuildRegionMaterials(client.world_, client.sceneOrigin_, client.scene_);
+        client.invalidateMinimapMap();
+        out << " texture=" << id;
     } else if (command == "inspect") {
         const auto type = args.next("inspection type");
         if (type == "tiles") inspectTiles(args, out, client.world_, editor.placements());

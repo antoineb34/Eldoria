@@ -181,11 +181,13 @@ TEST_CASE("Archive writer bytes can be created and updated through Store", "[arc
     const ArchiveReader reader;
     ArchiveWriter writer({{1, Bytes(1040, 7)}, {2, Bytes(200, 8)}});
     const auto archiveId = store.create({writer.serialize(), CompressionType::None});
+    CHECK(reader.wrapperCompression(store.get(archiveId)) == CompressionType::None);
     REQUIRE(reader.read(store, archiveId).get(0).payload == Bytes(1040, 7));
 
     writer.replace(0, {9});
     for (const auto mode : Modes) {
         store.update(archiveId, {writer.serialize(mode), CompressionType::None});
+        CHECK(reader.wrapperCompression(store.get(archiveId)) == CompressionType::None);
         const auto archive = reader.read(store, archiveId);
         REQUIRE(archive.get(0).payload == Bytes{9});
         CHECK(archive.get(1).payload == Bytes(200, 8));
@@ -194,12 +196,26 @@ TEST_CASE("Archive writer bytes can be created and updated through Store", "[arc
     // The native decoded body size begins with the Gzip magic bytes.
     writer.remove(1);
     writer.replace(0, Bytes(0x1f8b00 - 12, 18));
-    store.update(archiveId, {writer.serialize(ArchiveCompression::WholeBzip2), CompressionType::None});
-    REQUIRE(store.get(archiveId).compression() == CompressionType::Gzip);
-    REQUIRE(reader.read(store, archiveId).get(0).payload == Bytes(0x1f8b00 - 12, 18));
+    for (const auto mode : {ArchiveCompression::None, ArchiveCompression::WholeBzip2}) {
+        store.update(archiveId, {writer.serialize(mode), CompressionType::None});
+        const auto file = store.get(archiveId);
+        REQUIRE(file.compression() == CompressionType::Gzip);
+        CHECK(reader.wrapperCompression(file) == CompressionType::None);
+        REQUIRE(reader.read(file).get(0).payload == Bytes(0x1f8b00 - 12, 18));
+    }
 
-    const auto wrappedId = store.create({ArchiveWriter{}.serialize(), CompressionType::Gzip});
-    CHECK(reader.read(store, wrappedId).count() == 0);
+    ArchiveWriter wrapped({{1, Bytes(200, 8)}});
+    for (const auto outer : {CompressionType::Gzip, CompressionType::Bzip2}) {
+        for (const auto mode : Modes) {
+            const auto wrappedId = store.create({wrapped.serialize(mode), outer});
+            const auto file = store.get(wrappedId);
+            const auto archive = reader.read(file);
+            CHECK(reader.wrapperCompression(file) == outer);
+            CHECK(archive.get(0).payload == Bytes(200, 8));
+            CHECK(archive.header().compressed() == (mode == ArchiveCompression::WholeBzip2));
+            CHECK(archive.get(0).compressed() == (mode == ArchiveCompression::MemberBzip2));
+        }
+    }
 }
 
 TEST_CASE("Archive Store reads preserve the error category and identify the archive", "[archive]") {
