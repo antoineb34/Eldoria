@@ -10,38 +10,36 @@
 #include <string>
 #include <utility>
 
-#include <zlib.h>
-
 #include "RegionDecoder.h"
 #include "RegionEncoder.h"
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
-#include "binary/ByteReader.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
+#include "metadata/ChecksumTable.h"
 #include "metadata/RegionIndexDecoder.h"
 #include "metadata/RegionIndexEncoder.h"
+#include "metadata/VersionTable.h"
 
 namespace eld::assets::region {
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 using eld::archive::Archive;
-using eld::binary::ByteReader;
 using eld::binary::ByteWriter;
 using eld::binary::CompressionType;
 using eld::assets::metadata::RegionIndex;
 using eld::assets::metadata::RegionIndexEntry;
+using metadata::ChecksumTable;
+using metadata::VersionTable;
 
 constexpr std::uint16_t MetadataArchiveId = 5;
 constexpr std::size_t FileIdCount = std::size_t{std::numeric_limits<std::uint16_t>::max()} + 1;
 constexpr std::size_t MaximumFileSize = 0xffffff;
-constexpr std::size_t VersionSize = 2;
-constexpr std::size_t ChecksumSize = 4;
 
 struct RegionMetadata {
-    ByteWriter versions;
-    ByteWriter checksums;
+    VersionTable versions;
+    ChecksumTable checksums;
 };
 
 const archive::ArchiveFile& member(const Archive& archive, std::string_view name) {
@@ -59,50 +57,36 @@ RegionIndex readIndex(const Archive& archive) {
 RegionMetadata readMetadata(const Archive& archive) {
     const auto& versions = member(archive, "map_version").payload;
     const auto& checksums = member(archive, "map_crc").payload;
-    if (versions.size() % VersionSize || versions.size() > FileIdCount * VersionSize ||
-        checksums.size() % ChecksumSize || checksums.size() > FileIdCount * ChecksumSize) {
+    if (versions.size() % VersionTable::Width || versions.size() > FileIdCount * VersionTable::Width ||
+        checksums.size() % ChecksumTable::Width || checksums.size() > FileIdCount * ChecksumTable::Width) {
         throw std::runtime_error("Native region version or CRC table has an invalid size");
     }
-    return {ByteWriter(versions), ByteWriter(checksums)};
+    return {VersionTable(versions), ChecksumTable(checksums)};
 }
 
 bool referencesFile(const RegionIndexEntry& entry, std::uint16_t fileId) {
     return entry.terrainFileId == fileId || entry.locationFileId == fileId;
 }
 
-bool hasMetadata(std::span<const std::uint8_t> table, std::size_t offset, std::size_t size) {
-    return offset + size <= table.size() &&
-        std::ranges::any_of(table.subspan(offset, size), [](std::uint8_t byte) { return byte != 0; });
-}
-
 void requireUnreserved(const RegionIndex& index, const RegionMetadata& metadata, std::uint16_t fileId) {
-    if (hasMetadata(metadata.versions.data(), std::size_t{fileId} * VersionSize, VersionSize) ||
-        hasMetadata(metadata.checksums.data(), std::size_t{fileId} * ChecksumSize, ChecksumSize) ||
+    if (metadata.versions.get(fileId) != 0 || metadata.checksums.get(fileId) != 0 ||
         std::ranges::any_of(index.entries, [fileId](const auto& entry) { return referencesFile(entry, fileId); })) {
         throw std::runtime_error("Native region file ID is already reserved: " + std::to_string(fileId));
     }
 }
 
 Bytes encodeFile(std::span<const std::uint8_t> payload, std::uint16_t fileId, RegionMetadata& metadata) {
-    const auto versionOffset = std::size_t{fileId} * VersionSize;
-    const auto checksumOffset = std::size_t{fileId} * ChecksumSize;
-    const auto previousVersion = versionOffset + VersionSize <= metadata.versions.size()
-        ? ByteReader(std::span(metadata.versions.data()).subspan(versionOffset, VersionSize)).readU16() : 0;
-    const auto version = static_cast<std::uint16_t>(previousVersion % std::numeric_limits<std::uint16_t>::max() + 1);
-
+    const auto version = VersionTable::next(metadata.versions.get(fileId));
     auto bytes = eld::binary::compress(payload, CompressionType::Gzip);
-    const auto checksum = static_cast<std::uint32_t>(crc32_z(0, bytes.data(), bytes.size()));
-    bytes.push_back(static_cast<std::uint8_t>(version >> 8));
-    bytes.push_back(static_cast<std::uint8_t>(version));
+    const auto checksum = ChecksumTable::compute(bytes);
+    VersionTable::appendTrailer(bytes, version);
     if (bytes.size() > MaximumFileSize) {
         throw std::length_error("Native region payload exceeds the 24-bit cache file size for ID " +
                                 std::to_string(fileId));
     }
 
-    metadata.versions.resize(std::max(metadata.versions.size(), versionOffset + VersionSize));
-    metadata.checksums.resize(std::max(metadata.checksums.size(), checksumOffset + ChecksumSize));
-    metadata.versions.setU16(versionOffset, version);
-    metadata.checksums.setU32(checksumOffset, checksum);
+    metadata.versions.set(fileId, version);
+    metadata.checksums.set(fileId, checksum);
     return bytes;
 }
 
@@ -111,8 +95,8 @@ Bytes encodeArchive(const Archive& original, RegionMetadata metadata, std::optio
     if (index) {
         writer.replace(original.get("map_index").id, std::move(*index));
     }
-    writer.replace(original.get("map_version").id, metadata.versions.takeData());
-    writer.replace(original.get("map_crc").id, metadata.checksums.takeData());
+    writer.replace(original.get("map_version").id, metadata.versions.takeBytes());
+    writer.replace(original.get("map_crc").id, metadata.checksums.takeBytes());
     return writer.serializePreservingMembers(original, archive::ArchiveReplacementCompression::Preserve);
 }
 
@@ -133,16 +117,15 @@ void requireExclusive(const RegionIndex& index, const RegionIndexEntry& associat
 
 void verifyFile(const cache::File& file, const RegionMetadata& metadata) {
     const auto bytes = file.storedBytes();
-    const auto versionOffset = std::size_t{file.id()} * VersionSize;
-    const auto checksumOffset = std::size_t{file.id()} * ChecksumSize;
-    if (bytes.size() < VersionSize || metadata.versions.size() < versionOffset + VersionSize ||
-        metadata.checksums.size() < checksumOffset + ChecksumSize) {
+    if (bytes.size() < VersionTable::Width || metadata.versions.count() <= file.id() ||
+        metadata.checksums.count() <= file.id()) {
         throw std::runtime_error("Missing version or CRC for published region file " + std::to_string(file.id()));
     }
-    const auto version = ByteReader(std::span(metadata.versions.data()).subspan(versionOffset)).readU16();
-    const auto checksum = ByteReader(std::span(metadata.checksums.data()).subspan(checksumOffset)).readU32();
-    if (version == 0 || ByteReader(std::span(bytes).last(VersionSize)).readU16() != version ||
-        crc32_z(0, bytes.data(), bytes.size() - VersionSize) != checksum || file.compression() != CompressionType::Gzip) {
+    const auto version = metadata.versions.get(file.id());
+    const auto checksum = metadata.checksums.get(file.id());
+    if (version == 0 || VersionTable::trailer(bytes) != version ||
+        ChecksumTable::compute(std::span(bytes).first(bytes.size() - VersionTable::Width)) != checksum ||
+        file.compression() != CompressionType::Gzip) {
         throw std::runtime_error("Version or CRC mismatch for published region file " + std::to_string(file.id()));
     }
 }
@@ -271,7 +254,7 @@ void RegionStore::publish(std::span<const RegionEdit> edits,
     RegionIndex verifiedIndex;
     const archive::ArchiveReader reader;
     try {
-        cache_.editStaged([&](const cache::Cache& stage) {
+        const auto prepare = [&](const cache::Cache& stage) {
             if (preflight) preflight(stage);
             auto maps = stage.open(cache::IndexId::Maps);
             auto config = stage.open(cache::IndexId::Config);
@@ -378,7 +361,8 @@ void RegionStore::publish(std::span<const RegionEdit> edits,
                 config.replace(archiveFile, {encodeArchive(archive, std::move(regionMetadata), std::move(indexPayload)),
                                              reader.wrapperCompression(archiveFile)});
             }
-        }, [&](const cache::Cache& cold) {
+        };
+        const auto verify = [&](const cache::Cache& cold) {
             const auto maps = cold.open(cache::IndexId::Maps);
             const auto archive = reader.read(cold.open(cache::IndexId::Config), MetadataArchiveId);
             verifiedIndex = readIndex(archive);
@@ -398,7 +382,14 @@ void RegionStore::publish(std::span<const RegionEdit> edits,
                     throw std::runtime_error("Published region differs from the authored snapshot");
                 }
             }
-        });
+        };
+        if (cache_.isStagedCandidate()) {
+            cache_.requireStagedWrite();
+            prepare(cache_);
+            verify(cache_);
+        } else {
+            cache_.editStaged(prepare, verify);
+        }
         refreshIndex(std::move(verifiedIndex));
     } catch (const std::system_error&) {
         regions_.clear();

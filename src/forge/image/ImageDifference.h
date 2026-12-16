@@ -4,7 +4,7 @@
 
 namespace eld::forge {
 
-struct Difference {
+struct ImageDifference {
     std::size_t pixels = 0;
     bool dimensionsChanged = false;
     std::optional<Rectangle> bounds;

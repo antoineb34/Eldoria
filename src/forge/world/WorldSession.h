@@ -135,6 +135,8 @@ public:
     static constexpr std::uint64_t FirstNewId = std::uint64_t{1} << 63;
 
 private:
+    friend class PublicationPlan;
+    std::vector<assets::region::RegionId> writeDraft(assets::region::RegionStore& destination) const;
     void transact(const PlacementEdit& edit, const eld::world::World& world,
                   std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);
 

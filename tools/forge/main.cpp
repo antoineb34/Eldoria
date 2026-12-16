@@ -10,10 +10,12 @@
 #include "ModelCommands.h"
 #include "DefinitionCommands.h"
 #include "WorldCommands.h"
+#include "command/CommandCatalogue.h"
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
 #include "image/ImageSession.h"
+#include "publication/PublicationPlan.h"
 #include "image/PngWriter.h"
 
 namespace {
@@ -81,10 +83,27 @@ PreviewKind previewKind(std::string_view input) {
 }
 
 int run(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "catalogue") {
+        std::cout << CommandCatalogue{}.json() << '\n';
+        return 0;
+    }
     if (argc < 4) {
         throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");
     }
     const std::string_view action = argv[2];
+    if (action == "validate-plan" || action == "publish-plan") {
+        const auto plan = PublicationPlan::load(argv[3]);
+        const eld::cache::Cache cache(argv[1]);
+        if (action == "validate-plan" && argc == 4) {
+            std::cout << nlohmann::json{{"source_snapshot", plan.validate(cache)}}.dump() << '\n';
+        } else if (action == "publish-plan" && (argc == 4 || argc == 5)) {
+            const auto expected = argc == 5 ? std::optional<std::string_view>{argv[4]} : std::nullopt;
+            std::cout << writePublicationResult(plan.publish(cache, expected)) << '\n';
+        } else {
+            throw ForgeError(ErrorKind::Recipe, "Unexpected publication plan arguments");
+        }
+        return 0;
+    }
     CommandReader reader;
     auto sequence = reader.load(argv[3]);
     if (std::holds_alternative<DefinitionTarget>(sequence.target)) {

@@ -521,7 +521,7 @@ TEST_CASE("Forge generic rig and clip commands replay, preview and compile witho
     using eld::assets::animation::FrameStore;
     eld::assets::animation::CreatedFrameSet frames;
     cache.editStaged([&](const auto& staged) {
-        frames = FrameStore(staged, FrameStore::Access::IsolatedStaging).createAllocatingIds(compiled.frameSet);
+        frames = FrameStore(staged).createAllocatingIds(compiled.frameSet);
     }, [&](const auto& cold) {
         const auto saved = FrameStore(cold).read(frames.fileId);
         REQUIRE(saved->frames.size() == 2);

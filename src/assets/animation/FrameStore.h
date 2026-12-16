@@ -19,9 +19,7 @@ struct CreatedFrameSet {
 
 class FrameStore {
 public:
-    enum class Access { ReadOnly, IsolatedStaging };
-
-    explicit FrameStore(const eld::cache::Cache& cache, Access access = Access::ReadOnly);
+    explicit FrameStore(const eld::cache::Cache& cache);
 
     std::shared_ptr<const FrameSet> read(std::uint16_t fileId) const;
     std::shared_ptr<const FrameSet> find(std::uint16_t fileId) const;
@@ -47,11 +45,9 @@ private:
     const std::unordered_map<std::uint16_t, FrameLocation>& indexLocked() const;
     void clearLocked();
     std::uint16_t publishLocked(std::optional<std::uint16_t> fileId, const FrameSet& frameSet);
-    void requireStaging() const;
-
+    eld::cache::Cache cache_;
     eld::cache::Store files_;
     eld::cache::Store config_;
-    Access access_;
     FrameDecoder decoder_;
     mutable std::mutex mutex_;
     mutable std::unordered_map<std::uint16_t, std::shared_ptr<const FrameSet>> sets_;

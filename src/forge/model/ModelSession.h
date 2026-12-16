@@ -58,9 +58,12 @@ public:
     ModelCommitResult commit(const graphics::ModelCompileOptions& options = {});
 
 private:
+    friend class PublicationPlan;
+    ModelCommitResult writeDraft(const assets::model::Model& authored);
     assets::model::Model compile(const graphics::ModelCompileOptions& options) const;
     graphics::ModelCompileOptions compileOptions(const graphics::ModelCompileOptions& options) const;
 
+    const bool staged_;
     ModelTarget target_;
     assets::model::ModelStore models_;
     assets::image::TextureStore images_;

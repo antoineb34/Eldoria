@@ -64,11 +64,21 @@ public:
 
 }
 
+void Cache::requireStagedWrite() const {
+    const auto owner = stagedEdit_ ? stagedEdit_->lock() : nullptr;
+    if (!owner || *owner != std::this_thread::get_id()) {
+        throw std::logic_error("Publication requires an active Storage candidate on its editing thread");
+    }
+}
+
 void Cache::editStaged(
     const std::function<void(const Cache&)>& edit,
-    const std::function<void(const Cache&)>& verify
+    const std::function<void(const Cache&)>& verify, StagedEditMode mode
 ) const {
 #ifdef __linux__
+    if (isStagedCandidate()) {
+        throw std::logic_error("A staged candidate cannot publish another directory");
+    }
     const auto root = fs::absolute(dataPath_).lexically_normal().parent_path();
     const ParentLock lock(root.parent_path());
     if (!fs::is_directory(fs::symlink_status(root)) ||
@@ -87,7 +97,7 @@ void Cache::editStaged(
     ScratchDirectory staging(root.parent_path());
     const auto candidate = staging.path / "cache";
     fs::copy(root, candidate, fs::copy_options::recursive | fs::copy_options::copy_symlinks);
-    const Cache working(candidate);
+    Cache working(candidate);
     std::vector<std::pair<fs::path, fs::perms>> permissions;
     const auto makeWritable = [&](const fs::path& path) {
         permissions.emplace_back(path, fs::status(path).permissions());
@@ -97,11 +107,16 @@ void Cache::editStaged(
     for (const auto& index : working.indexes_) {
         makeWritable(index.path);
     }
-    edit(working);
+    {
+        const auto editThread = std::make_shared<const std::thread::id>(std::this_thread::get_id());
+        working.stagedEdit_ = editThread;
+        edit(working);
+    }
     for (const auto& [path, mode] : permissions) {
         fs::permissions(path, mode);
     }
     verify(Cache(candidate));
+    if (mode == StagedEditMode::Validate) return;
     // Both names are on one filesystem. The candidate becomes visible as a complete directory.
     if (::renameat2(AT_FDCWD, candidate.c_str(), AT_FDCWD, root.c_str(), RENAME_EXCHANGE) != 0) {
         throw std::system_error(errno, std::generic_category(), "Publish isolated cache edit");
@@ -119,6 +134,7 @@ void Cache::editStaged(
 #else
     (void)edit;
     (void)verify;
+    (void)mode;
     throw std::runtime_error("Isolated cache publication requires atomic directory exchange");
 #endif
 }

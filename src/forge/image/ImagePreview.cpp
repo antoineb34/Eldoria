@@ -47,9 +47,9 @@ void digits(RgbaImage& image, std::uint32_t value, std::size_t x, std::size_t y)
 
 }
 
-Difference compareImages(const RgbaImage& original, const RgbaImage& draft) {
+ImageDifference compareImages(const RgbaImage& original, const RgbaImage& draft) {
     const auto width = std::max(original.width, draft.width), height = std::max(original.height, draft.height);
-    Difference result{.dimensionsChanged = original.width != draft.width || original.height != draft.height};
+    ImageDifference result{.dimensionsChanged = original.width != draft.width || original.height != draft.height};
     Point low{width, height}, high{0, 0};
     const auto mark = [&](std::uint32_t x, std::uint32_t y) {
         ++result.pixels;

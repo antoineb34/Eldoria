@@ -124,7 +124,9 @@ def prepare(path, bridge, baseline, work):
     model_input = work / "model.csv"
     model_input.write_bytes(model_records)
     cache.invoke(bridge, "encode-model", baseline, model_input, work / "validated-model.bin")
-    location_id, native_offset = cache.place_record(configs, asset["label"], model_id, placement)
+    location_id = len(cache.location_records(configs))
+    location = cache.location_fields(asset["label"], model_id, placement)
+    native_offset = [location[key] for key in ("offsetX", "offsetY", "offsetZ")]
     added = (location_id, placement["plane"], *placement["tile"], 10, placement["turn"])
     source_checksums = {str(p.relative_to(path.parent)): cache.digest(p) for p in sorted(files)}
     plan = {"asset": asset, "target": target, "source_sha256": source_checksums,
@@ -132,8 +134,7 @@ def prepare(path, bridge, baseline, work):
             "model_id": model_id, "location_id": location_id, "map_id": map_id,
             "placement": placement, "offset_native_xyz": native_offset, "textures": texture_ids,
             "geometry": statistics, "source_spawn_count": len(spawns), "all_spawns": [*spawns, added]}
-    payloads.update({"config.bin": cache.pack_archive(configs), "map.bin": cache.pack_spawns(plan["all_spawns"]),
-                     "model.csv": model_records})
+    payloads.update({"model.bin": (work / "validated-model.bin").read_bytes(), "model.csv": model_records})
     return plan, payloads, expected_mesh, expected_images, prepared
 
 
@@ -171,12 +172,14 @@ def stage(args):
         for name, payload in payloads.items():
             (payload_dir / name).write_bytes(payload)
         model_index = staged / cache.CACHE_FILES[2]
-        added = int(cache.invoke(args.bridge, "stage", staged, plan["map_id"], payload_dir))
-        if added != plan["model_id"]:
-            raise ValueError("Allocated model ID differs from the dry-run plan")
-        installed, _ = cache.install_textures(args.bridge, staged, prepared)
-        if installed != plan["textures"]:
-            raise ValueError("Allocated texture IDs differ from the dry-run plan")
+        inputs = {}
+        for ordinal, (name, (png, metadata, pixels)) in enumerate(prepared.items()):
+            filename = f"texture-{ordinal}.png"
+            shutil.copyfile(png, payload_dir / filename)
+            inputs[name] = (filename, metadata, pixels)
+        recipe = cache.scenery_plan(payload_dir, plan["asset"]["label"], plan["model_id"], plan["location_id"],
+                                    plan["placement"], inputs, plan["textures"], plan["placement"])
+        cache.invoke(args.bridge, "publish-plan", staged, recipe)
         original_index = (baseline / cache.CACHE_FILES[2]).read_bytes()
         if model_index.read_bytes()[:len(original_index)] != original_index:
             raise ValueError("Original model index entries changed")

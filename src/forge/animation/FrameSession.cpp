@@ -91,19 +91,13 @@ void FrameSession::acceptPublished(std::uint16_t id, std::shared_ptr<const asset
     history_.clear();
 }
 
-std::uint16_t FrameSession::publish(assets::animation::FrameStore& staging) {
-    const auto id = writeDraft(staging);
-    acceptPublished(id, staging.read(id));
-    return id;
-}
-
 std::uint16_t FrameSession::commit(const cache::Cache& cache) {
     using assets::animation::FrameStore;
     std::uint16_t id = 0;
     std::shared_ptr<const assets::animation::FrameSet> verified;
     try {
         cache.editStaged([&](const cache::Cache& staged) {
-            FrameStore frames(staged, FrameStore::Access::IsolatedStaging);
+            FrameStore frames(staged);
             id = writeDraft(frames);
         }, [&](const cache::Cache& cold) {
             verified = FrameStore(cold).read(id);

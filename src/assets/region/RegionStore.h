@@ -37,6 +37,7 @@ public:
                  std::span<const RegionId> absentDependencies = {},
                  const std::function<void(const cache::Cache&)>& preflight = {});
     void refresh();
+    bool isStagedCandidate() const { return cache_.isStagedCandidate(); }
 
 private:
     struct Snapshot {

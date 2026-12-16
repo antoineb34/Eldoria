@@ -172,8 +172,8 @@ Graphics model/
 Render  model/
         Model.h and Model.cpp retain the finished model, mesh and material types
 Forge   command/, session/, model/
-        model/primitive/, transform/, topology/, boolean/, deform/
-        model/mesh/, material/, uv/, selection/
+        model/Primitive.cpp, Transform.cpp, Topology.cpp, Boolean.cpp, Deform.cpp
+        model/Mesh.cpp, Material.cpp, Uv.cpp, Selection.cpp
 ```
 
 Assets depends on Storage and Binary. Graphics reads Assets and builds Render

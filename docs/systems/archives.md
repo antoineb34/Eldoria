@@ -83,40 +83,13 @@ RegionStore preserves config archive 5's wrapper, untouched members, and member 
 `map_index`, `map_version`, and `map_crc` through ArchiveWriter in one Storage-owned staged edit.
 [Native region publication](native-region-authoring.md)
 
-## Deferred migrations
+## Coordinated publication
 
-- `pack_archive` in [classic_cache.py](../../tools/asset_pipeline/classic_cache.py)
-  builds the remaining location config blob for
-  [pipeline.py](../../tools/asset_pipeline/pipeline.py) and
-  [registration.py](../../tools/asset_pipeline/registration.py). Extend the
-  bridge to take the source archive ID plus a manifest of replacements by
-  member ID and ordered additions with raw hashes. Have the bridge load the
-  source, apply the edit list with `ArchiveWriter` and emit the raw archive
-  bytes for the existing install stage. Change extraction and Python editing
-  to carry the original IDs and hashes in order. The current hash-named
-  extraction files overwrite duplicate hashes and the current packer sorts
-  by hash. Migrate both halves together so a collision survives readback.
-  Images publish through the C++ TextureStore and SpriteStore.
-  [Native image authoring](native-image-authoring.md)
-- The archive fixture helpers in
-  [PlacementEditorTests.cpp](../../tests/spatial/PlacementEditorTests.cpp)
-  and [TerrainAuthoringTests.cpp](../../tests/spatial/TerrainAuthoringTests.cpp)
-  can build ordered `ArchiveMember` lists with `hashName` and use
-  `ArchiveWriter::serialize()`. The archive reader tests use independent
-  golden bytes and deliberate corruption to verify the native format.
+The scenery tools prepare typed location fields and native model input for a
+Forge publication plan. LocationStore updates config archive 2 with the
+indexed definition codec. ModelStore, FrameStore and RegionStore edit the
+native metadata members in archive 5 through the same Storage candidate.
+Python retains independent reads of payloads, checksums and untouched
+records for the publication witnesses.
 
-The ElForge cache tree uses the Store overload so a native size field that
-resembles outer compression magic gets the same handling as other archive
-reads. It falls back to a file entry when it catches `ArchiveReadError`.
-
-## Verification
-
-```sh
-cmake --build build --target eldoria_archive_tests
-ELDORIA_ARCHIVE_TEST_CACHE=/path/to/cache \
-  ctest --test-dir build -R '^Archive' --output-on-failure
-```
-
-The optional cache fixture test opens the supplied cache read-only and
-round-trips config archives 1 through 8. The other archive tests run with
-synthetic data and a disposable cache.
+[Forge publication](forge-publication.md) · [Native image authoring](native-image-authoring.md)

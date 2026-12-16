@@ -7,6 +7,9 @@ add_library(eldoria_assets STATIC
     widget/WidgetDecoder.cpp
     widget/WidgetEncoder.cpp
     widget/WidgetStore.cpp
+    metadata/VersionTable.cpp
+    metadata/ChecksumTable.cpp
+    metadata/FrameIndex.cpp
     metadata/RegionIndexDecoder.cpp
     metadata/RegionIndexEncoder.cpp
     region/TerrainHeight.cpp

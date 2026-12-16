@@ -2,12 +2,17 @@
 
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <thread>
 #include <vector>
 
 #include "Index.h"
 #include "Store.h"
 
 namespace eld::cache {
+
+enum class StagedEditMode { Publish, Validate };
 
 class Cache {
 public:
@@ -26,10 +31,16 @@ public:
     // unless the filesystem also rejects the rollback.
     void editStaged(
         const std::function<void(const Cache&)>& edit,
-        const std::function<void(const Cache&)>& verify
+        const std::function<void(const Cache&)>& verify,
+        StagedEditMode mode = StagedEditMode::Publish
     ) const;
 
+    // Candidate copies retain the identity of their edit, including after it expires.
+    bool isStagedCandidate() const noexcept { return stagedEdit_.has_value(); }
+    void requireStagedWrite() const;
+
 private:
+    std::optional<std::weak_ptr<const std::thread::id>> stagedEdit_;
     std::filesystem::path dataPath_;
     std::vector<Index> indexes_;
 };

@@ -173,7 +173,7 @@ ImageSelection ImageSession::analyzeSelection(const SelectionShape& shape) const
     return selectPixels(draft_.image, shape);
 }
 
-Difference ImageSession::compare() const { return compareImages(original_.image, draft_.image); }
+ImageDifference ImageSession::compare() const { return compareImages(original_.image, draft_.image); }
 
 ImagePreview ImageSession::preview(const PreviewOptions& options, ImageCompileOptions compileOptions) const {
     std::vector<RgbaImage> frames;
@@ -277,21 +277,14 @@ void ImageSession::rollback() {
     history_.clear();
 }
 
-CommitResult ImageSession::commit(ImageCompileOptions options) {
+void ImageSession::requireDestination() const {
     if (std::holds_alternative<std::monostate>(draft_.destination) &&
         !std::holds_alternative<TextureTarget>(target_) && !std::holds_alternative<SpriteTarget>(target_)) {
         throw ForgeError(ErrorKind::Target, "Select a native destination before publishing");
     }
-    ImageCompilation compiled;
-    try {
-        compiled = compile(options);
-    } catch (const ForgeError&) {
-        throw;
-    } catch (const std::exception& error) {
-        throw ForgeError(ErrorKind::Compilation, error.what());
-    }
+}
 
-    auto& native = compiled.image;
+ImageTarget ImageSession::writeDraft(const IndexedImage& native) {
     auto nextTarget = target_;
     try {
         if (std::holds_alternative<NewTexture>(draft_.destination)) {
@@ -309,6 +302,25 @@ CommitResult ImageSession::commit(ImageCompileOptions options) {
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Publication, error.what());
     }
+    return nextTarget;
+}
+
+ImageCommitResult ImageSession::commit(ImageCompileOptions options) {
+    if (cache_.isStagedCandidate()) {
+        throw ForgeError(ErrorKind::Publication, "A staged image must be published by its outer plan");
+    }
+    requireDestination();
+    ImageCompilation compiled;
+    try {
+        compiled = compile(options);
+    } catch (const ForgeError&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw ForgeError(ErrorKind::Compilation, error.what());
+    }
+
+    auto& native = compiled.image;
+    auto nextTarget = writeDraft(native);
     target_ = std::move(nextTarget);
     source_ = std::move(native);
     draft_.image = ImageBuilder{}.build(*source_, ImageBounds::Frame, frame_);
