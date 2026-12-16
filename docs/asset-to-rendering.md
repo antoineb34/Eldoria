@@ -9,19 +9,20 @@ consumes those objects through the scene.
 ## Images and textures
 
 ```text
-PNG or JPEG -> Graphics reader -> RgbaImage -> ImageCompiler -> IndexedImage
-            -> IndexedImageEncoder / TextureStore or SpriteStore -> Cache
-
-Cache -> TextureStore or SpriteStore -> IndexedImage or SpriteGroup
-      -> ImageBuilder / SpriteBuilder -> RgbaImage
-      -> TextureBuilder -> shared_ptr<const render::Texture> -> TextureLibrary
-      -> RenderMaterial -> Renderer
+Cache Storage
+  ↕ TextureStore / SpriteStore (including indexed title sprites)
+  ↕ IndexedImageDecoder / IndexedImageEncoder
+  ↕ IndexedImage
+  ↕ ImageBuilder / ImageCompiler
+  ↕ RgbaImage
+  ↕ Forge image session
 ```
 
 Assets owns the indexed records and cache identity. Graphics owns the mutable
-`RgbaImage`, file readers, conversion, and texture publication. The title
-background stays an encoded JPEG until the Graphics reader opens it. Sprites
-share the indexed codec, while bitmap fonts keep their glyph data and codec.
+`RgbaImage`, file readers, conversion, and renderer texture creation.
+`TitleStore` supplies the encoded JPEG background for the Graphics JPEG
+reader. Forge can preview and export that raster or use it as the source
+of a new indexed image. Bitmap fonts keep their own glyph data and codec.
 [Native image authoring](systems/native-image-authoring.md)
 
 `TextureLibrary::get(id)` uses synchronized weak references so concurrent
@@ -40,10 +41,19 @@ releases it.
 ## Models
 
 ```text
-ModelStore -> Model -> ModelBuilder -> ModelLibrary
-                                               |
-                                               v
-                              shared_ptr<const render::Model> -> RenderObject
+Cache Storage ↔ ModelStore ↔ ModelDecoder / ModelEncoder ↔ assets::model::Model
+              ↔ ModelDocumentBuilder / ModelCompiler ↔ graphics::ModelDocument
+              ↔ Forge model session
+```
+
+GLB and OBJ import produces a generic `ModelDocument` for authoring.
+The compiler validates a document against native format limits before an
+explicit publication. Runtime rendering starts from the native representation.
+
+```text
+assets::model::Model -> ModelLibrary / ModelBuilder
+                    -> shared_ptr<const render::Model> -> RenderObject
+                    -> RenderScene -> Renderer
 ```
 
 `ModelBuilder` uses `TextureLibrary` for native face textures.
@@ -73,6 +83,37 @@ coordinates must be expressible as a sequence of native integer deltas.
 
 [Model authoring](systems/native-model-authoring.md) uses the editable Graphics
 document, the same native codec, and explicit isolated cache publication.
+
+## Forge and publication
+
+```text
+src/apps/elforge and tools/forge -> src/forge/{command,session,image,model}
+                               -> Assets / Graphics / World / Render
+```
+
+The shared Forge library owns typed commands, JSON replay, target validation,
+selections, stable geometry IDs, and undo and redo. Image and model sessions
+check the command domain before changing the draft. Preview is read-only.
+The headless entry point is `build/bin/forge CACHE ACTION RECIPE`, with
+action-specific arguments documented in the image and model guides.
+[Image Forge](systems/forge-images.md) · [Model Forge](systems/native-model-authoring.md#forge-model-sessions)
+
+Indexed image publication conditionally replaces one archive after candidate
+validation and verifies its readback. Cooperating live clients can request
+reload and rebuild their render materials. Previously published objects
+keep the immutable image or model they already own.
+
+ModelStore manages native model version, CRC, trailer, and flags. Storage
+privately prepares and verifies the marked cache directory, exchanges it,
+and verifies the published copy. A failed readback triggers rollback.
+This path requires an idle, isolated cache on a supported local Linux
+filesystem. It offers no live multi-record or crash-durable transaction.
+[Storage](../src/storage/README.md)
+
+`eld::render::Model` remains the renderer name in this revision. The
+`eld::render::RenderModel` rename needs a separately approved revision.
+The command discovery catalogue, tool-specific instructions, and any wider
+tools-to-scripts migration remain separate tasks.
 
 ## Regions
 

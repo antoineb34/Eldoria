@@ -301,9 +301,11 @@ prepared snapshot. These locks coordinate processes that use the Storage
 library on the same local filesystem.
 
 Flushing the DAT stream before publishing an IDX entry establishes the write
-order for that file. Multi-file transactions and rollback remain higher-level
-work. The cache provides no fsync-level crash durability, deletion, sector
-reuse, orphan-sector recovery, or compaction.
+order for that file. `Cache::editStaged` prepares, exchanges, and verifies
+an entire marked, idle cache copy on Linux. It restores the prior directory
+on failed readback and reports the retained backup if rollback fails.
+Live multi-record transactions, fsync-level crash durability, deletion,
+sector reuse, orphan-sector recovery, and compaction are outside this API.
 
 ---
 
