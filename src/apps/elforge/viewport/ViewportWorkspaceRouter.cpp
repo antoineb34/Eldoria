@@ -11,7 +11,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
         return ViewportViewKind::Map;
     }
 
-    if (state.activeMidi.has_value()) {
+    if (state.activeMidi) {
         return ViewportViewKind::Midi;
     }
 

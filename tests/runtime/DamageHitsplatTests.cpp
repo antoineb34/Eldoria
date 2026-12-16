@@ -1,3 +1,4 @@
+#include "../support/CompatibilityProfiles.h"
 #include <array>
 
 #include <catch2/catch_approx.hpp>
@@ -25,7 +26,7 @@ TEST_CASE("Hitsplats use only positive applied damage and preserve zero-hit and 
         wire::MeleeSwing{10, 4, goblin, local, 0, true, 1, 8},
     };
 
-    const auto update = toGameplayUpdate(tick, true);
+    const auto update = toGameplayUpdate(tick, eld::test::meleeProfile());
     REQUIRE(update.combatFeedback.size() == 4);
     CHECK(update.combatFeedback[0].kind == CombatFeedback::Kind::Miss);
     CHECK(update.combatFeedback[1].kind == CombatFeedback::Kind::Damaged);
@@ -36,7 +37,7 @@ TEST_CASE("Hitsplats use only positive applied damage and preserve zero-hit and 
     CHECK(update.damage[0].appliedDamage == 3);
     CHECK(update.damage[1].target == DamageTarget{DamageTarget::Kind::Player, 1, 2});
     CHECK(update.damage[1].appliedDamage == 1);
-    CHECK(toGameplayUpdate(tick, false).damage.empty());
+    CHECK(toGameplayUpdate(tick, eld::test::oakwatchProfile()).damage.empty());
 }
 
 TEST_CASE("Hitsplats deduplicate, expire and resolve only the captured life", "[hitsplats]") {

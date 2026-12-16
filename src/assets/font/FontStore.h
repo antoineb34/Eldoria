@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
+#include <mutex>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -10,35 +10,28 @@
 #include "archive/Archive.h"
 #include "cache/Cache.h"
 #include "font/BitmapFont.h"
-#include "font/FontDecoder.h"
 
 namespace eld::font {
 
 class FontStore {
 public:
-  explicit FontStore(const eld::cache::Cache &cache);
+    explicit FontStore(const cache::Cache& cache);
 
-  const BitmapFont &data(std::uint16_t id) const;
-  std::optional<BitmapFont> find(std::uint16_t id) const;
-
-  std::vector<std::uint16_t> listIds() const;
-
-  bool contains(std::uint16_t id) const;
-
-  std::size_t count() const;
+    std::shared_ptr<const BitmapFont> read(std::uint16_t id) const;
+    std::shared_ptr<const BitmapFont> read(std::string_view name) const;
+    std::shared_ptr<const BitmapFont> find(std::uint16_t id) const;
+    std::vector<std::uint16_t> listIds() const;
+    bool contains(std::uint16_t id) const;
+    std::size_t count() const;
+    void refresh();
 
 private:
-  BitmapFont loadData(std::uint16_t id) const;
+    std::shared_ptr<const BitmapFont> findMember(const archive::ArchiveFile* member) const;
 
-  static constexpr auto Index = eld::cache::IndexId::Config;
-
-  static constexpr std::uint16_t ArchiveId = 1;
-
-  static constexpr std::string_view IndexFile = "index.dat";
-
-  eld::archive::Archive archive_;
-  FontDecoder decoder_;
-  mutable std::unordered_map<std::uint16_t, BitmapFont> dataCache_;
+    cache::Store config_;
+    archive::Archive archive_;
+    mutable std::mutex mutex_;
+    mutable std::unordered_map<std::uint16_t, std::shared_ptr<const BitmapFont>> fonts_;
 };
 
-} // namespace eld::font
+}

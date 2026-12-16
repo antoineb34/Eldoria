@@ -409,7 +409,8 @@ TEST_CASE("Title raster and every indexed sprite frame preserve their native sem
         const eld::cache::Cache cache(path);
         const auto config = cache.open(eld::cache::IndexId::Config);
         const TitleStore title(cache);
-        const auto jpeg = title.jpegBytes();
+        const auto jpegOwner = title.jpegBytes();
+        const auto jpeg = std::span(*jpegOwner);
         REQUIRE(jpeg.size() >= 4);
         CHECK(jpeg[0] == 0xff);
         CHECK(jpeg[1] == 0xd8);

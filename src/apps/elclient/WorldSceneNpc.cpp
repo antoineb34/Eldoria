@@ -8,7 +8,6 @@
 #include <set>
 #include <utility>
 
-#include "../OakwatchMelee.h"
 #include "appearance/NpcAppearanceBuilder.h"
 #include "definition/npc/NpcDefinition.h"
 #include "graphics/animation/AnimationPlayer.h"
@@ -38,7 +37,7 @@ namespace eld::client
         eld::graphics::AnimationLibrary& animations
     ) {
         const auto cacheDefinition = npc.cacheDefinition;
-        const auto [entry, inserted] = npcAppearances_.try_emplace(cacheDefinition);
+        const auto [entry, inserted] = npcAppearances_.try_emplace(npc.appearanceKey());
         if (!inserted) {
             return npc.definition && entry->second ? &*entry->second : nullptr;
         }
@@ -103,11 +102,8 @@ namespace eld::client
                 std::cerr << "NPC presentation | no idle sequence for definition " << cacheDefinition << '\n';
             }
             appearance.walk = bake(definition.walkAnimationId);
-            using namespace eld::app::oakwatch::melee;
-            if (cacheDefinition == NativeGoblin) {
-                appearance.attack = bake(GoblinAttack);
-                appearance.death = bake(GoblinDeath);
-            }
+            appearance.attack = bake(npc.attackSequence);
+            appearance.death = bake(npc.deathSequence);
 
             return &entry->second.emplace(std::move(appearance));
         } catch (const std::exception& error) {
@@ -144,7 +140,7 @@ namespace eld::client
                 live->second.slot = placeObject({}, scene);
             } else {
                 auto& npc = live->second;
-                if (npc.confirmed.generation != state.generation || npc.confirmed.cacheDefinition != state.cacheDefinition) {
+                if (npc.confirmed.generation != state.generation || npc.confirmed.appearanceKey() != state.appearanceKey()) {
                     npc = LiveNpc{
                         .confirmed = state, .slot = npc.slot, .position = center, .stepStart = center,
                         .swingSeconds = std::nullopt};
@@ -216,7 +212,7 @@ namespace eld::client
             }
             if (npc.swingSeconds) {
                 *npc.swingSeconds += elapsedSeconds;
-                const auto& attack = npcAppearances_.at(npc.confirmed.cacheDefinition)->attack;
+                const auto& attack = npcAppearances_.at(npc.confirmed.appearanceKey())->attack;
                 if (attack.empty() || *npc.swingSeconds * 1000.0f >= attack.back().endMilliseconds) {
                     npc.swingSeconds.reset();
                 }
@@ -242,7 +238,7 @@ namespace eld::client
             return;
         }
 
-        const auto& appearance = *npcAppearances_.at(npc.confirmed.cacheDefinition);
+        const auto& appearance = *npcAppearances_.at(npc.confirmed.appearanceKey());
         const auto sample = [&](const std::vector<NpcFrame>& frames, float seconds, bool loop) -> const NpcFrame& {
             if (frames.empty()) {
                 return appearance.base;

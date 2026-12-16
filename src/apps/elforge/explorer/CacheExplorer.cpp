@@ -1,6 +1,5 @@
 #include "explorer/CacheExplorer.h"
 
-#include "archive/ArchiveReader.h"
 #include "dump/AssetDumper.h"
 #include "ui/ElForgeTheme.h"
 #include "ui/IconButton.h"
@@ -15,28 +14,15 @@
 
 namespace eld::elforge {
 
-CacheExplorer::CacheExplorer()
-    : cache_("cache"), regions_(cache_), mapIndex_(regions_.index()), midiStore_(cache_),
-      frameStore_(cache_),
-      animationPlayer_(),
-      animationPresentationCatalog_("content/animation_bindings.csv"),
-      textureStore_(cache_), modelStore_(cache_),
-      titleSpriteStore_(cache_, eld::assets::image::SpriteArchive::Title),
-      mediaSpriteStore_(cache_, eld::assets::image::SpriteArchive::Media),
-
-      titleStore_(cache_), titleFontStore_(cache_),
-      definitionSnapshot_(std::make_shared<const eld::archive::Archive>(
-          eld::archive::ArchiveReader{}.read(cache_.open(eld::cache::IndexId::Config), 2))),
-      floorStore_(cache_, definitionSnapshot_), identityKitStore_(cache_, definitionSnapshot_), locationStore_(cache_, definitionSnapshot_),
-      npcStore_(cache_, definitionSnapshot_), itemStore_(cache_, definitionSnapshot_),
-      sequenceStore_(cache_, definitionSnapshot_),
-      animationLibrary_(sequenceStore_, frameStore_),
-      spotAnimationStore_(cache_, definitionSnapshot_), varpStore_(cache_, definitionSnapshot_), varbitStore_(cache_, definitionSnapshot_),
-      parameterStore_(cache_, definitionSnapshot_), messageStore_(cache_, definitionSnapshot_),
-      messageAnimationStore_(cache_, definitionSnapshot_),
-      widgetStore_(cache_),
-      textureLibrary_(textureStore_),
-      modelLibrary_(modelStore_, textureLibrary_) {}
+CacheExplorer::CacheExplorer(const std::filesystem::path& cache, const std::filesystem::path& animationBindings,
+                             std::filesystem::path output)
+    : assets_(cache),
+      animationPresentationCatalog_(animationBindings),
+      animationLibrary_(assets_.sequences, assets_.frames),
+      textureLibrary_(assets_.textures),
+      modelLibrary_(assets_.models, textureLibrary_) {
+  state_.outputDirectory = std::move(output);
+}
 
 void CacheExplorer::shutdown() {
   midiPlayer_.shutdown();
@@ -69,7 +55,7 @@ bool CacheExplorer::initialize() {
   state_.camera.viewportWidth = 1;
   state_.camera.viewportHeight = 1;
 
-  state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
+  state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
 
   lastAnimationUpdateMs_ = SDL_GetTicks();
 
@@ -83,6 +69,10 @@ bool CacheExplorer::initialize() {
 }
 
 void CacheExplorer::handleEvent(const SDL_Event &event) {
+  if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F5 && !event.key.repeat) {
+    cacheReloadRequested_ = true;
+    return;
+  }
   if (!placeActionTargetOnClick_ || !state_.activeNpc ||
       event.type != SDL_EVENT_MOUSE_BUTTON_DOWN ||
       event.button.button != SDL_BUTTON_LEFT) {
@@ -110,7 +100,33 @@ void CacheExplorer::handleEvent(const SDL_Event &event) {
   placeActionTargetFromViewport(mouseX, mouseY);
 }
 
+void CacheExplorer::reloadCacheViews() {
+  assets_.refreshDefinitions();
+  assets_.models.refresh();
+  assets_.frames.refresh();
+  assets_.regions.refresh();
+  assets_.textures.refresh();
+  assets_.sprites.refresh();
+  assets_.titleSprites.refresh();
+  assets_.title.refresh();
+  assets_.fonts.refresh();
+  assets_.widgets.refresh();
+  assets_.midi.refresh();
+  animationLibrary_.invalidate();
+  modelLibrary_.invalidateMaterials();
+  state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
+  handleSelectionChanged();
+}
+
 void CacheExplorer::update() {
+  if (std::exchange(cacheReloadRequested_, false)) {
+    try {
+      reloadCacheViews();
+      cacheReloadStatus_ = "Cache views refreshed";
+    } catch (const std::exception& error) {
+      cacheReloadStatus_ = error.what();
+    }
+  }
   const std::uint64_t now = SDL_GetTicks();
 
   const std::uint64_t delta =
@@ -133,11 +149,11 @@ void CacheExplorer::update() {
 
     try {
       const AnimationInspector relations(
-          frameStore_, sequenceStore_, animationLibrary_, npcStore_, locationStore_,
-          spotAnimationStore_, itemStore_, widgetStore_,
+          assets_.frames, assets_.sequences, animationLibrary_, assets_.npcs, assets_.locations,
+          assets_.spotAnimations, assets_.items, assets_.widgets,
           animationPresentationCatalog_);
 
-      const std::filesystem::path path = defaultAnimationRelationsExportPath();
+      const std::filesystem::path path = state_.exportPath(defaultAnimationRelationsExportPath());
 
       std::string error;
 
@@ -193,8 +209,8 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
       renderer,
       state_,
       modelLibrary_,
-      widgetStore_,
-      mediaSpriteStore_);
+      assets_.widgets,
+      assets_.sprites);
 }
 
 void CacheExplorer::renderUi() {
@@ -275,7 +291,7 @@ void CacheExplorer::renderUi() {
 
     if (ui::iconButton("##AssetDump", ui::Icon::Download, "Dump full asset",
                        ImVec2(ActionButtonSize, ActionButtonSize))) {
-      const std::filesystem::path path = defaultAssetDumpPath(state_);
+      const std::filesystem::path path = state_.exportPath(defaultAssetDumpPath(state_));
 
       std::string error;
 
@@ -349,6 +365,7 @@ void CacheExplorer::renderUi() {
     ImGui::EndPopup();
   }
 
+  if (!cacheReloadStatus_.empty()) ImGui::TextWrapped("%s", cacheReloadStatus_.c_str());
   ImGui::Separator();
 
   // --------------------------------------------------------

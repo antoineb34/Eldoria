@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -15,16 +16,12 @@
 
 #include <SDL3/SDL.h>
 
-#include "cache/Cache.h"
-#include "metadata/RegionIndex.h"
-#include "region/RegionStore.h"
-#include "midi/MidiStore.h"
+#include "assets/Assets.h"
 #include "midi/MidiPlayer.h"
 
 #include "graphics/animation/AnimationLibrary.h"
-#include "animation/FrameStore.h"
 #include "graphics/animation/AnimationPlayer.h"
-#include "animation/AnimationPresentationCatalog.h"
+#include "apps/content/animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
 #include "assets/model/Model.h"
 
@@ -36,26 +33,7 @@
 #include "inspection/AssetDetailsPanel.h"
 #include "viewport/ViewportPanel.h"
 
-#include "archive/Archive.h"
-#include "definition/floor/FloorStore.h"
-#include "font/FontStore.h"
-#include "definition/identity_kit/IdentityKitStore.h"
-#include "widget/WidgetStore.h"
-#include "definition/item/ItemStore.h"
-#include "definition/location/LocationStore.h"
-#include "definition/message/MessageStore.h"
-#include "definition/message_animation/MessageAnimationStore.h"
-#include "model/ModelStore.h"
-#include "definition/npc/NpcStore.h"
-#include "definition/parameter/ParameterStore.h"
-#include "definition/sequence/SequenceStore.h"
 #include "animation/AnimationLibrary.h"
-#include "definition/spot_animation/SpotAnimationStore.h"
-#include "image/sprite/SpriteStore.h"
-#include "image/texture/TextureStore.h"
-#include "image/title/TitleStore.h"
-#include "definition/varbit/VarbitStore.h"
-#include "definition/varp/VarpStore.h"
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
@@ -69,7 +47,7 @@ namespace eld::elforge {
 
 class CacheExplorer {
 public:
-  CacheExplorer();
+  CacheExplorer(const std::filesystem::path& cache, const std::filesystem::path& animationBindings, std::filesystem::path output);
 
   bool initialize();
   void shutdown();
@@ -85,6 +63,7 @@ public:
 
 private:
   void handleSelectionChanged();
+  void reloadCacheViews();
   void renderImageForge();
   void renderDefinitionForge();
   void renderAnimationForge();
@@ -138,15 +117,13 @@ private:
 
   void renderManualNpcActionComposer();
 
-  eld::cache::Cache cache_;
-  eld::assets::region::RegionStore regions_;
-  eld::assets::metadata::RegionIndex mapIndex_;
-  eld::midi::MidiStore midiStore_;
+  eld::asset::Assets assets_;
   bool explorerPanelOpen_ = true;
+  bool cacheReloadRequested_ = false;
+  std::string cacheReloadStatus_;
 
   eld::audio::MidiPlayer midiPlayer_;
 
-  eld::assets::animation::FrameStore frameStore_;
   eld::graphics::AnimationPlayer animationPlayer_;
   std::optional<std::uint16_t> animationSequenceId_;
   eld::graphics::ModelAnimator modelAnimator_;
@@ -216,27 +193,7 @@ private:
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
-  eld::assets::image::TextureStore textureStore_;
-  eld::assets::model::ModelStore modelStore_;
-  eld::assets::image::SpriteStore titleSpriteStore_;
-  eld::assets::image::SpriteStore mediaSpriteStore_;
-  eld::assets::image::TitleStore titleStore_;
-  eld::font::FontStore titleFontStore_;
-  std::shared_ptr<const eld::archive::Archive> definitionSnapshot_;
-  eld::floor::FloorStore floorStore_;
-  eld::identity_kit::IdentityKitStore identityKitStore_;
-  eld::location::LocationStore locationStore_;
-  eld::npc::NpcStore npcStore_;
-  eld::item::ItemStore itemStore_;
-  eld::sequence::SequenceStore sequenceStore_;
   eld::graphics::AnimationLibrary animationLibrary_;
-  eld::spot_animation::SpotAnimationStore spotAnimationStore_;
-  eld::varp::VarpStore varpStore_;
-  eld::varbit::VarbitStore varbitStore_;
-  eld::parameter::ParameterStore parameterStore_;
-  eld::message::MessageStore messageStore_;
-  eld::message_animation::MessageAnimationStore messageAnimationStore_;
-  eld::interface::WidgetStore widgetStore_;
 
   eld::graphics::TextureLibrary textureLibrary_;
 

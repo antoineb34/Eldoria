@@ -3,7 +3,6 @@ add_library(eldoria_assets STATIC
     animation/FrameDecoder.cpp
     animation/FrameEncoder.cpp
     animation/FrameStore.cpp
-    content/animation/AnimationPresentationCatalog.cpp
     widget/WidgetDecoder.cpp
     widget/WidgetEncoder.cpp
     widget/WidgetStore.cpp
@@ -58,7 +57,6 @@ add_library(Eldoria::Assets ALIAS eldoria_assets)
 target_include_directories(eldoria_assets PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/resources
-    ${CMAKE_CURRENT_SOURCE_DIR}/content
 )
 
 target_link_libraries(eldoria_assets PUBLIC

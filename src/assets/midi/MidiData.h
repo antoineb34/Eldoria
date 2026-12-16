@@ -15,7 +15,6 @@ struct MidiTrack {
 };
 
 struct MidiData {
-  std::uint16_t id = 0;
 
   std::uint16_t division = 0;
   std::uint32_t totalTicks = 0;

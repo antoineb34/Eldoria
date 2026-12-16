@@ -49,6 +49,7 @@ target_include_directories(elforge PRIVATE
 )
 
 target_link_libraries(elforge PRIVATE
+    eldoria_project_content
     Eldoria::Forge
     Eldoria::Audio
     Eldoria::Assets

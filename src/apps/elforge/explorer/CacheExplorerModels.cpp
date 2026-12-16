@@ -29,7 +29,7 @@ void CacheExplorer::renderModelForge() {
         }
     };
     if (ImGui::Button("New model")) perform([&] {
-        modelSession_ = std::make_unique<ModelSession>(cache_, NewModel{});
+        modelSession_ = std::make_unique<ModelSession>(assets_.cache(), NewModel{});
         modelForgeStatus_ = "Empty draft opened";
     });
     ImGui::SameLine();
@@ -39,7 +39,7 @@ void CacheExplorer::renderModelForge() {
             selected.fileId > std::numeric_limits<assets::model::ModelId>::max()) {
             throw ForgeError(ErrorKind::Target, "Select a native model in the cache explorer");
         }
-        modelSession_ = std::make_unique<ModelSession>(cache_, StoredModel{static_cast<assets::model::ModelId>(selected.fileId)});
+        modelSession_ = std::make_unique<ModelSession>(assets_.cache(), StoredModel{static_cast<assets::model::ModelId>(selected.fileId)});
         modelForgeStatus_ = "Model draft opened";
     });
     ImGui::InputText("Recipe file", modelRecipePath_.data(), modelRecipePath_.size());
@@ -49,7 +49,7 @@ void CacheExplorer::renderModelForge() {
         if (!target) {
             throw ForgeError(ErrorKind::Target, "Open this recipe in Image Forge");
         }
-        auto session = std::make_unique<ModelSession>(cache_, *target);
+        auto session = std::make_unique<ModelSession>(assets_.cache(), *target);
         CommandExecutor{}.execute(*session, recipe);
         modelSession_ = std::move(session);
         modelForgeStatus_ = "Recipe applied to draft";
@@ -146,7 +146,7 @@ void CacheExplorer::renderModelForge() {
         if (ImGui::Button("Commit to isolated cache copy")) perform([&] {
             const auto result = session.commit(options);
             modelLibrary_.reload(result.id);
-            state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
+            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
             const auto id = std::to_string(result.id);
             state_.selection = {.type = CacheTreeNodeType::Model, .label = "Model " + id,
                                 .key = "index/1/file/" + id, .indexId = 1, .fileId = result.id};

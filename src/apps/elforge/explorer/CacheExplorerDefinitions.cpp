@@ -5,7 +5,6 @@
 #include <tuple>
 #include <imgui.h>
 
-#include "archive/ArchiveReader.h"
 
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
@@ -54,7 +53,7 @@ void CacheExplorer::renderDefinitionForge() {
         std::ranges::copy(fields, definitionFields_.begin());
     };
     const auto open = [&](DefinitionTarget target) {
-        definitionSession_ = std::make_unique<DefinitionSession>(cache_, target);
+        definitionSession_ = std::make_unique<DefinitionSession>(assets_.cache(), target);
         syncFields();
         definitionForgeStatus_.clear();
     };
@@ -91,7 +90,7 @@ void CacheExplorer::renderDefinitionForge() {
         const auto recipe = CommandReader{}.load(definitionRecipePath_.data());
         const auto* target = std::get_if<DefinitionTarget>(&recipe.target);
         if (!target) throw ForgeError(ErrorKind::Target, "Choose a definition recipe");
-        auto session = std::make_unique<DefinitionSession>(cache_, *target);
+        auto session = std::make_unique<DefinitionSession>(assets_.cache(), *target);
         CommandExecutor{}.execute(*session, recipe);
         definitionSession_ = std::move(session);
         syncFields();
@@ -143,14 +142,9 @@ void CacheExplorer::renderDefinitionForge() {
         if (ImGui::Button("Commit draft to cache")) perform([&] {
             const auto published = session.commit();
             definitionForgeStatus_ = "Published definition " + std::to_string(*published.id);
-            const auto file = cache_.open(cache::IndexId::Config).get(2);
-            auto snapshot = std::make_shared<const archive::Archive>(archive::ArchiveReader{}.read(file));
-            std::apply([&](auto&... stores) { (stores.refresh(snapshot, file.entry()), ...); },
-                       std::tie(floorStore_, identityKitStore_, itemStore_, locationStore_, messageStore_,
-                                messageAnimationStore_, npcStore_, parameterStore_, sequenceStore_,
-                                spotAnimationStore_, varbitStore_, varpStore_));
-            definitionSnapshot_ = std::move(snapshot);
-            state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
+            assets_.refreshDefinitions();
+            animationLibrary_.invalidate();
+            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
             handleSelectionChanged();
         });
     }

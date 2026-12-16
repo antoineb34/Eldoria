@@ -38,7 +38,8 @@ void CacheExplorer::renderWorldForge()
             }
         }
         if (!id) return;
-        const auto* association = mapIndex_.find(*id);
+        const auto index = assets_.regions.index();
+        const auto* association = index.find(*id);
         const auto entry = association ? *association : eld::assets::metadata::RegionIndexEntry{*id};
         if (!state_.activeMap || state_.activeMap->indexEntry.regionId != *id) {
             state_.selection = {.type = CacheTreeNodeType::MapRegion, .label = "Region " + std::to_string(*id),
@@ -47,14 +48,14 @@ void CacheExplorer::renderWorldForge()
             const auto origin = world.region(*id)->origin();
             worldEditArea_ = {origin.x + 32, origin.y + 32, 1, 1};
         }
-        const MapView view(regions_, floorStore_, locationStore_, modelStore_, modelLibrary_, textureLibrary_);
+        const MapView view(assets_.regions, assets_.floors, assets_.locations, assets_.models, modelLibrary_, textureLibrary_);
         state_.activeMap = view.build(entry, worldSession_->sourceRegion(*id), *world.region(*id));
         state_.mapViewError.clear();
         state_.selectedMapLocationOrdinal.reset();
         state_.mapViewportDirty = true;
     };
     const auto apply = [&](std::vector<Command> edits) {
-        CommandExecutor{}.execute(*worldSession_, {worldSession_->target(), std::move(edits)}, &floorStore_);
+        CommandExecutor{}.execute(*worldSession_, {worldSession_->target(), std::move(edits)}, &assets_.floors);
         preview();
         worldForgeStatus_ = "Draft updated";
     };
@@ -63,7 +64,7 @@ void CacheExplorer::renderWorldForge()
     if (ImGui::Button("Open selected region")) perform([&] {
         const auto id = state_.activeMap->indexEntry.regionId;
         const auto origin = state_.activeMap->region.origin();
-        auto session = std::make_unique<WorldSession>(cache_, regions_, locationStore_);
+        auto session = std::make_unique<WorldSession>(assets_.cache(), assets_.regions, assets_.locations);
         session->open({{id}});
         worldSession_ = std::move(session);
         worldEditArea_ = {origin.x + 32, origin.y + 32, 1, 1};
@@ -75,10 +76,10 @@ void CacheExplorer::renderWorldForge()
     if (ImGui::Button("Replay recipe")) perform([&] {
         const auto recipe = CommandReader{}.load(worldRecipePath_.data());
         if (worldSession_) {
-            CommandExecutor{}.execute(*worldSession_, recipe, &floorStore_);
+            CommandExecutor{}.execute(*worldSession_, recipe, &assets_.floors);
         } else {
-            auto session = std::make_unique<WorldSession>(cache_, regions_, locationStore_);
-            CommandExecutor{}.execute(*session, recipe, &floorStore_);
+            auto session = std::make_unique<WorldSession>(assets_.cache(), assets_.regions, assets_.locations);
+            CommandExecutor{}.execute(*session, recipe, &assets_.floors);
             worldSession_ = std::move(session);
         }
         preview();
@@ -177,9 +178,8 @@ void CacheExplorer::renderWorldForge()
         ImGui::Checkbox("This cache is an isolated authoring copy", &isolatedWorldCopy_);
         ImGui::BeginDisabled(!isolatedWorldCopy_);
         if (ImGui::Button("Publish region batch")) perform([&] {
-            const auto changed = worldSession_->commit(regions_);
-            mapIndex_ = regions_.index();
-            state_.rootNode = treeBuilder_.build(cache_, textureStore_.listIds());
+            const auto changed = worldSession_->commit(assets_.regions);
+            state_.rootNode = treeBuilder_.build(assets_.cache(), assets_.textures.listIds());
             preview();
             worldForgeStatus_ = "Published " + std::to_string(changed.size()) + " regions";
         });

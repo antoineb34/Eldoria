@@ -1,39 +1,31 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
 #include "cache/Cache.h"
-#include "cache/Store.h"
 #include "midi/MidiData.h"
-#include "midi/MidiDecoder.h"
 
 namespace eld::midi {
 
 class MidiStore {
 public:
-  explicit MidiStore(const eld::cache::Cache &cache);
+    explicit MidiStore(const cache::Cache& cache);
 
-  const MidiData &data(std::uint16_t id) const;
-  std::optional<MidiData> find(std::uint16_t id) const;
-
-  std::vector<std::uint16_t> listIds() const;
-
-  bool contains(std::uint16_t id) const;
-
-  std::size_t count() const;
+    std::shared_ptr<const MidiData> read(std::uint16_t id) const;
+    std::shared_ptr<const MidiData> find(std::uint16_t id) const;
+    std::vector<std::uint16_t> listIds() const;
+    bool contains(std::uint16_t id) const;
+    std::size_t count() const;
+    void refresh();
 
 private:
-  MidiData loadData(std::uint16_t id) const;
-
-  static constexpr auto Index = eld::cache::IndexId::Midi;
-
-  eld::cache::Store store_;
-  MidiDecoder decoder_;
-  mutable std::unordered_map<std::uint16_t, MidiData> dataCache_;
+    cache::Store store_;
+    mutable std::mutex mutex_;
+    mutable std::unordered_map<std::uint16_t, std::shared_ptr<const MidiData>> tracks_;
 };
 
-} // namespace eld::midi
+}

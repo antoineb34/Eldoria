@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 1
+    },
+    {
+      "id": 2
+    },
+    {
+      "id": 3
+    },
+    {
+      "id": 4
+    },
+    {
+      "id": 5
+    },
+    {
+      "id": 6
+    }
+  ],
+  "starting_items": [
+    {
+      "item": 1,
+      "quantity": 1
+    },
+    {
+      "item": 5,
+      "quantity": 1
+    }
+  ],
+  "ground_items": {
+    "private_ticks": 6
+  },
+  "axes": [
+    {
+      "item": 1,
+      "level": 1,
+      "tier": 1
+    },
+    {
+      "item": 2,
+      "level": 1,
+      "tier": 2
+    },
+    {
+      "item": 3,
+      "level": 6,
+      "tier": 3
+    }
+  ],
+  "trees": [
+    {
+      "id": 1,
+      "product": {
+        "item": 4,
+        "quantity": 1
+      },
+      "experience": 250,
+      "level": 1,
+      "attempt_ticks": 2,
+      "respawn_min_ticks": 8,
+      "respawn_max_ticks": 8,
+      "rates": [
+        {
+          "item": 1,
+          "low": 64,
+          "high": 200
+        },
+        {
+          "item": 2,
+          "low": 96,
+          "high": 300
+        },
+        {
+          "item": 3,
+          "low": 128,
+          "high": 400
+        }
+      ]
+    }
+  ],
+  "equipment": [
+    {
+      "item": 5,
+      "required_attack": 1,
+      "stab_attack": 4,
+      "melee_strength": 5,
+      "crush_defence": 1,
+      "attack_ticks": 4
+    }
+  ],
+  "npcs": [
+    {
+      "id": 1,
+      "health": 5,
+      "attack_roll": 640,
+      "max_hit": 1,
+      "attack_ticks": 4,
+      "leash": 3,
+      "wander_radius": 1,
+      "wander_ticks": 5,
+      "death_ticks": 2,
+      "respawn_ticks": 35,
+      "loot": {
+        "item": 6,
+        "quantity": 1
+      }
+    }
+  ],
+  "npc_spawns": [
+    {
+      "npc": 1,
+      "tile": [
+        3228,
+        3234,
+        0
+      ]
+    }
+  ],
+  "player_death": {
+    "respawn": [
+      3232,
+      3232,
+      0
+    ]
+  }
+}

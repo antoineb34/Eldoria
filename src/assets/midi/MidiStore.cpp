@@ -1,69 +1,48 @@
 #include "midi/MidiStore.h"
 
-#include <exception>
+#include "midi/MidiDecoder.h"
+
 #include <stdexcept>
 #include <string>
 
-#include "cache/File.h"
-
 namespace eld::midi {
 
-MidiStore::MidiStore(const eld::cache::Cache &cache)
-    : store_(cache.open(Index)) {}
+MidiStore::MidiStore(const cache::Cache& cache)
+    : store_(cache.open(cache::IndexId::Midi)) {}
 
-MidiData MidiStore::loadData(std::uint16_t id) const {
-  const eld::cache::File cacheFile = store_.get(id);
-
-  try {
-    MidiData midi = decoder_.decode(cacheFile.decodedBytes());
-
-    midi.id = id;
-
-    return midi;
-  } catch (const std::exception &error) {
-    throw std::runtime_error("Failed to decode MIDI " + std::to_string(id) +
-                             ": " + error.what());
-  }
+std::shared_ptr<const MidiData> MidiStore::read(std::uint16_t id) const {
+    if (auto track = find(id)) return track;
+    throw std::out_of_range("MIDI " + std::to_string(id) + " does not exist");
 }
 
-std::optional<MidiData> MidiStore::find(std::uint16_t id) const {
-  if (!contains(id)) {
-    return std::nullopt;
-  }
+std::shared_ptr<const MidiData> MidiStore::find(std::uint16_t id) const {
+    std::lock_guard lock(mutex_);
+    if (const auto cached = tracks_.find(id); cached != tracks_.end()) return cached->second;
+    if (!store_.contains(id)) return {};
 
-  return data(id);
+    try {
+        auto track = MidiDecoder{}.decode(store_.get(id).decodedBytes());
+        return tracks_.emplace(id, std::make_shared<const MidiData>(std::move(track))).first->second;
+    } catch (const std::exception& error) {
+        throw std::runtime_error("Failed to decode MIDI " + std::to_string(id) + ": " + error.what());
+    }
 }
 
 std::vector<std::uint16_t> MidiStore::listIds() const {
-  const std::vector<eld::cache::FileEntry> entries = store_.list();
-
-  std::vector<std::uint16_t> ids;
-
-  ids.reserve(entries.size());
-
-  for (const eld::cache::FileEntry &entry : entries) {
-    ids.push_back(entry.fileId);
-  }
-
-  return ids;
+    const auto entries = store_.list();
+    std::vector<std::uint16_t> ids;
+    ids.reserve(entries.size());
+    for (const auto& entry : entries) ids.push_back(entry.fileId);
+    return ids;
 }
 
-bool MidiStore::contains(std::uint16_t id) const {
-  return store_.contains(id);
-}
+bool MidiStore::contains(std::uint16_t id) const { return store_.contains(id); }
 
 std::size_t MidiStore::count() const { return store_.count(); }
 
-const MidiData &MidiStore::data(std::uint16_t id) const {
-  const auto cached = dataCache_.find(id);
-
-  if (cached != dataCache_.end()) {
-    return cached->second;
-  }
-
-  const auto entry = dataCache_.emplace(id, loadData(id));
-
-  return entry.first->second;
+void MidiStore::refresh() {
+    std::lock_guard lock(mutex_);
+    tracks_.clear();
 }
 
-} // namespace eld::midi
+}

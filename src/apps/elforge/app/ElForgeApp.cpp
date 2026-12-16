@@ -1,4 +1,7 @@
 #include "app/ElForgeApp.h"
+#include "apps/content/ProjectContent.h"
+#include "world/region/WorldRevisions.h"
+#include <utility>
 #include <string>
 #include "ui/ElForgeTheme.h"
 
@@ -15,28 +18,35 @@ namespace eld::elforge {
 
 namespace {
 
-constexpr char AppTitle[] = "ElForge";
 constexpr int WindowWidth = 1280;
 constexpr int WindowHeight = 720;
 constexpr float UiFontSize = 18.0f;
 
-void configureFonts(ImGuiIO& io) {
-    ImFont* font =
-        io.Fonts->AddFontFromFileTTF(
-            "/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-Regular.otf",
-            UiFontSize
-        );
+void configureFonts(ImGuiIO& io, const std::filesystem::path& path) {
+    if (std::filesystem::is_regular_file(path) &&
+        io.Fonts->AddFontFromFileTTF(path.string().c_str(), UiFontSize)) return;
+    io.Fonts->AddFontDefault();
+}
 
-    if (font == nullptr) {
-        io.Fonts->AddFontDefault();
+std::filesystem::path selectedCache(const ForgeOptions& options) {
+    if (options.workspace.empty()) return options.cache;
+    if (!std::filesystem::is_directory(options.workspace)) {
+        throw std::invalid_argument("ElForge workspace does not exist: " + options.workspace.string());
     }
+    return eld::forge::WorldRevisions(options.workspace, options.cache, options.revision).cache();
 }
 
 }
+
+ElForgeApp::ElForgeApp(ForgeOptions options)
+    : options_(std::move(options)),
+      explorer_(selectedCache(options_),
+                app::content::load(options_.project, options_.world, options_.profile).animationBindings,
+                options_.output) {}
 
 int ElForgeApp::run() {
     eld::host::SdlContext sdl(
-        AppTitle,
+        options_.title.c_str(),
         WindowWidth,
         WindowHeight
     );
@@ -55,7 +65,7 @@ int ElForgeApp::run() {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    configureFonts(io);
+    configureFonts(io, options_.font);
 
     ImGui::StyleColorsDark();
     eld::host::imgui::applyImGuiTheme();
@@ -108,9 +118,7 @@ int ElForgeApp::run() {
                     );
 
                 const std::string title =
-                    std::string(
-                        "ElForge — "
-                    ) +
+                    options_.title + " — " +
                     eld::elforge::ui::
                         elForgeThemeName(
                             eld::elforge::ui::

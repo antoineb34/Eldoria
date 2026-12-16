@@ -53,7 +53,7 @@ std::vector<float> buildActivity(const eld::audio::MidiTimeline &timeline,
 
 } // namespace
 
-void MidiView::update(const eld::midi::MidiData *midi,
+void MidiView::update(const eld::midi::MidiData *midi, int midiId,
                       MidiViewState &state) const {
   if (midi == nullptr) {
     state.midiId = -1;
@@ -61,8 +61,6 @@ void MidiView::update(const eld::midi::MidiData *midi,
     state.activity.clear();
     return;
   }
-
-  const int midiId = static_cast<int>(midi->id);
 
   if (state.midiId == midiId) {
     return;

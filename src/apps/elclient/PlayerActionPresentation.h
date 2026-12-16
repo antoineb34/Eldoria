@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-#include "content/animation/AnimationPresentationCatalog.h"
+#include "apps/content/animation/AnimationPresentationCatalog.h"
 #include "definition/item/ItemStore.h"
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"

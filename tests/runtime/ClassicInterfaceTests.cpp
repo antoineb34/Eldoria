@@ -1,9 +1,10 @@
+#include "../support/CompatibilityProfiles.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "GameplayInterfaceAdapter.h"
-#include "OakwatchMelee.h"
-#include "StarterMining.h"
+#include "../support/legacy_gameplay/OakwatchMelee.h"
+#include "../support/legacy_gameplay/StarterMining.h"
 #include "Opcodes.h"
 #include "PacketDecoder.h"
 #include "interface/ClassicLayout.h"
@@ -123,13 +124,14 @@ TEST_CASE("Confirmed melee state drives equipment, skill and combat presentation
     tick.combatEvents.push_back(protocol::MeleeSwing{7, 1, player, goblin, BronzeSword, true, 4, 0});
     tick.combatEvents.push_back(protocol::MeleeSwing{7, 2, goblin, player, 0, false, 0, 6});
 
-    CHECK(hasMeleeContent(CompatibilityId));
-    const auto woodcutting = toGameplayUpdate(tick, false);
+    CHECK(eld::test::meleeProfile().compatibilityId == CompatibilityId);
+    CHECK(eld::test::meleeProfile().melee.has_value());
+    const auto woodcutting = toGameplayUpdate(tick, eld::test::oakwatchProfile());
     CHECK_FALSE(woodcutting.player.combat);
     CHECK_FALSE(woodcutting.player.inventory[1]->canWield);
     CHECK(woodcutting.combatFeedback.empty());
 
-    auto confirmed = toGameplayUpdate(tick, true);
+    auto confirmed = toGameplayUpdate(tick, eld::test::meleeProfile());
     REQUIRE(confirmed.player.combat);
     CHECK(confirmed.player.combat->currentHealth == 6);
     CHECK(confirmed.player.combat->maximumHealth == 10);
@@ -154,7 +156,7 @@ TEST_CASE("Confirmed melee state drives equipment, skill and combat presentation
     combat.owner.equipmentRevision++;
     constexpr auto weaponSlot = static_cast<std::size_t>(EquipmentSlot::Weapon);
     combat.owner.equipment[weaponSlot] = protocol::ItemStackState{BronzeSword, 1};
-    confirmed = toGameplayUpdate(tick, true);
+    confirmed = toGameplayUpdate(tick, eld::test::meleeProfile());
     CHECK_FALSE(isCurrentEquipment(wield, confirmed.player));
     const UnequipIntent remove{EquipmentSlot::Weapon, inventoryRevision, equipmentRevision + 1};
     CHECK(isCurrentEquipment(remove, confirmed.player));
@@ -167,7 +169,7 @@ TEST_CASE("Confirmed melee state drives equipment, skill and combat presentation
 TEST_CASE("Classic Use normalizes the confirmed tinderbox and log pair in either order") {
     using namespace eld::client;
     ConfirmedPlayerView owner;
-    owner.skilling.emplace();
+    owner.skilling.emplace().firemakingItems = FiremakingItems{590, 1511};
     owner.inventoryRevision = 0x1'0000'0001;
     owner.inventory[3] = InventoryStack{590, 1};
     owner.inventory[18] = InventoryStack{1511, 2};
@@ -203,7 +205,7 @@ TEST_CASE("Classic Use normalizes the confirmed tinderbox and log pair in either
 TEST_CASE("Classic Use menu supports dismissal and a fresh retry after the bag changes", "[classic-use]") {
     using namespace eld::client;
     ConfirmedPlayerView owner;
-    owner.skilling.emplace();
+    owner.skilling.emplace().firemakingItems = FiremakingItems{590, 1511};
     owner.inventoryRevision = 40;
     owner.inventory[2] = InventoryStack{590, 1};
     owner.inventory[5] = InventoryStack{1511, 1};
@@ -299,15 +301,15 @@ TEST_CASE("Copper coverage accepts only keyed native sites and rejects depleted 
         view.rocks.push_back({{id, 1}, static_cast<std::uint32_t>(spawn.rock),
             {static_cast<std::uint16_t>(spawn.anchor.x), static_cast<std::uint16_t>(spawn.anchor.y), 0},
             1, 1, wire::ObjectStage::Ready, spawn.placementKey});
-        const auto ready = pickConfirmedRock(view, {id, 1});
+        const auto ready = pickConfirmedRock(eld::test::skillingProfile(), view, {id, 1});
         REQUIRE(ready);
         CHECK(ready->cacheDefinitionId == site.readyLocation);
         REQUIRE(mineIntent(*ready, {*ready}));
 
         view.rocks.back().stage = wire::ObjectStage::Depleted;
         view.rocks.back().ref.revision = 2;
-        CHECK_FALSE(pickConfirmedRock(view, {id, 1}));
-        const auto depleted = pickConfirmedRock(view, {id, 2});
+        CHECK_FALSE(pickConfirmedRock(eld::test::skillingProfile(), view, {id, 1}));
+        const auto depleted = pickConfirmedRock(eld::test::skillingProfile(), view, {id, 2});
         REQUIRE(depleted);
         CHECK(depleted->cacheDefinitionId == site.depletedLocation);
         CHECK_FALSE(mineIntent(*depleted, {*depleted}));
@@ -316,10 +318,10 @@ TEST_CASE("Copper coverage accepts only keyed native sites and rejects depleted 
     // Even a real key cannot authorize a visually similar native boulder.
     auto decorative = view.rocks.front();
     decorative.anchor = {3277, 3366, 0};
-    CHECK_FALSE(copperRockTarget(decorative));
+    CHECK_FALSE(configuredRockTarget(eld::test::skillingProfile(), decorative));
     decorative.anchor = view.rocks.front().anchor;
     decorative.placementKey = "unregistered-copper";
-    CHECK_FALSE(copperRockTarget(decorative));
+    CHECK_FALSE(configuredRockTarget(eld::test::skillingProfile(), decorative));
 }
 
 TEST_CASE("Confirmed skilling rejection leaves the replacement action and owner XP intact") {
@@ -361,21 +363,21 @@ TEST_CASE("Stock skilling requests retain the exact picked and selected revision
     constexpr std::uint64_t revision = 0x1'2345'6789;
     view.rocks.push_back({{9, revision}, 1, {3286, 3361, 0}, 1, 1,
                           wire::ObjectStage::Ready, eld::app::starter::CopperPlacementKey});
-    CHECK_FALSE(pickConfirmedRock(view, {9, revision - 1}));
-    const auto picked = pickConfirmedRock(view, {9, revision});
+    CHECK_FALSE(pickConfirmedRock(eld::test::skillingProfile(), view, {9, revision - 1}));
+    const auto picked = pickConfirmedRock(eld::test::skillingProfile(), view, {9, revision});
     REQUIRE(picked);
     const auto mine = mineIntent(*picked, {*picked});
     REQUIRE(mine);
     CHECK(std::get<wire::MineRequest>(toGameplayRequest(*mine)) == wire::MineRequest{0, {9, revision}});
     ++view.rocks.front().ref.revision;
     view.rocks.front().stage = wire::ObjectStage::Depleted;
-    const auto depleted = pickConfirmedRock(view, {9, revision + 1});
+    const auto depleted = pickConfirmedRock(eld::test::skillingProfile(), view, {9, revision + 1});
     REQUIRE(depleted);
     CHECK_FALSE(mineIntent(*depleted, {*depleted}));
     CHECK_FALSE(isCurrent(*mine, {*depleted}));
 
     ConfirmedPlayerView owner;
-    owner.skilling.emplace();
+    owner.skilling.emplace().firemakingItems = FiremakingItems{590, 1511};
     owner.inventoryRevision = 0x2'0000'0001;
     owner.inventory[2] = InventoryStack{590, 1};
     owner.inventory[5] = InventoryStack{1511, 1};
@@ -429,7 +431,7 @@ TEST_CASE("Stock skilling complete ticks separate owner XP and correlate replace
     a.sent(12, LightLogIntent{2, 5, 4});
     auto tickA = skillingTick(20, 1);
     tickA.events = {wire::CommandReceipt{20, 11, wire::OutcomeCode::Accepted}};
-    auto update = toGameplayUpdate(completedTick(aDecoder, tickA), false, &a);
+    auto update = toGameplayUpdate(completedTick(aDecoder, tickA), eld::test::skillingProfile(), &a);
     CHECK(update.player.activeInteraction == 11);
     CHECK(update.outcomes == std::vector{GameplayOutcome::MiningAccepted});
 
@@ -440,26 +442,26 @@ TEST_CASE("Stock skilling complete ticks separate owner XP and correlate replace
     tickA.skilling->miningExperience = 175;
     tickA.skilling->firemakingExperience = 400;
     const auto joinedTick = completedTick(aDecoder, tickA);
-    update = toGameplayUpdate(joinedTick, false, &a);
+    update = toGameplayUpdate(joinedTick, eld::test::skillingProfile(), &a);
     CHECK(update.player.activeInteraction == 12);
     CHECK(update.outcomes == std::vector{GameplayOutcome::FiremakingAccepted, GameplayOutcome::StaleTarget});
     REQUIRE(update.player.skilling);
     CHECK(update.player.skilling->mining.xpTenths == 175);
     CHECK(update.player.skilling->firemaking.xpTenths == 400);
-    CHECK(toGameplayUpdate(joinedTick, false, &a).outcomes.empty());
+    CHECK(toGameplayUpdate(joinedTick, eld::test::skillingProfile(), &a).outcomes.empty());
 
-    const auto partner = toGameplayUpdate(completedTick(bDecoder, skillingTick(21, 2)), false, &b);
+    const auto partner = toGameplayUpdate(completedTick(bDecoder, skillingTick(21, 2)), eld::test::skillingProfile(), &b);
     REQUIRE(partner.player.skilling);
     CHECK(partner.player.skilling->mining.xpTenths == 0);
     CHECK(partner.player.skilling->firemaking.xpTenths == 0);
     CHECK(partner.outcomes.empty());
     auto wrongOwner = skillingTick(22, 2);
     wrongOwner.skilling->ownerId = 1;
-    CHECK_FALSE(toGameplayUpdate(wrongOwner, false, &b).player.skilling);
+    CHECK_FALSE(toGameplayUpdate(wrongOwner, eld::test::skillingProfile(), &b).player.skilling);
 
     tickA = skillingTick(22, 1);
     tickA.events = {wire::ActionOutcome{22, 12, wire::OutcomeCode::StaleInventory}};
-    update = toGameplayUpdate(completedTick(aDecoder, tickA), false, &a);
+    update = toGameplayUpdate(completedTick(aDecoder, tickA), eld::test::skillingProfile(), &a);
     CHECK_FALSE(update.player.activeInteraction);
     CHECK(update.outcomes == std::vector{GameplayOutcome::StaleInventory});
 }
@@ -474,7 +476,7 @@ TEST_CASE("Legacy complete ticks project Oakwatch actions without skilling contr
     tick.owner.inventory[0] = wire::ItemStackState{4, 1};
     tick.owner.action = {wire::ActionKind::Chop, wire::ActionPhase::Working, 2};
     tick.events = {wire::CommandReceipt{20, 2, wire::OutcomeCode::Accepted}};
-    const auto update = toGameplayUpdate(completedTick(decoder, tick), false);
+    const auto update = toGameplayUpdate(completedTick(decoder, tick), eld::test::oakwatchProfile());
     CHECK_FALSE(update.player.skilling);
     CHECK(update.copperRocks.empty());
     CHECK(update.player.activeInteraction == 2);

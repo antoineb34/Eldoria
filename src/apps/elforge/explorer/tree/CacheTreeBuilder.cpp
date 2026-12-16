@@ -1,4 +1,5 @@
 #include "explorer/tree/CacheTreeBuilder.h"
+#include "image/title/TitleArchive.h"
 #include "region/RegionStore.h"
 
 #include "definition/identity_kit/IdentityKitStore.h"
@@ -298,8 +299,7 @@ CacheTreeNode makeArchiveFileNode(eld::cache::IndexId index,
       node.type = CacheTreeNodeType::Image;
     }
 
-    if (archiveId == 1 && (*name == "p11_full.dat" || *name == "p12_full.dat" ||
-                           *name == "b12_full.dat" || *name == "q8_full.dat")) {
+    if (archiveId == assets::image::TitleArchiveId && assets::image::isTitleFont(file.nameHash)) {
       node.type = CacheTreeNodeType::Font;
     }
 

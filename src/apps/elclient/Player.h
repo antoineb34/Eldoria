@@ -8,9 +8,6 @@ namespace eld::client {
 
 using eld::world::FacingDirection;
 
-inline constexpr std::uint16_t PlayerIdleSequence = 808;
-inline constexpr std::uint16_t PlayerWalkSequence = 819;
-inline constexpr std::uint16_t PlayerRunSequence = 824;
 
 inline bool adjacentPlayerStep(const eld::world::TilePosition& from, const eld::world::TilePosition& to)
 {

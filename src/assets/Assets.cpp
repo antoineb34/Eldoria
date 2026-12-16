@@ -25,27 +25,38 @@ Assets::Assets(const std::filesystem::path& cachePath)
       sequences(cache_, definitionSnapshot_),
       spotAnimations(cache_, definitionSnapshot_),
       sprites(cache_, eld::assets::image::SpriteArchive::Media),
+      titleSprites(cache_, eld::assets::image::SpriteArchive::Title),
+      title(cache_),
       varbits(cache_, definitionSnapshot_),
       varps(cache_, definitionSnapshot_),
       widgets(cache_) {}
 
 void Assets::refreshDefinitions() {
     std::lock_guard lock(definitionRefreshMutex_);
-    const auto file = cache_.open(cache::IndexId::Config).get(2);
-    auto snapshot = std::make_shared<const archive::Archive>(archive::ArchiveReader{}.read(file));
-    floors.refresh(snapshot, file.entry());
-    identityKits.refresh(snapshot, file.entry());
-    items.refresh(snapshot, file.entry());
-    locations.refresh(snapshot, file.entry());
-    messages.refresh(snapshot, file.entry());
-    messageAnimations.refresh(snapshot, file.entry());
-    npcs.refresh(snapshot, file.entry());
-    parameters.refresh(snapshot, file.entry());
-    sequences.refresh(snapshot, file.entry());
-    spotAnimations.refresh(snapshot, file.entry());
-    varbits.refresh(snapshot, file.entry());
-    varps.refresh(snapshot, file.entry());
-    definitionSnapshot_ = std::move(snapshot);
+    auto config = cache_.open(cache::IndexId::Config);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto file = config.get(2);
+        auto snapshot = std::make_shared<const archive::Archive>(archive::ArchiveReader{}.read(file));
+        floors.refresh(snapshot, file.entry());
+        identityKits.refresh(snapshot, file.entry());
+        items.refresh(snapshot, file.entry());
+        locations.refresh(snapshot, file.entry());
+        messages.refresh(snapshot, file.entry());
+        messageAnimations.refresh(snapshot, file.entry());
+        npcs.refresh(snapshot, file.entry());
+        parameters.refresh(snapshot, file.entry());
+        sequences.refresh(snapshot, file.entry());
+        spotAnimations.refresh(snapshot, file.entry());
+        varbits.refresh(snapshot, file.entry());
+        varps.refresh(snapshot, file.entry());
+        const auto current = config.find(2);
+        if (current && current->indexEntry.size == file.entry().size &&
+            current->indexEntry.firstSector == file.entry().firstSector) {
+            definitionSnapshot_ = std::move(snapshot);
+            return;
+        }
+    }
+    throw cache::WriteConflict();
 }
 
 }

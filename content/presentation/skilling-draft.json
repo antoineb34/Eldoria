@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 1511,
+      "native": 1511,
+      "ground_model": true
+    },
+    {
+      "id": 592,
+      "native": 592,
+      "ground_model": true
+    },
+    {
+      "id": 436,
+      "native": 436,
+      "ground_model": true
+    },
+    {
+      "id": 590,
+      "native": 590,
+      "ground_model": true
+    },
+    {
+      "id": 1265,
+      "native": 1265,
+      "ground_model": true
+    }
+  ],
+  "placements": [
+    {
+      "key": "varrock-southeast-copper",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3286,
+        3361,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3282-3367",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3282,
+        3367,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3282-3368",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3282,
+        3368,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3286-3364",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3286,
+        3364,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3287-3365",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3287,
+        3365,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3288-3361",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3288,
+        3361,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3289-3361",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3289,
+        3361,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3289-3363",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3289,
+        3363,
+        0
+      ],
+      "ready": 2090,
+      "depleted": 450,
+      "shapes": [
+        10,
+        11
+      ]
+    },
+    {
+      "key": "varrock-southeast-copper-3290-3362",
+      "kind": "rock",
+      "definition": 1,
+      "tile": [
+        3290,
+        3362,
+        0
+      ],
+      "ready": 2091,
+      "depleted": 451,
+      "shapes": [
+        10,
+        11
+      ]
+    }
+  ],
+  "skilling": {
+    "mining_tool": 1265,
+    "ignition_tool": 590,
+    "mining_sequence": 625,
+    "ignition_sequence": 733,
+    "fire_location": 2732,
+    "fire_sequence": 475,
+    "fuel_item": 1511
+  }
+}

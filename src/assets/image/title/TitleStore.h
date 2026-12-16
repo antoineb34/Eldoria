@@ -1,6 +1,9 @@
 #pragma once
 
-#include <span>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <vector>
 
 #include "archive/Archive.h"
 #include "cache/Cache.h"
@@ -9,12 +12,15 @@ namespace eld::assets::image {
 
 class TitleStore {
 public:
-    explicit TitleStore(const eld::cache::Cache& cache);
+    explicit TitleStore(const cache::Cache& cache);
 
-    std::span<const std::uint8_t> jpegBytes() const;
+    std::shared_ptr<const std::vector<std::uint8_t>> jpegBytes() const;
+    void refresh();
 
 private:
-    eld::archive::Archive archive_;
+    cache::Store config_;
+    mutable std::mutex mutex_;
+    mutable std::shared_ptr<const archive::Archive> archive_;
 };
 
 }

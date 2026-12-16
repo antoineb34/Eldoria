@@ -1,3 +1,4 @@
+#include "image/title/TitleArchive.h"
 #include "image/sprite/SpriteStore.h"
 
 #include <algorithm>
@@ -35,12 +36,8 @@ const archive::Archive& SpriteStore::archive() const {
 
 bool SpriteStore::isSpriteMember(std::uint32_t hash) const {
     using archive::hashName;
-    constexpr std::array titleNonSprites{
-        hashName("title.dat"), hashName("p11_full.dat"), hashName("p12_full.dat"),
-        hashName("b12_full.dat"), hashName("q8_full.dat")
-    };
     return hash != hashName(IndexName) &&
-        (category_ != SpriteArchive::Title || std::ranges::find(titleNonSprites, hash) == titleNonSprites.end());
+        (category_ != SpriteArchive::Title || (hash != hashName(TitleJpegName) && !isTitleFont(hash)));
 }
 
 std::shared_ptr<const SpriteGroup> SpriteStore::find(const archive::ArchiveFile* member,

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 1265
+    },
+    {
+      "id": 436
+    },
+    {
+      "id": 590
+    },
+    {
+      "id": 592
+    },
+    {
+      "id": 1511
+    }
+  ],
+  "starting_items": [
+    {
+      "item": 1265,
+      "quantity": 1
+    },
+    {
+      "item": 590,
+      "quantity": 1
+    },
+    {
+      "item": 1511,
+      "quantity": 2
+    }
+  ],
+  "pickaxe": {
+    "item": 1265,
+    "level": 1,
+    "attempt_ticks": 8
+  },
+  "rocks": [
+    {
+      "id": 1,
+      "product": {
+        "item": 436,
+        "quantity": 1
+      },
+      "experience": 175,
+      "level": 1,
+      "respawn_ticks": 4,
+      "low": 100,
+      "high": 350
+    }
+  ],
+  "firemaking": {
+    "tinderbox": 590,
+    "logs": 1511,
+    "ashes": 592,
+    "level": 1,
+    "experience": 400,
+    "ignition_ticks": 4,
+    "lifetime_ticks": 100,
+    "maximum_fires": 32,
+    "areas": [
+      {
+        "center": [
+          3286,
+          3361,
+          0
+        ],
+        "radius": 10
+      }
+    ]
+  }
+}

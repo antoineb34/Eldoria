@@ -1,7 +1,6 @@
 #include "Client.h"
+#include "../GameplayTiming.h"
 
-#include "../OakwatchMelee.h"
-#include "../OakwatchWoodcutting.h"
 #include "GameplayInterfaceAdapter.h"
 #include "PlayerWorkPose.h"
 
@@ -12,8 +11,7 @@
 #include <utility>
 
 #include "network/ClientSession.h"
-#include "../StarterFiremaking.h"
-#include "../StarterMining.h"
+#include "world/region/RegionLoader.h"
 
 namespace eld::client
 {
@@ -35,7 +33,7 @@ namespace eld::client
                 const bool resetPrediction = receiveCombat(*tick);
                 confirmedGameplay_ = std::move(*tick);
                 gameplayReceived_ = std::chrono::steady_clock::now();
-                const auto update = toGameplayUpdate(*confirmedGameplay_, meleeEnabled(),
+                const auto update = toGameplayUpdate(*confirmedGameplay_, project_,
                     skillingEnabled() ? &skillingRequests_ : nullptr);
                 applySnapshot(confirmedGameplay_->world,
                     update.player.activeInteraction.value_or(0), resetPrediction);
@@ -56,12 +54,12 @@ namespace eld::client
 
     bool Client::meleeEnabled() const
     {
-        return online_ && joined_ && hasMeleeContent(server_.compatibilityId());
+        return online_ && joined_ && project_.melee.has_value();
     }
 
     bool Client::skillingEnabled() const
     {
-        return online_ && joined_ && protocol::hasSkillingContent(server_.compatibilityId());
+        return online_ && joined_ && project_.skilling.has_value();
     }
 
     const protocol::CombatPlayerState* Client::combatPlayer(std::uint32_t playerId) const
@@ -157,21 +155,50 @@ namespace eld::client
                 const auto& attacker = swing->attacker;
                 if (attacker.kind == protocol::CombatActorKind::Npc) {
                     npcSwings_.push_back({attacker.id, attacker.generation, swing->serial});
-                } else if (swing->weaponItemId == app::oakwatch::melee::BronzeSword) {
+                } else if (swing->weaponItemId == project_.melee->weapon) {
                     combatPoses_.insert_or_assign(attacker.id,
-                        CombatPose{attacker.generation, app::oakwatch::melee::SwordStab, now});
+                        CombatPose{attacker.generation, project_.melee->attack, now});
                 }
             } else if (const auto* life = std::get_if<protocol::LifeChanged>(&event);
                        life && life->actor.kind == protocol::CombatActorKind::Player) {
                 if (life->phase == protocol::LifePhase::Dying) {
                     combatPoses_.insert_or_assign(life->actor.id,
-                        CombatPose{life->actor.generation, app::oakwatch::melee::PlayerDeath, now});
+                        CombatPose{life->actor.generation, project_.melee->death, now});
                 } else {
                     combatPoses_.erase(life->actor.id);
                 }
             }
         }
         return resetPrediction;
+    }
+
+    void Client::bindGameplayScene()
+    {
+        std::vector<TreeSceneBinding> bindings;
+        std::vector<GroundItemSceneBinding> piles;
+        if (online_) {
+            std::map<std::uint16_t, eld::world::Region> unloaded;
+            for (const auto& placement : project_.placements) {
+                const auto* region = world_.regionAt(placement.tile);
+                if (!region) {
+                    const auto id = *eld::world::World::regionId(eld::world::World::regionCoordAt(placement.tile));
+                    auto entry = unloaded.find(id);
+                    if (entry == unloaded.end()) {
+                        const eld::world::RegionLoader loader(assets_.regions, assets_.locations);
+                        entry = unloaded.emplace(id, loader.load(*assets_.regions.read(id))).first;
+                    }
+                    region = &entry->second;
+                }
+                const auto ordinal = app::content::placementOrdinal(placement, *region);
+                bindings.push_back({placement.key, {region->id, ordinal}, placement.tile,
+                                    placement.ready, assets_.locations.read(placement.depleted)});
+            }
+            for (const auto& item : project_.items) {
+                if (item.groundModel) piles.push_back({item.item, item.nativeItem});
+            }
+        }
+        worldScene_.setTreeBindings(std::move(bindings));
+        worldScene_.setGroundItemBindings(piles);
     }
 
     void Client::presentGameplayScene()
@@ -193,7 +220,7 @@ namespace eld::client
             }
             if (skillingEnabled() && confirmedGameplay_->skilling) {
                 for (const auto& state : confirmedGameplay_->skilling->rocks) {
-                    if (const auto rock = copperRockTarget(state)) {
+                    if (const auto rock = configuredRockTarget(project_, state)) {
                         trees.push_back({{rock->object.id, rock->object.revision}, state.placementKey,
                                          tilePosition(state.anchor), !rock->ready});
                     }
@@ -211,21 +238,22 @@ namespace eld::client
             }
         }
         if (!fires.empty() && !fireDefinition_) {
-            fireDefinition_ = assets_.locations.read(app::starter::FireLocation);
+            fireDefinition_ = assets_.locations.read(project_.skilling->fireLocation);
         }
         worldScene_.presentFires(fires, fireDefinition_, world_, sceneOrigin_, scene_);
         if (meleeEnabled() && confirmedGameplay_ && confirmedGameplay_->combat) {
             std::vector<ConfirmedNpc> npcs;
             for (const auto& npc : confirmedGameplay_->combat->npcs) {
-                if (const auto id = nativeNpc(npc.definitionId);
-                    id && npc.phase != protocol::LifePhase::WaitingRespawn) {
-                    ConfirmedNpc state{npc.ref.id, npc.ref.generation, *id, tilePosition(npc.tile),
+                if (const auto* binding = project_.npc(npc.definitionId);
+                    binding && npc.phase != protocol::LifePhase::WaitingRespawn) {
+                    const auto id = binding->nativeNpc;
+                    ConfirmedNpc state{npc.ref.id, npc.ref.generation, id, tilePosition(npc.tile),
                                        static_cast<FacingDirection>(npc.facing),
-                                       npc.phase == protocol::LifePhase::Dying, {}, {}};
-                    state.definition = worldScene_.npcDefinition(state.id, state.generation, *id);
+                                       npc.phase == protocol::LifePhase::Dying, {}, {}, binding->attack, binding->death};
+                    state.definition = worldScene_.npcDefinition(state.id, state.generation, id);
                     if (!state.definition) {
                         try {
-                            state.definition = assets_.npcs.find(*id);
+                            state.definition = assets_.npcs.find(id);
                         } catch (const std::exception&) {
                             state.definition.reset();
                             state.definitionError = std::current_exception();
@@ -256,7 +284,7 @@ namespace eld::client
             return std::nullopt;
         }
         if (const auto* pile = std::get_if<PickedGroundPile>(&*target)) {
-            return PileTarget{pile->id, nativeGameplayItem(pile->itemId, meleeEnabled(), skillingEnabled())};
+            return PileTarget{pile->id, nativeGameplayItem(project_, pile->itemId)};
         }
         if (const auto* npc = std::get_if<PickedNpc>(&*target)) {
             const NpcRef ref{npc->id, npc->generation};
@@ -266,7 +294,7 @@ namespace eld::client
         }
         if (const auto* tree = std::get_if<WorldObjectRef>(&*target)) {
             if (skillingEnabled() && confirmedGameplay_->skilling) {
-                if (auto rock = pickConfirmedRock(*confirmedGameplay_->skilling, {tree->id, tree->revision})) {
+                if (auto rock = pickConfirmedRock(project_, *confirmedGameplay_->skilling, {tree->id, tree->revision})) {
                     rock->definition = worldScene.sceneryDefinition(*tree);
                     return *rock;
                 }
@@ -276,8 +304,10 @@ namespace eld::client
             });
             if (object != confirmedGameplay_->objects.end()) {
                 const bool ready = object->stage == eld::protocol::ObjectStage::Ready;
-                return LocationTarget{{tree->id, tree->revision},
-                    ready ? eld::app::oakwatch::ReadyLocation : eld::app::oakwatch::StumpLocation, ready, worldScene.sceneryDefinition(*tree)};
+                if (const auto* binding = project_.placement(object->placementKey)) {
+                    return LocationTarget{{tree->id, tree->revision}, ready ? binding->ready : binding->depleted,
+                                          ready, worldScene.sceneryDefinition(*tree)};
+                }
             }
         }
         return std::nullopt;
@@ -285,28 +315,28 @@ namespace eld::client
 
     void Client::prepareSkillingPlayerModels(const eld::assets::model::Model& body)
     {
-        using namespace app::starter;
-        const auto prepare = [&](auto item, std::uint16_t sequence) {
-            const auto id = static_cast<std::uint16_t>(item);
+        const auto& skilling = *project_.skilling;
+        const auto prepare = [&](std::uint32_t item, std::uint16_t sequence) {
+            const auto id = project_.item(item)->nativeItem;
             const auto tool = assets_.items.find(id);
-            if (!tool || !actionPresentation_.prepareWornSequence(id, *tool, sequence, body, assets_.models,
+            if (!tool || !actionPresentation_.prepareWornSequence(item, *tool, sequence, body, assets_.models,
                                                        animations_, modelLibrary_)) {
                 throw std::runtime_error("Missing native skilling pose for item " + std::to_string(id));
             }
         };
-        prepare(BronzePickaxe, BronzeMiningSequence);
-        prepare(Tinderbox, LightLogSequence);
+        prepare(skilling.miningTool, skilling.miningSequence);
+        prepare(skilling.ignitionTool, skilling.ignitionSequence);
 
         if (!fireDefinition_) {
-            fireDefinition_ = assets_.locations.read(FireLocation);
+            fireDefinition_ = assets_.locations.read(skilling.fireLocation);
         }
         const auto& fire = *fireDefinition_;
-        if (fire.animationId != FireLocationSequence || fire.models.size() != 1) {
+        if (fire.animationId != skilling.fireSequence || fire.models.size() != 1) {
             return;
         }
         const auto mesh = assets_.models.read(fire.models.front().id);
         try {
-            actionPresentation_.prepareModelSequence(FireLocation, FireLocationSequence, *mesh,
+            actionPresentation_.prepareModelSequence(skilling.fireLocation, skilling.fireSequence, *mesh,
                                               animations_, modelLibrary_);
         } catch (const std::runtime_error& error) {
             std::cerr << "Native fire animation unavailable: " << error.what() << '\n';
@@ -330,7 +360,7 @@ namespace eld::client
         const auto elapsed = elapsedGameplayTick();
         for (const auto& fire : tick.skilling->fires) {
             const auto frame = actionPresentation_.sample(eld::client::ConfirmedActionPose{
-                fire.id, app::starter::FireLocation, fire.startTick, FacingDirection::South},
+                fire.id, project_.skilling->fireLocation, fire.startTick, FacingDirection::South},
                 tick.world.tick, joined_->tickMilliseconds, elapsed);
             if (frame) {
                 worldScene_.setFireFrame(fire.id, fire.tile.plane, frame->model, scene_);
@@ -344,17 +374,17 @@ namespace eld::client
             return std::nullopt;
         }
         const auto& tick = *confirmedGameplay_;
-        return actionPresentation_.sample(confirmedPlayerWorkPose(tick, playerId), tick.world.tick,
+        return actionPresentation_.sample(confirmedPlayerWorkPose(tick, playerId, project_.skilling ? &*project_.skilling : nullptr), tick.world.tick,
                                   joined_->tickMilliseconds, elapsedGameplayTick());
     }
 
     std::optional<eld::client::PlayerActionFrame> Client::meleeFrame(std::uint32_t playerId, bool walking) const
     {
-        using namespace app::oakwatch::melee;
         const auto* actor = combatPlayer(playerId);
         if (!actor) {
             return std::nullopt;
         }
+        const auto& melee = *project_.melee;
         const auto position = std::ranges::find(confirmedGameplay_->world.players, playerId,
                                                &protocol::PlayerState::playerId);
         if (position == confirmedGameplay_->world.players.end()) {
@@ -391,24 +421,24 @@ namespace eld::client
         const auto pose = combatPoses_.find(playerId);
         const bool hasPose = pose != combatPoses_.end() && pose->second.generation == actor->generation;
         if (actor->phase == protocol::LifePhase::Dying) {
-            return sample(actor->weaponItemId, PlayerDeath, hasPose ? milliseconds(now - pose->second.started)
+            return sample(actor->weaponItemId, melee.death, hasPose ? milliseconds(now - pose->second.started)
                                                                  : std::numeric_limits<std::uint64_t>::max(),
                           false, true);
         }
-        if (actor->weaponItemId != BronzeSword) {
+        if (actor->weaponItemId != melee.weapon) {
             return std::nullopt;
         }
-        if (!walking && hasPose && pose->second.sequence == SwordStab) {
-            if (const auto frame = sample(BronzeSword, SwordStab, milliseconds(now - pose->second.started),
+        if (!walking && hasPose && pose->second.sequence == melee.attack) {
+            if (const auto frame = sample(melee.weapon, melee.attack, milliseconds(now - pose->second.started),
                                           false, false)) {
                 return frame;
             }
         }
         const bool hasRunAnimation = !playerRunAnimationModels_.empty();
-        const auto sequence = !walking ? PlayerIdleSequence
-            : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
+        const auto sequence = !walking ? project_.movement.idle
+            : hasRunAnimation ? project_.movement.run : project_.movement.walk;
         const auto elapsed = milliseconds(now.time_since_epoch()) * (walking && !hasRunAnimation ? 2 : 1);
-        return sample(BronzeSword, sequence, elapsed, true, false);
+        return sample(melee.weapon, sequence, elapsed, true, false);
     }
 
     void Client::applySnapshot(const eld::protocol::WorldSnapshot& snapshot,
@@ -608,8 +638,8 @@ namespace eld::client
                 : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
             if (!remote.animation.animation() || walking != remote.walking) {
                 remote.walking = walking;
-                const auto sequence = !walking ? PlayerIdleSequence
-                    : hasRunAnimation ? PlayerRunSequence : PlayerWalkSequence;
+                const auto sequence = !walking ? project_.movement.idle
+                    : hasRunAnimation ? project_.movement.run : project_.movement.walk;
                 if (models.empty()) {
                     remote.animation.clear();
                 } else {

@@ -1,14 +1,13 @@
 #include "PlayerWorkPose.h"
 
-#include "../StarterFiremaking.h"
-#include "../StarterMining.h"
 
 #include <algorithm>
 
 namespace eld::client
 {
     std::optional<eld::client::ConfirmedActionPose> confirmedPlayerWorkPose(
-        const protocol::GameplayTick& tick, std::uint32_t playerId)
+        const protocol::GameplayTick& tick, std::uint32_t playerId,
+        const app::content::SkillingAppearance* skilling)
     {
         const auto player = std::ranges::find(tick.world.players, playerId, &protocol::PlayerState::playerId);
         if (player == tick.world.players.end()) {
@@ -23,9 +22,8 @@ namespace eld::client
             }
             const auto work = std::ranges::find(tick.skilling->poses, playerId, &protocol::WorkPose::playerId);
             if (work != tick.skilling->poses.end()) {
-                const auto item = work->kind == protocol::WorkKind::Mine ? app::starter::BronzePickaxe
-                                                                        : app::starter::Tinderbox;
-                if (work->toolItemId != static_cast<std::uint32_t>(item)) {
+                if (!skilling || work->toolItemId != (work->kind == protocol::WorkKind::Mine
+                        ? skilling->miningTool : skilling->ignitionTool)) {
                     return std::nullopt;
                 }
                 return eld::client::ConfirmedActionPose{

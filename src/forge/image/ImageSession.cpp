@@ -46,7 +46,7 @@ ImageSession::ImageSession(const cache::Cache& cache, ImageTarget target, ImageS
                 source_ = group->indexed;
                 frame_ = value.frame;
             } else if constexpr (std::is_same_v<T, TitleBackground>) {
-                draft_.image = JpegReader{}.read(TitleStore(cache_).jpegBytes());
+                draft_.image = JpegReader{}.read(*TitleStore(cache_).jpegBytes());
             } else if constexpr (std::is_same_v<T, BlankImage>) {
                 draft_.image = blankImage(value.width, value.height, value.fill);
                 draft_.destination = value.destination;

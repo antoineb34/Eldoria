@@ -1,90 +1,70 @@
 #include "font/FontStore.h"
 
 #include "archive/ArchiveReader.h"
+#include "font/FontDecoder.h"
+#include "image/title/TitleArchive.h"
 
-#include <exception>
 #include <stdexcept>
 #include <string>
 
-#include "archive/ArchiveHashes.h"
-
 namespace eld::font {
+using namespace assets::image;
 
-FontStore::FontStore(const eld::cache::Cache &cache)
-    : archive_(eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId)) {}
+FontStore::FontStore(const cache::Cache& cache)
+    : config_(cache.open(cache::IndexId::Config)),
+      archive_(archive::ArchiveReader{}.read(config_, TitleArchiveId)) {}
 
-BitmapFont FontStore::loadData(std::uint16_t id) const {
-  const eld::archive::ArchiveFile &dataFile = archive_.get(id);
+std::shared_ptr<const BitmapFont> FontStore::findMember(const archive::ArchiveFile* member) const {
+    if (!member || !isTitleFont(member->nameHash)) return {};
+    if (const auto cached = fonts_.find(member->id); cached != fonts_.end()) return cached->second;
 
-  if (dataFile.nameHash == eld::archive::hashName(IndexFile)) {
-    throw std::out_of_range("Font does not exist");
-  }
-
-  const eld::archive::ArchiveFile &indexFile = archive_.get(IndexFile);
-
-  try {
-    BitmapFont font = decoder_.decode(dataFile.payload, indexFile.payload);
-
-    font.id = id;
-
-    const std::optional<std::string_view> name =
-        eld::archive::findName(dataFile.nameHash);
-
-    if (name.has_value()) {
-      font.name = std::string(*name);
+    try {
+        auto font = FontDecoder{}.decode(member->payload, archive_.get(TitleIndexName).payload);
+        return fonts_.emplace(member->id, std::make_shared<const BitmapFont>(std::move(font))).first->second;
+    } catch (const std::exception& error) {
+        throw std::runtime_error("Failed to decode font " + std::to_string(member->id) + ": " + error.what());
     }
-
-    return font;
-  } catch (const std::exception &error) {
-    throw std::runtime_error("Failed to decode font " + std::to_string(id) +
-                             ": " + error.what());
-  }
 }
 
-std::optional<BitmapFont> FontStore::find(std::uint16_t id) const {
-  if (!contains(id)) {
-    return std::nullopt;
-  }
+std::shared_ptr<const BitmapFont> FontStore::read(std::uint16_t id) const {
+    if (auto font = find(id)) return font;
+    throw std::out_of_range("Font member " + std::to_string(id) + " does not exist");
+}
 
-  return data(id);
+std::shared_ptr<const BitmapFont> FontStore::read(std::string_view name) const {
+    std::lock_guard lock(mutex_);
+    if (auto font = findMember(archive_.find(name))) return font;
+    throw std::out_of_range("Font member " + std::string(name) + " does not exist");
+}
+
+std::shared_ptr<const BitmapFont> FontStore::find(std::uint16_t id) const {
+    std::lock_guard lock(mutex_);
+    return findMember(archive_.find(id));
 }
 
 std::vector<std::uint16_t> FontStore::listIds() const {
-  const std::uint32_t indexHash = eld::archive::hashName(IndexFile);
-
-  std::vector<std::uint16_t> ids;
-
-  ids.reserve(archive_.count());
-
-  for (const eld::archive::ArchiveFile &file : archive_.list()) {
-    if (file.nameHash == indexHash) {
-      continue;
+    std::lock_guard lock(mutex_);
+    std::vector<std::uint16_t> ids;
+    for (const auto& member : archive_.list()) {
+        if (isTitleFont(member.nameHash)) ids.push_back(member.id);
     }
-
-    ids.push_back(file.id);
-  }
-
-  return ids;
+    return ids;
 }
 
 bool FontStore::contains(std::uint16_t id) const {
-  const eld::archive::ArchiveFile *file = archive_.find(id);
-
-  return file != nullptr && file->nameHash != eld::archive::hashName(IndexFile);
+    std::lock_guard lock(mutex_);
+    const auto* member = archive_.find(id);
+    return member && isTitleFont(member->nameHash);
 }
 
 std::size_t FontStore::count() const { return listIds().size(); }
 
-const BitmapFont &FontStore::data(std::uint16_t id) const {
-  const auto cached = dataCache_.find(id);
-
-  if (cached != dataCache_.end()) {
-    return cached->second;
-  }
-
-  const auto entry = dataCache_.emplace(id, loadData(id));
-
-  return entry.first->second;
+void FontStore::refresh() {
+    std::lock_guard lock(mutex_);
+    auto archive = archive::ArchiveReader{}.read(config_, TitleArchiveId);
+    if (archive.payload() == archive_.payload()) return;
+    archive_ = std::move(archive);
+    fonts_.clear();
 }
 
-} // namespace eld::font
+}

@@ -132,7 +132,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   state_.activeRenderModel.reset();
 
   if (use.source == "NPC") {
-    const auto definition = npcStore_.find(use.sourceId);
+    const auto definition = assets_.npcs.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -144,7 +144,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const eld::graphics::NpcAppearanceBuilder view;
 
     std::optional<eld::assets::model::Model> model =
-        view.build(*definition, modelStore_);
+        view.build(*definition, assets_.models);
 
     if (!model.has_value()) {
       viewState.previewStatus =
@@ -161,7 +161,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     animationTargetKind_ = AnimationTargetKind::Npc;
   } else if (use.source == "Location") {
-    const auto definition = locationStore_.find(use.sourceId);
+    const auto definition = assets_.locations.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -171,10 +171,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     }
 
     std::optional<eld::assets::model::Model> model =
-        eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, modelStore_);
+        eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, assets_.models);
 
     std::optional<eld::assets::model::Model> animationSource =
-        eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, modelStore_);
+        eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, assets_.models);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -191,7 +191,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     animationTargetKind_ = AnimationTargetKind::Location;
   } else if (use.source == "SpotAnim") {
-    const auto definition = spotAnimationStore_.find(use.sourceId);
+    const auto definition = assets_.spotAnimations.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -203,10 +203,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const SpotAnimationView view;
 
     std::optional<eld::assets::model::Model> model =
-        view.build(*definition, modelStore_);
+        view.build(*definition, assets_.models);
 
     std::optional<eld::assets::model::Model> animationSource =
-        view.buildAnimationSource(*definition, modelStore_);
+        view.buildAnimationSource(*definition, assets_.models);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -558,14 +558,14 @@ void CacheExplorer::appendActionEffects(
   for (const eld::animation::presentation::AnimationEffectBinding
            &effectBinding : binding.effects) {
     const auto definition =
-        spotAnimationStore_.find(effectBinding.spotAnimationId);
+        assets_.spotAnimations.find(effectBinding.spotAnimationId);
 
     if (!definition) {
       continue;
     }
 
     std::optional<eld::assets::model::Model> source =
-        view.buildAnimationSource(*definition, modelStore_);
+        view.buildAnimationSource(*definition, assets_.models);
 
     if (!source.has_value()) {
       continue;
@@ -1485,7 +1485,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
               [this](const eld::animation::presentation::AnimationEffectBinding
                          &effect) {
                 return effect.projectile &&
-                       spotAnimationStore_.contains(effect.spotAnimationId);
+                       assets_.spotAnimations.contains(effect.spotAnimationId);
               });
         });
   };
@@ -1519,10 +1519,10 @@ void CacheExplorer::selectNextNpcWithProjectile() {
     }
   };
 
-  const auto npcIds = npcStore_.listIds();
+  const auto npcIds = assets_.npcs.listIds();
 
   for (const auto id : npcIds) {
-    const auto npcOwner = npcStore_.read(id);
+    const auto npcOwner = assets_.npcs.read(id);
     const eld::npc::NpcDefinition &npc = *npcOwner;
     if (id > currentId && hasProjectile(id, npc)) {
       selectNpc(id, npc);
@@ -1532,7 +1532,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
 
   // Wrap so the button can be hammered continuously while reviewing NPCs.
   for (const auto id : npcIds) {
-    const auto npcOwner = npcStore_.read(id);
+    const auto npcOwner = assets_.npcs.read(id);
     const eld::npc::NpcDefinition &npc = *npcOwner;
     if (id <= currentId && hasProjectile(id, npc)) {
       selectNpc(id, npc);

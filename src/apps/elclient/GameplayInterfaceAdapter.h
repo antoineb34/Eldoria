@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "GameplayTick.h"
+#include "apps/content/ProjectContent.h"
 #include "interface/GameplayPresentation.h"
 
 namespace eld::client
@@ -11,10 +12,9 @@ namespace eld::client
     protocol::GameplayRequest toGameplayRequest(const GameplayIntent& intent);
 
     // The negotiated content profile binds semantic IDs to this client's cache.
-    bool hasMeleeContent(std::uint32_t compatibilityId);
-    std::optional<std::uint16_t> nativeGameplayItem(std::uint32_t itemId, bool melee, bool skilling = false);
-    std::optional<RockTarget> copperRockTarget(const protocol::RockState& state);
-    std::optional<RockTarget> pickConfirmedRock(const protocol::SkillingView& view, ObjectRef picked);
+    std::optional<std::uint16_t> nativeGameplayItem(const app::content::ProjectContent&, std::uint32_t itemId);
+    std::optional<RockTarget> configuredRockTarget(const app::content::ProjectContent&, const protocol::RockState&);
+    std::optional<RockTarget> pickConfirmedRock(const app::content::ProjectContent&, const protocol::SkillingView&, ObjectRef);
 
     // The draft suppresses new kinds in OwnerState; retain the accepted sequence until its terminal.
     struct SkillingRequests {
@@ -29,8 +29,8 @@ namespace eld::client
 
         void sent(std::uint32_t sequence, const GameplayIntent& intent);
     };
-    std::optional<std::uint16_t> nativeNpc(std::uint32_t definitionId);
+    std::optional<std::uint16_t> nativeNpc(const app::content::ProjectContent&, std::uint32_t definitionId);
     ConfirmedGameplayUpdate toGameplayUpdate(
         const protocol::GameplayTick& tick,
-        bool melee, SkillingRequests* skilling = nullptr);
+        const app::content::ProjectContent&, SkillingRequests* skilling = nullptr);
 }

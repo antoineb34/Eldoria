@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 41,
+      "native": 1351,
+      "woodcutting_tool": true
+    },
+    {
+      "id": 42,
+      "native": 1349,
+      "woodcutting_tool": true
+    },
+    {
+      "id": 43,
+      "native": 1353,
+      "woodcutting_tool": true
+    },
+    {
+      "id": 44,
+      "native": 1511,
+      "ground_model": true
+    },
+    {
+      "id": 45,
+      "native": 1277
+    },
+    {
+      "id": 46,
+      "native": 526,
+      "ground_model": true
+    }
+  ],
+  "placements": [
+    {
+      "key": "orchard.gate.tree",
+      "kind": "tree",
+      "definition": 51,
+      "tile": [
+        3235,
+        3230,
+        0
+      ],
+      "width": 2,
+      "length": 2,
+      "ready": 1278,
+      "depleted": 1342,
+      "shapes": [
+        10
+      ],
+      "turn": 1,
+      "solid": true
+    }
+  ],
+  "npcs": [
+    {
+      "id": 47,
+      "native": 100,
+      "attack": 309,
+      "block": 312,
+      "death": 313
+    }
+  ],
+  "melee": {
+    "weapon": 45,
+    "attack": 386,
+    "death": 836
+  }
+}

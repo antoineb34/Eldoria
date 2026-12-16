@@ -10,7 +10,7 @@ struct MidiViewState;
 
 class MidiView {
 public:
-  void update(const eld::midi::MidiData *midi, MidiViewState &state) const;
+  void update(const eld::midi::MidiData *midi, int midiId, MidiViewState &state) const;
 };
 
 } // namespace eld::elforge

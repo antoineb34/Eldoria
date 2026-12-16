@@ -8,9 +8,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "../../src/apps/OakwatchWoodcutting.h"
-#include "../../src/apps/StarterFiremaking.h"
-#include "../../src/apps/StarterMining.h"
+#include "../support/legacy_gameplay/OakwatchWoodcutting.h"
+#include "../support/legacy_gameplay/StarterFiremaking.h"
+#include "../support/legacy_gameplay/StarterMining.h"
 #include "../runtime/CombatFixture.h"
 #include "../runtime/GameplayFixture.h"
 #include "app/GameplayGateway.h"

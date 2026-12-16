@@ -24,6 +24,7 @@ target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
     Catch2::Catch2WithMain
     Eldoria::Graphics
     Eldoria::Host
+    eldoria_project_content
     Eldoria::Forge
     Eldoria::Protocol
 )

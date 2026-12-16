@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -54,6 +55,13 @@ struct MapTileSelection {
 };
 
 struct CacheExplorerState {
+  std::filesystem::path outputDirectory;
+
+  std::filesystem::path exportPath(const std::filesystem::path& path) const {
+    if (outputDirectory.empty()) return path;
+    return outputDirectory / (*path.begin() == "exports" ? path.lexically_relative("exports") : path);
+  }
+
   eld::render::Camera camera;
   eld::render::Transform modelTransform;
 
@@ -86,7 +94,7 @@ struct CacheExplorerState {
   std::string animationExportStatus;
   bool animationExportAllRequested = false;
 
-  std::optional<eld::midi::MidiData> activeMidi;
+  std::shared_ptr<const eld::midi::MidiData> activeMidi;
   std::string midiExportStatus;
   MidiViewState midiView;
 
@@ -115,7 +123,7 @@ struct CacheExplorerState {
 
   std::optional<eld::graphics::RgbaImage> activeSpritePreview;
   std::optional<eld::graphics::RgbaImage> activeImage;
-  std::optional<eld::font::BitmapFont> activeFont;
+  std::shared_ptr<const eld::font::BitmapFont> activeFont;
   std::optional<eld::floor::FloorDefinition> activeFloor;
   std::optional<eld::identity_kit::IdentityKitDefinition> activeIdentityKit;
 

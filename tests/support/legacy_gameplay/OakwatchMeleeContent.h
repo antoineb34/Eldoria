@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../OakwatchMelee.h"
+#include "OakwatchMelee.h"
 #include "game/GameplayContent.h"
 
 namespace eld::elserver

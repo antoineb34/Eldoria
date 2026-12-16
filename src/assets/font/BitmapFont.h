@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 namespace eld::font {
@@ -20,8 +19,6 @@ struct Glyph {
 };
 
 struct BitmapFont {
-  std::uint16_t id = 0;
-  std::string name;
   std::uint16_t lineHeight = 0;
   std::vector<Glyph> glyphs;
 };

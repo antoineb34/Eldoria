@@ -1,3 +1,4 @@
+#include "../support/CompatibilityProfiles.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -12,10 +13,10 @@
 #include "PlayerWorkPose.h"
 #include "WorldScene.h"
 #include "PlayerActionPresentation.h"
-#include "../../src/apps/StarterFiremaking.h"
-#include "../../src/apps/StarterMining.h"
-#include "../../src/apps/OakwatchMelee.h"
-#include "../../src/apps/OakwatchWoodcutting.h"
+#include "../support/legacy_gameplay/StarterFiremaking.h"
+#include "../support/legacy_gameplay/StarterMining.h"
+#include "../support/legacy_gameplay/OakwatchMelee.h"
+#include "../support/legacy_gameplay/OakwatchWoodcutting.h"
 
 #include "animation/FrameStore.h"
 #include "definition/npc/NpcStore.h"
@@ -28,6 +29,8 @@
 namespace {
 
 using eld::app::oakwatch::melee::NativeGoblin;
+using eld::app::oakwatch::melee::GoblinAttack;
+using eld::app::oakwatch::melee::GoblinDeath;
 using eld::client::ConfirmedNpc;
 using eld::client::NpcSwing;
 using eld::client::PickedNpc;
@@ -105,8 +108,8 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
 
     std::weak_ptr<const eld::npc::NpcDefinition> definition;
     std::array visible{
-        ConfirmedNpc{17, 1, NativeGoblin, Home, FacingDirection::South, false, {}, {}},
-        ConfirmedNpc{18, 1, NativeGoblin, {Home.x + 2, Home.y, Home.plane}, FacingDirection::South, false, {}, {}},
+        ConfirmedNpc{17, 1, NativeGoblin, Home, FacingDirection::South, false, {}, {}, GoblinAttack, GoblinDeath},
+        ConfirmedNpc{18, 1, NativeGoblin, {Home.x + 2, Home.y, Home.plane}, FacingDirection::South, false, {}, {}, GoblinAttack, GoblinDeath},
     };
     {
         const eld::npc::NpcStore store(cache);
@@ -164,7 +167,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     view.buildLoadedRegions(world, Origin, scene);
     const auto scenerySlots = scene.objects.size();
 
-    std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false, npcs.read(NativeGoblin), {}}};
+    std::array visible{ConfirmedNpc{17, 3, NativeGoblin, Home, FacingDirection::South, false, npcs.read(NativeGoblin), {}, GoblinAttack, GoblinDeath}};
     const auto present = [&](std::span<const NpcSwing> swings = {}) {
         view.presentNpcs(visible, swings, sequences, world, Origin, scene, 600);
     };
@@ -253,7 +256,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         CHECK_FALSE(view.npcViewportAnchor(scene, 17, 3));
         CHECK_FALSE(scene.objects[slot].model);
         CHECK_FALSE(idle.expired());
-        visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false, npcs.read(NativeGoblin), {}};
+        visible[0] = {17, 4, NativeGoblin, Home, FacingDirection::South, false, npcs.read(NativeGoblin), {}, GoblinAttack, GoblinDeath};
         present(swing); // An older generation's event cannot animate a respawn.
         REQUIRE(scene.objects.size() == scenerySlots + 1);
         CHECK(scene.objects[slot].model == idle.lock());
@@ -458,7 +461,7 @@ TEST_CASE("Confirmed chopping reaches player presentation with or without a skil
     tick.actors.entries = {{1, ActorPoseKind::Idle, {}}, {2, ActorPoseKind::Idle, {}}};
     tick.actors.entries[chopper - 1] = {chopper, ActorPoseKind::Chop, ChopPose{7, BronzeAxe, 102}};
 
-    const auto standalone = confirmedPlayerWorkPose(tick, chopper);
+    const auto standalone = confirmedPlayerWorkPose(tick, chopper, &*eld::test::skillingProfile().skilling);
     REQUIRE(standalone);
     CHECK(standalone->actionSequence == 7);
     CHECK(standalone->bindingId == BronzeAxe);
@@ -470,7 +473,7 @@ TEST_CASE("Confirmed chopping reaches player presentation with or without a skil
         tick.skilling->poses.push_back({other, WorkKind::Mine, 11,
             static_cast<std::uint32_t>(eld::app::starter::BronzePickaxe), 101});
     }
-    const auto combined = confirmedPlayerWorkPose(tick, chopper);
+    const auto combined = confirmedPlayerWorkPose(tick, chopper, &*eld::test::skillingProfile().skilling);
     REQUIRE(combined);
     CHECK(combined->actionSequence == standalone->actionSequence);
     CHECK(combined->bindingId == standalone->bindingId);
@@ -478,7 +481,7 @@ TEST_CASE("Confirmed chopping reaches player presentation with or without a skil
     CHECK(combined->facing == standalone->facing);
 
     tick.actors.entries[chopper - 1] = {chopper, ActorPoseKind::Idle, {}};
-    CHECK_FALSE(confirmedPlayerWorkPose(tick, chopper));
+    CHECK_FALSE(confirmedPlayerWorkPose(tick, chopper, &*eld::test::skillingProfile().skilling));
 }
 
 TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on the server clock")
@@ -515,7 +518,7 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     tick.skilling.emplace().ownerId = 1;
     const auto kind = tool == BronzePickaxe ? WorkKind::Mine : WorkKind::LightLog;
     tick.skilling->poses = {{1, kind, 20, item, 100}};
-    const auto pose = eld::client::confirmedPlayerWorkPose(tick, 1);
+    const auto pose = eld::client::confirmedPlayerWorkPose(tick, 1, &*eld::test::skillingProfile().skilling);
     REQUIRE(pose);
     const auto initial = frames.sample(pose, 100, 600);
     REQUIRE(initial);

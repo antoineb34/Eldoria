@@ -150,7 +150,7 @@ void MidiViewPanel::renderWorkspace(CacheExplorerState &state,
 
   ui::workspace::centeredText("MIDI", 7.0f, true);
 
-  ui::workspace::centeredText("#" + std::to_string(midi->id), 29.0f);
+  ui::workspace::centeredText("#" + std::to_string(state.selection.fileId), 29.0f);
 
   ui::workspace::centeredText(
       eld::audio::midiPlayerStateName(midiPlayer.state()), 50.0f, true);
@@ -183,7 +183,7 @@ void MidiViewPanel::renderControls(const eld::midi::MidiData *midi,
     return;
   }
 
-  ImGui::Text("MIDI %u", static_cast<unsigned int>(midi->id));
+  ImGui::Text("MIDI %u", static_cast<unsigned int>(viewState.midiId));
 
   ImGui::SameLine();
 
