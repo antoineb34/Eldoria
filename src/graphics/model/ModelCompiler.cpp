@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "ModelCoordinates.h"
+#include "ModelColor.h"
 #include "ModelTransforms.h"
 #include "TriangulateFace.h"
 #include "image/ImageBuilder.h"
@@ -241,7 +242,7 @@ CompiledMaterial compileMaterial(const ModelDocument& document, const doc::Face&
             fail(Kind::Texture, context, "publish and resolve the imported image before compiling");
         }
         texture = *id;
-        if (!face.projection) {
+        if (textures || !face.projection) {
             const auto image = textures ? textures->find(*id) : nullptr;
             if (!image) {
                 fail(Kind::Texture, context, "referenced texture is unavailable");
@@ -272,10 +273,13 @@ CompiledMaterial compileMaterial(const ModelDocument& document, const doc::Face&
         fail(Kind::Material, context, "native textures cannot be tinted or modulate a cutout");
     }
     auto packed = nativeColor(color);
-    if (material.hsl && color[0] == material.color.x && color[1] == material.color.y && color[2] == material.color.z) {
+    if (material.hsl) {
         const auto hsl = *material.hsl;
-        packed = static_cast<std::uint16_t>(((std::lround(hsl.x * 64) % 64) << 10) |
-                                           (std::lround(hsl.y * 7) << 7) | std::lround(hsl.z * 127));
+        const auto authored = hslToRgb(hsl);
+        if (color[0] == authored.x && color[1] == authored.y && color[2] == authored.z) {
+            packed = static_cast<std::uint16_t>(((std::lround(hsl.x * 64) % 64) << 10) |
+                                               (std::lround(hsl.y * 7) << 7) | std::lround(hsl.z * 127));
+        }
     }
     return {texture.value_or(packed), static_cast<std::uint8_t>(std::lround((1.0 - color[3]) * 255)), texture};
 }

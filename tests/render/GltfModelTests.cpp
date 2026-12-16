@@ -530,3 +530,21 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
     CHECK_THROWS_AS(models.update(id, ModelCompiler{}.compile(ModelReader{}.read(invalid.bytes()))), ModelCompileError);
     CHECK(snapshot() == original);
 }
+
+TEST_CASE("ModelReader preserves supported GLB animation channels without compiling playback into a model", "[gltf][model]") {
+    auto fixture = triangle();
+    const auto clock = fixture.floats({0, 1.5f}, "SCALAR", 2);
+    const auto values = fixture.floats({0, 0, 0, 3, 2, 1}, "VEC3", 2);
+    fixture.extras = R"(,"animations":[{"name":"move","samplers":[{"input":)" + std::to_string(clock) +
+        R"(,"output":)" + std::to_string(values) + R"(,"interpolation":"STEP"}],"channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}])";
+    const auto document = ModelReader{}.read(fixture.bytes());
+    REQUIRE(document.animations.size() == 1);
+    const auto& clip = document.animations.begin()->second;
+    CHECK(clip.name == "move");
+    CHECK(clip.duration == 1.5f);
+    REQUIRE(clip.tracks.size() == 1);
+    CHECK(clip.tracks[0].target == document.nodes.begin()->first);
+    CHECK(clip.tracks[0].keyframes[1].value.x == 3);
+    CHECK(clip.tracks[0].interpolation == eld::graphics::model_document::Interpolation::Step);
+    CHECK_THROWS_AS(ModelCompiler{}.compile(document), ModelCompileError);
+}

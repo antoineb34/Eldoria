@@ -44,13 +44,6 @@ math::Vec3 position(const math::Mat4& transform, math::Vec3 p) {
     return {xyzw.x, xyzw.y, xyzw.z};
 }
 
-math::Vec3 normal(const math::Mat4& transform, math::Vec3 value, bool reflected) {
-    const auto& m = transform.m;
-    const math::Vec3 x{m[0][0], m[0][1], m[0][2]}, y{m[1][0], m[1][1], m[1][2]}, z{m[2][0], m[2][1], m[2][2]};
-    const auto transformed = y.cross(z) * value.x + z.cross(x) * value.y + x.cross(y) * value.z;
-    return (transformed * (reflected ? -1.0f : 1.0f)).normalized();
-}
-
 void appendMesh(render::Model& model, const Mesh& source, const math::Mat4& transform,
                 const std::map<ModelElementId, std::uint32_t>& materials) {
     const auto orientation = determinant(transform);
@@ -110,7 +103,7 @@ void appendMesh(render::Model& model, const Mesh& source, const math::Mat4& tran
                 }
                 math::Vec3 n = normals.at(id);
                 if (corner.normal) {
-                    n = normal(transform, *corner.normal, reflected);
+                    n = transformedNormal(transform, *corner.normal);
                 } else if (face.shading == Shading::Smooth && !isSharp(face, index)) {
                     const auto average = smooth.at(corner.vertex).normalized();
                     n = average.length() > 0 ? average : n;

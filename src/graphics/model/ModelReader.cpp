@@ -22,7 +22,7 @@
 namespace eld::graphics {
 
 namespace detail {
-ModelDocument readObj(std::span<const std::uint8_t> bytes);
+ModelDocument readObj(std::span<const std::uint8_t> bytes, const std::filesystem::path* directory);
 }
 
 namespace {
@@ -443,11 +443,11 @@ struct Import {
 
 ModelDocument importGlb(const cgltf_data& graph) {
     const auto* scene = graph.scene ? graph.scene : graph.scenes_count == 1 ? graph.scenes : nullptr;
-    if (!scene || graph.extensions_required_count || graph.animations_count) {
-        fail(Kind::Scene, "GLB", "requires an active scene without required extensions or animations");
+    if (!scene || graph.extensions_required_count) {
+        fail(Kind::Scene, "GLB", "requires an active scene without required extensions");
     }
     Import importer;
-    std::set<const cgltf_node*> visited;
+    std::map<const cgltf_node*, ModelElementId> visited;
     using Pending = std::pair<const cgltf_node*, std::optional<ModelElementId>>;
     std::vector<Pending> pending;
     for (std::size_t i = scene->nodes_count; i > 0; --i) {
@@ -456,11 +456,11 @@ ModelDocument importGlb(const cgltf_data& graph) {
     while (!pending.empty()) {
         const auto [source, parent] = pending.back();
         pending.pop_back();
-        if (!visited.insert(source).second) {
+        const auto id = importer.result.allocateId();
+        if (!visited.emplace(source, id).second) {
             fail(Kind::Scene, "GLB", "node appears more than once in the active hierarchy");
         }
         const auto label = "Node " + std::to_string(source - graph.nodes);
-        const auto id = importer.result.allocateId();
         auto& node = importer.result.nodes[id];
         if (source->camera || source->light || source->extensions_count) {
             fail(Kind::Scene, label, "unsupported scene camera, light or extension");
@@ -476,6 +476,56 @@ ModelDocument importGlb(const cgltf_data& graph) {
         for (std::size_t child = source->children_count; child > 0; --child) {
             pending.emplace_back(source->children[child - 1], id);
         }
+    }
+    for (std::size_t i = 0; i < graph.animations_count; ++i) {
+        const auto& source = graph.animations[i];
+        const auto context = "Animation " + std::to_string(i);
+        if (source.extensions_count) {
+            fail(Kind::Scene, context, "unsupported animation extension");
+        }
+        doc::AnimationClip clip;
+        if (source.name) clip.name = source.name;
+        for (std::size_t j = 0; j < source.channels_count; ++j) {
+            const auto& channel = source.channels[j];
+            const auto node = visited.find(channel.target_node);
+            if (node == visited.end() || !channel.sampler || channel.extensions_count) {
+                fail(Kind::Scene, context, "animation targets must be active scene nodes");
+            }
+            const bool rotation = channel.target_path == cgltf_animation_path_type_rotation;
+            if (!rotation && channel.target_path != cgltf_animation_path_type_translation &&
+                channel.target_path != cgltf_animation_path_type_scale) {
+                fail(Kind::Scene, context, "unsupported animation property");
+            }
+            const auto& sampler = *channel.sampler;
+            if ((sampler.interpolation != cgltf_interpolation_type_linear &&
+                 sampler.interpolation != cgltf_interpolation_type_step) ||
+                !floats(sampler.input, cgltf_type_scalar) ||
+                !floats(sampler.output, rotation ? cgltf_type_vec4 : cgltf_type_vec3) ||
+                sampler.input->count != sampler.output->count) {
+                fail(Kind::Scene, context, "unsupported interpolation or animation accessor layout");
+            }
+            doc::Track track{
+                .target = node->second,
+                .channel = rotation ? doc::Channel::Rotation : channel.target_path == cgltf_animation_path_type_scale
+                    ? doc::Channel::Scale : doc::Channel::Translation,
+                .interpolation = sampler.interpolation == cgltf_interpolation_type_step
+                    ? doc::Interpolation::Step : doc::Interpolation::Linear
+            };
+            for (std::size_t k = 0; k < sampler.input->count; ++k) {
+                const auto time = readFloats<1>(*sampler.input, k, Kind::Scene, context)[0];
+                if (time < 0 || (!track.keyframes.empty() && time <= track.keyframes.back().time)) {
+                    fail(Kind::Scene, context, "animation keys must have increasing nonnegative times");
+                }
+                const auto sample = readFloats<4>(*sampler.output, k, Kind::Scene, context);
+                if (rotation && std::abs(std::inner_product(sample.begin(), sample.end(), sample.begin(), 0.0) - 1) > PositionTolerance) {
+                    fail(Kind::Scene, context, "animation rotation must be a unit quaternion");
+                }
+                clip.duration = std::max(clip.duration, time);
+                track.keyframes.push_back({time, {sample[0], sample[1], sample[2], rotation ? sample[3] : 0}});
+            }
+            clip.tracks.push_back(std::move(track));
+        }
+        importer.result.animations.emplace(importer.result.allocateId(), std::move(clip));
     }
     importer.result.validate();
     return std::move(importer.result);
@@ -498,14 +548,18 @@ ModelDocument ModelReader::read(const std::filesystem::path& path) const {
     if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
         throw GltfReadError(GltfReadErrorKind::Io, "Could not read model bytes at " + path.string());
     }
-    return read(bytes, suffix == ".glb" ? ModelFileFormat::Glb : ModelFileFormat::Obj);
+    if (suffix == ".obj") {
+        const auto directory = path.parent_path();
+        return detail::readObj(bytes, &directory);
+    }
+    return read(bytes);
 }
 
 ModelDocument ModelReader::read(std::span<const std::uint8_t> bytes, ModelFileFormat format) const {
     if (format == ModelFileFormat::Glb) {
         return importGlb(*detail::parseGlb(bytes));
     }
-    return detail::readObj(bytes);
+    return detail::readObj(bytes, nullptr);
 }
 
 }
