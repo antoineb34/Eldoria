@@ -27,6 +27,7 @@ public:
     void sprite(CanvasRenderer& canvas, std::string_view group, std::uint16_t frame,
                 int x, int y, std::uint32_t color = 0xffffffff, bool mirror = false);
     void damageHitmark(CanvasRenderer& canvas, int x, int y, std::string_view amount);
+    void reloadSprites(CanvasRenderer& canvas);
     void widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y);
 
 private:

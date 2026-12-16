@@ -5,9 +5,11 @@
 
 namespace eld::graphics {
 
+enum class ImageBounds { Frame, Canvas };
+
 class ImageBuilder {
 public:
-    RgbaImage build(const assets::image::IndexedImage& image, std::uint16_t frameId = 0) const;
+    RgbaImage build(const assets::image::IndexedImage& image, ImageBounds bounds, std::uint16_t frameId = 0) const;
 };
 
 }

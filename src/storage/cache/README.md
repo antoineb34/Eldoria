@@ -294,15 +294,16 @@ Headerless RuneScape Bzip2 cannot be reliably detected from bytes alone and must
 
 ## Current Limitations
 
-The cache supports one writer at a time. Callers serialize writes to the
-shared DAT and handle any staged higher-level publication outside Storage.
-Flushing the DAT stream before publishing one IDX entry establishes the write
-order for that file.
+The Store serializes one logical DAT/IDX write with an exclusive advisory
+lock on the shared DAT inode. Readers hold a shared lock while copying bytes.
+Image publication also verifies that the archive entry still matches its
+prepared snapshot. These locks coordinate processes that use the Storage
+library on the same local filesystem.
 
-Cross-process file locking, multi-file DAT/IDX/archive transactions, and
-rollback across logical files require separate designs. The cache provides no
-fsync-level crash durability, deletion, sector reuse, orphan-sector recovery,
-or compaction.
+Flushing the DAT stream before publishing an IDX entry establishes the write
+order for that file. Multi-file transactions and rollback remain higher-level
+work. The cache provides no fsync-level crash durability, deletion, sector
+reuse, orphan-sector recovery, or compaction.
 
 ---
 

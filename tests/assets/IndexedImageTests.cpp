@@ -131,22 +131,22 @@ TEST_CASE("Exact image compilation preserves opaque colors and uses native trans
     const eld::graphics::RgbaImage source{5, 1, {{90, 40, 30, 255}, {},
                                              {0, 0, 0, 255}, {10, 40, 30, 255},
                                              {90, 40, 30, 255}}};
-    const auto image = ImageCompiler{}.compile(source);
+    const auto image = ImageCompiler{}.compile(source).image;
     CHECK(image.canvasWidth == 5);
     CHECK(image.canvasHeight == 1);
     CHECK(image.palette == std::vector<std::uint32_t>{0, 0x5a281e, 0, 0x0a281e});
     REQUIRE(image.frames.size() == 1);
     CHECK(image.frames[0] == eld::assets::image::IndexedImageFrame{
         0, 0, 5, 1, eld::assets::image::PixelOrder::RowMajor, {1, 0, 2, 3, 1}});
-    CHECK(ImageCompiler{}.compile(source) == image);
-    const auto runtime = eld::graphics::ImageBuilder{}.build(image);
+    CHECK(ImageCompiler{}.compile(source).image == image);
+    const auto runtime = eld::graphics::ImageBuilder{}.build(image, eld::graphics::ImageBounds::Canvas);
     CHECK(runtime.pixels == std::vector<Rgba>{
         {90, 40, 30, 255}, {}, {0, 0, 0, 255}, {10, 40, 30, 255}, {90, 40, 30, 255}});
-    CHECK(ImageCompiler{}.compile({1, 1, {{12, 30, 2, 255}}}).palette.size() == 2);
+    CHECK(ImageCompiler{}.compile({1, 1, {{12, 30, 2, 255}}}).image.palette.size() == 2);
     const eld::graphics::RgbaImage hidden{1, 1, {{12, 30, 2, 0}}};
     CHECK_THROWS_AS(ImageCompiler{}.compile(hidden), eld::graphics::ImageCompileError);
     CHECK(ImageCompiler{}.compile(hidden, {.transparentRgb = eld::graphics::TransparentRgbPolicy::Discard})
-              .palette.size() == 1);
+              .image.palette.size() == 1);
 }
 
 TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacity and palette limits",
@@ -157,7 +157,7 @@ TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacit
         image.pixels.push_back({static_cast<std::uint8_t>(i), 0, 1, 255});
     }
     image.pixels.push_back({});
-    CHECK(compiler.compile(image).palette.size() == 255);
+    CHECK(compiler.compile(image).image.palette.size() == 255);
     image.pixels.back() = {254, 0, 1, 255};
     CHECK_THROWS_AS(compiler.compile(image), std::invalid_argument);
     CHECK_THROWS_AS(compiler.compile({1, 1, {{0, 0, 0, 254}}}), std::invalid_argument);
@@ -165,9 +165,9 @@ TEST_CASE("Exact image compilation rejects data beyond native dimensions, opacit
     CHECK_THROWS_AS(compiler.compile({65536, 1, {}}), std::invalid_argument);
     CHECK_THROWS_AS(compiler.compile({4096, 4096, {}}), std::invalid_argument);
     CHECK_THROWS_AS(compiler.compile({1, 2, {{}}}), std::invalid_argument);
-    CHECK_THROWS_AS(compiler.compile({1, 1, {{}}}, {static_cast<eld::graphics::PalettePolicy>(1)}),
+    CHECK_THROWS_AS(compiler.compile({1, 1, {{}}}, {static_cast<eld::graphics::PalettePolicy>(-1)}),
                     std::invalid_argument);
-    CHECK(compiler.compile({65535, 1, std::vector<Rgba>(65535)}).frames.front().width == 65535);
+    CHECK(compiler.compile({65535, 1, std::vector<Rgba>(65535)}).image.frames.front().width == 65535);
 }
 
 TEST_CASE("Native image codec preserves layouts, offsets, transparent zero and multiple frames",
@@ -182,7 +182,7 @@ TEST_CASE("Native image codec preserves layouts, offsets, transparent zero and m
     CHECK(IndexedImageEncoder{}.encode(decoded) == payload);
     CHECK(IndexedImageEncoder{}.encode(image) == payload);
     CHECK(payload.data == std::vector<std::uint8_t>{0, 0, 1, 2, 0, 3, 0, 1, 0, 1, 2, 3, 2, 1});
-    const auto runtime = eld::graphics::ImageBuilder{}.build(decoded, 1);
+    const auto runtime = eld::graphics::ImageBuilder{}.build(decoded, eld::graphics::ImageBounds::Canvas, 1);
     CHECK(runtime.pixels[3 * 6] == Rgba{0, 0, 0, 255});
     CHECK(runtime.pixels[1 * 6 + 1] == Rgba{255, 255, 255, 255});
     CHECK(runtime.pixels[1 * 6] == Rgba{});
@@ -273,7 +273,7 @@ TEST_CASE("Every fixture texture round trips with exact native record bytes", "[
         for (const auto id : store.listIds()) {
             CAPTURE(path, id);
             const auto& nativeData = archive.get(std::to_string(id) + ".dat").payload;
-            const auto image = store.get(id);
+            const auto image = store.read(id);
             const auto encoded = encoder.encode(*image);
             CHECK(decoder.decode(encoded.data, encoded.index) == *image);
             CHECK(encoder.encode(decoder.decode(encoded.data, encoded.index)) == encoded);
@@ -389,7 +389,7 @@ TEST_CASE("JPEG reader and compiler reject malformed or unrepresentable inputs w
 
     const auto compileKind = [](const RgbaImage& source) {
         try {
-            ImageCompiler{}.compile(source);
+            ImageCompiler{}.compile(source).image;
         } catch (const ImageCompileError& error) {
             return error.kind();
         }

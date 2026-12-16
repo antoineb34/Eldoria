@@ -165,11 +165,11 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     CHECK(library.find(id) == first.texture);
     CHECK(library.get(ids[1]) != first.texture);
 
-    const auto source = store.get(id);
-    const auto transient = library.create(eld::graphics::ImageBuilder{}.build(*source));
+    const auto source = store.read(id);
+    const auto transient = library.create(eld::graphics::ImageBuilder{}.build(*source, eld::graphics::ImageBounds::Canvas));
     REQUIRE(transient);
     CHECK(transient != first.texture);
-    CHECK(transient != library.create(eld::graphics::ImageBuilder{}.build(*source)));
+    CHECK(transient != library.create(eld::graphics::ImageBuilder{}.build(*source, eld::graphics::ImageBounds::Canvas)));
     CHECK(transient->width == source->canvasWidth);
     CHECK(transient->height == source->canvasHeight);
     CHECK(transient->rgba == first.texture->rgba);

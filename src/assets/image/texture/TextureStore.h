@@ -19,19 +19,20 @@ class TextureStore {
 public:
     explicit TextureStore(const cache::Cache& cache);
 
-    std::shared_ptr<const IndexedImage> get(TextureId id) const;
+    std::shared_ptr<const IndexedImage> read(TextureId id) const;
     std::shared_ptr<const IndexedImage> find(TextureId id) const;
     std::vector<TextureId> listIds() const;
     bool contains(TextureId id) const;
     std::size_t count() const;
 
     TextureId create(const IndexedImage& image);
-    void update(TextureId id, const IndexedImage& image);
+    void update(TextureId id, const IndexedImage& image, const IndexedImage* expected = nullptr);
+    void refresh() const;
 
 private:
     const archive::Archive& archive() const;
     IndexedImage decode(const archive::Archive& source, TextureId id) const;
-    TextureId write(std::optional<TextureId> id, const IndexedImage& image);
+    TextureId write(std::optional<TextureId> id, const IndexedImage& image, const IndexedImage* expected = nullptr);
 
     cache::Store config_;
     mutable std::mutex mutex_;

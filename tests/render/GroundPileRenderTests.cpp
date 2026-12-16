@@ -212,7 +212,7 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     native.damageHitmark(canvas, X, Y, "4");
     canvas.endFrame();
 
-    const auto red = eld::graphics::SpriteBuilder{}.build(*sprites.get("hitmarks.dat"), 1);
+    const auto red = eld::graphics::SpriteBuilder{}.build(*sprites.read("hitmarks.dat"), 1);
     std::vector<eld::graphics::Rgba> pixels(red.pixels.size());
     glReadPixels(X - red.width / 2, Height - (Y - red.height / 2 + red.height),
                  red.width, red.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());

@@ -36,6 +36,7 @@ public:
     void clearClip();
     void endFrame();
     GLuint upload(const eld::graphics::RgbaImage& image);
+    void release(GLuint texture);
     void updatePixels(GLuint texture, const eld::graphics::RgbaImage& image);
 
 private:

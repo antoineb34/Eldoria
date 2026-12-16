@@ -87,17 +87,23 @@ ClassicMinimap::Mask ClassicMinimap::maskFromFrame(const eld::graphics::RgbaImag
 }
 
 ClassicMinimap::ClassicMinimap(const eld::assets::image::SpriteStore& sprites)
-    : sprites_(sprites), iconSprites_(sprites.countFrames("mapfunction.dat")),
-      image_{Width, Height, std::vector<eld::graphics::Rgba>(Width * Height)} {
-    if (sprites.contains("mapback.dat")) {
-        mask_ = maskFromFrame(eld::graphics::SpriteBuilder{}.build(*sprites.get("mapback.dat")));
-    }
-    if (sprites.contains("compass.dat")) {
-        compass_ = eld::graphics::SpriteBuilder{}.build(*sprites.get("compass.dat"));
-    }
-    if (sprites.contains("mapmarker.dat")) {
-        flag_ = eld::graphics::SpriteBuilder{}.build(*sprites.get("mapmarker.dat"));
-    }
+    : sprites_(sprites), image_{Width, Height, std::vector<eld::graphics::Rgba>(Width * Height)} {
+    reloadSprites();
+}
+
+void ClassicMinimap::reloadSprites() {
+    const eld::graphics::SpriteBuilder builder;
+    const auto mask = sprites_.find("mapback.dat");
+    const auto compass = sprites_.find("compass.dat");
+    const auto flag = sprites_.find("mapmarker.dat");
+    auto newMask = mask ? maskFromFrame(builder.build(*mask)) : Mask{};
+    auto newCompass = compass ? std::optional{builder.build(*compass)} : std::nullopt;
+    auto newFlag = flag ? std::optional{builder.build(*flag)} : std::nullopt;
+    iconSprites_.assign(sprites_.countFrames("mapfunction.dat"), std::nullopt);
+    mask_ = std::move(newMask);
+    compass_ = std::move(newCompass);
+    flag_ = std::move(newFlag);
+    invalidate();
 }
 
 bool ClassicMinimap::prepare(const eld::graphics::ClassicMinimapMap* map,
@@ -178,7 +184,7 @@ void ClassicMinimap::drawIcons(const eld::graphics::ClassicMinimapMap& map,
         }
         auto& sprite = iconSprites_[icon.spriteId];
         if (!sprite) {
-            sprite = eld::graphics::SpriteBuilder{}.build(*sprites_.get("mapfunction.dat"), icon.spriteId);
+            sprite = eld::graphics::SpriteBuilder{}.build(*sprites_.read("mapfunction.dat"), icon.spriteId);
         }
         const auto center = projection.projectTile(icon.tile);
         drawMapSprite(*sprite, std::lround(center.x), std::lround(center.y));

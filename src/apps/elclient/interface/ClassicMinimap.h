@@ -48,6 +48,7 @@ public:
                  std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable,
                  std::optional<eld::world::TilePosition> walkingDestination = std::nullopt);
     void invalidate();
+    void reloadSprites();
     const eld::graphics::RgbaImage& image() const { return image_; }
     std::optional<eld::world::TilePosition> destination(InterfacePoint point, InterfaceRect drawable) const;
 

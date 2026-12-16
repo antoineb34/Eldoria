@@ -16,6 +16,8 @@ public:
 
     std::shared_ptr<const eld::render::Texture> get(assets::image::TextureId id);
     std::shared_ptr<const eld::render::Texture> find(assets::image::TextureId id);
+    void invalidate(assets::image::TextureId id);
+    std::shared_ptr<const render::Texture> reload(assets::image::TextureId id);
     std::shared_ptr<const eld::render::Texture> create(const RgbaImage& image) const;
 
 private:

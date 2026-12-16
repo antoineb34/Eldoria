@@ -399,6 +399,16 @@ namespace eld::client
         }
     }
 
+    void WorldScene::rebuildRegionMaterials(const eld::world::World& world,
+                                           const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+    {
+        while (!renderedRegions_.empty()) {
+            unloadRegion(renderedRegions_.begin()->first, scene);
+        }
+        pileModels_.clear();
+        buildLoadedRegions(world, origin, scene, effectivePlane_);
+    }
+
     std::vector<eld::render::RenderObject> WorldScene::placementOverlay(
         const eld::world::Location& location, const eld::world::TerrainOrigin& origin,
         const eld::math::Vec4& tint, bool ghost) const

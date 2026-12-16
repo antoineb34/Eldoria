@@ -1,5 +1,7 @@
 #include "CanvasRenderer.h"
 
+#include <algorithm>
+
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -248,6 +250,15 @@ GLuint CanvasRenderer::upload(std::uint32_t width, std::uint32_t height, std::sp
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
     return texture;
+}
+
+void CanvasRenderer::release(GLuint texture) {
+    const auto found = std::find(textures_.begin(), textures_.end(), texture);
+    if (found == textures_.end()) return;
+    flush();
+    glDeleteTextures(1, &texture);
+    textures_.erase(found);
+    if (batchTexture_ == texture) batchTexture_ = 0;
 }
 
 void CanvasRenderer::updatePixels(GLuint texture, const eld::graphics::RgbaImage& image) {

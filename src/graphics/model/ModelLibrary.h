@@ -18,6 +18,8 @@ public:
     std::shared_ptr<const eld::render::Model> get(std::uint16_t id);
 
     // Publish modified or transient model data without caching it under a native ID.
+    void invalidateMaterials();
+
     std::shared_ptr<const eld::render::Model> create(const eld::model::ModelData& source);
 
 private:

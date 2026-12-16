@@ -151,7 +151,7 @@ TEST_CASE("Classic minimap paints native scenery across regions and honors confi
     CHECK(map.icons[0].tile == IconTile);
     CHECK(map.icons[0].spriteId == 38);
 
-    const auto sprite = eld::graphics::SpriteBuilder{}.build(*assets.sprites.get("mapscene.dat"), 7);
+    const auto sprite = eld::graphics::SpriteBuilder{}.build(*assets.sprites.read("mapscene.dat"), 7);
     REQUIRE(sprite.width == 8);
     REQUIRE(sprite.height == 8);
     int stampedOnEast = 0;

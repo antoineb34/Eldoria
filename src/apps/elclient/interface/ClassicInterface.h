@@ -41,6 +41,7 @@ public:
     void reset();
     void message(std::string text);
 
+    void reloadSprites(CanvasRenderer& canvas);
     void invalidateMinimap() { minimap_.invalidate(); }
     void drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform, InterfacePoint pointer,
                    const eld::graphics::ClassicMinimapMap* map,

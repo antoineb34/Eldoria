@@ -127,7 +127,7 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
     }
     const eld::cache::Cache cache(path);
     const eld::assets::image::SpriteStore sprites(cache, eld::assets::image::SpriteArchive::Media);
-    const auto flag = eld::graphics::SpriteBuilder{}.build(*sprites.get("mapmarker.dat"));
+    const auto flag = eld::graphics::SpriteBuilder{}.build(*sprites.read("mapmarker.dat"));
     std::size_t redOffset = 0;
     for (; redOffset < flag.pixels.size(); ++redOffset) {
         const auto pixel = flag.pixels[redOffset];

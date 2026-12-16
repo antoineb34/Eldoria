@@ -161,8 +161,10 @@ Archive ArchiveReader::read(
     const eld::cache::Store& store,
     std::uint16_t archiveId
 ) const {
-    const auto file = store.get(archiveId);
+    return read(store.get(archiveId));
+}
 
+Archive ArchiveReader::read(const eld::cache::File& file) const {
     try {
         const auto bytes = file.storedBytes();
         if (file.compression() != eld::binary::CompressionType::None) {
@@ -182,7 +184,7 @@ Archive ArchiveReader::read(
     }
     catch (const ArchiveReadError& error) {
         throw ArchiveReadError(
-            error.kind(), "Archive " + std::to_string(archiveId) + ": " + error.what()
+            error.kind(), "Archive " + std::to_string(file.id()) + ": " + error.what()
         );
     }
 }

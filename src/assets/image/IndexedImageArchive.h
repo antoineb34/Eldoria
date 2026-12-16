@@ -22,7 +22,7 @@ IndexedImageArchiveEdit prepareIndexedImage(const archive::Archive& source, cons
                                             std::optional<std::uint16_t> replaceId,
                                             std::uint32_t nameHash, bool compressNewMember);
 
-archive::Archive publishIndexedImage(cache::Store& config, std::uint16_t archiveId,
+archive::Archive publishIndexedImage(cache::Store& config, const cache::File& original,
                                      IndexedImageArchiveEdit edit, const IndexedImage& expected);
 
 }

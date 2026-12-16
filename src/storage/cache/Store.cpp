@@ -1,10 +1,43 @@
 #include "Store.h"
 
+#include <cerrno>
+#include <system_error>
 #include <utility>
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 #include "IndexReader.h"
 
 namespace eld::cache {
+namespace {
+
+class DataLock {
+public:
+    DataLock(const std::filesystem::path& path, int mode)
+        : fd_(::open(path.c_str(), O_RDONLY | O_CLOEXEC)) {
+        if (fd_ < 0) {
+            throw std::system_error(errno, std::generic_category(), "Open cache DAT for locking");
+        }
+        while (::flock(fd_, mode) != 0) {
+            if (errno != EINTR) {
+                const int error = errno;
+                ::close(fd_);
+                throw std::system_error(error, std::generic_category(), "Lock cache DAT");
+            }
+        }
+    }
+
+    DataLock(const DataLock&) = delete;
+    DataLock& operator=(const DataLock&) = delete;
+    ~DataLock() { ::close(fd_); }
+
+private:
+    int fd_;
+};
+
+}
 
 Store::Store(
     std::filesystem::path dataPath,
@@ -19,6 +52,7 @@ Store::Store(
 File Store::get(
     std::uint16_t fileId
 ) const {
+    const DataLock lock(dataPath_, LOCK_SH);
     return reader_.readFile(
         dataPath_,
         index_,
@@ -29,6 +63,7 @@ File Store::get(
 std::optional<FileEntry> Store::find(
     std::uint16_t fileId
 ) const {
+    const DataLock lock(dataPath_, LOCK_SH);
     const std::optional<IndexEntry> entry =
         reader_.findEntry(
             index_,
@@ -46,6 +81,7 @@ std::optional<FileEntry> Store::find(
 }
 
 std::vector<FileEntry> Store::list() const {
+    const DataLock lock(dataPath_, LOCK_SH);
     IndexReader reader(index_);
     std::vector<FileEntry> entries;
 
@@ -72,6 +108,7 @@ bool Store::contains(
 }
 
 std::size_t Store::count() const {
+    const DataLock lock(dataPath_, LOCK_SH);
     IndexReader reader(index_);
     std::size_t occupiedCount = 0;
 
@@ -85,6 +122,7 @@ std::size_t Store::count() const {
 }
 
 std::size_t Store::slotCount() const {
+    const DataLock lock(dataPath_, LOCK_SH);
     return IndexReader(index_).entryCount();
 }
 
@@ -92,6 +130,7 @@ std::uint16_t Store::create(
     FileData data,
     FileIdAllocationPolicy policy
 ) {
+    const DataLock lock(dataPath_, LOCK_EX);
     return writer_.createFile(
         dataPath_,
         index_,
@@ -104,12 +143,23 @@ void Store::update(
     std::uint16_t fileId,
     FileData data
 ) {
+    const DataLock lock(dataPath_, LOCK_EX);
     writer_.updateFile(
         dataPath_,
         index_,
         fileId,
         std::move(data)
     );
+}
+
+File Store::replace(const File& expected, FileData data) {
+    const DataLock lock(dataPath_, LOCK_EX);
+    const auto entry = reader_.findEntry(index_, expected.id());
+    if (!entry || entry->firstSector != expected.entry().firstSector || entry->size != expected.entry().size) {
+        throw WriteConflict();
+    }
+    writer_.updateFile(dataPath_, index_, expected.id(), std::move(data));
+    return reader_.readFile(dataPath_, index_, expected.id());
 }
 
 }

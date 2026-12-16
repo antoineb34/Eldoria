@@ -1,0 +1,19 @@
+#include "command/CommandExecutor.h"
+
+#include "image/ImageSession.h"
+#include "session/Validation.h"
+
+namespace eld::forge {
+
+void CommandSequence::append(const CommandSequence& next) {
+    if (target != next.target) throw ForgeError(ErrorKind::Target, "Cannot append recipes with different targets");
+    // Copy before insertion so appending a sequence to itself is defined.
+    const auto commandsToAppend = next.commands;
+    commands.insert(commands.end(), commandsToAppend.begin(), commandsToAppend.end());
+}
+
+void CommandExecutor::execute(ImageSession& session, const CommandSequence& sequence) const {
+    session.execute(sequence);
+}
+
+}

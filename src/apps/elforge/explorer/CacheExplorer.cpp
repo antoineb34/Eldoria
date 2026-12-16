@@ -221,6 +221,9 @@ void CacheExplorer::renderUi() {
     ImGui::TextDisabled("/  %s", state_.selection.label.c_str());
   }
 
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Image Forge")) imageForgeOpen_ = true;
+
   const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
 
   const bool hasSelection = !state_.selection.key.empty();
@@ -362,6 +365,7 @@ void CacheExplorer::renderUi() {
   }
 
   ImGui::End();
+  renderImageForge();
 }
 
 } // namespace eld::elforge

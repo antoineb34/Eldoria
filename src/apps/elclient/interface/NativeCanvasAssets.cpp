@@ -114,11 +114,16 @@ void NativeCanvasAssets::sprite(CanvasRenderer& canvas, std::string_view group,
 void NativeCanvasAssets::damageHitmark(CanvasRenderer& canvas, int x, int y, std::string_view amount) {
     constexpr std::string_view Group = "hitmarks.dat";
     constexpr std::uint16_t RedFrame = 1;
-    const auto& image = sprites_.get(Group)->indexed;
+    const auto& image = sprites_.read(Group)->indexed;
     sprite(canvas, Group, RedFrame, x - image.canvasWidth / 2, y - image.canvasHeight / 2);
 
     constexpr auto Face = NativeFace::Small;
     text(canvas, Face, x - textWidth(Face, amount) / 2, y + 3 - lineHeight(Face), amount, 0xffffffff, true);
+}
+
+void NativeCanvasAssets::reloadSprites(CanvasRenderer& canvas) {
+    for (const auto& entry : spriteTextures_) canvas.release(entry.second.texture);
+    spriteTextures_.clear();
 }
 
 void NativeCanvasAssets::widgetSprite(CanvasRenderer& canvas, std::string_view reference, int x, int y) {

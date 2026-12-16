@@ -88,11 +88,11 @@ IndexedImageArchiveEdit prepareIndexedImage(const archive::Archive& source, cons
     return {memberId, std::move(bytes)};
 }
 
-archive::Archive publishIndexedImage(cache::Store& config, std::uint16_t archiveId,
+archive::Archive publishIndexedImage(cache::Store& config, const cache::File& original,
                                      IndexedImageArchiveEdit edit, const IndexedImage& expected) {
-    const auto compression = cacheWrapper(config.get(archiveId));
-    config.update(archiveId, {std::move(edit.bytes), compression});
-    auto archive = archive::ArchiveReader{}.read(config, archiveId);
+    const auto compression = cacheWrapper(original);
+    const auto saved = config.replace(original, {std::move(edit.bytes), compression});
+    auto archive = archive::ArchiveReader{}.read(saved);
     verify(archive, edit.memberId, expected);
     return archive;
 }

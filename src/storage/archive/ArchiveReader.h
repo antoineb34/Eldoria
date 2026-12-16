@@ -9,6 +9,7 @@
 
 namespace eld::cache {
 class Store;
+class File;
 }
 
 namespace eld::archive {
@@ -32,6 +33,7 @@ private:
 
 class ArchiveReader {
 public:
+    Archive read(const eld::cache::File& file) const;
     Archive read(
         std::span<const std::uint8_t> bytes
     ) const;

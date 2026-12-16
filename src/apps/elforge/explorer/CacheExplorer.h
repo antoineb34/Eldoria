@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -55,6 +56,7 @@
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
+#include "image/ImageSession.h"
 
 
 namespace eld::elforge {
@@ -77,6 +79,7 @@ public:
 
 private:
   void handleSelectionChanged();
+  void renderImageForge();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);
@@ -235,6 +238,16 @@ private:
   ViewportPanel viewportPanel_;
   AssetDetailsPanel detailsPanel_;
 
+  std::unique_ptr<eld::forge::ImageSession> imageSession_;
+  std::array<char, 512> imageRecipePath_{};
+  std::array<char, 512> imageExportPath_{};
+  std::array<int, 4> imageSelectionBounds_{0, 0, 1, 1};
+  std::array<float, 4> imageFillColour_{1, 1, 1, 1};
+  float imageBrightness_ = 0;
+  int imagePreviewKind_ = 1;
+  bool imageForgeOpen_ = false;
+  bool imageQuantize_ = false;
+  std::string imageForgeStatus_;
   std::string lastSelectedKey_;
 };
 

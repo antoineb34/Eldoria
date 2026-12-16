@@ -28,9 +28,20 @@ std::shared_ptr<const render::Texture> TextureLibrary::find(assets::image::Textu
         }
     }
 
-    auto texture = create(ImageBuilder{}.build(*image));
+    auto texture = create(ImageBuilder{}.build(*image, ImageBounds::Canvas));
     textures_.insert_or_assign(id, Entry{image, texture});
     return texture;
+}
+
+void TextureLibrary::invalidate(assets::image::TextureId id) {
+    std::lock_guard lock(mutex_);
+    textures_.erase(id);
+}
+
+std::shared_ptr<const render::Texture> TextureLibrary::reload(assets::image::TextureId id) {
+    store_.refresh();
+    invalidate(id);
+    return get(id);
 }
 
 std::shared_ptr<const render::Texture> TextureLibrary::create(const RgbaImage& image) const {

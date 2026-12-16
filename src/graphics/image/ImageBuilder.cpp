@@ -6,10 +6,15 @@
 
 namespace eld::graphics {
 
-RgbaImage ImageBuilder::build(const assets::image::IndexedImage& image, std::uint16_t frameId) const {
+RgbaImage ImageBuilder::build(const assets::image::IndexedImage& image, ImageBounds bounds, std::uint16_t frameId) const {
     using assets::image::PixelOrder;
     const auto& frame = image.frames.at(frameId);
-    const auto count = std::uint64_t{image.canvasWidth} * image.canvasHeight;
+    const bool canvas = bounds == ImageBounds::Canvas;
+    const auto width = canvas ? image.canvasWidth : frame.width;
+    const auto height = canvas ? image.canvasHeight : frame.height;
+    const auto count = std::uint64_t{width} * height;
+    const auto left = canvas ? frame.offsetX : 0;
+    const auto top = canvas ? frame.offsetY : 0;
     if (count == 0 || count > std::numeric_limits<std::size_t>::max() / sizeof(Rgba) ||
         frame.width == 0 || frame.height == 0 ||
         frame.offsetX + frame.width > image.canvasWidth || frame.offsetY + frame.height > image.canvasHeight ||
@@ -23,7 +28,7 @@ RgbaImage ImageBuilder::build(const assets::image::IndexedImage& image, std::uin
         throw std::invalid_argument("Invalid indexed image palette or transparent index");
     }
 
-    RgbaImage result{image.canvasWidth, image.canvasHeight,
+    RgbaImage result{width, height,
         std::vector<Rgba>(static_cast<std::size_t>(count))};
     const bool rows = frame.order == PixelOrder::RowMajor;
     for (std::size_t i = 0; i < frame.indices.size(); ++i) {
@@ -37,7 +42,7 @@ RgbaImage ImageBuilder::build(const assets::image::IndexedImage& image, std::uin
         const auto rgb = image.palette[index];
         const auto x = rows ? i % frame.width : i / frame.height;
         const auto y = rows ? i / frame.width : i % frame.height;
-        result.pixels[(frame.offsetY + y) * result.width + frame.offsetX + x] = {
+        result.pixels[(top + y) * result.width + left + x] = {
             static_cast<std::uint8_t>(rgb >> 16), static_cast<std::uint8_t>(rgb >> 8),
             static_cast<std::uint8_t>(rgb), 255
         };

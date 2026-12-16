@@ -136,6 +136,9 @@ namespace eld::client
         void reset();
 
 
+        void rebuildRegionMaterials(const eld::world::World& world, const eld::world::TerrainOrigin& origin,
+                                    eld::render::RenderScene& scene);
+
         void buildLoadedRegions(
             const eld::world::World& world,
             const eld::world::TerrainOrigin& sceneOrigin,

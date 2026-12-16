@@ -131,18 +131,18 @@ TEST_CASE("TextureStore publishes, cold-reads and preserves image and unrelated 
     REQUIRE(store.listIds() == std::vector<TextureId>{2, 8});
     CHECK(store.count() == 2);
     CHECK_FALSE(store.find(3));
-    CHECK_THROWS_AS(store.get(3), std::out_of_range);
-    const auto native = store.get(8);
+    CHECK_THROWS_AS(store.read(3), std::out_of_range);
+    const auto native = store.read(8);
     const auto runtime = library.get(8);
 
     const auto first = image(0x11ff22);
     REQUIRE(store.create(first) == 9);
-    CHECK(store.get(8) == native);
+    CHECK(store.read(8) == native);
     CHECK(library.get(8) == runtime);
-    CHECK(*store.get(9) == first);
+    CHECK(*store.read(9) == first);
     const auto firstRuntime = library.get(9);
     CHECK(firstRuntime->rgba[0] == 0x11);
-    CHECK(*TextureStore(fixture.cache()).get(9) == first);
+    CHECK(*TextureStore(fixture.cache()).read(9) == first);
     const auto created = reader.read(fixture.config(), ArchiveId);
     REQUIRE(created.count() == archive.count() + 1);
     CHECK(created.list().back().nameHash == hashName("9.dat"));
@@ -155,9 +155,9 @@ TEST_CASE("TextureStore publishes, cold-reads and preserves image and unrelated 
 
     const auto second = image(0xf12345);
     store.update(9, second);
-    CHECK(*store.get(9) == second);
-    CHECK(*TextureStore(fixture.cache()).get(9) == second);
-    CHECK(store.get(8) == native);
+    CHECK(*store.read(9) == second);
+    CHECK(*TextureStore(fixture.cache()).read(9) == second);
+    CHECK(store.read(8) == native);
     CHECK(library.get(8) == runtime);
     CHECK(library.get(9) != firstRuntime);
     CHECK(library.get(9)->rgba[0] == 0xf1);
@@ -202,16 +202,16 @@ TEST_CASE("TextureStore rejects invalid images, missing IDs and index exhaustion
         CHECK_THROWS_AS(store.create(image(4)), std::length_error);
         CHECK_THROWS_AS(store.update(8, image(4)), std::length_error);
         CHECK(fixture.snapshot() == before);
-        auto pixelsOnly = *store.get(8);
+        auto pixelsOnly = *store.read(8);
         pixelsOnly.frames[0].indices[0] = 0;
         store.update(8, pixelsOnly);
-        CHECK(*TextureStore(fixture.cache()).get(8) == pixelsOnly);
+        CHECK(*TextureStore(fixture.cache()).read(8) == pixelsOnly);
     }
     SECTION("highest addressable texture ID and metadata offset") {
         fixture.install(ArchiveCompression::None, CompressionType::None, "65534.dat", 65535);
         TextureStore store(fixture.cache());
         CHECK(store.create(image(4)) == unlimited);
-        CHECK(*TextureStore(fixture.cache()).get(unlimited) == image(4));
+        CHECK(*TextureStore(fixture.cache()).read(unlimited) == image(4));
         const auto before = fixture.snapshot();
         CHECK_THROWS_AS(store.create(image(5)), std::length_error);
         CHECK(fixture.snapshot() == before);
@@ -238,7 +238,7 @@ TEST_CASE("SpriteStore publishes shared-index groups without changing title or d
     const ArchiveReader reader;
     const auto original = reader.read(fixture.config(), 1);
     SpriteStore sprites(fixture.cache(), SpriteArchive::Title);
-    REQUIRE(sprites.get("logo.dat")->indexed == first);
+    REQUIRE(sprites.read("logo.dat")->indexed == first);
     CHECK(sprites.listFrameIds(1) == std::vector<std::uint16_t>{0, 1});
     CHECK(sprites.find(3)->indexed == first);
     CHECK_FALSE(sprites.find(0));
@@ -266,7 +266,7 @@ TEST_CASE("SpriteStore publishes shared-index groups without changing title or d
 
     sprites.update(3, replacement);
     CHECK(*sprites.find(3) == replacement);
-    CHECK(sprites.get("logo.dat")->indexed == first);
+    CHECK(sprites.read("logo.dat")->indexed == first);
     const auto revised = reader.read(fixture.config(), 1);
     checkPreservation(appended, revised, 3);
     CHECK(IndexedImageDecoder{}.decode(revised.get(3).payload, revised.get("index.dat").payload) == replacement.indexed);

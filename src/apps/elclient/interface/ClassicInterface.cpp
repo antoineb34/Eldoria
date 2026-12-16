@@ -821,6 +821,12 @@ void ClassicInterface::drawChrome(CanvasRenderer& canvas) {
     }
 }
 
+void ClassicInterface::reloadSprites(CanvasRenderer& canvas) {
+    assets_.sprites.refresh();
+    minimap_.reloadSprites();
+    native_.reloadSprites(canvas);
+}
+
 void ClassicInterface::drawFrame(CanvasRenderer& canvas, const CanvasTransform& transform,
                                  InterfacePoint pointer, const eld::graphics::ClassicMinimapMap* map,
                                  std::optional<ClassicMinimapProjection> projection,

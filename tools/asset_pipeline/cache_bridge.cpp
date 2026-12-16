@@ -13,15 +13,13 @@
 #include "graphics/image/JpegReader.h"
 #include "graphics/sprite/SpriteBuilder.h"
 #include "graphics/texture/TextureBuilder.h"
-#include "graphics/image/ImageCompiler.h"
-#include "graphics/image/PngReader.h"
+#include "image/ImageSession.h"
 #include "world/region/RegionLoader.h"
 #include "storage/archive/ArchiveReader.h"
 #include "storage/cache/Cache.h"
 
 #include <algorithm>
 #include <charconv>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -221,39 +219,23 @@ void writePixels(std::uint32_t width, std::uint32_t height, std::span<const std:
 
 void texture(const eld::cache::Cache& cache, std::uint16_t textureId, const fs::path& output) {
     const eld::assets::image::TextureStore store(cache);
-    const auto rgba = eld::graphics::ImageBuilder{}.build(*store.get(textureId));
+    const auto rgba = eld::graphics::ImageBuilder{}.build(*store.read(textureId), eld::graphics::ImageBounds::Canvas);
     const auto image = eld::graphics::TextureBuilder{}.build(rgba);
     writePixels(image->width, image->height, image->rgba, output);
 }
 
-eld::assets::image::IndexedImage compileImage(const fs::path& input) {
-    auto extension = input.extension().string();
-    std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return std::tolower(ch); });
-    if (extension == ".png") {
-        return eld::graphics::ImageCompiler{}.compile(eld::graphics::PngReader{}.read(input));
+eld::forge::CommitResult publishImage(const eld::cache::Cache& cache, const fs::path& input,
+                                       eld::forge::ImageDestination destination,
+                                       std::optional<eld::forge::ImageTarget> replace = {}) {
+    using namespace eld::forge;
+    if (!replace) {
+        ImageSession imported(cache, ImportedImage{input, std::move(destination)});
+        return imported.commit();
     }
-    if (extension == ".jpg" || extension == ".jpeg") {
-        return eld::graphics::ImageCompiler{}.compile(eld::graphics::JpegReader{}.read(input));
-    }
-    throw std::invalid_argument("Image input must be PNG or JPEG");
-}
-
-void requireStaging(const fs::path& cachePath) {
-    if (!fs::is_regular_file(cachePath / ".asset-pipeline-copy")) {
-        throw std::runtime_error("Native writes require a marked staging copy");
-    }
-}
-
-std::uint16_t authorTexture(const eld::cache::Cache& cache, const fs::path& path,
-                            const fs::path& input, std::optional<std::uint16_t> textureId) {
-    requireStaging(path);
-    const auto image = compileImage(input);
-    eld::assets::image::TextureStore store(cache);
-    if (textureId) {
-        store.update(*textureId, image);
-        return *textureId;
-    }
-    return store.create(image);
+    ImageSession imported(cache, ImportedImage{input, {}});
+    ImageSession existing(cache, *replace);
+    existing.execute({ImageOperation{ReplaceRaster{imported.draft()}}});
+    return existing.commit({.resizeCanvas = true});
 }
 
 eld::assets::image::SpriteArchive spriteArchive(std::string_view input) {
@@ -369,24 +351,20 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "texture-create" && argc == 4) {
-            std::cout << authorTexture(cache, cachePath, argv[3], std::nullopt) << '\n';
+            std::cout << std::get<eld::forge::TextureTarget>(publishImage(cache, argv[3], eld::forge::NewTexture{}).identity).id << '\n';
             return 0;
         }
         if (command == "texture-update" && argc == 5) {
-            std::cout << authorTexture(cache, cachePath, argv[4], id(argv[3])) << '\n';
+            std::cout << std::get<eld::forge::TextureTarget>(publishImage(cache, argv[4], {}, eld::forge::TextureTarget{id(argv[3])}).identity).id << '\n';
             return 0;
         }
         if ((command == "sprite-create" || command == "sprite-update") && argc == 6) {
-            requireStaging(cachePath);
-            const eld::assets::image::SpriteGroup group{compileImage(argv[5])};
-            eld::assets::image::SpriteStore store(cache, spriteArchive(argv[3]));
-            if (command == "sprite-create") {
-                std::cout << store.create(argv[4], group) << '\n';
-            } else {
-                const auto memberId = id(argv[4]);
-                store.update(memberId, group);
-                std::cout << memberId << '\n';
-            }
+            using namespace eld::forge;
+            const auto category = spriteArchive(argv[3]);
+            const auto result = command == "sprite-create"
+                ? publishImage(cache, argv[5], NewSprite{category, argv[4]})
+                : publishImage(cache, argv[5], {}, SpriteTarget{category, id(argv[4]), 0});
+            std::cout << std::get<SpriteTarget>(result.identity).member << '\n';
             return 0;
         }
         if (command == "sprite" && argc == 7) {

@@ -47,7 +47,7 @@ const archive::Archive& TextureStore::archive() const {
     return *archive_;
 }
 
-std::shared_ptr<const IndexedImage> TextureStore::get(TextureId id) const {
+std::shared_ptr<const IndexedImage> TextureStore::read(TextureId id) const {
     if (auto image = find(id)) {
         return image;
     }
@@ -89,18 +89,28 @@ IndexedImage TextureStore::decode(const archive::Archive& source, TextureId id) 
     }
 }
 
+void TextureStore::refresh() const {
+    std::lock_guard lock(mutex_);
+    auto fresh = archive::ArchiveReader{}.read(config_, ArchiveId);
+    if (!archive_ || fresh.payload() != archive_->payload()) {
+        images_.clear();
+        archive_.emplace(std::move(fresh));
+    }
+}
+
 TextureId TextureStore::create(const IndexedImage& image) {
     return write(std::nullopt, image);
 }
 
-void TextureStore::update(TextureId id, const IndexedImage& image) {
-    write(id, image);
+void TextureStore::update(TextureId id, const IndexedImage& image, const IndexedImage* expected) {
+    write(id, image, expected);
 }
 
-TextureId TextureStore::write(std::optional<TextureId> requested, const IndexedImage& image) {
+TextureId TextureStore::write(std::optional<TextureId> requested, const IndexedImage& image, const IndexedImage* expected) {
     std::lock_guard lock(mutex_);
     const archive::ArchiveReader reader;
-    const auto original = reader.read(config_, ArchiveId);
+    const auto file = config_.get(ArchiveId);
+    const auto original = reader.read(file);
 
     TextureId id = 0;
     std::optional<std::uint16_t> replaceId;
@@ -108,6 +118,9 @@ TextureId TextureStore::write(std::optional<TextureId> requested, const IndexedI
     if (requested) {
         id = *requested;
         replaceId = original.get(imageName(id)).id;
+        if (expected && decode(original, id) != *expected) {
+            throw cache::WriteConflict();
+        }
     } else {
         const auto ids = imageIds(original);
         if (!ids.empty()) {
@@ -123,7 +136,7 @@ TextureId TextureStore::write(std::optional<TextureId> requested, const IndexedI
     // Retain decoded identities whose source records and shared index prefix are unchanged.
     const bool sameIndex = archive_ && archive_->get(IndexedImageIndex).payload == original.get(IndexedImageIndex).payload;
     try {
-        auto saved = publishIndexedImage(config_, ArchiveId, std::move(edit), image);
+        auto saved = publishIndexedImage(config_, file, std::move(edit), image);
         std::erase_if(images_, [&](const auto& entry) {
             if (!sameIndex || (entry.first == id && *entry.second != image)) {
                 return true;

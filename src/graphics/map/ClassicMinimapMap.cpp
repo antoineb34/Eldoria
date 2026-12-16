@@ -87,7 +87,7 @@ Rgba floorColour(const eld::floor::FloorData& floor,
     }
     if (floor.textureId) {
         if (const auto texture = textures.find(*floor.textureId)) {
-            const auto colour = meanTextureColour(ImageBuilder{}.build(*texture));
+            const auto colour = meanTextureColour(ImageBuilder{}.build(*texture, ImageBounds::Canvas));
             if (colour.alpha != 0) {
                 return colour;
             }
@@ -336,7 +336,7 @@ ClassicMinimapMap buildClassicMinimapMap(
             }
             const auto corner = tileCorner(map, location.tile.x, location.tile.y);
             if (definition->mapSceneId && *definition->mapSceneId < sceneCount) {
-                const auto sprite = SpriteBuilder{}.build(*sprites.get(SceneSprites), *definition->mapSceneId);
+                const auto sprite = SpriteBuilder{}.build(*sprites.read(SceneSprites), *definition->mapSceneId);
                 stampSceneSprite(map.image, corner, location, sprite);
             } else {
                 paintWall(map.image, corner, location);

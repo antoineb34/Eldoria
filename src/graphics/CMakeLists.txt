@@ -31,6 +31,7 @@ add_library(eldoria_graphics STATIC
     image/ImageCompiler.cpp
     image/JpegReader.cpp
     image/PngReader.cpp
+    image/PngWriter.cpp
 
     sprite/SpriteBuilder.cpp
 
