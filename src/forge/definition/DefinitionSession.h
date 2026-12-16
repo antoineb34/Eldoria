@@ -1,11 +1,17 @@
 #pragma once
 
+#include <functional>
+
 #include "cache/Cache.h"
 #include "command/CommandSequence.h"
 #include "session/History.h"
 #include "session/Validation.h"
 
 namespace eld::forge {
+
+void visitDefinitions(const cache::Cache& cache, DefinitionFamily family,
+                      std::uint16_t first, std::uint16_t last,
+                      const std::function<bool(std::uint16_t, const DefinitionDraft&)>& visit);
 
 struct DefinitionPreview {
     std::optional<std::size_t> nativeBytes;

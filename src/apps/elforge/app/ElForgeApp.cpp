@@ -1,6 +1,7 @@
 #include "app/ElForgeApp.h"
 #include <string>
 #include "ui/ElForgeTheme.h"
+#include "observation/ObservationPanel.h"
 
 #include <SDL3/SDL.h>
 
@@ -76,6 +77,7 @@ int ElForgeApp::run() {
         return 1;
     }
 
+    ObservationPanel observation;
     bool running = true;
 
     while (running) {
@@ -146,6 +148,7 @@ int ElForgeApp::run() {
             renderer
         );
 
+        observation.prepare(renderer);
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
@@ -164,6 +167,7 @@ int ElForgeApp::run() {
 
         explorer_.update();
         explorer_.renderUi();
+        observation.renderUi();
 
         ImGui::Render();
 
@@ -198,6 +202,7 @@ int ElForgeApp::run() {
         SDL_Delay(16);
     }
 
+    observation.shutdown();
     explorer_.shutdown();
 
     ImGui_ImplSDLRenderer3_Shutdown();

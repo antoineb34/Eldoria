@@ -1,0 +1,9 @@
+{
+  "style": "gl_preview",
+  "view": "three-quarter",
+  "width": 640,
+  "height": 480,
+  "near": 0.5,
+  "far": 1200,
+  "outputs": ["depth", "wireframe"]
+}

@@ -41,10 +41,23 @@ public:
 
     enum class SkinningMode { Automatic, Shader, Cpu };
 
+    enum class DiagnosticPass { Color, Normals, Identifiers };
+
+    struct IdentificationRange {
+        std::uint32_t firstId; // Zero is the background.
+        std::size_t object;
+        std::size_t mesh;
+        std::optional<std::uint32_t> material;
+        std::uint32_t firstIndex;
+        std::uint32_t triangleCount;
+    };
+
     struct FrameOptions {
         PolygonMode polygonMode = PolygonMode::Fill;
         eld::math::Vec4 clearColor;
         SkinningMode skinning = SkinningMode::Automatic;
+        DiagnosticPass diagnostic = DiagnosticPass::Color;
+        std::vector<IdentificationRange>* identification = nullptr;
     };
 
     struct FrameStats {
@@ -116,7 +129,9 @@ private:
     void drawModel(
         const std::shared_ptr<const RenderModel>& model,
         const eld::math::Mat4& modelMatrix,
-        const Pose* pose
+        const Pose* pose,
+        std::size_t objectIndex,
+        const FrameOptions& options
     );
 
     void endFrame();
@@ -204,6 +219,10 @@ private:
     bool softwareDriver_ = false;
     PoseUniforms mainPose_;
     GLint currentPoseMode_ = 0;
+
+    GLint diagnosticLocation_ = -1;
+    GLint identifierBaseLocation_ = -1;
+    GLint diagnosticNormalMatrixLocation_ = -1;
 
     GLint transformLocation_ = -1;
     GLint viewLocation_ = -1;
