@@ -310,6 +310,9 @@ void ModelDocument::validate() const {
 }
 
 std::vector<std::array<std::size_t, 3>> triangulate(const model::Mesh& mesh, const model::Face& face) {
+    if (face.corners.size() < 3) {
+        reject(Kind::Primitive, "Model face requires at least three corners");
+    }
     if (face.corners.size() == 3) {
         return {{0, 1, 2}};
     }

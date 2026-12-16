@@ -577,6 +577,8 @@ TEST_CASE("OBJ imports and exports polygon loops, relative indices, seams and no
     auto fractional = document;
     fractional.meshes.front().vertices.front().position.x = 0.125f;
     CHECK_THROWS_AS(ModelCompiler{}.compile(fractional, {.dropNonNativeAttributes = true}), ModelCompileError);
+    CHECK(ModelCompiler{}.compile(fractional, {.dropNonNativeAttributes = true,
+        .quantizePositions = true}).vertices.front().x == 0);
     const auto preview = eld::graphics::ModelBuilder(textures).build(fractional);
     REQUIRE(preview->meshes.size() == 1);
     CHECK(preview->meshes.front().indices.size() == 9);

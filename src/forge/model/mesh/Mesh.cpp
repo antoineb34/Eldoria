@@ -1,6 +1,7 @@
 #include "model/ModelOperations.h"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_map>
 
 #include "session/Validation.h"
@@ -105,6 +106,183 @@ void apply(ModelDraft& draft, const DuplicateModelMesh& command) {
     }
     document.nodes.push_back({.id = document.allocateId(), .name = copy.name, .mesh = copy.id});
     document.meshes.push_back(std::move(copy));
+}
+namespace {
+
+Node& singleNode(graphics::ModelDocument& document, Id mesh) {
+    auto node = std::ranges::find_if(document.nodes, [&](const auto& value) { return value.mesh == mesh; });
+    if (node == document.nodes.end() ||
+        std::ranges::count_if(document.nodes, [&](const auto& value) { return value.mesh == mesh; }) != 1) {
+        throw ForgeError(ErrorKind::Operation, "Mesh separation and merge require one node per operand");
+    }
+    return *node;
+}
+
+bool sameTransform(const Transform& a, const Transform& b) {
+    const auto first = a.matrix(), second = b.matrix();
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = 0; j < 4; ++j) {
+            if (first.m[i][j] != second.m[i][j]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void pruneComponents(ModelDraft& draft, const Mesh& mesh) {
+    std::unordered_set<Id> faces, edges, vertices;
+    for (const auto& face : mesh.faces) {
+        faces.insert(face.id);
+    }
+    for (const auto& edge : mesh.edges) {
+        edges.insert(edge.id);
+    }
+    for (const auto& vertex : mesh.vertices) {
+        vertices.insert(vertex.id);
+    }
+    for (auto& [_, selection] : draft.selections) {
+        if (selection.mesh == mesh.id) {
+            const auto& retained = selection.kind == ElementKind::Face ? faces :
+                selection.kind == ElementKind::Edge ? edges : vertices;
+            std::erase_if(selection.ids, [&](const auto id) { return !retained.contains(id); });
+        }
+    }
+}
+
+}
+
+void apply(ModelDraft& draft, const MergeModelMeshes& command) {
+    auto& document = draft.document;
+    auto& destination = meshFor(draft, command.destination);
+    auto& source = meshFor(draft, command.source);
+    if (destination.id == source.id) {
+        throw ForgeError(ErrorKind::Operation, "Merge requires two different meshes");
+    }
+    requireIndependentTopology(document, destination);
+    requireIndependentTopology(document, source);
+    const auto& keep = singleNode(document, destination.id);
+    const auto& remove = singleNode(document, source.id);
+    if (keep.parent != remove.parent || !sameTransform(keep.transform, remove.transform) ||
+        std::ranges::any_of(document.nodes, [&](const auto& node) { return node.parent == remove.id; })) {
+        throw ForgeError(ErrorKind::Operation, "Merge requires sibling nodes with equal transforms and no children on the source");
+    }
+    const auto transfer = [](auto& to, auto& from) {
+        to.insert(to.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
+    };
+    transfer(destination.vertices, source.vertices);
+    transfer(destination.edges, source.edges);
+    transfer(destination.faces, source.faces);
+    transfer(destination.projections, source.projections);
+    for (auto& [_, selection] : draft.selections) {
+        if (selection.mesh == source.id) {
+            selection.mesh = destination.id;
+        }
+    }
+    const auto removeMesh = source.id;
+    const auto removeNode = remove.id;
+    std::erase_if(document.meshes, [&](const auto& mesh) { return mesh.id == removeMesh; });
+    std::erase_if(document.nodes, [&](const auto& node) { return node.id == removeNode; });
+}
+
+void apply(ModelDraft& draft, const SeparateModelFaces& command) {
+    auto& document = draft.document;
+    const auto& selection = selectionFor(draft, command.selection, true);
+    auto& original = meshFor(draft, selection.mesh);
+    requireIndependentTopology(document, original);
+    const auto& node = singleNode(document, original.id);
+    if (command.name.empty() || std::ranges::any_of(document.meshes, [&](const auto& mesh) { return mesh.name == command.name; })) {
+        throw ForgeError(ErrorKind::Operation, "Separated mesh requires a unique name");
+    }
+
+    Mesh separated{.id = document.allocateId(), .name = command.name};
+    std::unordered_set<Id> usedVertices, usedEdges, usedProjections;
+    for (const auto* face : selectedFaces(original, selection)) {
+        separated.faces.push_back(*face);
+        for (const auto& corner : face->corners) {
+            usedVertices.insert(corner.vertex);
+            usedEdges.insert(corner.edge);
+        }
+        if (face->textureProjection) {
+            usedProjections.insert(*face->textureProjection);
+        }
+    }
+    for (const auto& projection : original.projections) {
+        if (usedProjections.contains(projection.id)) {
+            separated.projections.push_back(projection);
+            usedVertices.insert(projection.vertices.begin(), projection.vertices.end());
+        }
+    }
+    std::unordered_map<Id, Id> copies;
+    const auto duplicate = [&](auto value, auto& list) {
+        const auto before = value.id;
+        value.id = document.allocateId();
+        copies.emplace(before, value.id);
+        list.push_back(value);
+    };
+    for (const auto& vertex : original.vertices) {
+        if (usedVertices.contains(vertex.id)) {
+            duplicate(vertex, separated.vertices);
+        }
+    }
+    for (auto edge : original.edges) {
+        if (usedEdges.contains(edge.id)) {
+            edge.a = copies.at(edge.a);
+            edge.b = copies.at(edge.b);
+            duplicate(edge, separated.edges);
+        }
+    }
+    for (auto& projection : separated.projections) {
+        const auto before = projection.id;
+        projection.id = document.allocateId();
+        copies.emplace(before, projection.id);
+        for (auto& vertex : projection.vertices) {
+            vertex = copies.at(vertex);
+        }
+    }
+    for (auto& face : separated.faces) {
+        for (auto& corner : face.corners) {
+            corner.vertex = copies.at(corner.vertex);
+            corner.edge = copies.at(corner.edge);
+        }
+        if (face.textureProjection) {
+            face.textureProjection = copies.at(*face.textureProjection);
+        }
+    }
+
+    const auto movedFaces = selection.ids;
+    std::erase_if(original.faces, [&](const auto& face) { return std::ranges::binary_search(movedFaces, face.id); });
+    std::unordered_set<Id> retainedEdges, retainedProjections;
+    for (const auto& face : original.faces) {
+        for (const auto& corner : face.corners) {
+            retainedEdges.insert(corner.edge);
+        }
+        if (face.textureProjection) {
+            retainedProjections.insert(*face.textureProjection);
+        }
+    }
+    std::erase_if(original.edges, [&](const auto& edge) { return usedEdges.contains(edge.id) && !retainedEdges.contains(edge.id); });
+    std::erase_if(original.projections, [&](const auto& projection) {
+        return usedProjections.contains(projection.id) && !retainedProjections.contains(projection.id);
+    });
+    std::unordered_set<Id> retainedVertices;
+    for (const auto& edge : original.edges) {
+        retainedVertices.insert(edge.a);
+        retainedVertices.insert(edge.b);
+    }
+    for (const auto& projection : original.projections) {
+        retainedVertices.insert(projection.vertices.begin(), projection.vertices.end());
+    }
+    std::erase_if(original.vertices, [&](const auto& vertex) {
+        return usedVertices.contains(vertex.id) && !retainedVertices.contains(vertex.id);
+    });
+    pruneComponents(draft, original);
+    auto& moved = draft.selections.at(command.selection);
+    moved.mesh = separated.id;
+    moved.ids = movedFaces;
+    document.nodes.push_back({.id = document.allocateId(), .name = separated.name, .parent = node.parent,
+        .transform = node.transform, .mesh = separated.id});
+    document.meshes.push_back(std::move(separated));
 }
 
 }

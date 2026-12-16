@@ -22,6 +22,8 @@
 #include "archive/ArchiveReader.h"
 #include "archive/ArchiveWriter.h"
 #include "binary/ByteReader.h"
+#include "binary/ByteWriter.h"
+#include "binary/Compression.h"
 #include "cache/Sector.h"
 
 #include <zlib.h>
@@ -402,12 +404,14 @@ auto snapshot(const EmptyCache& fixture) {
 }
 
 constexpr std::uint16_t MetadataArchive = 5;
+using eld::binary::CompressionType;
 constexpr auto None = eld::binary::CompressionType::None;
 using eld::cache::IndexId;
 using eld::archive::ArchiveReader;
 using eld::archive::ArchiveWriter;
 
-void modelMetadata(const eld::cache::Cache& cache, Bytes versions = {}, Bytes checksums = {}, Bytes flags = {}) {
+void modelMetadata(const eld::cache::Cache& cache, Bytes versions = {}, Bytes checksums = {}, Bytes flags = {},
+                   CompressionType wrapper = None) {
     auto configs = cache.open(IndexId::Config);
     for (std::uint16_t i = 0; i < MetadataArchive; ++i) {
         REQUIRE(configs.create({{0}, None}) == i);
@@ -418,7 +422,7 @@ void modelMetadata(const eld::cache::Cache& cache, Bytes versions = {}, Bytes ch
         {eld::archive::hashName("model_index"), std::move(flags)},
         {eld::archive::hashName("unrelated.dat"), Bytes(800, 65)}
     });
-    REQUIRE(configs.create({archive.serialize(eld::archive::ArchiveCompression::MemberBzip2), None}) ==
+    REQUIRE(configs.create({archive.serialize(eld::archive::ArchiveCompression::MemberBzip2), wrapper}) ==
             MetadataArchive);
     std::ofstream(cache.list().front().path.parent_path() / "LATEST") << "revision-000003\n";
 }
@@ -452,7 +456,8 @@ void verifyModelMetadata(const eld::cache::Cache& cache, eld::assets::model::Mod
 TEST_CASE("ModelStore publishes payload and metadata together on a staged cache", "[model][cache]") {
     const EmptyCache fixture;
     const eld::cache::Cache cache(fixture.root);
-    modelMetadata(cache);
+    const auto wrapper = GENERATE(None, CompressionType::Gzip, CompressionType::Bzip2);
+    modelMetadata(cache, {}, {}, {}, wrapper);
     const auto before = ArchiveReader{}.read(cache.open(IndexId::Config), MetadataArchive);
     ModelStore models(cache);
 
@@ -477,6 +482,7 @@ TEST_CASE("ModelStore publishes payload and metadata together on a staged cache"
     verifyModelMetadata(cache, otherId, 1, 0);
     verifyModelMetadata(cache, id, 2, 0);
     const auto after = ArchiveReader{}.read(cache.open(IndexId::Config), MetadataArchive);
+    CHECK(ArchiveReader{}.wrapperCompression(cache.open(IndexId::Config).get(MetadataArchive)) == wrapper);
     CHECK(before.get("unrelated.dat").payload == after.get("unrelated.dat").payload);
     CHECK(storedMember(before, "unrelated.dat") == storedMember(after, "unrelated.dat"));
 
@@ -499,6 +505,26 @@ TEST_CASE("ModelStore publishes payload and metadata together on a staged cache"
     CHECK_THROWS_AS(stale.update(id, same), eld::cache::WriteConflict);
     CHECK(snapshot(fixture) == republished);
     verifyModelMetadata(cache, id, 3, 0);
+}
+
+TEST_CASE("ModelStore wraps the native version and retains nonzero model flags", "[model][cache]") {
+    const EmptyCache fixture;
+    const eld::cache::Cache cache(fixture.root);
+    const auto source = triangle();
+    auto bytes = eld::binary::compress(ModelEncoder{}.encode(source), CompressionType::Gzip);
+    eld::binary::ByteWriter checksum;
+    checksum.writeU32(static_cast<std::uint32_t>(crc32_z(0, bytes.data(), bytes.size())));
+    bytes.push_back(0xff);
+    bytes.push_back(0xff);
+    const auto id = cache.open(IndexId::Models).create({std::move(bytes), None});
+    modelMetadata(cache, {0xff, 0xff}, checksum.takeData(), {0xa5}, CompressionType::Gzip);
+    verifyModelMetadata(cache, id, 65535, 0xa5);
+
+    auto edited = source;
+    edited.faces.front().color = 372;
+    ModelStore(cache).update(id, edited);
+    verifyModelMetadata(cache, id, 1, 0xa5);
+    CHECK(*ModelStore(cache).read(id) == edited);
 }
 
 TEST_CASE("Isolated cache edits require a marked copy and roll back failed published verification", "[model][cache]") {

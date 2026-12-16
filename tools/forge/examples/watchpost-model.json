@@ -1,14 +1,73 @@
- {
-  "format": "eldoria.forge",
-  "version": 1,
-  "target": {"type":"new_model"},
+{
   "commands": [
-    {"type":"primitive","kind":"cube","name":"Watchpost","size":[16,16,16]},
-    {"type":"select_geometry","save_as":"cap","mesh":"Watchpost","element":"face",
-     "query":{"type":"bounds","min":[-8,16,-8],"max":[8,16,8]}},
-    {"type":"extrude","selection":"cap","offset":[0,8,0]},
-    {"type":"translate","selection":"cap","offset":[2,0,0]},
-    {"type":"create_material","name":"Copper","color":[0.84,0.49,0.23]},
-    {"type":"assign_material","selection":"cap","material":"Copper"}
-  ]
+    {
+      "kind": "cube",
+      "name": "Watchpost",
+      "rings": 8,
+      "segments": 12,
+      "size": [
+        16.0,
+        16.0,
+        16.0
+      ],
+      "type": "primitive"
+    },
+    {
+      "element": "face",
+      "mesh": "Watchpost",
+      "query": {
+        "max": [
+          8.0,
+          16.0,
+          8.0
+        ],
+        "min": [
+          -8.0,
+          16.0,
+          -8.0
+        ],
+        "type": "bounds"
+      },
+      "save_as": "cap",
+      "type": "select_geometry"
+    },
+    {
+      "offset": [
+        0.0,
+        8.0,
+        0.0
+      ],
+      "selection": "cap",
+      "type": "extrude"
+    },
+    {
+      "offset": [
+        2.0,
+        0.0,
+        0.0
+      ],
+      "selection": "cap",
+      "type": "translate"
+    },
+    {
+      "color": [
+        0.8399999737739563,
+        0.49000000953674316,
+        0.23000000417232513
+      ],
+      "name": "Copper",
+      "opacity": 1.0,
+      "type": "create_material"
+    },
+    {
+      "material": "Copper",
+      "selection": "cap",
+      "type": "assign_material"
+    }
+  ],
+  "format": "eldoria.forge",
+  "target": {
+    "type": "new_model"
+  },
+  "version": 1
 }

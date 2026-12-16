@@ -443,6 +443,21 @@ ModelCommand modelCommand(const Json& value) {
         keys(value, {"type", "selection", "inset", "depth"});
         return BevelFaces{selectionName(), real32(value.at("inset")), real32(value.at("depth"))};
     }
+    if (type == "loop_cut") {
+        keys(value, {"type", "selection"});
+        return LoopCut{selectionName()};
+    }
+    if (type == "boolean") {
+        keys(value, {"type", "kind", "first", "second", "name", "keep_inputs"});
+        const auto operation = text(value.at("kind"));
+        BooleanKind kind;
+        if (operation == "union") kind = BooleanKind::Union;
+        else if (operation == "difference") kind = BooleanKind::Difference;
+        else if (operation == "intersection") kind = BooleanKind::Intersection;
+        else bad("Unknown Boolean operation");
+        return BooleanModel{kind, reference(value.at("first")), reference(value.at("second")), text(value.at("name")),
+            value.value("keep_inputs", false)};
+    }
     if (type == "create_material") {
         keys(value, {"type", "name", "color", "opacity"});
         return CreateModelMaterial{text(value.at("name")), vec3(value.at("color")),
@@ -464,9 +479,21 @@ ModelCommand modelCommand(const Json& value) {
         keys(value, {"type", "mesh", "name"});
         return DuplicateModelMesh{reference(value.at("mesh")), text(value.at("name"))};
     }
+    if (type == "merge_meshes") {
+        keys(value, {"type", "destination", "source"});
+        return MergeModelMeshes{reference(value.at("destination")), reference(value.at("source"))};
+    }
+    if (type == "separate_faces") {
+        keys(value, {"type", "selection", "name"});
+        return SeparateModelFaces{selectionName(), text(value.at("name"))};
+    }
     if (type == "project_uv") {
         keys(value, {"type", "selection", "axis", "units_per_tile"});
         return ProjectFaceUvs{selectionName(), axis(value.at("axis")), real32(value.at("units_per_tile"))};
+    }
+    if (type == "unwrap_uv") {
+        keys(value, {"type", "selection", "padding"});
+        return UnwrapFaceUvs{selectionName(), value.contains("padding") ? real32(value.at("padding")) : 0.05f};
     }
     if (type == "transform_uv") {
         keys(value, {"type", "selection", "offset", "scale", "degrees"});
@@ -476,6 +503,10 @@ ModelCommand modelCommand(const Json& value) {
         keys(value, {"type", "selection", "kind", "amount", "axis"});
         return DeformGeometry{selectionName(), deformation(value.at("kind")), real32(value.at("amount")),
             value.contains("axis") ? axis(value.at("axis")) : std::uint8_t{1}};
+    }
+    if (type == "decimate") {
+        keys(value, {"type", "mesh", "maximum_faces"});
+        return DecimateMesh{reference(value.at("mesh")), number<std::uint32_t>(value.at("maximum_faces"))};
     }
     bad("Unknown model command: " + type);
 }

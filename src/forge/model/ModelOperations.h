@@ -30,6 +30,8 @@ void apply(ModelDraft& draft, const DissolveEdge& command);
 void apply(ModelDraft& draft, const WeldVertices& command);
 void apply(ModelDraft& draft, const CollapseEdge& command);
 void apply(ModelDraft& draft, const BevelFaces& command);
+void apply(ModelDraft& draft, const LoopCut& command);
+void apply(ModelDraft& draft, const BooleanModel& command);
 void apply(ModelDraft& draft, const CreateModelMaterial& command);
 void apply(ModelDraft& draft, const AssignModelMaterial& command);
 void apply(ModelDraft& draft, const RecolorFaces& command);
@@ -37,8 +39,12 @@ void apply(ModelDraft& draft, const RetextureFaces& command);
 void apply(ModelDraft& draft, const FlipFaceNormals& command);
 void apply(ModelDraft& draft, const RecalculateFaceNormals& command);
 void apply(ModelDraft& draft, const DuplicateModelMesh& command);
+void apply(ModelDraft& draft, const MergeModelMeshes& command);
+void apply(ModelDraft& draft, const SeparateModelFaces& command);
 void apply(ModelDraft& draft, const ProjectFaceUvs& command);
+void apply(ModelDraft& draft, const UnwrapFaceUvs& command);
 void apply(ModelDraft& draft, const TransformFaceUvs& command);
 void apply(ModelDraft& draft, const DeformGeometry& command);
+void apply(ModelDraft& draft, const DecimateMesh& command);
 
 }

@@ -65,6 +65,16 @@ struct DissolveEdge { std::string selection; };
 struct WeldVertices { std::string selection; GeometryId survivor; float maxDistance = 0; };
 struct CollapseEdge { std::string selection; GeometryId survivor; };
 struct BevelFaces { std::string selection; float inset; float depth; };
+struct LoopCut { std::string selection; };
+
+enum class BooleanKind { Union, Difference, Intersection };
+struct BooleanModel {
+    BooleanKind kind;
+    NamedGeometry first;
+    NamedGeometry second;
+    std::string name;
+    bool keepInputs = false;
+};
 
 struct CreateModelMaterial {
     std::string name;
@@ -78,8 +88,11 @@ struct RetextureFaces { std::string selection; assets::image::TextureId texture;
 struct FlipFaceNormals { std::string selection; };
 struct RecalculateFaceNormals { std::string selection; };
 struct DuplicateModelMesh { NamedGeometry mesh; std::string name; };
+struct MergeModelMeshes { NamedGeometry destination; NamedGeometry source; };
+struct SeparateModelFaces { std::string selection; std::string name; };
 
 struct ProjectFaceUvs { std::string selection; std::uint8_t axis; float unitsPerTile = 1; };
+struct UnwrapFaceUvs { std::string selection; float padding = 0.05f; };
 struct TransformFaceUvs {
     std::string selection;
     math::Vec2 offset{};
@@ -94,11 +107,13 @@ struct DeformGeometry {
     float amount;
     std::uint8_t axis = 1;
 };
+struct DecimateMesh { NamedGeometry mesh; std::uint32_t maximumFaces; };
 
 using ModelCommand = std::variant<AddPrimitive, SelectGeometry, TransformGeometry, SetNodeTransform,
     ExtrudeFaces, InsetFaces, SubdivideFaces, TriangulateFaces, DeleteFaces, FillFace, BridgeLoops,
-    SplitEdges, DissolveEdge, WeldVertices, CollapseEdge, BevelFaces,
+    SplitEdges, DissolveEdge, WeldVertices, CollapseEdge, BevelFaces, LoopCut, BooleanModel,
     CreateModelMaterial, AssignModelMaterial, RecolorFaces, RetextureFaces, FlipFaceNormals,
-    RecalculateFaceNormals, DuplicateModelMesh, ProjectFaceUvs, TransformFaceUvs, DeformGeometry>;
+    RecalculateFaceNormals, DuplicateModelMesh, MergeModelMeshes, SeparateModelFaces,
+    ProjectFaceUvs, UnwrapFaceUvs, TransformFaceUvs, DeformGeometry, DecimateMesh>;
 
 }

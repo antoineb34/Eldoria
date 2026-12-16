@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "graphics/model/ModelCompileError.h"
 #include "session/Validation.h"
 
 namespace eld::forge {
@@ -507,21 +508,25 @@ void weld(ModelDraft& draft, Mesh& mesh, const std::unordered_set<Id>& merge, Id
     }
     mesh.faces = std::move(preserved);
 
-    std::map<std::pair<Id, Id>, Edge> edges;
+    std::map<std::pair<Id, Id>, std::pair<Edge, bool>> edges;
     std::unordered_map<Id, Id> retained;
     std::vector<Edge> result;
     for (auto edge : mesh.edges) {
+        const auto previous = edge;
         replace(edge.a);
         replace(edge.b);
         if (edge.a == edge.b && edge.a == survivor) {
             continue;
         }
-        const auto [found, inserted] = edges.try_emplace(std::minmax(edge.a, edge.b), edge);
-        if (!inserted && (found->second.sharp != edge.sharp || found->second.seam != edge.seam)) {
+        const bool modified = edge.a != previous.a || edge.b != previous.b;
+        const auto [found, inserted] = edges.try_emplace(std::minmax(edge.a, edge.b), edge, modified);
+        const auto& [canonical, canonicalModified] = found->second;
+        const bool combine = !inserted && (modified || canonicalModified);
+        if (combine && (canonical.sharp != edge.sharp || canonical.seam != edge.seam)) {
             throw ForgeError(ErrorKind::Operation, "Weld would merge edges with different annotations");
         }
-        retained.emplace(edge.id, found->second.id);
-        if (inserted) {
+        retained.emplace(edge.id, combine ? canonical.id : edge.id);
+        if (!combine) {
             result.push_back(edge);
         }
     }
@@ -545,26 +550,20 @@ void weld(ModelDraft& draft, Mesh& mesh, const std::unordered_set<Id>& merge, Id
 
 }
 
-void apply(ModelDraft& draft, const SplitEdges& command) {
-    if (!(command.fraction > 0 && command.fraction < 1)) {
-        throw ForgeError(ErrorKind::Operation, "Edge split fraction must be strictly between zero and one");
-    }
-    const auto& selection = selectionFor(draft, command.selection);
-    if (selection.kind != ElementKind::Edge) {
-        throw ForgeError(ErrorKind::Selection, "Edge split requires selected edges");
-    }
-    auto& mesh = meshFor(draft, selection.mesh);
-    auto& document = draft.document;
-    requireIndependentTopology(document, mesh);
+namespace {
+
+struct Split {
+    Id from;
+    Id midpoint;
+};
+
+std::unordered_map<Id, Split> splitEdges(graphics::ModelDocument& document, Mesh& mesh,
+                                         const std::vector<Id>& edges, float fraction) {
     const auto byId = vertices(mesh);
-    struct Split {
-        Id from;
-        Id midpoint;
-    };
     std::unordered_map<Id, Split> split;
     std::vector<Edge> appended;
     for (auto& edge : mesh.edges) {
-        if (!std::ranges::binary_search(selection.ids, edge.id)) {
+        if (!std::ranges::binary_search(edges, edge.id)) {
             continue;
         }
         const auto& a = byId.at(edge.a);
@@ -573,13 +572,13 @@ void apply(ModelDraft& draft, const SplitEdges& command) {
             throw ForgeError(ErrorKind::Operation, "Edge split requires distinct endpoints in one native vertex group");
         }
         const auto id = document.allocateId();
-        const auto point = a.position + (b.position - a.position) * command.fraction;
+        const auto point = a.position + (b.position - a.position) * fraction;
         mesh.vertices.push_back({id, point, a.nativeGroup});
         split.emplace(edge.id, Split{edge.a, id});
         appended.push_back({document.allocateId(), id, edge.b, edge.sharp, edge.seam});
         edge.b = id;
     }
-    if (split.size() != selection.ids.size()) {
+    if (split.size() != edges.size()) {
         throw ForgeError(ErrorKind::Selection, "Selection contains an edge removed by a topology edit");
     }
     mesh.edges.insert(mesh.edges.end(), appended.begin(), appended.end());
@@ -593,13 +592,29 @@ void apply(ModelDraft& draft, const SplitEdges& command) {
                 continue;
             }
             const auto& b = face.corners[(i + 1) % face.corners.size()];
-            const auto t = a.vertex == found->second.from ? command.fraction : 1 - command.fraction;
+            const auto t = a.vertex == found->second.from ? fraction : 1 - fraction;
             loop.push_back({document.allocateId(), found->second.midpoint, 0,
                 interpolate(a.uv, b.uv, t), interpolate(a.normal, b.normal, t), interpolate(a.color, b.color, t)});
         }
         face.corners = std::move(loop);
     }
     connectFaces(document, mesh);
+    return split;
+}
+
+}
+
+void apply(ModelDraft& draft, const SplitEdges& command) {
+    if (!(command.fraction > 0 && command.fraction < 1)) {
+        throw ForgeError(ErrorKind::Operation, "Edge split fraction must be strictly between zero and one");
+    }
+    const auto& selection = selectionFor(draft, command.selection);
+    if (selection.kind != ElementKind::Edge) {
+        throw ForgeError(ErrorKind::Selection, "Edge split requires selected edges");
+    }
+    auto& mesh = meshFor(draft, selection.mesh);
+    requireIndependentTopology(draft.document, mesh);
+    splitEdges(draft.document, mesh, selection.ids, command.fraction);
 }
 
 void apply(ModelDraft& draft, const DissolveEdge& command) {
@@ -703,6 +718,171 @@ void apply(ModelDraft& draft, const BevelFaces& command) {
     for (auto& vertex : mesh.vertices) {
         if (const auto position = lower.find(vertex.id); position != lower.end()) {
             vertex.position = position->second;
+        }
+    }
+}
+
+void apply(ModelDraft& draft, const LoopCut& command) {
+    const auto& selection = selectionFor(draft, command.selection);
+    auto& mesh = meshFor(draft, selection.mesh);
+    auto& document = draft.document;
+    requireIndependentTopology(document, mesh);
+    const auto seed = singleEdge(mesh, selection).id;
+    std::unordered_map<Id, std::vector<std::pair<Face*, std::size_t>>> incidence;
+    for (auto& face : mesh.faces) {
+        for (std::size_t i = 0; i < face.corners.size(); ++i) {
+            incidence[face.corners[i].edge].emplace_back(&face, i);
+        }
+    }
+    if (!incidence.contains(seed)) {
+        throw ForgeError(ErrorKind::Operation, "Loop cut requires an edge used by a quad");
+    }
+
+    std::vector<Id> queue{seed};
+    std::unordered_set<Id> visited{seed};
+    std::unordered_map<Id, std::pair<Id, Id>> paths;
+    for (std::size_t at = 0; at < queue.size(); ++at) {
+        const auto edge = queue[at];
+        const auto& incident = incidence.at(edge);
+        if (incident.size() > 2) {
+            throw ForgeError(ErrorKind::Operation, "Loop cut cannot cross nonmanifold edges");
+        }
+        for (const auto& [face, corner] : incident) {
+            if (face->corners.size() != 4) {
+                throw ForgeError(ErrorKind::Operation, "Loop cut requires a continuous quad strip");
+            }
+            const auto opposite = face->corners[(corner + 2) % 4].edge;
+            const std::pair<Id, Id> pair = std::minmax(edge, opposite);
+            const auto [path, inserted] = paths.emplace(face->id, pair);
+            if (!inserted && path->second != pair) {
+                throw ForgeError(ErrorKind::Operation, "Loop cut crosses its own path");
+            }
+            if (visited.insert(opposite).second) {
+                queue.push_back(opposite);
+            }
+        }
+    }
+
+    std::ranges::sort(queue);
+    const auto split = splitEdges(document, mesh, queue, 0.5f);
+    std::vector<Face> output;
+    for (auto& face : mesh.faces) {
+        const auto path = paths.find(face.id);
+        if (path == paths.end()) {
+            output.push_back(std::move(face));
+            continue;
+        }
+        const auto firstMidpoint = split.at(path->second.first).midpoint;
+        const auto secondMidpoint = split.at(path->second.second).midpoint;
+        auto first = std::ranges::find(face.corners, firstMidpoint, &Corner::vertex) - face.corners.begin();
+        auto second = std::ranges::find(face.corners, secondMidpoint, &Corner::vertex) - face.corners.begin();
+        if (second < first) {
+            std::swap(first, second);
+        }
+        Face a = face, b = face;
+        a.corners.assign(face.corners.begin() + first, face.corners.begin() + second + 1);
+        b.id = document.allocateId();
+        b.corners.assign(face.corners.begin() + second, face.corners.end());
+        b.corners.insert(b.corners.end(), face.corners.begin(), face.corners.begin() + first + 1);
+        b.corners.front().id = document.allocateId();
+        b.corners.back().id = document.allocateId();
+        output.push_back(std::move(a));
+        output.push_back(std::move(b));
+    }
+    mesh.faces = std::move(output);
+    connectFaces(document, mesh);
+}
+
+namespace {
+
+using SurfaceEdges = std::map<std::pair<Id, Id>, std::vector<std::pair<bool, std::optional<Id>>>>;
+
+SurfaceEdges triangleEdges(const Mesh& mesh) {
+    SurfaceEdges edges;
+    for (const auto& face : mesh.faces) {
+        if (face.corners.size() != 3) {
+            throw ForgeError(ErrorKind::Operation, "Decimation requires a closed triangulated mesh");
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto a = face.corners[i].vertex, b = face.corners[(i + 1) % 3].vertex;
+            edges[std::minmax(a, b)].emplace_back(a < b, face.material);
+        }
+    }
+    if (mesh.faces.size() < 4 || !std::ranges::all_of(edges, [](const auto& edge) {
+        const auto& incidence = edge.second;
+        return incidence.size() == 2 && incidence[0].first != incidence[1].first;
+    })) {
+        throw ForgeError(ErrorKind::Operation, "Decimation requires consistently oriented manifold triangles");
+    }
+    return edges;
+}
+
+std::unordered_map<Id, math::Vec3> faceNormals(const Mesh& mesh) {
+    const auto points = vertices(mesh);
+    std::unordered_map<Id, math::Vec3> normals;
+    for (const auto& face : mesh.faces) {
+        const auto a = points.at(face.corners[0].vertex).position;
+        const auto b = points.at(face.corners[1].vertex).position;
+        const auto c = points.at(face.corners[2].vertex).position;
+        const auto cross = (b - a).cross(c - a);
+        if (!(cross.length() > 0) || !std::isfinite(cross.length())) {
+            throw ForgeError(ErrorKind::Operation, "Decimation would collapse a surviving triangle");
+        }
+        normals.emplace(face.id, cross.normalized());
+    }
+    return normals;
+}
+
+}
+
+void apply(ModelDraft& draft, const DecimateMesh& command) {
+    const auto meshId = meshFor(draft, command.mesh).id;
+    if (command.maximumFaces < 4) {
+        throw ForgeError(ErrorKind::Operation, "Closed mesh decimation requires a target of at least four faces");
+    }
+    while (meshFor(draft, meshId).faces.size() > command.maximumFaces) {
+        const auto& mesh = meshFor(draft, meshId);
+        const auto edges = triangleEdges(mesh);
+        const auto normals = faceNormals(mesh);
+        const auto points = vertices(mesh);
+        std::vector<std::pair<float, Edge>> candidates;
+        for (const auto& edge : mesh.edges) {
+            const auto incidence = edges.find(std::minmax(edge.a, edge.b));
+            if (edge.sharp || edge.seam || incidence == edges.end() ||
+                incidence->second[0].second != incidence->second[1].second) {
+                continue;
+            }
+            candidates.emplace_back((points.at(edge.a).position - points.at(edge.b).position).length(), edge);
+        }
+        std::ranges::sort(candidates, [](const auto& a, const auto& b) {
+            return a.first == b.first ? a.second.id < b.second.id : a.first < b.first;
+        });
+
+        bool changed = false;
+        for (const auto& [_, edge] : candidates) {
+            auto candidate = draft;
+            auto& reduced = meshFor(candidate, meshId);
+            try {
+                weld(candidate, reduced, {edge.a, edge.b}, edge.a, std::nullopt);
+                triangleEdges(reduced);
+                const auto resultNormals = faceNormals(reduced);
+                if (!std::ranges::all_of(resultNormals, [&](const auto& entry) {
+                    return normals.at(entry.first).dot(entry.second) > 0;
+                })) {
+                    continue;
+                }
+                candidate.document.validate();
+            } catch (const ForgeError&) {
+                continue;
+            } catch (const graphics::ModelCompileError&) {
+                continue;
+            }
+            draft = std::move(candidate);
+            changed = true;
+            break;
+        }
+        if (!changed) {
+            throw ForgeError(ErrorKind::Operation, "No safe edge collapse can reach the decimation target");
         }
     }
 }

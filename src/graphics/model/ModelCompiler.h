@@ -17,6 +17,7 @@ struct ModelCompileOptions {
     bool quantizeColor = false;
     bool quantizeAlpha = false;
     bool dropNonNativeAttributes = false;
+    bool quantizePositions = false;
     std::unordered_map<model::Id, NativeTextureBinding> textures;
 };
 

@@ -259,6 +259,13 @@ Json modelCommand(const ModelCommand& command) {
             return {{"type", "collapse_edge"}, {"selection", value.selection}, {"survivor", value.survivor}};
         } else if constexpr (std::is_same_v<T, BevelFaces>) {
             return {{"type", "bevel_faces"}, {"selection", value.selection}, {"inset", value.inset}, {"depth", value.depth}};
+        } else if constexpr (std::is_same_v<T, LoopCut>) {
+            return {{"type", "loop_cut"}, {"selection", value.selection}};
+        } else if constexpr (std::is_same_v<T, BooleanModel>) {
+            const auto kind = value.kind == BooleanKind::Union ? "union" :
+                value.kind == BooleanKind::Difference ? "difference" : "intersection";
+            return {{"type", "boolean"}, {"kind", kind}, {"first", geometry(value.first)},
+                {"second", geometry(value.second)}, {"name", value.name}, {"keep_inputs", value.keepInputs}};
         } else if constexpr (std::is_same_v<T, CreateModelMaterial>) {
             return {{"type", "create_material"}, {"name", value.name}, {"color", vector(value.color)}, {"opacity", value.opacity}};
         } else if constexpr (std::is_same_v<T, AssignModelMaterial>) {
@@ -273,15 +280,23 @@ Json modelCommand(const ModelCommand& command) {
             return {{"type", "recalculate_normals"}, {"selection", value.selection}};
         } else if constexpr (std::is_same_v<T, DuplicateModelMesh>) {
             return {{"type", "duplicate_mesh"}, {"mesh", geometry(value.mesh)}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, MergeModelMeshes>) {
+            return {{"type", "merge_meshes"}, {"destination", geometry(value.destination)}, {"source", geometry(value.source)}};
+        } else if constexpr (std::is_same_v<T, SeparateModelFaces>) {
+            return {{"type", "separate_faces"}, {"selection", value.selection}, {"name", value.name}};
         } else if constexpr (std::is_same_v<T, ProjectFaceUvs>) {
             return {{"type", "project_uv"}, {"selection", value.selection}, {"axis", value.axis},
                 {"units_per_tile", value.unitsPerTile}};
+        } else if constexpr (std::is_same_v<T, UnwrapFaceUvs>) {
+            return {{"type", "unwrap_uv"}, {"selection", value.selection}, {"padding", value.padding}};
         } else if constexpr (std::is_same_v<T, TransformFaceUvs>) {
             return {{"type", "transform_uv"}, {"selection", value.selection}, {"offset", vector(value.offset)},
                 {"scale", vector(value.scale)}, {"degrees", value.degrees}};
-        } else {
+        } else if constexpr (std::is_same_v<T, DeformGeometry>) {
             return {{"type", "deform"}, {"selection", value.selection}, {"kind", deformName(value.kind)},
                 {"amount", value.amount}, {"axis", value.axis}};
+        } else {
+            return {{"type", "decimate"}, {"mesh", geometry(value.mesh)}, {"maximum_faces", value.maximumFaces}};
         }
     }, command);
 }

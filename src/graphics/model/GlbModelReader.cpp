@@ -206,6 +206,18 @@ void validateJson(Bytes json) {
         unsignedField(texture, "source");
     });
     objects(root, "materials", [](auto* material) {
+        if (auto* extensions = yyjson_obj_get(material, "extensions")) {
+            if (!yyjson_is_obj(extensions)) {
+                fail(Kind::Structure, "GLB material extensions must be an object");
+            }
+            std::size_t index, count;
+            yyjson_val *key, *value;
+            yyjson_obj_foreach(extensions, index, count, key, value) {
+                if (!yyjson_equals_str(key, "KHR_materials_unlit") || !yyjson_is_obj(value)) {
+                    fail(Kind::Unsupported, "Unsupported GLB material extension");
+                }
+            }
+        }
         auto* alpha = yyjson_obj_get(material, "alphaMode");
         if (alpha && !yyjson_equals_str(alpha, "OPAQUE") &&
             !yyjson_equals_str(alpha, "MASK") && !yyjson_equals_str(alpha, "BLEND")) {
@@ -271,6 +283,20 @@ void validateJson(Bytes json) {
         references(skin, "joints");
         unsignedField(skin, "inverseBindMatrices");
         unsignedField(skin, "skeleton");
+    });
+    objects(root, "animations", [](auto* animation) {
+        objects(animation, "samplers", [](auto* sampler) {
+            unsignedField(sampler, "input", true);
+            unsignedField(sampler, "output", true);
+        });
+        objects(animation, "channels", [](auto* channel) {
+            unsignedField(channel, "sampler", true);
+            auto* target = yyjson_obj_get(channel, "target");
+            unsignedField(target, "node", true);
+            if (!yyjson_is_str(yyjson_obj_get(target, "path"))) {
+                fail(Kind::Structure, "GLB animation channel requires a target path");
+            }
+        });
     });
     objects(root, "meshes", [](auto* mesh) {
         if (!yyjson_is_arr(yyjson_obj_get(mesh, "primitives"))) {
@@ -625,7 +651,7 @@ struct SceneImport {
         auto [entry, added] = materials.try_emplace(input, 0);
         if (added) {
             const auto& pbr = input->pbr_metallic_roughness;
-            if ((input->extensions_count && !input->unlit) || input->occlusion_texture.texture ||
+            if (input->extensions_count || input->occlusion_texture.texture ||
                 input->emissive_texture.texture || pbr.metallic_roughness_texture.texture) {
                 interpret(CompileKind::Material, "GLB material uses unsupported maps or extensions");
             }

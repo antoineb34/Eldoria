@@ -48,10 +48,10 @@ ModelStore -> Model -> ModelBuilder -> ModelLibrary
 
 `ModelBuilder` uses `TextureLibrary` for native face textures.
 `Model::create` validates mesh indices and material sections, calculates
-local bounds, and publishes a shared immutable model. `ModelStore::data(id)`
-resolves the native ID to identity-free `Model`. A synchronized weak cache
+local bounds, and publishes a shared immutable model. `ModelStore::read(id)`
+resolves the native ID to a shared immutable `assets::model::Model`. A synchronized weak cache
 lets concurrent lookups in one `ModelLibrary` share a live model. The library
-rebuilds an expired model and publishes independent uncached models for
+rebuilds after source identity changes or the last owner releases a model, and publishes independent uncached models for
 transient inputs. Each `RenderObject` retains its model and owns its transform
 and visibility.
 
@@ -70,6 +70,9 @@ present. A textured face shares one native word between its colour and texture
 ID and references a mapping through a six-bit index. Counts and delta stream
 lengths must fit the footer, indices must refer to existing entries, and
 coordinates must be expressible as a sequence of native integer deltas.
+
+[Model authoring](systems/native-model-authoring.md) uses the editable Graphics
+document, the same native codec, and explicit isolated cache publication.
 
 ## Regions
 

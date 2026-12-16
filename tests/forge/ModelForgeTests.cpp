@@ -318,3 +318,119 @@ TEST_CASE("Forge splits, dissolves, welds and bevels ordered topology with stabl
         CHECK(session.draft().document.meshes.front().vertices.front().position.y == -2);
     }
 }
+
+TEST_CASE("Forge replays convex Boolean union, difference and intersection as closed editable meshes",
+          "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    session.execute(AddPrimitive{PrimitiveKind::Cube, "Left", {8, 8, 8}});
+    session.execute(AddPrimitive{PrimitiveKind::Cube, "Right", {8, 8, 8}});
+    session.execute(SetNodeTransform{session.draft().document.nodes.back().id, {4, 0, 0}, {}, {1, 1, 1}});
+    const auto kind = GENERATE(BooleanKind::Union, BooleanKind::Difference, BooleanKind::Intersection);
+    const ModelTarget target = NewModel{};
+    const CommandSequence sequence{target, {ModelCommand{BooleanModel{kind, std::string("Left"),
+        std::string("Right"), "Result"}}}};
+    const auto recipe = CommandWriter{}.write(sequence);
+    CHECK(CommandWriter{}.write(CommandReader{}.read(recipe)) == recipe);
+    session.execute(CommandReader{}.read(recipe));
+    REQUIRE(session.draft().document.meshes.size() == 1);
+    const auto& mesh = session.draft().document.meshes.front();
+    REQUIRE_FALSE(mesh.faces.empty());
+    CHECK(session.validate().valid());
+    const auto model = session.preview(ModelPreviewKind::Compiled);
+    REQUIRE(model->bounds);
+    if (kind == BooleanKind::Union) {
+        CHECK(model->bounds->minimum.x == -4);
+        CHECK(model->bounds->maximum.x == 8);
+    } else if (kind == BooleanKind::Difference) {
+        CHECK(model->bounds->minimum.x == -4);
+        CHECK(model->bounds->maximum.x == 0);
+    } else {
+        CHECK(model->bounds->minimum.x == 0);
+        CHECK(model->bounds->maximum.x == 4);
+    }
+}
+
+TEST_CASE("Forge cuts quad loops, separates and rejoins meshes, and unwraps face islands", "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    const NamedGeometry mesh{"Body"};
+    session.execute(AddPrimitive{PrimitiveKind::Cube, "Body"});
+    const auto& initial = session.draft().document.meshes.front();
+    const auto seed = initial.edges.front().id;
+    const auto upper = initial.faces.back().id;
+
+    SECTION("loop cut") {
+        session.execute(SelectGeometry{"ring", mesh, ElementKind::Edge, GeometryIds{{seed}}});
+        session.execute(LoopCut{"ring"});
+        const auto& cut = session.draft().document.meshes.front();
+        CHECK(cut.faces.size() == 10);
+        CHECK(cut.vertices.size() == 12);
+        CHECK(std::ranges::all_of(cut.faces, [](const auto& face) { return face.corners.size() == 4; }));
+        CHECK(session.validate().valid());
+    }
+    SECTION("separate and merge") {
+        session.execute(SelectGeometry{"cap", mesh, ElementKind::Face, GeometryIds{{upper}}});
+        session.execute(SeparateModelFaces{"cap", "Lid"});
+        REQUIRE(session.draft().document.meshes.size() == 2);
+        CHECK(session.draft().document.meshes[0].faces.size() == 5);
+        CHECK(session.draft().document.meshes[1].faces.front().id == upper);
+        session.execute(MergeModelMeshes{mesh, std::string("Lid")});
+        REQUIRE(session.draft().document.meshes.size() == 1);
+        CHECK(session.draft().document.meshes.front().faces.size() == 6);
+        CHECK(session.draft().selections.at("cap").mesh == session.draft().document.meshes.front().id);
+    }
+    SECTION("unwrap") {
+        session.execute(SelectGeometry{"all", mesh, ElementKind::Face, AllGeometry{}});
+        session.execute(UnwrapFaceUvs{"all", 0.07f});
+        const auto& result = session.draft().document.meshes.front();
+        CHECK(result.faces[0].corners[0].uv->x != result.faces[1].corners[0].uv->x);
+        for (const auto& face : result.faces) {
+            for (const auto& corner : face.corners) {
+                REQUIRE(corner.uv);
+                CHECK(corner.uv->x >= 0);
+                CHECK(corner.uv->y <= 1);
+            }
+        }
+    }
+    SECTION("decimate") {
+        session.execute(SelectGeometry{"all", mesh, ElementKind::Face, AllGeometry{}});
+        session.execute(TriangulateFaces{"all"});
+        REQUIRE(session.draft().document.meshes.front().faces.size() == 12);
+        session.execute(DecimateMesh{mesh, 10});
+        CHECK(session.draft().document.meshes.front().faces.size() == 10);
+        CHECK(session.validate().valid());
+    }
+}
+
+TEST_CASE("Forge Boolean handles touching solids and rejects open operands without changing the draft",
+          "[forge][model-forge]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    session.execute(AddPrimitive{PrimitiveKind::Cube, "First", {8, 8, 8}});
+    SECTION("Touching solids") {
+        session.execute(AddPrimitive{PrimitiveKind::Cube, "Second", {8, 8, 8}});
+        session.execute(SetNodeTransform{session.draft().document.nodes.back().id, {8, 0, 0}, {}, {1, 1, 1}});
+        const auto kind = GENERATE(BooleanKind::Union, BooleanKind::Difference, BooleanKind::Intersection);
+        session.execute(BooleanModel{kind, std::string("First"), std::string("Second"), "Result"});
+        REQUIRE(session.draft().document.meshes.size() == 1);
+        CHECK(session.validate().valid());
+        const auto model = session.preview(ModelPreviewKind::Compiled);
+        if (kind == BooleanKind::Intersection) {
+            CHECK_FALSE(model->bounds);
+        } else {
+            REQUIRE(model->bounds);
+            CHECK(model->bounds->minimum.x == -4);
+            CHECK(model->bounds->maximum.x == (kind == BooleanKind::Union ? 12 : 4));
+        }
+    }
+    SECTION("Open operand") {
+        session.execute(AddPrimitive{PrimitiveKind::Plane, "Second", {8, 8, 8}});
+        CHECK_THROWS_AS(session.execute(BooleanModel{BooleanKind::Union, std::string("First"), std::string("Second"), "Result"}),
+                        ForgeError);
+        CHECK(session.draft().document.meshes.size() == 2);
+    }
+}

@@ -74,6 +74,11 @@ with the `BZh1` prefix removed.
 The writer uses the shared Bzip2 compressor for every section, including
 empty members, and strips the `BZh1` prefix from its output.
 
+Model authoring updates the native model tables in config archive 5 through
+`ArchiveWriter` and preserves the archive wrapper and untouched members.
+[Model publication](native-model-authoring.md) describes its isolated cache
+workflow.
+
 ## Deferred migrations
 
 The existing producers can move to `ArchiveWriter` after the concurrent
@@ -85,11 +90,6 @@ storage and binary changes have been reviewed.
   those payloads, then pass `serialize()` to `config.update(5, ...)`. Keep
   the map CRC calculation, native version trailers, staging and readback in
   the placement publisher.
-- `installScenery` in [cache_bridge.cpp](../../tools/asset_pipeline/cache_bridge.cpp)
-  also rewrites archive 5. Use the loaded archive to resolve `model_version`,
-  `model_crc`, and `model_index`, then replace those three IDs and update the
-  config store with the serialized bytes. Keep model ID allocation and
-  metadata preparation in the bridge.
 - `pack_archive` in [classic_cache.py](../../tools/asset_pipeline/classic_cache.py)
   builds the remaining location config blob for
   [pipeline.py](../../tools/asset_pipeline/pipeline.py) and

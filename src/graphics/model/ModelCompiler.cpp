@@ -32,14 +32,14 @@ constexpr double UvTolerance = 0.00001;
 }
 
 Vertex nativeVertex(Point point, std::optional<std::uint8_t> skin,
-                    Kind kind, const std::string& context) {
+                    Kind kind, const std::string& context, bool quantize = false) {
     // ModelBuilder maps native (x, y, z) to (x, -y, z). Its inverse is the same reflection.
     point[1] = -point[1];
     std::array<float, 3> native{};
     for (std::size_t axis = 0; axis < point.size(); ++axis) {
         const double rounded = std::round(point[axis]);
         if (!std::isfinite(point[axis]) || std::abs(rounded) >= 536870912.0 ||
-            std::abs(rounded - point[axis]) > PositionTolerance ||
+            (!quantize && std::abs(rounded - point[axis]) > PositionTolerance) ||
             static_cast<double>(static_cast<float>(rounded)) != rounded) {
             fail(kind, context, "coordinate does not resolve to an exactly stored native integer");
         }
@@ -444,7 +444,8 @@ struct Compilation {
             vertices.emplace(vertex.id, native.vertices.size());
             const auto group = groups.find(vertex.id);
             const auto skin = group == groups.end() ? vertex.nativeGroup : std::optional{group->second};
-            native.vertices.push_back(nativeVertex(transformed(transform, vertex.position), skin, Kind::Coordinate, mesh.name));
+            native.vertices.push_back(nativeVertex(transformed(transform, vertex.position), skin,
+                Kind::Coordinate, mesh.name, options.quantizePositions));
         }
         std::unordered_map<model::Id, std::uint32_t> projections;
         for (const auto& projection : mesh.projections) {

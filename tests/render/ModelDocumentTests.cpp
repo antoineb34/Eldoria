@@ -115,6 +115,7 @@ TEST_CASE("Every fixture model round trips through editable topology and native 
     }
     std::ranges::sort(caches);
     std::size_t total = 0;
+    std::size_t exact = 0;
     for (const auto& root : caches) {
         const auto cache = eld::cache::Cache(root).open(eld::cache::IndexId::Models);
         for (const auto& entry : cache.list()) {
@@ -129,7 +130,9 @@ TEST_CASE("Every fixture model round trips through editable topology and native 
             REQUIRE(decoder.decode(encoded) == source);
             REQUIRE(encoder.encode(decoder.decode(encoded)) == encoded);
             ++total;
+            exact += encoded == payload;
         }
     }
-    std::cout << "Editable native model round trips: " << total << " across " << caches.size() << " caches\n";
+    std::cout << "Editable native model round trips: " << total << " across " << caches.size()
+              << " caches, " << exact << " with original payload bytes\n";
 }

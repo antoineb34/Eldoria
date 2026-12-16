@@ -99,6 +99,7 @@ int runModelCommands(const std::filesystem::path& cache, std::string_view action
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string_view argument = arguments[i];
         if (argument == "--quantize") compile.quantizeColor = compile.quantizeAlpha = true;
+        else if (argument == "--quantize-positions") compile.quantizePositions = true;
         else if (argument == "--drop-non-native-attributes") compile.dropNonNativeAttributes = true;
         else if (argument == "--geometry-only") write.geometryOnly = true;
         else if (argument == "--append") {

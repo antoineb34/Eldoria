@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 #include <zlib.h>
 
@@ -168,7 +169,7 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
     std::uint8_t flags = 0;
     cache::IndexEntry verifiedEntry{};
     const ArchiveReader reader;
-    cache_.editStaged([&](const cache::Cache& staging) {
+    const auto prepare = [&](const cache::Cache& staging) {
         auto models = staging.open(IndexId::Models);
         auto configs = staging.open(IndexId::Config);
         std::optional<cache::File> previous;
@@ -236,7 +237,8 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
             throw cache::WriteConflict();
         }
         configs.replace(archiveFile, {std::move(candidate), reader.wrapperCompression(archiveFile)});
-    }, [&](const cache::Cache& cold) {
+    };
+    const auto verify = [&](const cache::Cache& cold) {
         const auto stored = cold.open(IndexId::Models).get(id);
         if (stored.decodedBytes() != payload || decode(stored) != model) {
             throw std::runtime_error("Cold native model read differs from authored model");
@@ -247,7 +249,14 @@ ModelId ModelStore::publish(std::optional<ModelId> requested, const Model& model
             throw std::runtime_error("Cold native model flags differ from original flags");
         }
         verifiedEntry = stored.entry();
-    });
+    };
+    try {
+        cache_.editStaged(prepare, verify);
+    } catch (const std::system_error&) {
+        // A failed directory exchange or recovery can make cached disk identities unreliable.
+        models_.clear();
+        throw;
+    }
     models_.insert_or_assign(id, Snapshot{std::move(resource), verifiedEntry});
     return id;
 }

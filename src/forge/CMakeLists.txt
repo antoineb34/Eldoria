@@ -10,6 +10,7 @@ add_library(eldoria_forge STATIC
     image/ImageSelection.cpp
     image/ImageSession.cpp
     model/ModelSession.cpp
+    model/boolean/Boolean.cpp
     model/deform/Deform.cpp
     model/material/Material.cpp
     model/mesh/Mesh.cpp
