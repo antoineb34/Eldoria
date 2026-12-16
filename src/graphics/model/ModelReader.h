@@ -4,7 +4,7 @@
 #include <span>
 #include <stdexcept>
 
-#include "model/ModelDocument.h"
+#include "model/document/ModelDocument.h"
 
 namespace eld::graphics {
 

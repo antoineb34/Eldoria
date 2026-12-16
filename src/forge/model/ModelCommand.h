@@ -4,7 +4,7 @@
 #include <variant>
 #include <vector>
 
-#include "graphics/model/ModelDocument.h"
+#include "graphics/model/document/ModelDocument.h"
 #include "model/AnimationCommands.h"
 
 namespace eld::forge {

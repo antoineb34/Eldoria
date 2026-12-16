@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "math/Vec4.h"
-#include "model/mesh/Mesh.h"
+#include "model/document/Types.h"
 
 namespace eld::graphics::model {
 

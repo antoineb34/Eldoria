@@ -9,7 +9,7 @@
 #include <tuple>
 #include <utility>
 
-#include "model/ModelCoordinates.h"
+#include "model/ModelAttributes.h"
 #include "model/ModelEncoder.h"
 
 namespace eld::graphics {

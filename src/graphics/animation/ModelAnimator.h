@@ -8,7 +8,7 @@
 #include "animation/FrameSet.h"
 #include "assets/model/Model.h"
 #include "math/Mat4.h"
-#include "model/mesh/Mesh.h"
+#include "model/document/Mesh.h"
 
 namespace eld::render { class Pose; struct RenderModel; }
 

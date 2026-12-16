@@ -8,7 +8,7 @@
 
 #include "animation/Animation.h"
 #include "model/ModelBuilder.h"
-#include "model/ModelDocument.h"
+#include "model/document/ModelDocument.h"
 #include "render/model/Pose.h"
 
 namespace eld::graphics {

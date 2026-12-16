@@ -4,7 +4,7 @@
 #include <optional>
 
 #include "animation/Animation.h"
-#include "model/mesh/Mesh.h"
+#include "model/document/Mesh.h"
 #include "definition/sequence/SequenceDefinition.h"
 
 namespace eld::assets::animation { class FrameStore; }

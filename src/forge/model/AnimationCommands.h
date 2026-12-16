@@ -5,8 +5,8 @@
 #include <variant>
 #include <vector>
 
-#include "graphics/model/animation/AnimationClip.h"
-#include "graphics/model/node/Node.h"
+#include "graphics/model/document/AnimationClip.h"
+#include "graphics/model/document/Node.h"
 
 namespace eld::forge {
 

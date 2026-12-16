@@ -30,10 +30,10 @@ add_library(eldoria_graphics STATIC
     model/ModelBuilder.cpp
     model/ModelCompileError.cpp
     model/ModelCompiler.cpp
-    model/ModelCoordinates.cpp
-    model/ModelDocument.cpp
+    model/ModelAttributes.cpp
+    model/document/ModelDocument.cpp
     model/ModelDocumentBuilder.cpp
-    model/ModelDocumentPreview.cpp
+    model/ModelBuilderDocument.cpp
     model/ModelReader.cpp
     model/GlbModelReader.cpp
     model/ModelWriter.cpp

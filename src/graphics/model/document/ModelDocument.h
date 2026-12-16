@@ -4,10 +4,11 @@
 #include <unordered_map>
 #include <vector>
 
-#include "model/animation/AnimationClip.h"
-#include "model/material/Material.h"
-#include "model/node/Node.h"
-#include "model/skeleton/Skeleton.h"
+#include "model/document/AnimationClip.h"
+#include "model/document/Material.h"
+#include "model/document/Mesh.h"
+#include "model/document/Node.h"
+#include "model/document/Skeleton.h"
 
 namespace eld::graphics {
 

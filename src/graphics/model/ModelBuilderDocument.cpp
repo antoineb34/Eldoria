@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "model/ModelDocument.h"
+#include "model/document/ModelDocument.h"
 
 namespace eld::graphics {
 namespace {

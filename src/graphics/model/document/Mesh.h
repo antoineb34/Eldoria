@@ -9,13 +9,9 @@
 #include "math/Vec2.h"
 #include "math/Vec3.h"
 #include "math/Vec4.h"
+#include "model/document/Types.h"
 
 namespace eld::graphics::model {
-
-// IDs are stable for the lifetime of the document and have no cache meaning.
-using Id = std::uint32_t;
-
-enum class Shading { Smooth, Flat, Unlit };
 
 struct Vertex {
     Id id;

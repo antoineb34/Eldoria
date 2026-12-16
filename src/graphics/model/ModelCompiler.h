@@ -4,7 +4,7 @@
 
 #include "assets/model/Model.h"
 #include "model/ModelCompileError.h"
-#include "model/ModelDocument.h"
+#include "model/document/ModelDocument.h"
 
 namespace eld::graphics {
 

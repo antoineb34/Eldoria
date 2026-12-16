@@ -3,7 +3,7 @@
 #include <map>
 #include <tuple>
 
-#include "model/ModelCoordinates.h"
+#include "model/ModelAttributes.h"
 
 namespace eld::graphics {
 

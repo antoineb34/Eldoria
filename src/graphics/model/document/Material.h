@@ -6,7 +6,8 @@
 
 #include "image/RgbaImage.h"
 #include "image/texture/TextureStore.h"
-#include "model/mesh/Mesh.h"
+#include "math/Vec3.h"
+#include "model/document/Types.h"
 
 namespace eld::graphics::model {
 
