@@ -157,13 +157,16 @@ marked seams. If no further eligible collapse exists, the draft is retained.
 These tools edit the generic document. Any geometry or UV changes that
 exceed native limits remain editable and previewable.
 
+[Graphics ownership and migration reference](graphics-architecture.md)
+
 ## Source layout
 
 ```text
 Assets  model/
         Model, ModelDecoder, ModelEncoder, ModelStore
 Graphics model/
-        ModelDocument, ModelDocumentBuilder, GlbReader, ObjReader, ObjWriter
+        document/ModelDocument, ModelDocumentBuilder
+        format/GlbReader, format/ObjReader, format/ObjWriter
         ModelCompiler, ModelBuilder, ModelLibrary
         mesh/, node/, material/, skeleton/, animation/
 Render  model/

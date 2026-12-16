@@ -1,5 +1,7 @@
 #include "appearance/PlayerAppearanceBuilder.h"
 
+#include <span>
+
 #include "appearance/ModelAssembly.h"
 
 namespace eld::graphics {
@@ -12,6 +14,18 @@ void applyRecolors(assets::model::Model& model, const identity_kit::IdentityKitD
                 face.color = *kit.recolorDestinations[i];
                 break;
             }
+        }
+    }
+}
+
+void appendKit(std::optional<assets::model::Model>& result, std::span<const std::uint16_t> ids,
+               const identity_kit::IdentityKitDefinition& kit, const assets::model::ModelStore& models) {
+    for (const auto id : ids) {
+        if (const auto source = models.find(id)) {
+            auto part = *source;
+            applyRecolors(part, kit);
+            if (!result) result.emplace();
+            appendModelPart(*result, part);
         }
     }
 }
@@ -39,14 +53,7 @@ std::optional<assets::model::Model> PlayerAppearanceBuilder::buildKit(
     }
 
     std::optional<assets::model::Model> result;
-    for (const auto id : ids) {
-        if (const auto source = models.find(id)) {
-            auto part = *source;
-            applyRecolors(part, kit);
-            if (!result) result.emplace();
-            appendModelPart(*result, part);
-        }
-    }
+    appendKit(result, ids, kit, models);
     return result;
 }
 
@@ -60,11 +67,7 @@ std::optional<assets::model::Model> PlayerAppearanceBuilder::buildDefault(
     for (std::size_t part = 0; part < hiddenParts.size(); ++part) {
         if (hiddenParts[part]) continue;
         const auto kit = defaultKit(static_cast<std::uint8_t>(firstPart + part), kits);
-        if (!kit) continue;
-        if (const auto model = buildKit(*kit, models)) {
-            if (!result) result.emplace();
-            appendModelPart(*result, *model);
-        }
+        if (kit) appendKit(result, kit->modelIds, *kit, models);
     }
     return result;
 }
