@@ -131,6 +131,11 @@ The CLI emits the normal categorized Forge error. Inspect the saved
 selection counts to check a deliberately best-effort scatter result.
 Production publication is an explicit separate operation.
 
+The [live socket service](forge-live.md) accepts the same typed commands
+through `forge live apply` and `forge live batch`. Use delivered symbolic
+floor and location references in procedural commands and export the resulting
+world and deliveries with `forge live export-plan`.
+
 ## Four-region example
 
 [Procedural valley plan](../../tools/forge/examples/procedural-valley.plan.json)

@@ -164,11 +164,12 @@ int runLiveCommands(std::span<char*> arguments) {
             output = arguments[1];
         } else usage();
     }
-    auto reply = requestLive(socket, request);
+    LiveConnection connection(socket);
+    auto reply = connection.request(request);
     if (!asynchronous && reply.document.value("state","") == "queued" && action != "wait") {
         const auto operation = reply.document.at("operation");
         do {
-            reply = requestLive(socket, {{"op","wait"},{"operation",operation},{"timeout_ms",20000u}});
+            reply = connection.request({{"op","wait"},{"operation",operation},{"timeout_ms",20000u}});
         } while (reply.document.value("state","") == "queued" || reply.document.value("state","") == "running");
     }
     if (reply.document.value("ok",false)) {

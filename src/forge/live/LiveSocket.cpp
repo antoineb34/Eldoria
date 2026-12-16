@@ -54,8 +54,10 @@ live::Descriptor socketLock(const fs::path& path) {
     return lock;
 }
 
-void timeout(int socket, std::chrono::seconds seconds = std::chrono::seconds(40)) {
-    const timeval duration{seconds.count(), 0};
+void timeout(int socket, std::chrono::milliseconds limit = std::chrono::seconds(40)) {
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(limit);
+    const auto remainder = std::chrono::duration_cast<std::chrono::microseconds>(limit - seconds);
+    const timeval duration{seconds.count(), remainder.count()};
     if (::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &duration, sizeof(duration)) == -1 ||
         ::setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &duration, sizeof(duration)) == -1) {
         ioError("Set Forge socket timeout");
@@ -95,21 +97,35 @@ fs::path liveSocketPath() {
     return fs::temp_directory_path() / ("eldoria-forge-" + std::to_string(::geteuid())) / "live.sock";
 }
 
-LiveReply requestLive(const fs::path& path, const nlohmann::json& request, std::chrono::seconds limit) {
-    auto socket = makeSocket();
-    timeout(socket.get(), limit);
-    const auto endpoint = address(path);
-    if (::connect(socket.get(), reinterpret_cast<const sockaddr*>(&endpoint), sizeof(endpoint)) == -1) {
-        ioError("Connect to live Forge");
+LiveConnection::LiveConnection(fs::path socket, std::chrono::milliseconds limit)
+    : path_(std::move(socket)), timeout_(limit) {}
+
+LiveConnection::~LiveConnection() = default;
+
+LiveReply LiveConnection::request(const nlohmann::json& document) {
+    try {
+        if (!socket_) {
+            auto socket = makeSocket();
+            timeout(socket.get(), timeout_);
+            const auto endpoint = address(path_);
+            if (::connect(socket.get(), reinterpret_cast<const sockaddr*>(&endpoint), sizeof(endpoint)) == -1) {
+                ioError("Connect to live Forge");
+            }
+            socket_ = std::make_unique<live::Descriptor>(std::move(socket));
+        }
+        live::send(socket_->get(), {document, {}});
+        return live::receive(socket_->get());
+    } catch (...) {
+        socket_.reset();
+        throw;
     }
-    live::send(socket.get(), {request, {}});
-    return live::receive(socket.get());
 }
 
 namespace live {
 
 Descriptor::~Descriptor() { if (value_ != -1) ::close(value_); }
 Descriptor::Descriptor(Descriptor&& other) noexcept : value_(std::exchange(other.value_, -1)) {}
+void Descriptor::interrupt() const noexcept { ::shutdown(value_, SHUT_RDWR); }
 
 void requirePrivateDirectory(const fs::path& path) {
     if (::mkdir(path.c_str(), 0700) == -1 && errno != EEXIST) ioError("Create private Forge directory");

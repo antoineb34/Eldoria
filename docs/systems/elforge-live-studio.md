@@ -7,19 +7,18 @@ edit or publish that draft.
 
 ## Launch
 
-Use the Forge client built from the live service topic, and the socket
-chosen by the service operator.
+Build Forge and ElForge from the same checkout. Start the [Forge service](forge-live.md)
+and pass its socket to Studio.
 
 ```sh
-elforge --cache /path/to/cache --live-socket /path/to/forge.sock \
-  --live-forge /path/to/socket-enabled/forge --output /path/to/captures
+elforge --cache /path/to/cache --project content \
+  --live-socket /path/to/forge.sock --output /path/to/captures
 ```
 
-The socket client must support the `status`, `capture` and `pick` commands
-under `forge live --socket PATH`. Studio calls these existing
-commands with explicit arguments and removes the authoring session token
-from the child environment. It neither joins an authoring session nor
-needs a token. The service owns all session and operation state.
+Use `--live` to select the same default or `ELDORIA_FORGE_SOCKET` endpoint
+as the CLI. Studio uses Forge's socket client directly and decodes preview
+attachments in memory. Its read-only requests carry no authoring token.
+The service owns session and operation state.
 
 Local observation remains available without the service. Each file source
 has a display name. Repeat either option for up to eight sources.
@@ -77,8 +76,8 @@ Forge sessions without committing it.
 
 ## Observation contract and limits
 
-Forge status supplies agent identity, connection state, draft and preview
-revisions, target details and working areas. Studio displays execution
+Forge status supplies agent identity, connection state, active draft, draft
+and preview revisions, target details and working areas. Studio displays execution
 only for operations the service reports as running. Recent activity shows
 observed draft changes and supplied errors. File activity records receipt and
 local preparation time. Service timestamps and durations are displayed only
@@ -88,7 +87,7 @@ In socket mode the service sends rendered captures. The current contract
 supports world and model cameras, editable or compiled model captures and
 draft image pixels. The richer local-recipe inspection modes use source
 data that is unavailable in a color capture. For socket definition and
-frame-set drafts, Studio shows the target summary. Remote animation
+frame-set drafts, Studio shows definition fields and native frame IDs. Remote animation
 timelines, sprite frame selection, palette and original/difference image
 modes require additional read-only service data. Studio owns the
 UI so those capabilities can share the existing controls when the data
@@ -101,14 +100,3 @@ preparation, software captures, service commands and reference decoding run
 off the UI thread. SDL textures are uploaded on the UI thread. Camera
 previews use a bounded resolution and service requests are rate limited.
 No cache publication or ownership transfer is available in Studio.
-
-## Topic integration
-
-The live service topic and the Studio topic are independently buildable.
-Keep the service and command contract from `feature/forge-live-socket`
-and the ElForge entry point, CLI options, and workspace from
-`feature/elforge-live-studio` when reconciling their application files.
-The service topic has its own early single-world observation panel. The
-Studio workspace covers that entry point while retaining checkpoint use.
-A combined build may switch the Studio adapter to the service-owned
-`LiveConnection` client without changing pane behavior or authoring ownership.

@@ -1,5 +1,6 @@
 #include "app/ElForgeApp.h"
 #include "apps/content/ProjectContent.h"
+#include "live/LiveConnection.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -35,8 +36,8 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
                 throw std::invalid_argument("Observation sources require a name of 1–96 characters and a file path");
             result.observationSources.push_back({arg == "--watch-checkpoint" ? Kind::Checkpoint : Kind::Recipe,name,file});
         }
+        else if (arg == "--live") result.liveSocket = eld::forge::liveSocketPath();
         else if (arg == "--live-socket") result.liveSocket = value();
-        else if (arg == "--live-forge") result.liveForge = value();
         else if (arg == "--revision") result.revision = value();
         else if (arg == "--output") result.output = value();
         else if (arg == "--font") result.font = value();
@@ -59,7 +60,8 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) {
         std::cerr << "ElForge: " << error.what() << '\n'
                   << "Usage: elforge [--cache DIR] [--project DIR] [--world NAME] [--profile NAME] "
-                     "[--workspace DIR [--revision NAME]] [--observe FILE] [--watch-checkpoint NAME FILE] [--watch-recipe NAME FILE] [--live-socket FILE] [--live-forge PATH] [--output DIR] [--font FILE] [--title TITLE]\n";
+                     "[--workspace DIR [--revision NAME]] [--observe FILE] [--watch-checkpoint NAME FILE] "
+                     "[--watch-recipe NAME FILE] [--live | --live-socket PATH] [--output DIR] [--font FILE] [--title TITLE]\n";
         return 1;
     }
 }

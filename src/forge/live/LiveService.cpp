@@ -113,14 +113,17 @@ private:
                     continue;
                 }
                 auto done = std::make_shared<std::atomic_bool>(false);
-                clients.push_back({done, std::jthread([this, done, socket = std::move(socket)] {
+                clients.push_back({done, std::jthread([this, done, socket = std::move(socket)](std::stop_token stop) {
+                    const std::stop_callback interruptRead(stop, [&socket] { socket.interrupt(); });
                     try {
-                        const auto input = live::receive(socket.get());
-                        const auto reply = replyTo([&] {
-                            if (!input.attachment.empty()) throw ForgeError(ErrorKind::Recipe,"Forge requests do not accept attachments");
-                            return dispatch(input.document);
-                        });
-                        live::send(socket.get(), reply);
+                        while (!stop.stop_requested() && !closing_) {
+                            const auto input = live::receive(socket.get());
+                            const auto reply = replyTo([&] {
+                                if (!input.attachment.empty()) throw ForgeError(ErrorKind::Recipe,"Forge requests do not accept attachments");
+                                return dispatch(input.document);
+                            });
+                            live::send(socket.get(), reply);
+                        }
                     } catch (const std::exception&) {
                         // A disconnected client may retry its journalled mutation.
                     }
@@ -149,6 +152,7 @@ private:
             {"draft",operation.request.value("draft","")},{"state",operation.state}};
         if (operation.reply) {
             result["ok"] = operation.reply->document.value("ok",false);
+            result["operation_duration_us"] = operation.reply->document.at("operation_duration_us");
             if (auto message = operation.reply->document.find("message"); message != operation.reply->document.end()) {
                 result["message"] = *message;
             }
@@ -271,7 +275,7 @@ private:
 
     LiveReply captureOperation(const Json& request, CaptureRenderer& renderer) {
         const auto start = Clock::now();
-        std::optional<graphics::RgbaImage> image;
+        std::optional<std::pair<graphics::RgbaImage, std::uint64_t>> image;
         std::optional<std::pair<CaptureScene, CaptureRequest>> snapshot;
         {
             std::lock_guard lock(workspaceLock_);
@@ -286,13 +290,21 @@ private:
                                          request.at("x").get<float>(), request.at("y").get<float>());
             return {std::move(meta),{}};
         }
-        if (!image) {
+        graphics::RgbaImage color;
+        if (image) {
+            meta["revision"] = image->second;
+            color = std::move(image->first);
+        } else {
             auto result = renderer.render(snapshot->first, snapshot->second);
             meta["capture"] = captureMetadata(snapshot->first,snapshot->second,result);
-            image = std::move(result.color);
+            if (snapshot->first.origin) {
+                const auto focus = snapshot->second.focus.value_or(snapshot->first.focus.value());
+                meta["focus"] = {focus.x,focus.y,focus.z};
+            }
+            color = std::move(result.color);
         }
         const auto rendered = Clock::now();
-        auto png = graphics::PngWriter{}.encode(*image);
+        auto png = graphics::PngWriter{}.encode(color);
         meta["scene_us"] = std::chrono::duration_cast<std::chrono::microseconds>(prepared - start).count();
         meta["render_us"] = std::chrono::duration_cast<std::chrono::microseconds>(rendered - prepared).count();
         meta["png_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - rendered).count();

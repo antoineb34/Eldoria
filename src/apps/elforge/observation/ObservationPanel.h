@@ -20,7 +20,7 @@ class ObservationPanel {
 public:
     ObservationPanel(const std::filesystem::path& cache, std::vector<ObservationSource> sources,
                      const std::string& workspace, const std::filesystem::path& project,
-                     std::filesystem::path output, std::filesystem::path socket, std::filesystem::path forge);
+                     std::filesystem::path output, std::filesystem::path socket);
     ~ObservationPanel();
     bool isOpen() const;
     void toggle();

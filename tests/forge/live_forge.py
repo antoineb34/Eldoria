@@ -6,10 +6,13 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 
@@ -19,6 +22,18 @@ def digest(path):
 
 def write_json(path, value):
     path.write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
+
+
+def send(connection, request):
+    document = json.dumps(request, separators=(",", ":")).encode()
+    connection.sendall(struct.pack("!II", len(document), 0) + document)
+
+
+def request(connection, stream, document):
+    send(connection, document)
+    size, attachment = struct.unpack("!II", stream.read(8))
+    assert attachment == 0
+    return json.loads(stream.read(size))
 
 
 def check(forge, source, root):
@@ -66,6 +81,12 @@ def check(forge, source, root):
         return live("apply", draft_name, revision, command,
                     *(key + "=" + json.dumps(value) for key, value in fields.items()), session=session)
 
+    def connect():
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(20)
+        client.connect(str(endpoint))
+        return client
+
     source_before = {file.name: digest(file) for file in source.glob("main_file_cache.*")}
     assert len(source_before) == 6
     position = {"x": 3237, "y": 3232, "width": 1, "height": 1, "plane": 0}
@@ -74,9 +95,22 @@ def check(forge, source, root):
     capture_args = ["region=12850", "plane=0", "style=lit_world", "view=orbit", "width=192", "height=144"]
     service = start()
     try:
-        world = live("join", "world-builder")["session"]
-        architecture = live("join", "architecture-builder")["session"]
-        nature = live("join", "nature-builder")["session"]
+        connected = threading.Barrier(3, timeout=10)
+
+        def join(name):
+            with connect() as client, client.makefile("rb") as stream:
+                connected.wait()
+                joined = request(client, stream, {"op": "join", "agent": name})
+                assert joined["ok"], joined
+                session = joined["session"]
+                invalid = request(client, stream, {"op": "unknown", "session": session})
+                assert invalid["category"] == "recipe", invalid
+                status = request(client, stream, {"op": "status", "session": session})
+                assert any(a["agent"] == name and a["connected"] for a in status["agents"])
+                return session
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as agents:
+            world, architecture, nature = agents.map(join, ["world-builder", "architecture-builder", "nature-builder"])
         assert len(live("status")["agents"]) == 3
         live("open", "camp", "world", "regions=[12850,12851,13106,13107]", session=world)
         live("open", "cabin", "new_model", session=architecture)
@@ -119,6 +153,8 @@ def check(forge, source, root):
         assert digest(root / "rollback.png") == digest(changed)
 
         execute(nature, "leaves", 1, "fill", selection="vein", colour=[84, 128, 62, 255])
+        image_capture = live("capture", "leaves", root / "leaves.png")
+        assert image_capture["revision"] == 2 and (root / "leaves.png").read_bytes().startswith(b"\x89PNG")
         execute(nature, "sapling", 0, "primitive", kind="cube", name="Sapling", size=[32, 80, 32])
         live("deliver", "leaves", 2, session=nature)
         live("open", "leaf_floor", "new_definition", "family=floor", session=nature)
@@ -156,17 +192,39 @@ def check(forge, source, root):
                         "animationId": {"ref": "sway", "kind": "sequence"}})
         delivered = live("deliver", "camp_sapling", 1, session=nature)
         definition = delivered["assets"][-1]["ids"][0]
+        area = {"x": 3228, "y": 3231, "width": 11, "height": 4, "plane": 0}
+        floor = {"ref": "leaf_floor", "kind": "floor"}
+        cabin_ref = {"ref": "camp_cabin", "kind": "location"}
         integration_batch = root / "integration.json"
         write_json(integration_batch, [
-            {"type": "paint_overlay", "area": position, "value": {"ref": "leaf_floor", "kind": "floor"}},
-            {"type": "place", "definition": {"ref": "camp_cabin", "kind": "location"}, "anchor": [3238, 3232, 0], "shape": 10},
+            {"type": "terrain_profile", "area": area, "base_ticks": 32,
+             "noise": {"seed": 26, "wavelength": 4, "amplitude_ticks": 2}},
+            {"type": "grade_corridor", "area": area, "line": [[3228, 3232, 32], [3238, 3232, 32]],
+             "half_width": 1, "overlay": floor, "solid": False},
+            {"type": "place_assembly", "parts": [{"definition": cabin_ref, "offset": [0, 0, 0]},
+                                                {"definition": cabin_ref, "offset": [1, 0, 0]}],
+             "anchors": [{"position": [3233, 3232, 0]}], "name": "Socket camp cabins"},
+            {"type": "scatter", "area": {"x": 3228, "y": 3232, "width": 3, "height": 1, "plane": 0},
+             "definitions": [location], "count": 1, "seed": 31,
+             "constraints": {"overlay": floor, "max_slope_ticks": 64, "save_as": "grove"}},
             {"type": "place", "definition": location, "anchor": [3237, 3232, 0], "shape": 10},
         ])
-        live("batch", "camp", 2, integration_batch, session=world)
-        placement_args = ["inspect", "camp", "placements", "x=3237", "y=3232", "width=2", "height=1", "plane=0"]
+        # Lose the reply after submitting a complete batch. The same request ID
+        # must replay its result without applying a second placement or revision.
+        with connect() as client:
+            send(client, {"op": "apply", "draft": "camp", "revision": 2, "id": "procedural-camp",
+                          "session": world, "commands": json.loads(integration_batch.read_text())})
+        assert live("batch", "camp", 2, integration_batch, session=world, request_id="procedural-camp")["revision"] == 3
+        placement_args = ["inspect", "camp", "placements", "x=3228", "y=3232", "width=10", "height=1", "plane=0"]
         placements = live(*placement_args, session=world)
+        procedural_tile = live(*tile_args, session=world)["result"]
+        assert procedural_tile["world_elevation"] == 2, procedural_tile
+        rows = placements["result"]["placements"]
+        assert sum(row["definition"] == cabin for row in rows) == 2, placements
+        assert sum(row["definition"] == definition for row in rows) == 2, placements
+        inspected = live("inspect", "camp_sapling")
+        assert "Socket sapling" in json.dumps(inspected["result"]["fields"])
         visible_regions = live("inspect", "camp", session=world)["result"]["regions"]["loaded"]
-        assert {definition, cabin} <= {row["definition"] for row in placements["result"]["placements"]}, placements
         preview = root / "placed.png"
         live("capture", "camp", preview, *capture_args)
         assert preview.read_bytes().startswith(b"\x89PNG")
@@ -187,14 +245,21 @@ def check(forge, source, root):
     with (state / "journal.jsonl").open("ab") as journal:
         journal.write(b'{"incomplete":')
     service = start()
-    try:
-        assert live(*first_request, session=world, request_id="terrain-1")["revision"] == 1
-        assert live(*placement_args, session=world) == placements
-        replayed = root / "replayed.plan.json"
-        live("export-plan", replayed, session=world)
-        assert replayed.read_bytes() == plan.read_bytes()
-    finally:
-        stop(service)
+    with connect() as client, client.makefile("rb") as stream:
+        try:
+            assert live(*first_request, session=world, request_id="terrain-1")["revision"] == 1
+            assert live(*placement_args, session=world) == placements
+            replayed = root / "replayed.plan.json"
+            live("export-plan", replayed, session=world)
+            assert replayed.read_bytes() == plan.read_bytes()
+            status = request(client, stream, {"op": "status"})
+            assert status["drafts"]["camp"]["revision"] == 3
+            assert {row["agent"]: row["active_draft"] for row in status["agents"]} == {
+                "architecture-builder": "camp_cabin", "nature-builder": "camp_sapling", "world-builder": "camp"
+            }
+        finally:
+            stop(service)
+        assert stream.read(1) == b""
 
     destination = root / "publish"
     shutil.copytree(source, destination)
@@ -208,6 +273,9 @@ def check(forge, source, root):
     cold_recipe = root / "cold.json"
     write_json(cold_recipe, {"format": "eldoria.forge", "version": 1,
                             "target": {"type": "world", "regions": visible_regions}, "commands": []})
+    native_tile = standalone(destination, "world-query", cold_recipe, "tile", 3237, 3232, 0)
+    for key in ("world_elevation", "corner_elevations", "raw_overlay", "blocked"):
+        assert native_tile[key] == procedural_tile[key], (key, native_tile, procedural_tile)
     cold_capture = root / "cold-capture.json"
     write_json(cold_capture, {"region": region, "plane": 0, "style": "lit_world", "view": "orbit", "width": 192, "height": 144})
     standalone(destination, "capture", cold_recipe, cold_capture, root / "cold")

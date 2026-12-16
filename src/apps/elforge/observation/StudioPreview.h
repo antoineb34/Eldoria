@@ -30,6 +30,8 @@ struct StudioPreviewOptions {
     std::uint32_t height = 400;
     bool compiled = false;
     bool followWorkingArea = true;
+    std::optional<world::TerrainOrigin> worldOrigin;
+    int worldPlane = 0;
     bool wire = false;
     bool vertices = false;
     bool normals = false;
@@ -53,6 +55,7 @@ struct StudioFrame {
     std::vector<math::Vec2> points;
     std::vector<std::uint16_t> regions;
     std::optional<world::TerrainOrigin> origin;
+    int plane = 0;
     std::optional<math::Vec3> focus;
     std::size_t vertexCount = 0;
     std::size_t triangleCount = 0;

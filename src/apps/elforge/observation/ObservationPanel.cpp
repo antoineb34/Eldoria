@@ -399,11 +399,11 @@ struct ObservationPanel::Studio {
 
 ObservationPanel::ObservationPanel(const std::filesystem::path& cache, std::vector<ObservationSource> sources,
                                    const std::string& workspace, const std::filesystem::path& project,
-                                   std::filesystem::path output, std::filesystem::path socket, std::filesystem::path forge) {
+                                   std::filesystem::path output, std::filesystem::path socket) {
     if (sources.empty() && socket.empty()) return;
     studio_ = std::make_unique<Studio>();
     studio_->output = std::move(output);
-    if (!socket.empty()) studio_->live = std::make_shared<LiveObservation>(std::move(forge),std::move(socket));
+    if (!socket.empty()) studio_->live = std::make_shared<LiveObservation>(std::move(socket));
     for (auto& source : sources) {
         auto observer = source.kind == ObservationSource::Kind::Checkpoint
             ? std::make_unique<DraftObserver>(cache,source.file,workspace,forge::prepareDraftCheckpoint,project)

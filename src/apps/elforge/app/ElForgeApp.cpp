@@ -98,7 +98,7 @@ int ElForgeApp::run() {
         else workspace = std::filesystem::canonical(options_.workspace.empty() ? cache_ : options_.workspace).string();
         project = std::filesystem::canonical(project);
     }
-    ObservationPanel observation(cache_,options_.observationSources,workspace,project,options_.output,options_.liveSocket,options_.liveForge);
+    ObservationPanel observation(cache_,options_.observationSources,workspace,project,options_.output,options_.liveSocket);
     bool running = true;
 
     while (running) {

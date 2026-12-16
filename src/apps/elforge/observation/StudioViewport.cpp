@@ -94,7 +94,7 @@ void Pane::prepare(SDL_Renderer* renderer, const DraftObservation& snapshot, con
         dirty = true;
     }
     if (!requested) return;
-    if (!isRenderable(requested->draft)) return;
+    if (!isRenderable(requested->draft) && !std::holds_alternative<LiveDraft>(requested->draft)) return;
     if (!worker) worker = std::make_unique<StudioPreviewWorker>();
     if (auto result = worker->take(); result && result->request >= minimumRequest) {
         auto& next = result->frame;
@@ -106,6 +106,9 @@ void Pane::prepare(SDL_Renderer* renderer, const DraftObservation& snapshot, con
             } catch (const std::exception& failure) {
                 error = failure.what();
             }
+        } else if (next.error.empty() && !next.detail.empty() && next.draft == requested) {
+            frame = std::move(next);
+            texture.reset();
         } else if (next.error.empty() && next.focus) {
             options.camera.focus = next.focus;
             options.camera.distance = frame.origin ? 12.f : std::optional<float>{};
@@ -117,6 +120,8 @@ void Pane::prepare(SDL_Renderer* renderer, const DraftObservation& snapshot, con
     if (!dirty || Clock::now() - requestedAt < interval) return;
     requestedAt = Clock::now();
     options.followWorkingArea = followCamera;
+    options.worldOrigin = frame.draft && frame.draft->asset == requested->asset ? frame.origin : std::nullopt;
+    options.worldPlane = frame.plane;
     lastRequest = worker->submit([draft = requested, settings = options, live] {
         if (std::holds_alternative<LiveDraft>(draft->draft)) return live->preview(draft,settings);
         return renderStudioFrame(draft, settings);
@@ -404,12 +409,14 @@ void navigate(Pane& pane, Canvas display, const std::shared_ptr<LiveObservation>
     const bool remote = pane.frame.draft && std::holds_alternative<LiveDraft>(pane.frame.draft->draft);
     const float handedness = remote ? -1.f : 1.f;
     if (io.MouseWheel) {
+        if (remote && pane.followCamera && !camera.focus) camera.focus = pane.frame.focus;
         forge::CaptureScene bounds{.origin = pane.frame.origin, .focus = pane.frame.focus, .bounds = pane.frame.bounds};
         camera.zoom(io.MouseWheel, bounds, shown);
         pane.followCamera = false;
         pane.dirty = true;
     }
     if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) || ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
+        if (remote && pane.followCamera && !camera.focus) camera.focus = pane.frame.focus;
         camera.orbit(io.MouseDelta.x, io.MouseDelta.y);
         pane.followCamera = false;
         pane.dirty = true;
@@ -432,7 +439,7 @@ void navigate(Pane& pane, Canvas display, const std::shared_ptr<LiveObservation>
         }
     }
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && pane.worker && pane.frame.draft) {
-        StudioFrame shownFrame{.draft=pane.frame.draft,.camera=shown,.origin=pane.frame.origin};
+        StudioFrame shownFrame{.draft=pane.frame.draft,.camera=shown,.origin=pane.frame.origin,.plane=pane.frame.plane};
         const auto x = (io.MousePos.x-display.origin.x)*shown.viewportWidth/display.size.x;
         const auto y = (io.MousePos.y-display.origin.y)*shown.viewportHeight/display.size.y;
         if (x >= 0 && y >= 0 && x < shown.viewportWidth && y < shown.viewportHeight) {
@@ -482,7 +489,8 @@ void renderPane(Pane& pane, const std::vector<Channel>& channels, ImVec2 size, b
     } else if (const auto* frames = std::get_if<assets::animation::FrameSet>(&draft.draft)) {
         frameInspector(pane, *frames);
     } else if (!isRenderable(draft.draft)) {
-        ImGui::TextUnformatted(std::get<LiveDraft>(draft.draft).target.c_str());
+        const auto& remote = std::get<LiveDraft>(draft.draft);
+        ImGui::TextUnformatted(pane.frame.draft == pane.requested ? pane.frame.detail.c_str() : remote.target.c_str());
     } else {
         if (!compact) paneControls(pane, draft);
         const auto area = ImGui::GetContentRegionAvail();

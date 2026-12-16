@@ -153,6 +153,7 @@ world::TerrainLayerPosition tilePosition(const Json& value) {
 struct Workspace::Agent {
     std::string token;
     std::optional<Clock::time_point> seen;
+    std::optional<std::string> activeDraft;
 };
 
 struct Workspace::Record {
@@ -293,6 +294,7 @@ void Workspace::recover() {
                     (result.contains("assets") && result.at("assets") != saved.at("assets"))) {
                     throw std::runtime_error("Accepted Forge command differs during recovery");
                 }
+                agents_.at(name).activeDraft = request.at("draft").get<std::string>();
                 ++change_;
             }
             const auto id = request.at("id").get<std::string>();
@@ -321,7 +323,8 @@ Json Workspace::status() const {
     Json agents = Json::array();
     const auto now = Clock::now();
     for (const auto& [name, agent] : agents_) {
-        agents.push_back({{"agent", name}, {"connected", agent.seen && now - *agent.seen < std::chrono::seconds(90)}});
+        agents.push_back({{"agent", name}, {"connected", agent.seen && now - *agent.seen < std::chrono::seconds(90)},
+                          {"active_draft", agent.activeDraft ? Json(*agent.activeDraft) : Json(nullptr)}});
     }
     auto drafts = Json::object();
     for (const auto& [name, item] : drafts_) drafts[name] = item->summary();
@@ -465,7 +468,10 @@ Json Workspace::change(const std::string& agent, const Json& request) {
     for (const auto& command : commands) journal["commands"].push_back(command);
     auto focus = item.focus;
     for (const auto& command : commands) {
-        if (command.contains("area") && command["area"].is_object()) focus = command["area"];
+        if (command.contains("area") && command["area"].is_object()) {
+            focus = command["area"];
+            focus["plane"] = focus.value("plane",0);
+        }
         if (command.contains("position") && command["position"].is_object()) focus = command["position"];
         if (command.contains("anchor") && command["anchor"].is_array() && command["anchor"].size() == 3) {
             const auto& anchor = command["anchor"];
@@ -507,6 +513,8 @@ Json Workspace::run(const Json& input) {
         ++change_;
         return {{"ok",true},{"agent",name},{"session",key},{"world_builder",name == options_.worldBuilder}};
     }
+    if (op == "inspect" && !input.contains("session") && input.value("query", "summary") == "summary")
+        return inspect(input);
     const auto agent = authenticate(input);
     if (op == "leave") {
         agents_.at(agent).seen.reset();
@@ -551,6 +559,7 @@ Json Workspace::run(const Json& input) {
     result["duration_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count();
     save({{"action","change"},{"agent",agent},{"request",request},{"result",result}});
     if (success) {
+        agents_.at(agent).activeDraft = request.at("draft").get<std::string>();
         ++change_;
         accepted_.emplace(key, Record{std::move(request), result});
     }
@@ -612,10 +621,10 @@ Json Workspace::inspect(const Json& request) {
     return {{"ok",true},{"revision",item.revision},{"result",std::move(result)}};
 }
 
-std::optional<graphics::RgbaImage> Workspace::imageCapture(const Json& request) {
+std::optional<std::pair<graphics::RgbaImage, std::uint64_t>> Workspace::imageCapture(const Json& request) {
     auto& item = draft(request);
     if (!std::holds_alternative<ImageTarget>(item.target)) return std::nullopt;
-    return item.get<ImageSession>().draft();
+    return std::pair{item.get<ImageSession>().draft(), item.revision};
 }
 
 std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& request) {

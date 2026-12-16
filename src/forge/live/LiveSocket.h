@@ -12,6 +12,7 @@ public:
     Descriptor(const Descriptor&) = delete;
     Descriptor& operator=(const Descriptor&) = delete;
     int get() const noexcept { return value_; }
+    void interrupt() const noexcept;
 
 private:
     int value_;

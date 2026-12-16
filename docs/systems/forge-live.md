@@ -2,10 +2,10 @@
 
 Live Forge keeps the typed authoring sessions open in a local service. The
 CLI submits individual commands or batches using the same targets, fields
-and validation as file-based recipes. ElForge's **Live Forge** window
-follows the shared world draft and automatically displays a new capture
-when visible content changes. A failed edit or capture leaves the last
-successful preview visible.
+and validation as file-based recipes. [ElForge Live Studio](elforge-live-studio.md)
+follows agents and displays updated world and asset drafts. Each pane owns
+its camera and retains its last successful preview after a failed edit or
+capture.
 
 ## Start a shared workspace
 
@@ -26,6 +26,12 @@ For a named workspace, set `ELDORIA_FORGE_SOCKET` in every client and in
 the service. Its parent directory must be owned by the current user and
 private (mode 0700). The socket itself uses mode 0600 and accepts the
 service user's local connections. The service has no TCP listener.
+
+A connection accepts multiple sequential requests. Each frame starts with
+two 32-bit big-endian lengths for its UTF-8 JSON document and optional
+binary attachment. Requests have an empty attachment. After a disconnect
+or an idle timeout, reconnect with the same session token. Retry an
+interrupted mutation with its original request ID and arguments.
 
 In the first Zed agent terminal, join as the world builder. Repeat the
 join in the other terminals with distinct names. Store each token in
@@ -111,11 +117,20 @@ path. `--async` returns an operation ID for captures, picking,
 validation and delivery. Retrieve its result with
 `forge live wait OPERATION [PNG]`.
 
-In ElForge, use the wheel to zoom, right-drag to orbit and middle-drag
-to pan the preview. Free camera uses WASD and Q/E, with right-drag to
-look. **Follow working area** uses the most recent terrain or placement
-anchor. The window reports the current draft revision and recent
-operation states. F8 reopens it.
+In Live Studio, use the wheel to zoom, drag to orbit and middle-drag
+to pan. Hover a pane and use WASD and Q/E to move its free camera.
+**Follow camera** uses the most recent terrain or placement anchor.
+F8 switches between Live Studio and the Cache Explorer.
+
+The live service accepts the [procedural recipe commands](forge-procedural-worldbuilding.md)
+through the same `apply` and `batch` operations as other world edits.
+For example, generate a small area in an open world draft from revision 0.
+
+```sh
+forge live apply camp 0 terrain_profile \
+  'area={"x":3236,"y":3231,"width":8,"height":6,"plane":0}' base_ticks=32 \
+  'noise={"seed":26,"wavelength":4,"amplitude_ticks":2}'
+```
 
 The private `journal.jsonl` records accepted requests, their IDs, owner,
 parameters, result, duration and revision. It also records rejected
