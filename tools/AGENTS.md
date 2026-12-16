@@ -56,7 +56,7 @@ recipes and sessions. Keep recipes and capture requests as explicit artifacts.
 | `families`, `list-assets`, `asset`, `uses`, `world-query` | Read only |
 | `capture`, `capture-pick`, `capture-project`, `compare-images` | Cache read only. Writes requested artifacts. |
 | `checkpoint` and ElForge observation | Replays a standalone world draft. |
-| `checkpoint-plan`, `checkpoint-query`, `capture-checkpoint`, `checkpoint-pick` | Inspects the verified private candidate of a coordinated plan. |
+| `checkpoint-plan`, `checkpoint-query`, `checkpoint-asset`, `capture-checkpoint`, `checkpoint-pick` | Inspects the verified private candidate of a coordinated plan. |
 | `inspect-plan`, `validate-plan` | Resolves dependencies and cold-verifies a private candidate. |
 | `publish-plan` | Explicit native exchange and cold verification. |
 | Existing `inspect`, `execute`, `validate`, `preview`, `export`, `canonicalize` | Replay a recipe. Drafts may be changed in memory and some actions write named outputs. |

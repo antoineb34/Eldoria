@@ -141,7 +141,7 @@ workspace in `checkpoint-plan`. After publication, use F5 to refresh the
 cache views. A checkpoint based on the new fingerprint can continue the
 same channel with a higher generation.
 
-`checkpoint-query`, `capture-checkpoint` and `checkpoint-pick` share the
+`checkpoint-query`, `checkpoint-asset`, `capture-checkpoint` and `checkpoint-pick` share the
 existing inspections and rendering path. Publication can then require both
 the source and candidate fingerprints recorded by the checkpoint. The cache
 paths identify the selected project context and the file remains a local

@@ -221,6 +221,7 @@ std::string CommandCatalogue::json() const {
     action("uses","inspect",{"family","id","search_family","first_id","last_id","limit"},"references and source_revision","Bounded native references");
     action("world-query","inspect",{"recipe","query","[query_arguments]"},"query fields and coordinates/revision",
            "Queries are regions, tile, path, measure and placements");
+    action("checkpoint-asset","inspect",{"checkpoint","family","id"},"verified candidate asset summary and source_revision");
     action("checkpoint-query","inspect",{"checkpoint","query","[query_arguments]"},"query fields and coordinates/revision",
            "Shares the world-query interface and reads the verified candidate");
     action("capture","capture",{"recipe","request","prefix"},"capture JSON, PNGs and optional PFM","World and model recipes");

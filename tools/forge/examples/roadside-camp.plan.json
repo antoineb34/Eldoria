@@ -384,6 +384,22 @@
         },
         "commands": [
           {
+            "type": "select_locations",
+            "save_as": "old_tree",
+            "definition": 1278,
+            "area": {
+              "x": 3235,
+              "y": 3230,
+              "width": 1,
+              "height": 1,
+              "plane": 0
+            }
+          },
+          {
+            "type": "remove",
+            "selection": "old_tree"
+          },
+          {
             "type": "paint_overlay",
             "area": {
               "x": 3235,

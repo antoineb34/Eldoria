@@ -94,12 +94,18 @@ std::optional<int> runInspectionCommands(const std::filesystem::path& path, std:
         if (recipeFingerprint(recipe) != recipeRevision) {
             throw ForgeError(ErrorKind::Conflict,"Recipe input changed during world inspection");
         }
-    } else if (action == "checkpoint-query") {
-        if (args.empty()) throw ForgeError(ErrorKind::Recipe,"checkpoint-query requires a checkpoint");
+    } else if (action == "checkpoint-query" || action == "checkpoint-asset") {
+        if (args.empty() || (action == "checkpoint-asset" && args.size() != 3)) {
+            throw ForgeError(ErrorKind::Recipe,"Expected checkpoint-query CHECKPOINT QUERY or checkpoint-asset CHECKPOINT FAMILY ID");
+        }
         const auto draft = readDraftCheckpoint(loadDraftCheckpointFile(args[0]));
         inspectDraftCheckpoint(path,draft,[&](const cache::Cache& cache, const CommandSequence& recipe,
                                               std::string_view candidate) {
-            output = queryWorld(cache,recipe,candidate,args);
+            if (action == "checkpoint-query") output = queryWorld(cache,recipe,candidate,args);
+            else {
+                output = AssetInspection(cache).inspect(args[1],id(args[2]));
+                output["source_revision"] = candidate;
+            }
         });
     } else if (action == "families" || action == "list-assets" || action == "asset" || action == "uses") {
         throw ForgeError(ErrorKind::Recipe,"Wrong argument count for asset inspection");
