@@ -2,7 +2,7 @@
 
 #include "ColorBuffer.h"
 #include "render/texture/Texture.h"
-#include "render/texture/TextureSampler.h"
+#include "render/texture/Sampler.h"
 
 namespace eld::render {
 
@@ -12,7 +12,7 @@ public:
         const Texture& texture,
         float u,
         float v,
-        const TextureSampler& state
+        const Sampler& state
     ) const;
 
 private:

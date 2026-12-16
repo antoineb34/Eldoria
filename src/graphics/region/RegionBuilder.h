@@ -9,7 +9,7 @@
 #include "world/Position.h"
 
 namespace eld::floor { class FloorStore; }
-namespace eld::model { class ModelStore; }
+namespace eld::assets::model { class ModelStore; }
 namespace eld::world { class Region; }
 
 namespace eld::graphics {
@@ -70,7 +70,7 @@ struct RegionBuildResult {
 
 class RegionBuilder {
 public:
-    RegionBuilder(const eld::floor::FloorStore& floors, const eld::model::ModelStore& models,
+    RegionBuilder(const eld::floor::FloorStore& floors, const eld::assets::model::ModelStore& models,
                   TextureLibrary& textures, ModelLibrary& modelLibrary);
 
     RegionBuildResult build(const eld::world::Region& region, eld::world::TerrainOrigin sceneOrigin,
@@ -78,7 +78,7 @@ public:
 
 private:
     const eld::floor::FloorStore& floors_;
-    const eld::model::ModelStore& models_;
+    const eld::assets::model::ModelStore& models_;
     TextureLibrary& textures_;
     ModelLibrary& modelLibrary_;
 };

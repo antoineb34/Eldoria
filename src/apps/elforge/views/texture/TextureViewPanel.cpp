@@ -146,7 +146,7 @@ void TextureViewPanel::renderWorkspace(
 ) {
     if (
         !hasTexture ||
-        !state.activeTexture.has_value()
+        !static_cast<bool>(state.activeTexture)
     ) {
         return;
     }

@@ -1,3 +1,4 @@
+#include "sprite/SpriteBuilder.h"
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -9,7 +10,7 @@
 #include "cache/Cache.h"
 #include "interface/ClassicMinimap.h"
 #include "render/camera/Camera.h"
-#include "sprite/SpriteStore.h"
+#include "image/sprite/SpriteStore.h"
 
 using namespace eld::client;
 using eld::world::TilePosition;
@@ -59,8 +60,8 @@ TEST_CASE("Classic minimap derives separate cache openings and excludes transpar
     const auto height = ClassicMinimap::Height;
     const auto center = width * ClassicMinimap::CenterY + ClassicMinimap::CenterX;
     const auto compass = width * 16 + 16;
-    eld::image::ImageData frame{width, height,
-        std::vector<eld::image::RgbaPixel>(width * height, {64, 64, 64, 255})};
+    eld::graphics::RgbaImage frame{width, height,
+        std::vector<eld::graphics::Rgba>(width * height, {64, 64, 64, 255})};
     for (const int index : {center, center + width, compass, compass - 1, 0}) {
         frame.pixels[index].alpha = 0;
     }
@@ -79,11 +80,11 @@ TEST_CASE("Classic minimap hit tests the last presented cache aperture at drawab
         SKIP("Set ELDORIA_MINIMAP_TEST_CACHE to the native review cache");
     }
     const eld::cache::Cache cache(path);
-    const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
+    const eld::assets::image::SpriteStore sprites(cache, eld::assets::image::SpriteArchive::Media);
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 128;
     eld::graphics::ClassicMinimapMap map{{3216, 3216}, {AtlasSize, AtlasSize,
-        std::vector<eld::image::RgbaPixel>(AtlasSize * AtlasSize, {40, 80, 20, 255})}, {}};
+        std::vector<eld::graphics::Rgba>(AtlasSize * AtlasSize, {40, 80, 20, 255})}, {}};
     // The tile immediately west of the player is missing.
     for (int y = 60; y < 64; ++y) {
         for (int x = 60; x < 64; ++x) {
@@ -125,21 +126,23 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
         SKIP("Set ELDORIA_MINIMAP_TEST_CACHE to the native review cache");
     }
     const eld::cache::Cache cache(path);
-    const eld::sprite::SpriteStore sprites(cache, eld::sprite::SpriteArchive::Media);
-    const auto& flag = sprites.data("mapmarker.dat", 0);
-    const auto red = std::ranges::find_if(flag.pixels, [](const auto& pixel) {
-        return pixel.alpha && pixel.red > 100 && pixel.red > pixel.green * 2 && pixel.red > pixel.blue * 2;
-    });
-    REQUIRE(red != flag.pixels.end());
-    const auto redOffset = red - flag.pixels.begin();
-    const auto dx = int(redOffset % flag.width) - flag.width / 2;
-    const auto dy = int(redOffset / flag.width) - flag.height / 2;
+    const eld::assets::image::SpriteStore sprites(cache, eld::assets::image::SpriteArchive::Media);
+    const auto flag = eld::graphics::SpriteBuilder{}.build(*sprites.read("mapmarker.dat"));
+    std::size_t redOffset = 0;
+    for (; redOffset < flag.pixels.size(); ++redOffset) {
+        const auto pixel = flag.pixels[redOffset];
+        if (pixel.alpha && pixel.red > 100 && pixel.red > pixel.green * 2 && pixel.red > pixel.blue * 2) break;
+    }
+    REQUIRE(redOffset < flag.pixels.size());
+    const auto red = flag.pixels[redOffset];
+    const int dx = int(redOffset % flag.width) - int(flag.width) / 2;
+    const int dy = int(redOffset / flag.width) - int(flag.height) / 2;
 
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 512;
-    constexpr eld::image::RgbaPixel Floor{40, 80, 20, 255};
+    constexpr eld::graphics::Rgba Floor{40, 80, 20, 255};
     eld::graphics::ClassicMinimapMap map{{3200, 3200}, {AtlasSize, AtlasSize,
-        std::vector<eld::image::RgbaPixel>(AtlasSize * AtlasSize, Floor)}, {}};
+        std::vector<eld::graphics::Rgba>(AtlasSize * AtlasSize, Floor)}, {}};
     const auto bounds = ClassicLayout{}.minimap;
     const TilePosition target{3265, 3238, 0};
     const auto pixel = [&](int x, int y) {
@@ -149,14 +152,14 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
     const ClassicMinimapProjection initial{{3263, 3232, 0}, {0.5f, 0.5f}};
     REQUIRE(minimap.prepare(&map, initial, bounds));
     REQUIRE(minimap.prepare(&map, initial, bounds, target));
-    CHECK(pixel(106, 55).red == red->red);
+    CHECK(pixel(106, 55).red == red.red);
     CHECK_FALSE(minimap.prepare(&map, initial, bounds, target));
 
     const ClassicMinimapProjection acrossSeam{{3264, 3232, 0}, {0.5f, 0.5f}, 0.0, 1.0};
     map.origin.x = 3232;
     minimap.invalidate();
     REQUIRE(minimap.prepare(&map, acrossSeam, bounds, target));
-    CHECK(pixel(122, 83).red == red->red);
+    CHECK(pixel(122, 83).red == red.red);
     REQUIRE(minimap.prepare(&map, acrossSeam, bounds));
     CHECK(pixel(122, 83).red == Floor.red);
     CHECK_FALSE(minimap.prepare(&map, acrossSeam, bounds, TilePosition{3265, 3238, 1}));

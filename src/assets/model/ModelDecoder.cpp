@@ -8,17 +8,15 @@
 
 #include "binary/ByteReader.h"
 
-namespace eld::model {
+namespace eld::assets::model {
 
-ModelData ModelDecoder::decode(
+Model ModelDecoder::decode(
     std::span<const std::uint8_t> payload
-) const {
+) const try {
     constexpr std::size_t FooterSize = 18;
 
     if (payload.size() < FooterSize) {
-        throw std::runtime_error(
-            "ModelData payload is too small"
-        );
+        throw ModelDecodeError(ModelDecodeErrorKind::Header, "Native model footer is truncated");
     }
 
     std::span<const std::uint8_t> body =
@@ -38,6 +36,10 @@ ModelData ModelDecoder::decode(
     const auto faceSkin = footer.readU8();
     const auto vertexSkin = footer.readU8();
 
+    if (texture > 1 || alpha > 1 || faceSkin > 1 || vertexSkin > 1) {
+        throw ModelDecodeError(ModelDecodeErrorKind::Header, "Invalid native model section flag");
+    }
+
     const auto xLength = footer.readU16();
     const auto yLength = footer.readU16();
     const auto zLength = footer.readU16();
@@ -53,13 +55,11 @@ ModelData ModelDecoder::decode(
             offset > body.size() ||
             size > body.size() - offset
         ) {
-            throw std::runtime_error(
-                "ModelData section exceeds body"
-            );
+            throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model section exceeds the body");
         }
 
         eld::binary::ByteReader reader(
-            body.subspan(offset)
+            body.subspan(offset, size)
         );
 
         offset += size;
@@ -93,15 +93,13 @@ ModelData ModelDecoder::decode(
     auto zData = section(zLength);
 
     if (offset != body.size()) {
-        throw std::runtime_error(
-            "Invalid model layout"
-        );
+        throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model body contains unclaimed bytes");
     }
 
 
-    // ModelData
+    // Model
 
-    ModelData model;
+    Model model;
 
     model.vertices.resize(vertexCount);
     model.faces.resize(faceCount);
@@ -116,6 +114,9 @@ ModelData ModelDecoder::decode(
 
     for (Vertex& vertex : model.vertices) {
         const auto flags = vertexFlags.readU8();
+        if (flags > 7) {
+            throw ModelDecodeError(ModelDecodeErrorKind::Opcode, "Invalid native model vertex flags");
+        }
 
         if (flags & 1) {
             x += xData.readSignedSmart();
@@ -149,6 +150,9 @@ ModelData ModelDecoder::decode(
 
     auto index = [&] {
         last += faceData.readSignedSmart();
+        if (last < 0 || last >= vertexCount) {
+            throw ModelDecodeError(ModelDecodeErrorKind::Reference, "Native model face references an invalid vertex");
+        }
 
         return static_cast<std::uint32_t>(
             last
@@ -179,9 +183,12 @@ ModelData ModelDecoder::decode(
                 break;
 
             default:
-                break;
+                throw ModelDecodeError(ModelDecodeErrorKind::Opcode, "Invalid native model triangle opcode");
         }
 
+        if (a >= vertexCount || b >= vertexCount || c >= vertexCount) {
+            throw ModelDecodeError(ModelDecodeErrorKind::Reference, "Native model face references an invalid vertex");
+        }
         face.a = a;
         face.b = b;
         face.c = c;
@@ -212,6 +219,9 @@ ModelData ModelDecoder::decode(
                     static_cast<std::uint32_t>(
                         info >> 2
                     );
+                if (*face.textureMappingIndex >= textureMappingCount) {
+                    throw ModelDecodeError(ModelDecodeErrorKind::Reference, "Native model face references an invalid texture mapping");
+                }
             }
         }
     }
@@ -223,9 +233,17 @@ ModelData ModelDecoder::decode(
         mapping.originVertex = textureTriangles.readU16();
         mapping.uVertex = textureTriangles.readU16();
         mapping.vVertex = textureTriangles.readU16();
+        if (mapping.originVertex >= vertexCount || mapping.uVertex >= vertexCount || mapping.vVertex >= vertexCount) {
+            throw ModelDecodeError(ModelDecodeErrorKind::Reference, "Native model texture mapping references an invalid vertex");
+        }
     }
 
+    if (!faceData.atEnd() || !xData.atEnd() || !yData.atEnd() || !zData.atEnd()) {
+        throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model delta stream has trailing bytes");
+    }
     return model;
+} catch (const std::out_of_range&) {
+    throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model delta stream is truncated");
 }
 
 }

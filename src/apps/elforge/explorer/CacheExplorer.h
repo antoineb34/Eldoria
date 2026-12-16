@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -23,7 +24,7 @@
 #include "graphics/animation/AnimationPlayer.h"
 #include "animation/AnimationPresentationCatalog.h"
 #include "graphics/animation/ModelAnimator.h"
-#include "model/ModelData.h"
+#include "assets/model/Model.h"
 
 #include "explorer/CacheExplorerState.h"
 #include "explorer/tree/CacheTreeBuilder.h"
@@ -47,14 +48,16 @@
 #include "parameter/ParameterStore.h"
 #include "sequence/SequenceStore.h"
 #include "spot_animation/SpotAnimationStore.h"
-#include "sprite/SpriteStore.h"
-#include "texture/TextureStore.h"
-#include "title/TitleStore.h"
+#include "image/sprite/SpriteStore.h"
+#include "image/texture/TextureStore.h"
+#include "image/title/TitleStore.h"
 #include "varbit/VarbitStore.h"
 #include "varp/VarpStore.h"
 
 #include "model/ModelLibrary.h"
 #include "texture/TextureLibrary.h"
+#include "image/ImageSession.h"
+#include "model/ModelSession.h"
 
 
 namespace eld::elforge {
@@ -77,6 +80,8 @@ public:
 
 private:
   void handleSelectionChanged();
+  void renderImageForge();
+  void renderModelForge();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);
@@ -148,7 +153,7 @@ private:
   struct NpcActionEffectState {
     eld::animation::presentation::AnimationEffectBinding binding;
     eld::spot_animation::SpotAnimationData definition;
-    eld::model::ModelData sourceMesh;
+    eld::assets::model::Model sourceMesh;
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
@@ -196,18 +201,18 @@ private:
   int manualActionDelayMilliseconds_ = 0;
   int manualActionDurationMilliseconds_ = 700;
 
-  std::optional<eld::model::ModelData> animationSource_;
+  std::optional<eld::assets::model::Model> animationSource_;
 
   std::map<std::pair<std::uint16_t, std::size_t>, std::shared_ptr<const eld::render::Model>>
       animationModels_;
 
   std::uint64_t lastAnimationUpdateMs_ = 0;
 
-  eld::texture::TextureStore textureStore_;
-  eld::model::ModelStore modelStore_;
-  eld::sprite::SpriteStore titleSpriteStore_;
-  eld::sprite::SpriteStore mediaSpriteStore_;
-  eld::title::TitleStore titleStore_;
+  eld::assets::image::TextureStore textureStore_;
+  eld::assets::model::ModelStore modelStore_;
+  eld::assets::image::SpriteStore titleSpriteStore_;
+  eld::assets::image::SpriteStore mediaSpriteStore_;
+  eld::assets::image::TitleStore titleStore_;
   eld::font::FontStore titleFontStore_;
   std::shared_ptr<const eld::archive::Archive> definitionArchive_;
   eld::floor::FloorStore floorStore_;
@@ -235,6 +240,21 @@ private:
   ViewportPanel viewportPanel_;
   AssetDetailsPanel detailsPanel_;
 
+  std::unique_ptr<eld::forge::ImageSession> imageSession_;
+  std::array<char, 512> imageRecipePath_{};
+  std::array<char, 512> imageExportPath_{};
+  std::array<int, 4> imageSelectionBounds_{0, 0, 1, 1};
+  std::array<float, 4> imageFillColour_{1, 1, 1, 1};
+  float imageBrightness_ = 0;
+  int imagePreviewKind_ = 1;
+  bool imageForgeOpen_ = false;
+  bool imageQuantize_ = false;
+  std::string imageForgeStatus_;
+  std::unique_ptr<eld::forge::ModelSession> modelSession_;
+  std::array<char, 512> modelRecipePath_{};
+  bool modelForgeOpen_ = false;
+  bool modelQuantize_ = false;
+  std::string modelForgeStatus_;
   std::string lastSelectedKey_;
 };
 

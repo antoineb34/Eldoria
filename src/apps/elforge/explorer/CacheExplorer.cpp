@@ -21,8 +21,8 @@ CacheExplorer::CacheExplorer()
       animationPlayer_(),
       animationPresentationCatalog_("content/animation_bindings.csv"),
       textureStore_(cache_), modelStore_(cache_),
-      titleSpriteStore_(cache_, eld::sprite::SpriteArchive::Title),
-      mediaSpriteStore_(cache_, eld::sprite::SpriteArchive::Media),
+      titleSpriteStore_(cache_, eld::assets::image::SpriteArchive::Title),
+      mediaSpriteStore_(cache_, eld::assets::image::SpriteArchive::Media),
 
       titleStore_(cache_), titleFontStore_(cache_),
       definitionArchive_(std::make_shared<const eld::archive::Archive>(
@@ -221,6 +221,11 @@ void CacheExplorer::renderUi() {
     ImGui::TextDisabled("/  %s", state_.selection.label.c_str());
   }
 
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Image Forge")) imageForgeOpen_ = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Model Forge")) modelForgeOpen_ = true;
+
   const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
 
   const bool hasSelection = !state_.selection.key.empty();
@@ -362,6 +367,8 @@ void CacheExplorer::renderUi() {
   }
 
   ImGui::End();
+  renderImageForge();
+  renderModelForge();
 }
 
 } // namespace eld::elforge

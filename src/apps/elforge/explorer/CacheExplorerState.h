@@ -18,20 +18,20 @@
 #include "views/midi/MidiViewState.h"
 
 #include "floor/FloorData.h"
-#include "font/FontData.h"
+#include "font/BitmapFont.h"
 #include "identity_kit/IdentityKitData.h"
-#include "image/ImageData.h"
+#include "image/RgbaImage.h"
+#include "render/texture/Texture.h"
 #include "interface/WidgetData.h"
 #include "item/ItemData.h"
 #include "location/LocationData.h"
 #include "message/MessageData.h"
 #include "message_animation/MessageAnimationData.h"
-#include "model/ModelData.h"
+#include "assets/model/Model.h"
 #include "npc/NpcData.h"
 #include "parameter/ParameterData.h"
 #include "sequence/SequenceResource.h"
 #include "spot_animation/SpotAnimationData.h"
-#include "sprite/SpriteResource.h"
 #include "varbit/VarbitData.h"
 #include "varp/VarpData.h"
 
@@ -104,17 +104,17 @@ struct CacheExplorerState {
   std::optional<MapTileSelection> selectedMapTile;
   std::optional<std::size_t> selectedMapLocationOrdinal;
 
-  std::optional<eld::model::ModelData> activeModel;
+  std::optional<eld::assets::model::Model> activeModel;
 
   std::shared_ptr<const eld::render::Model> activeRenderModel;
 
   std::vector<PresentationRenderObject> presentationObjects;
 
-  std::optional<eld::image::ImageData> activeTexture;
+  std::shared_ptr<const eld::render::Texture> activeTexture;
 
-  std::optional<eld::sprite::SpriteResource> activeSprite;
-  std::optional<eld::image::ImageData> activeImage;
-  std::optional<eld::font::FontData> activeFont;
+  std::optional<eld::graphics::RgbaImage> activeSpritePreview;
+  std::optional<eld::graphics::RgbaImage> activeImage;
+  std::optional<eld::font::BitmapFont> activeFont;
   std::optional<eld::floor::FloorData> activeFloor;
   std::optional<eld::identity_kit::IdentityKitData> activeIdentityKit;
 

@@ -84,7 +84,7 @@ ColorPixel SoftwareTextureSampler::sample(
     const Texture& texture,
     float u,
     float v,
-    const TextureSampler& state
+    const Sampler& state
 ) const {
     u = address(u, state.addressU);
     v = address(v, state.addressV);

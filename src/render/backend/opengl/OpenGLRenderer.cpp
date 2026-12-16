@@ -780,7 +780,7 @@ void main() {
         return texture;
     }
 
-    void OpenGLRenderer::configureTextureSampler(const TextureSampler &sampler, bool pixelMipmaps)
+    void OpenGLRenderer::configureTextureSampler(const Sampler &sampler, bool pixelMipmaps)
     {
         const GLint filter = sampler.filter == TextureFilter::Linear ? GL_LINEAR : GL_NEAREST;
         const GLint wrapU = sampler.addressU == TextureAddressMode::Clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;

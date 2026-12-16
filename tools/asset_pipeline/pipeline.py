@@ -109,23 +109,21 @@ def prepare(path, bridge, baseline, work):
     if index_size % 6 or index_size // 6 >= 65536:
         raise ValueError("Model index cannot append another ID")
     model_id = index_size // 6
-    config_dir, tex_dir = work / "config", work / "textures"
+    config_dir = work / "config"
     config_dir.mkdir()
-    tex_dir.mkdir()
     cache.invoke(bridge, "extract", baseline, 2, config_dir)
     configs = cache.archive(config_dir)
     losses = target["allowed_losses"]
     if mesh.notices and not losses.get("accept_mesh_notices", False):
         raise ValueError("Acknowledge representation notices in the manifest: " + "; ".join(mesh.notices))
-    texture_ids, expected_images = {}, {}
+    prepared = cache.prepare_model_textures(texture_inputs, losses.get("cutout_threshold"), work)
+    texture_ids, expected_images = cache.plan_textures(bridge, baseline, prepared, work)
     payloads = {}
-    if texture_inputs:
-        cache.invoke(bridge, "extract", baseline, 6, tex_dir)
-        texture_members = cache.archive(tex_dir)
-        texture_ids, expected_images = cache.add_textures(texture_members, texture_inputs, losses.get("cutout_threshold"))
-        payloads["textures.bin"] = cache.pack_archive(texture_members)
-    model_bytes, statistics, expected_mesh = native_mesh(
+    model_records, statistics, expected_mesh = native_mesh(
         mesh, manifest["coordinates"], texture_ids, losses["grid_faces"], losses["uv_texels"])
+    model_input = work / "model.csv"
+    model_input.write_bytes(model_records)
+    cache.invoke(bridge, "encode-model", baseline, model_input, work / "validated-model.bin")
     location_id, native_offset = cache.place_record(configs, asset["label"], model_id, placement)
     added = (location_id, placement["plane"], *placement["tile"], 10, placement["turn"])
     source_checksums = {str(p.relative_to(path.parent)): cache.digest(p) for p in sorted(files)}
@@ -135,8 +133,8 @@ def prepare(path, bridge, baseline, work):
             "placement": placement, "offset_native_xyz": native_offset, "textures": texture_ids,
             "geometry": statistics, "source_spawn_count": len(spawns), "all_spawns": [*spawns, added]}
     payloads.update({"config.bin": cache.pack_archive(configs), "map.bin": cache.pack_spawns(plan["all_spawns"]),
-                     "model.bin": model_bytes})
-    return plan, payloads, expected_mesh, expected_images
+                     "model.csv": model_records})
+    return plan, payloads, expected_mesh, expected_images, prepared
 
 
 @contextmanager
@@ -165,8 +163,8 @@ def stage(args):
         raise ValueError("Keep staged output outside the editable package and baseline cache")
     with new_output(output) as result, tempfile.TemporaryDirectory(prefix="eldoria-stage-") as temp:
         scratch = Path(temp)
-        plan, payloads, meshes, images = prepare(source, args.bridge, baseline, scratch)
         staged = result / "cache"
+        plan, payloads, meshes, images, prepared = prepare(source, args.bridge, baseline, scratch)
         cache.copy_cache(baseline, staged)
         payload_dir = result / "native"
         payload_dir.mkdir()
@@ -176,6 +174,9 @@ def stage(args):
         added = int(cache.invoke(args.bridge, "stage", staged, plan["map_id"], payload_dir))
         if added != plan["model_id"]:
             raise ValueError("Allocated model ID differs from the dry-run plan")
+        installed, _ = cache.install_textures(args.bridge, staged, prepared)
+        if installed != plan["textures"]:
+            raise ValueError("Allocated texture IDs differ from the dry-run plan")
         original_index = (baseline / cache.CACHE_FILES[2]).read_bytes()
         if model_index.read_bytes()[:len(original_index)] != original_index:
             raise ValueError("Original model index entries changed")
@@ -221,7 +222,7 @@ def main(argv=None):
             print(cache.fingerprint(cache.fingerprints(args.cache)))
         elif args.command == "plan":
             with tempfile.TemporaryDirectory(prefix="eldoria-plan-") as root:
-                plan, _, _, _ = prepare(args.manifest.resolve(), args.bridge, args.cache, Path(root))
+                plan, _, _, _, _ = prepare(args.manifest.resolve(), args.bridge, args.cache, Path(root))
                 del plan["all_spawns"]
                 print(json.dumps(plan, indent=2))
         elif args.command == "stage":

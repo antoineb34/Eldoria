@@ -6,41 +6,41 @@ Loaders consume Data to construct world objects. Graphics Builders convert
 asset data and world geometry into generic models and textures. Render
 consumes those objects through the scene.
 
-## Textures
+## Images and textures
 
 ```text
-TextureStore -> ImageData -> TextureBuilder -> TextureLibrary
-                                                   |
-                                                   v
-                               shared_ptr<const render::Texture>
-                                                   |
-                                                   v
-                                         RenderMaterial -> Renderer
+PNG or JPEG -> Graphics reader -> RgbaImage -> ImageCompiler -> IndexedImage
+            -> IndexedImageEncoder / TextureStore or SpriteStore -> Cache
+
+Cache -> TextureStore or SpriteStore -> IndexedImage or SpriteGroup
+      -> ImageBuilder / SpriteBuilder -> RgbaImage
+      -> TextureBuilder -> shared_ptr<const render::Texture> -> TextureLibrary
+      -> RenderMaterial -> Renderer
 ```
 
-`TextureStore` decodes native images. `TextureBuilder` packs their pixels as
-RGBA8 and calls `render::Texture::create`. Publication checks the dimensions
-and pixel count and returns an immutable texture containing width, height
-and pixel bytes. TextureStore owns native lookup and TextureLibrary associates
-native IDs with published textures. The OpenGL backend owns its GPU uploads.
+Assets owns the indexed records and cache identity. Graphics owns the mutable
+`RgbaImage`, file readers, conversion, and texture publication. The title
+background stays an encoded JPEG until the Graphics reader opens it. Sprites
+share the indexed codec, while bitmap fonts keep their glyph data and codec.
+[Native image authoring](systems/native-image-authoring.md)
 
-`TextureLibrary::get(id)` shares one live texture per native ID in a library.
-Concurrent lookups share the same object. The library's cache holds weak
-references and rebuilds the texture when no owners remain.
-`TextureLibrary::create(data)` builds a separate texture for transient image
-data.
+`TextureLibrary::get(id)` uses synchronized weak references so concurrent
+lookups share the same live texture. It rebuilds after the last owner releases
+a texture and picks up changes through the Store. `TextureLibrary::create(image)`
+publishes an independent texture from Graphics pixels.
 
 A `RenderMaterial` owns its texture through a shared pointer. A null pointer
-selects untextured rendering. Each material sets its own `TextureSampler`
-value, so materials can share pixels and use independent filtering and
-addressing. Software rendering and picking sample the material's texture
-directly. OpenGL uploads it by shared ownership identity and removes the GPU
-object on the next render after the final CPU owner releases it.
+selects untextured rendering. Materials set their own `Sampler` and
+can share the same pixels with independent filtering and addressing.
+Software rendering and picking sample the material's texture directly.
+OpenGL tracks CPU ownership weakly, uploads once per live shared texture,
+and releases the GPU allocation on the next render after the last owner
+releases it.
 
 ## Models
 
 ```text
-ModelStore -> ModelData -> ModelBuilder -> ModelLibrary
+ModelStore -> Model -> ModelBuilder -> ModelLibrary
                                                |
                                                v
                               shared_ptr<const render::Model> -> RenderObject
@@ -48,14 +48,14 @@ ModelStore -> ModelData -> ModelBuilder -> ModelLibrary
 
 `ModelBuilder` uses `TextureLibrary` for native face textures.
 `Model::create` validates mesh indices and material sections, calculates
-local bounds, and publishes a shared immutable model. `ModelStore::data(id)`
-resolves the native ID to identity-free `ModelData`. A synchronized weak cache
+local bounds, and publishes a shared immutable model. `ModelStore::read(id)`
+resolves the native ID to a shared immutable `assets::model::Model`. A synchronized weak cache
 lets concurrent lookups in one `ModelLibrary` share a live model. The library
-rebuilds an expired model and publishes independent uncached models for
+rebuilds after source identity changes or the last owner releases a model, and publishes independent uncached models for
 transient inputs. Each `RenderObject` retains its model and owns its transform
 and visibility.
 
-`ModelEncoder` takes `ModelData` in native coordinates and produces an
+`ModelEncoder` takes `Model` in native coordinates and produces an
 uncompressed model payload for `ModelDecoder`. The cache index supplies the
 model ID. Cache storage owns compression and publication. A publication path
 that needs to preserve an untouched file byte for byte must keep its original
@@ -70,6 +70,9 @@ present. A textured face shares one native word between its colour and texture
 ID and references a mapping through a six-bit index. Counts and delta stream
 lengths must fit the footer, indices must refer to existing entries, and
 coordinates must be expressible as a sequence of native integer deltas.
+
+[Model authoring](systems/native-model-authoring.md) uses the editable Graphics
+document, the same native codec, and explicit isolated cache publication.
 
 ## Regions
 

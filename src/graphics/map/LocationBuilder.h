@@ -47,14 +47,14 @@ public:
         std::span<const eld::world::Location> placements,
         std::size_t scenePlane,
 
-        const eld::model::ModelStore& models,
+        const eld::assets::model::ModelStore& models,
         eld::graphics::ModelLibrary& modelLibrary
     ) const;
     LocationBuildResult build(
         const eld::world::Region& region,
         std::size_t scenePlane,
 
-        const eld::model::ModelStore& models,
+        const eld::assets::model::ModelStore& models,
         eld::graphics::ModelLibrary& modelLibrary
     ) const;
 };

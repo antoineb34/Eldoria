@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <span>
 
-#include "font/FontData.h"
+#include "font/BitmapFont.h"
 
 namespace eld::font {
 
 class FontDecoder {
 public:
-  FontData decode(std::span<const std::uint8_t> data,
+  BitmapFont decode(std::span<const std::uint8_t> data,
                   std::span<const std::uint8_t> index) const;
 };
 

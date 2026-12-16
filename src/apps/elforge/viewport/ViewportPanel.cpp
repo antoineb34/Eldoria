@@ -1,4 +1,6 @@
 #include "viewport/ViewportPanel.h"
+
+#include "sprite/SpriteBuilder.h"
 #include "ui/ElForgeTheme.h"
 #include "ui/IconButton.h"
 #include "ui/WorkspaceUi.h"
@@ -33,7 +35,7 @@
 
 #include "interface/WidgetStore.h"
 #include "model/ModelLibrary.h"
-#include "sprite/SpriteStore.h"
+#include "image/sprite/SpriteStore.h"
 
 #include "render/backend/software/SoftwareRenderer.h"
 
@@ -236,7 +238,7 @@ std::string spriteKey(const SpriteRef &ref) {
 class InterfaceSpriteCache {
 public:
   InterfaceSpriteCache(SDL_Renderer *renderer,
-                       eld::sprite::SpriteStore &repository)
+                       eld::assets::image::SpriteStore &repository)
       : renderer_(renderer), repository_(repository) {}
 
   ~InterfaceSpriteCache() {
@@ -262,14 +264,13 @@ public:
       return &found->second;
     }
 
-    std::optional<eld::sprite::SpriteResource> sprite =
-        repository_.find(ref->group, ref->frame);
+    const auto sprite = repository_.find(ref->group, ref->frame);
 
-    if (!sprite.has_value()) {
+    if (!sprite) {
       return nullptr;
     }
 
-    SpriteTexture texture = makeTexture(sprite->image);
+    SpriteTexture texture = makeTexture(eld::graphics::SpriteBuilder{}.build(*sprite, ref->frame));
 
     if (texture.texture == nullptr) {
       return nullptr;
@@ -281,14 +282,7 @@ public:
   }
 
 private:
-  SpriteTexture makeTexture(const eld::image::ImageData &image) const {
-    const std::size_t pixelCount = static_cast<std::size_t>(image.width) *
-                                   static_cast<std::size_t>(image.height);
-
-    if (image.width == 0 || image.height == 0 ||
-        image.pixels.size() < pixelCount) {
-      return {};
-    }
+  SpriteTexture makeTexture(const eld::graphics::RgbaImage &image) const {
 
     SDL_Texture *texture =
         SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
@@ -303,8 +297,8 @@ private:
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
     if (!SDL_UpdateTexture(
-            texture, nullptr, image.pixels.data(),
-            static_cast<int>(image.width * sizeof(eld::image::RgbaPixel)))) {
+            texture, nullptr, image.bytes().data(),
+            static_cast<int>(image.width * 4))) {
       SDL_DestroyTexture(texture);
 
       return {};
@@ -316,7 +310,7 @@ private:
 
   SDL_Renderer *renderer_ = nullptr;
 
-  eld::sprite::SpriteStore &repository_;
+  eld::assets::image::SpriteStore &repository_;
 
   std::unordered_map<std::string, SpriteTexture> textures_;
 };
@@ -1309,9 +1303,10 @@ void renderCheckerboard(SDL_Renderer *renderer, const CacheExplorerState &state,
 }
 
 void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
-                 const eld::image::ImageData &image,
+                 std::uint32_t imageWidth, std::uint32_t imageHeight,
+                 std::span<const std::uint8_t> rgba,
                  const TextureViewOptions *textureOptions = nullptr) {
-  if (image.width == 0 || image.height == 0 || image.pixels.empty()) {
+  if (imageWidth == 0 || imageHeight == 0 || rgba.empty()) {
     return;
   }
 
@@ -1338,39 +1333,40 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
     SDL_RenderFillRect(renderer, &background);
   }
 
-  const eld::image::RgbaPixel *pixelData = image.pixels.data();
+  const auto* pixelData = rgba.data();
 
-  std::vector<eld::image::RgbaPixel> filteredPixels;
+  std::vector<std::uint8_t> filteredPixels;
 
   if (textureOptions != nullptr) {
-    filteredPixels = image.pixels;
+    filteredPixels.assign(rgba.begin(), rgba.end());
 
-    for (eld::image::RgbaPixel &pixel : filteredPixels) {
+    for (std::size_t offset = 0; offset < filteredPixels.size(); offset += 4) {
+      auto* pixel = &filteredPixels[offset];
       if (textureOptions->alphaOnly) {
-        const std::uint8_t alpha = pixel.alpha;
+        const std::uint8_t alpha = pixel[3];
 
-        pixel.red = alpha;
-        pixel.green = alpha;
-        pixel.blue = alpha;
-        pixel.alpha = 255;
+        pixel[0] = alpha;
+        pixel[1] = alpha;
+        pixel[2] = alpha;
+        pixel[3] = 255;
 
         continue;
       }
 
       if (!textureOptions->showRed) {
-        pixel.red = 0;
+        pixel[0] = 0;
       }
 
       if (!textureOptions->showGreen) {
-        pixel.green = 0;
+        pixel[1] = 0;
       }
 
       if (!textureOptions->showBlue) {
-        pixel.blue = 0;
+        pixel[2] = 0;
       }
 
       if (!textureOptions->showAlpha) {
-        pixel.alpha = 255;
+        pixel[3] = 255;
       }
     }
 
@@ -1379,7 +1375,7 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
 
   SDL_Texture *texture =
       SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
-                        SDL_TEXTUREACCESS_STATIC, image.width, image.height);
+                        SDL_TEXTUREACCESS_STATIC, imageWidth, imageHeight);
 
   if (texture == nullptr) {
     SDL_SetRenderClipRect(renderer, nullptr);
@@ -1389,7 +1385,7 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
 
   SDL_UpdateTexture(
       texture, nullptr, pixelData,
-      static_cast<int>(image.width * sizeof(eld::image::RgbaPixel)));
+      static_cast<int>(imageWidth * 4));
 
   SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
 
@@ -1402,8 +1398,8 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
 
   if (textureOptions == nullptr ||
       textureOptions->zoomMode == TextureZoomMode::Fit) {
-    scale = std::min(static_cast<float>(state.viewportWidth) / image.width,
-                     static_cast<float>(state.viewportHeight) / image.height);
+    scale = std::min(static_cast<float>(state.viewportWidth) / imageWidth,
+                     static_cast<float>(state.viewportHeight) / imageHeight);
 
     if (scale >= 1.0f) {
       scale = std::floor(scale);
@@ -1414,9 +1410,9 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
     scale = textureOptions->fixedScale();
   }
 
-  const float width = image.width * scale;
+  const float width = imageWidth * scale;
 
-  const float height = image.height * scale;
+  const float height = imageHeight * scale;
 
   const SDL_FRect destination{
       state.viewportX + (state.viewportWidth - width) / 2.0f,
@@ -1430,14 +1426,14 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-    for (std::uint32_t x = 0; x <= image.width; ++x) {
+    for (std::uint32_t x = 0; x <= imageWidth; ++x) {
       const float lineX = destination.x + static_cast<float>(x) * scale;
 
       SDL_RenderLine(renderer, lineX, destination.y, lineX,
                      destination.y + destination.h);
     }
 
-    for (std::uint32_t y = 0; y <= image.height; ++y) {
+    for (std::uint32_t y = 0; y <= imageHeight; ++y) {
       const float lineY = destination.y + static_cast<float>(y) * scale;
 
       SDL_RenderLine(renderer, destination.x, lineY,
@@ -1465,7 +1461,7 @@ struct ModelDebugPoint {
   bool visible = false;
 };
 
-eld::math::Vec3 toGraphicsPosition(const eld::model::Vertex &vertex) {
+eld::math::Vec3 toGraphicsPosition(const eld::assets::model::Vertex &vertex) {
   return {vertex.x, -vertex.y, vertex.z};
 }
 
@@ -1487,7 +1483,7 @@ ModelDebugPoint projectModelPoint(const eld::math::Vec3 &point,
 }
 
 std::vector<ModelDebugPoint>
-projectModelVertices(const eld::model::ModelData &mesh,
+projectModelVertices(const eld::assets::model::Model &mesh,
                      const CacheExplorerState &state) {
   const eld::math::Mat4 modelMatrix =
       eld::render::buildModelMatrix(state.modelTransform);
@@ -1501,7 +1497,7 @@ projectModelVertices(const eld::model::ModelData &mesh,
 
   result.reserve(mesh.vertices.size());
 
-  for (const eld::model::Vertex &vertex : mesh.vertices) {
+  for (const eld::assets::model::Vertex &vertex : mesh.vertices) {
     result.push_back(projectModelPoint(toGraphicsPosition(vertex), state,
                                        modelMatrix, viewMatrix,
                                        projectionMatrix));
@@ -1511,7 +1507,7 @@ projectModelVertices(const eld::model::ModelData &mesh,
 }
 
 void renderModelWireframe(SDL_Renderer *renderer,
-                          const eld::model::ModelData &mesh,
+                          const eld::assets::model::Model &mesh,
                           const CacheExplorerState &state) {
   const std::vector<ModelDebugPoint> points = projectModelVertices(mesh, state);
 
@@ -1521,7 +1517,7 @@ void renderModelWireframe(SDL_Renderer *renderer,
 
   std::size_t drawn = 0;
 
-  for (const eld::model::Face &face : mesh.faces) {
+  for (const eld::assets::model::Face &face : mesh.faces) {
     if (face.a >= points.size() || face.b >= points.size() ||
         face.c >= points.size()) {
       continue;
@@ -1552,7 +1548,7 @@ void renderModelWireframe(SDL_Renderer *renderer,
 }
 
 void renderModelVertices(SDL_Renderer *renderer,
-                         const eld::model::ModelData &mesh,
+                         const eld::assets::model::Model &mesh,
                          const CacheExplorerState &state) {
   const std::vector<ModelDebugPoint> points = projectModelVertices(mesh, state);
 
@@ -1570,7 +1566,7 @@ void renderModelVertices(SDL_Renderer *renderer,
 }
 
 void renderModelBounds(SDL_Renderer *renderer,
-                       const eld::model::ModelData &mesh,
+                       const eld::assets::model::Model &mesh,
                        const CacheExplorerState &state) {
   if (mesh.vertices.empty()) {
     return;
@@ -1580,7 +1576,7 @@ void renderModelBounds(SDL_Renderer *renderer,
 
   eld::math::Vec3 maximum = minimum;
 
-  for (const eld::model::Vertex &vertex : mesh.vertices) {
+  for (const eld::assets::model::Vertex &vertex : mesh.vertices) {
     const eld::math::Vec3 point = toGraphicsPosition(vertex);
 
     minimum.x = std::min(minimum.x, point.x);
@@ -1649,7 +1645,7 @@ void renderModelBounds(SDL_Renderer *renderer,
   }
 }
 
-void renderModelAxes(SDL_Renderer *renderer, const eld::model::ModelData &mesh,
+void renderModelAxes(SDL_Renderer *renderer, const eld::assets::model::Model &mesh,
                      const CacheExplorerState &state) {
   if (mesh.vertices.empty()) {
     return;
@@ -1657,7 +1653,7 @@ void renderModelAxes(SDL_Renderer *renderer, const eld::model::ModelData &mesh,
 
   float maximumExtent = 1.0f;
 
-  for (const eld::model::Vertex &vertex : mesh.vertices) {
+  for (const eld::assets::model::Vertex &vertex : mesh.vertices) {
     maximumExtent = std::max(maximumExtent, std::abs(vertex.x));
 
     maximumExtent = std::max(maximumExtent, std::abs(vertex.y));
@@ -1707,7 +1703,7 @@ void renderModelAxes(SDL_Renderer *renderer, const eld::model::ModelData &mesh,
 }
 
 void renderModelOverlays(SDL_Renderer *renderer,
-                         const eld::model::ModelData &mesh,
+                         const eld::assets::model::Model &mesh,
                          const CacheExplorerState &state,
                          const ModelViewOptions &options) {
   if (options.showWireframe) {
@@ -2176,7 +2172,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 void renderInterfaceView(SDL_Renderer *renderer,
                          const CacheExplorerState &state,
                          const InterfaceViewState &viewState,
-                         eld::sprite::SpriteStore &spriteStore,
+                         eld::assets::image::SpriteStore &spriteStore,
                          eld::graphics::ModelLibrary &modelLibrary,
                          const InterfaceViewOptions &options) {
   const SDL_Rect viewportClip{state.viewportX, state.viewportY,
@@ -2640,7 +2636,7 @@ std::string workspaceSummary(const CacheExplorerState &state,
     break;
 
   case ViewportViewKind::Texture:
-    if (state.activeTexture.has_value()) {
+    if (static_cast<bool>(state.activeTexture)) {
       return std::to_string(state.activeTexture->width) + " x " +
              std::to_string(state.activeTexture->height);
     }
@@ -2654,9 +2650,9 @@ std::string workspaceSummary(const CacheExplorerState &state,
     break;
 
   case ViewportViewKind::Sprite:
-    if (state.activeSprite.has_value()) {
-      return std::to_string(state.activeSprite->image.width) + " x " +
-             std::to_string(state.activeSprite->image.height) + "  ·  frame " +
+    if (state.activeSpritePreview) {
+      return std::to_string(state.activeSpritePreview->width) + " x " +
+             std::to_string(state.activeSpritePreview->height) + "  ·  frame " +
              std::to_string(std::max(state.selection.frameId, 0));
     }
     break;
@@ -2689,13 +2685,13 @@ void renderImageWorkspace(CacheExplorerState &state, ViewportViewKind kind,
   const bool sprite = kind == ViewportViewKind::Sprite;
 
   const std::uint32_t width =
-      sprite ? (state.activeSprite.has_value() ? state.activeSprite->image.width
+      sprite ? (state.activeSpritePreview ? state.activeSpritePreview->width
                                                : 0)
              : (state.activeImage.has_value() ? state.activeImage->width : 0);
 
   const std::uint32_t height =
       sprite
-          ? (state.activeSprite.has_value() ? state.activeSprite->image.height
+          ? (state.activeSpritePreview ? state.activeSpritePreview->height
                                             : 0)
           : (state.activeImage.has_value() ? state.activeImage->height : 0);
 
@@ -3044,7 +3040,7 @@ void ViewportPanel::renderViewport(
     CacheExplorerState &state,
     eld::graphics::ModelLibrary &modelLibrary,
     const eld::interface::WidgetStore &interfaces,
-    eld::sprite::SpriteStore &interfaceSprites) {
+    eld::assets::image::SpriteStore &interfaceSprites) {
   viewportRenderer_ = renderer;
 
   if (!viewportSurface_.ensure(renderer, state.viewportWidth,
@@ -3117,19 +3113,21 @@ void ViewportPanel::renderViewport(
   }
 
   if (state.activeImage.has_value()) {
-    renderImage(renderer, state, *state.activeImage);
+    renderImage(renderer, state, state.activeImage->width, state.activeImage->height,
+                state.activeImage->bytes());
 
     return;
   }
 
-  if (state.activeSprite.has_value()) {
-    renderImage(renderer, state, state.activeSprite->image);
+  if (state.activeSpritePreview) {
+    renderImage(renderer, state, state.activeSpritePreview->width, state.activeSpritePreview->height,
+                state.activeSpritePreview->bytes());
 
     return;
   }
 
-  if (state.activeTexture.has_value()) {
-    renderImage(renderer, state, *state.activeTexture,
+  if (static_cast<bool>(state.activeTexture)) {
+    renderImage(renderer, state, state.activeTexture->width, state.activeTexture->height, state.activeTexture->rgba,
                 &workspaceRouter_.textureOptions());
 
     return;

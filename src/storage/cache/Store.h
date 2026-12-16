@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include "File.h"
@@ -12,6 +13,11 @@
 #include "Writer.h"
 
 namespace eld::cache {
+
+class WriteConflict : public std::runtime_error {
+public:
+    WriteConflict() : std::runtime_error("Cache entry changed before publication") {}
+};
 
 class Store {
 public:
@@ -45,6 +51,9 @@ public:
         std::uint16_t fileId,
         FileData data
     );
+
+    // Compare the append-only entry under the writer lock and return an owned readback.
+    File replace(const File& expected, FileData data);
 
 private:
     friend class Cache;

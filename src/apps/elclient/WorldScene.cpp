@@ -162,7 +162,7 @@ namespace eld::client
 
     WorldScene::WorldScene(
         const eld::floor::FloorStore& floors,
-        const eld::model::ModelStore& models,
+        const eld::assets::model::ModelStore& models,
         eld::graphics::TextureLibrary& textureLibrary,
         eld::graphics::ModelLibrary& modelLibrary
     )
@@ -397,6 +397,16 @@ namespace eld::client
             }
             buildLoadedRegions(world, origin, scene, plane);
         }
+    }
+
+    void WorldScene::rebuildRegionMaterials(const eld::world::World& world,
+                                           const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+    {
+        while (!renderedRegions_.empty()) {
+            unloadRegion(renderedRegions_.begin()->first, scene);
+        }
+        pileModels_.clear();
+        buildLoadedRegions(world, origin, scene, effectivePlane_);
     }
 
     std::vector<eld::render::RenderObject> WorldScene::placementOverlay(

@@ -2,14 +2,29 @@
 
 #include <cstdint>
 #include <span>
+#include <stdexcept>
+#include <string>
 
-#include "model/ModelData.h"
+#include "assets/model/Model.h"
 
-namespace eld::model {
+namespace eld::assets::model {
+
+enum class ModelDecodeErrorKind { Header, Layout, Opcode, Reference };
+
+class ModelDecodeError : public std::runtime_error {
+public:
+    ModelDecodeError(ModelDecodeErrorKind kind, const std::string& message)
+        : std::runtime_error(message), kind_(kind) {}
+
+    ModelDecodeErrorKind kind() const noexcept { return kind_; }
+
+private:
+    ModelDecodeErrorKind kind_;
+};
 
 class ModelDecoder {
 public:
-    ModelData decode(
+    Model decode(
         std::span<const std::uint8_t> payload
     ) const;
 };

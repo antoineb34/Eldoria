@@ -1,29 +1,34 @@
 #pragma once
 
-#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 
-#include "TextureBuilder.h"
-
-namespace eld::texture { class TextureStore; }
+#include "image/RgbaImage.h"
+#include "image/texture/TextureStore.h"
+#include "render/texture/Texture.h"
 
 namespace eld::graphics {
 
 class TextureLibrary {
 public:
-    explicit TextureLibrary(const eld::texture::TextureStore& store);
+    explicit TextureLibrary(const eld::assets::image::TextureStore& store);
 
-    std::shared_ptr<const eld::render::Texture> get(std::uint16_t id);
-    std::shared_ptr<const eld::render::Texture> find(std::uint16_t id);
-    std::shared_ptr<const eld::render::Texture> create(const eld::image::ImageData& data) const;
+    std::shared_ptr<const eld::render::Texture> get(assets::image::TextureId id);
+    std::shared_ptr<const eld::render::Texture> find(assets::image::TextureId id);
+    void invalidate(assets::image::TextureId id);
+    std::shared_ptr<const render::Texture> reload(assets::image::TextureId id);
+    std::shared_ptr<const eld::render::Texture> create(const RgbaImage& image) const;
 
 private:
-    const eld::texture::TextureStore& store_;
-    TextureBuilder builder_;
+    struct Entry {
+        std::weak_ptr<const assets::image::IndexedImage> image;
+        std::weak_ptr<const render::Texture> texture;
+    };
+
+    const assets::image::TextureStore& store_;
     std::mutex mutex_;
-    std::unordered_map<std::uint16_t, std::weak_ptr<const eld::render::Texture>> textures_;
+    std::unordered_map<assets::image::TextureId, Entry> textures_;
 };
 
 }

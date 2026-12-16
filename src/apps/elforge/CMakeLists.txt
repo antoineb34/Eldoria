@@ -11,6 +11,8 @@ add_executable(elforge
     export/AnimationExporter.cpp
     inspection/AnimationInspector.cpp
     explorer/CacheExplorer.cpp
+    explorer/CacheExplorerImages.cpp
+    explorer/CacheExplorerModels.cpp
     explorer/CacheExplorerAnimation.cpp
     explorer/CacheExplorerItem.cpp
     explorer/CacheExplorerSelection.cpp
@@ -48,6 +50,7 @@ target_include_directories(elforge PRIVATE
 )
 
 target_link_libraries(elforge PRIVATE
+    Eldoria::Forge
     Eldoria::Audio
     Eldoria::Assets
     Eldoria::Graphics

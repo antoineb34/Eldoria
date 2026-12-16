@@ -22,7 +22,7 @@
 #include "world/region/RegionLoader.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "sequence/SequenceStore.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace {
 
@@ -88,11 +88,11 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     }
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
-    const eld::model::ModelStore models(cache);
+    const eld::assets::model::ModelStore models(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
 
@@ -148,12 +148,12 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::npc::NpcStore npcs(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
-    eld::model::ModelStore meshes(cache);
+    eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
 
@@ -336,11 +336,11 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
     const eld::location::LocationStore locations(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
-    eld::model::ModelStore meshes(cache);
+    eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
     eld::graphics::WoodcuttingPresentation frames;
@@ -350,9 +350,9 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     REQUIRE(fire.models.size() == 1);
     const auto meshId = fire.models.front().id;
     const auto staticMesh = modelLibrary.get(meshId);
-    CHECK_FALSE(frames.prepareModelSequence(FireLocation, 65535, meshes.data(meshId),
+    CHECK_FALSE(frames.prepareModelSequence(FireLocation, 65535, *meshes.read(meshId),
                                             sequences, modelLibrary));
-    REQUIRE(frames.prepareModelSequence(FireLocation, FireLocationSequence, meshes.data(meshId),
+    REQUIRE(frames.prepareModelSequence(FireLocation, FireLocationSequence, *meshes.read(meshId),
                                         sequences, modelLibrary));
     const auto sample = [&](std::uint32_t id, std::uint32_t start, std::uint32_t tick,
                             std::uint32_t withinTick) {
@@ -491,11 +491,11 @@ TEST_CASE("Confirmed mining and ignition poses sample the native worn tool on th
     const eld::cache::Cache cache(cachePath);
     const eld::identity_kit::IdentityKitStore kits(cache);
     const eld::item::ItemStore items(cache);
-    const eld::texture::TextureStore textures(cache);
+    const eld::assets::image::TextureStore textures(cache);
     const eld::animation::AnimationStore animations(cache);
     const eld::animation::AnimationFrameTable animationFrames(animations);
     const eld::sequence::SequenceStore sequences(cache, animationFrames);
-    eld::model::ModelStore meshes(cache);
+    eld::assets::model::ModelStore meshes(cache);
     eld::graphics::TextureLibrary textureLibrary(textures);
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
     eld::graphics::WoodcuttingPresentation frames;

@@ -136,6 +136,8 @@ eldoria_add_module(protocol src/protocol)
 eldoria_add_module(network src/network)
 eldoria_add_module(render src/render)
 eldoria_add_module(graphics src/graphics)
+eldoria_add_module(forge src/forge)
+add_subdirectory(tools/forge)
 
 # Eldoria applications.
 eldoria_add_app(elforge src/apps/elforge)

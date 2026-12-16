@@ -15,7 +15,7 @@ namespace eld::graphics {
 class LocationModelBuilder {
 public:
     LocationModelBuilder(
-        const eld::model::ModelStore& models,
+        const eld::assets::model::ModelStore& models,
         ModelLibrary& modelLibrary
     );
 
@@ -45,7 +45,7 @@ private:
         ) const;
     };
 
-    const eld::model::ModelStore& models_;
+    const eld::assets::model::ModelStore& models_;
     ModelLibrary& modelLibrary_;
 
     std::unordered_map<

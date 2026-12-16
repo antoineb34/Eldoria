@@ -191,29 +191,28 @@ def register(args):
         model_id, location_id = native_ids(baseline, original_locations)
         native = scratch / "native"
         native.mkdir()
-        texture_ids, images = {}, {}
-        if textures:
-            texture_archive = archive(args.bridge, baseline, 6, scratch / "base-textures")
-            texture_ids, images = cache.add_textures(
-                texture_archive, textures, target["allowed_losses"].get("cutout_threshold"))
-            (native / "textures.bin").write_bytes(cache.pack_archive(texture_archive))
-
         losses = target["allowed_losses"]
+        prepared = cache.prepare_model_textures(textures, losses.get("cutout_threshold"), scratch)
+        texture_ids, images = cache.plan_textures(args.bridge, baseline, prepared, scratch)
+
         if mesh.notices and not losses.get("accept_mesh_notices", False):
             raise ValueError("Acknowledge representation notices in the manifest: " + ", ".join(mesh.notices))
-        model, statistics, expected = native_mesh(
+        model_records, statistics, expected = native_mesh(
             mesh, basis, texture_ids, losses["grid_faces"], losses["uv_texels"])
         allocated, _ = cache.place_record(config, asset["label"], model_id, definition)
         if allocated != location_id:
             raise ValueError("Location allocation changed during registration")
         (native / "config.bin").write_bytes(cache.pack_archive(config))
-        (native / "model.bin").write_bytes(model)
+        model_input = native / "model.csv"
+        model_input.write_bytes(model_records)
+        encoded_model = scratch / "validated-model.bin"
+        cache.invoke(args.bridge, "encode-model", baseline, model_input, encoded_model)
         intended_locations = records(config)
         binding = {
             "key": asset["id"], "revision": asset["revision"], "label": asset["label"],
             "package_sha256": digest, "registry_sha256": approval,
             "parent_cache_fingerprint": before, "model_id": model_id, "location_id": location_id,
-            "model_sha256": hashlib.sha256(model).hexdigest(),
+            "model_sha256": cache.digest(encoded_model),
             "location_sha256": hashlib.sha256(intended_locations[location_id]).hexdigest(),
             "textures": {name: metadata | {"rgba_sha256": hashlib.sha256(images[name]).hexdigest()}
                          for name, metadata in texture_ids.items()},
@@ -228,6 +227,9 @@ def register(args):
         model_index = stage / "main_file_cache.idx1"
         if int(cache.invoke(args.bridge, "register", stage, model_id, native)) != model_id:
             raise ValueError("Native model did not receive the planned ID")
+        installed, _ = cache.install_textures(args.bridge, stage, prepared)
+        if installed != texture_ids:
+            raise ValueError("Native textures did not receive the planned IDs")
         index = (baseline / "main_file_cache.idx1").read_bytes()
         if model_index.read_bytes()[:len(index)] != index:
             raise ValueError("Static registration changed an existing model index entry")
@@ -235,8 +237,6 @@ def register(args):
         decoded_config = archive(args.bridge, stage, 2, scratch / "readback-config")
         if decoded_config != config:
             raise ValueError("Static registration config archive differs on native readback")
-        if textures and archive(args.bridge, stage, 6, scratch / "readback-textures") != texture_archive:
-            raise ValueError("Static registration texture archive differs on native readback")
         cache.verify_model_and_textures(args.bridge, stage, model_id, texture_ids, expected, images, scratch)
         verify_bindings(args.bridge, stage, intended_locations, [binding], scratch)
         if package(args.manifest)[0] != digest or approved_revision(args.registry, asset, digest) != approval:

@@ -25,7 +25,7 @@
 #include "binary/Compression.h"
 #include "cache/Cache.h"
 #include "model/ModelStore.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 namespace eld::runtime::map {
 namespace {
@@ -324,11 +324,11 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         throw std::runtime_error("Registration requires a named static shape-10 location with the allocated model");
     }
 
-    const eld::model::ModelStore models(staged);
-    const auto& model = models.data(modelId);
-    const eld::texture::TextureStore oldTextures(source), textures(staged);
+    const eld::assets::model::ModelStore models(staged);
+    const auto model = models.read(modelId);
+    const eld::assets::image::TextureStore oldTextures(source), textures(staged);
     std::set<std::uint16_t> referenced;
-    for (const auto& face : model.faces) {
+    for (const auto& face : model->faces) {
         if (face.textureId) {
             referenced.insert(*face.textureId);
         }
@@ -337,7 +337,7 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         throw std::runtime_error("Registration texture dependencies disagree with the native model");
     }
     for (const auto id : textureIds) {
-        if (oldTextures.contains(id) || textures.get(id).pixels.empty()) {
+        if (oldTextures.contains(id) || textures.read(id)->frames.empty()) {
             throw std::runtime_error("Registration texture is empty or already occupied");
         }
     }

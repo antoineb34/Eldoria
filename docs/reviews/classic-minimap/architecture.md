@@ -30,7 +30,7 @@ viewport click. The approved 765×503 Eldoria frame supplies the map opening at
   both raster clipping and hit testing. The current compositor already uses
   the native ring and compass.
   [Classic frame](../../../src/apps/elclient/interface/ClassicInterface.cpp) ·
-  [Cache sprite store](../../../src/assets/sprite/SpriteStore.h)
+  [Cache sprite store](../../../src/assets/image/sprite/SpriteStore.h)
 - `WorldStreamer` loads live `World::Region` data. Its existing 3×3 window
   covers the roughly 20-tile minimap radius even at a loaded region seam.
   `TileSurface` carries floor IDs, shape and turn. `Tile::scenePlane` carries

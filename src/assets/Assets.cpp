@@ -25,7 +25,7 @@ Assets::Assets(const std::filesystem::path& cachePath)
       parameters(cache_),
       sequences(cache_, animationFrames),
       spotAnimations(cache_, models, sequences),
-      sprites(cache_, eld::sprite::SpriteArchive::Media),
+      sprites(cache_, eld::assets::image::SpriteArchive::Media),
       varbits(cache_),
       varps(cache_),
       widgets(cache_) {}

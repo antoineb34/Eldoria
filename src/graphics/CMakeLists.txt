@@ -1,3 +1,8 @@
+add_library(eldoria_spng STATIC ../../libs/spng/spng.c)
+target_compile_definitions(eldoria_spng PUBLIC SPNG_STATIC)
+target_include_directories(eldoria_spng SYSTEM PUBLIC ../../libs/spng)
+target_link_libraries(eldoria_spng PRIVATE ZLIB::ZLIB)
+
 add_library(eldoria_graphics STATIC
     animation/AnimationPlayer.cpp
     animation/ModelSkinGroups.cpp
@@ -18,9 +23,27 @@ add_library(eldoria_graphics STATIC
 
     model/InventoryModel.cpp
     model/ModelBuilder.cpp
+    model/ModelCompileError.cpp
+    model/ModelCompiler.cpp
+    model/ModelCoordinates.cpp
+    model/ModelDocument.cpp
+    model/ModelDocumentBuilder.cpp
+    model/ModelDocumentPreview.cpp
+    model/ModelReader.cpp
+    model/GlbModelReader.cpp
+    model/ModelWriter.cpp
+    ${PROJECT_SOURCE_DIR}/libs/yyjson/yyjson.c
     model/ModelLibrary.cpp
     model/NpcModel.cpp
     model/WoodcuttingPresentation.cpp
+
+    image/ImageBuilder.cpp
+    image/ImageCompiler.cpp
+    image/JpegReader.cpp
+    image/PngReader.cpp
+    image/PngWriter.cpp
+
+    sprite/SpriteBuilder.cpp
 
     texture/TextureBuilder.cpp
     texture/TextureLibrary.cpp
@@ -37,10 +60,16 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+target_include_directories(eldoria_graphics SYSTEM PRIVATE
+    ${PROJECT_SOURCE_DIR}/libs/cgltf
+    ${PROJECT_SOURCE_DIR}/libs/yyjson
+)
 target_link_libraries(
     eldoria_graphics
     PUBLIC
         Eldoria::World
         Eldoria::Assets
         Eldoria::Render
+    PRIVATE
+        eldoria_spng
 )

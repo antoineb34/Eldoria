@@ -13,7 +13,7 @@ namespace eld::font {
 FontStore::FontStore(const eld::cache::Cache &cache)
     : archive_(eld::archive::ArchiveReader{}.read(cache.open(Index), ArchiveId)) {}
 
-FontData FontStore::loadData(std::uint16_t id) const {
+BitmapFont FontStore::loadData(std::uint16_t id) const {
   const eld::archive::ArchiveFile &dataFile = archive_.get(id);
 
   if (dataFile.nameHash == eld::archive::hashName(IndexFile)) {
@@ -23,7 +23,7 @@ FontData FontStore::loadData(std::uint16_t id) const {
   const eld::archive::ArchiveFile &indexFile = archive_.get(IndexFile);
 
   try {
-    FontData font = decoder_.decode(dataFile.payload, indexFile.payload);
+    BitmapFont font = decoder_.decode(dataFile.payload, indexFile.payload);
 
     font.id = id;
 
@@ -41,7 +41,7 @@ FontData FontStore::loadData(std::uint16_t id) const {
   }
 }
 
-std::optional<FontData> FontStore::find(std::uint16_t id) const {
+std::optional<BitmapFont> FontStore::find(std::uint16_t id) const {
   if (!contains(id)) {
     return std::nullopt;
   }
@@ -75,7 +75,7 @@ bool FontStore::contains(std::uint16_t id) const {
 
 std::size_t FontStore::count() const { return listIds().size(); }
 
-const FontData &FontStore::data(std::uint16_t id) const {
+const BitmapFont &FontStore::data(std::uint16_t id) const {
   const auto cached = dataCache_.find(id);
 
   if (cached != dataCache_.end()) {

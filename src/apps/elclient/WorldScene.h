@@ -124,7 +124,7 @@ namespace eld::client
     public:
         WorldScene(
             const eld::floor::FloorStore& floors,
-            const eld::model::ModelStore& models,
+            const eld::assets::model::ModelStore& models,
             eld::graphics::TextureLibrary& textureLibrary,
             eld::graphics::ModelLibrary& modelLibrary
         );
@@ -135,6 +135,9 @@ namespace eld::client
 
         void reset();
 
+
+        void rebuildRegionMaterials(const eld::world::World& world, const eld::world::TerrainOrigin& origin,
+                                    eld::render::RenderScene& scene);
 
         void buildLoadedRegions(
             const eld::world::World& world,
@@ -331,7 +334,7 @@ namespace eld::client
 
         eld::graphics::RegionBuilder regionBuilder_;
 
-        const eld::model::ModelStore&
+        const eld::assets::model::ModelStore&
             models_;
 
         eld::graphics::ModelLibrary&

@@ -1,3 +1,4 @@
+#include "image/ImageBuilder.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -16,7 +17,7 @@
 #include "model/ModelLibrary.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/backend/software/SoftwareTextureSampler.h"
-#include "texture/TextureStore.h"
+#include "image/texture/TextureStore.h"
 
 using namespace eld::render;
 
@@ -74,18 +75,18 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     fs::resize_file(cacheDirectory.root / "main_file_cache.idx1", 2 * eld::cache::IndexEntry::TotalSize);
     const auto otherId = nativeModels.create(
         {nativeTriangle, CompressionType::None}, eld::cache::FileIdAllocationPolicy::Append);
-    const eld::model::ModelStore store(cache);
+    const eld::assets::model::ModelStore store(cache);
     CHECK(store.listIds() == std::vector<std::uint16_t>{0, 2});
     CHECK(store.count() == 2);
     CHECK(store.contains(id));
     CHECK(store.contains(otherId));
     CHECK_FALSE(store.contains(1));
-    CHECK(store.find(1) == nullptr);
-    CHECK_THROWS_AS(store.data(1), std::runtime_error);
+    CHECK(!store.find(1));
+    CHECK_THROWS_AS(store.read(1), std::runtime_error);
 
-    const auto& source = store.data(id);
-    CHECK(store.find(id) == &source);
-    const auto& [vertices, faces, mappings] = source;
+    const auto source = store.read(id);
+    CHECK(store.find(id) == source);
+    const auto& [vertices, faces, mappings] = *source;
     REQUIRE(vertices.size() == 3);
     CHECK(vertices[1].x == 2);
     CHECK(vertices[2].x == 0);
@@ -101,7 +102,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(faces[0].skin == 7);
     CHECK(mappings.empty());
 
-    const eld::texture::TextureStore textureStore(cache);
+    const eld::assets::image::TextureStore textureStore(cache);
     eld::graphics::TextureLibrary textureLibrary(textureStore);
     eld::graphics::ModelLibrary library(store, textureLibrary);
 
@@ -129,7 +130,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(rebuilt->bounds->minimum.y == -3);
     CHECK(nativeLifetime.owner_before(rebuilt) != rebuilt.owner_before(nativeLifetime));
 
-    auto modified = source;
+    auto modified = *source;
     modified.vertices = {{-1, 0, 0}, {2, 0, 0}, {0, 3, 0}};
     modified.faces = {{.b = 1, .c = 2}};
     const auto transient = library.create(modified);
@@ -139,6 +140,14 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(transient->bounds->minimum.y == -3.0f);
     CHECK(library.create(modified) != transient);
     CHECK(library.get(id) == rebuilt);
+
+    RenderObject oldObject{rebuilt, {}};
+    nativeModels.update(id, {nativeTriangle, CompressionType::None});
+    CHECK(library.get(id) == rebuilt);
+    const auto reloaded = library.reload(id);
+    CHECK(reloaded != rebuilt);
+    CHECK(oldObject.model == rebuilt);
+    CHECK(library.get(id) == reloaded);
 }
 
 TEST_CASE("Texture libraries share live native textures and rebuild expired textures", "[texture]") {
@@ -146,7 +155,7 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     if (!path) {
         SKIP("Set ELDORIA_ASSET_TEST_CACHE to the native review cache");
     }
-    const eld::texture::TextureStore store{eld::cache::Cache(path)};
+    const eld::assets::image::TextureStore store{eld::cache::Cache(path)};
     eld::graphics::TextureLibrary library(store);
     const auto ids = store.listIds();
     REQUIRE(ids.size() >= 2);
@@ -164,17 +173,15 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     CHECK(library.find(id) == first.texture);
     CHECK(library.get(ids[1]) != first.texture);
 
-    const auto& source = store.get(id);
-    const auto transient = library.create(source);
+    const auto source = store.read(id);
+    const auto transient = library.create(eld::graphics::ImageBuilder{}.build(*source, eld::graphics::ImageBounds::Canvas));
     REQUIRE(transient);
     CHECK(transient != first.texture);
-    CHECK(transient != library.create(source));
-    CHECK(transient->width == source.width);
-    CHECK(transient->height == source.height);
+    CHECK(transient != library.create(eld::graphics::ImageBuilder{}.build(*source, eld::graphics::ImageBounds::Canvas)));
+    CHECK(transient->width == source->canvasWidth);
+    CHECK(transient->height == source->canvasHeight);
     CHECK(transient->rgba == first.texture->rgba);
-    const std::array firstPixel{source.pixels.front().red, source.pixels.front().green,
-                                source.pixels.front().blue, source.pixels.front().alpha};
-    CHECK(std::ranges::equal(firstPixel, std::span(transient->rgba).first(4)));
+
 
     RenderMaterial second = first;
     second.sampler.filter = TextureFilter::Linear;

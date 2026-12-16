@@ -14,6 +14,7 @@ list(APPEND CMAKE_MODULE_PATH
 )
 
 add_subdirectory(assets)
+add_subdirectory(forge)
 add_subdirectory(runtime)
 add_subdirectory(binary)
 add_subdirectory(storage/archive)

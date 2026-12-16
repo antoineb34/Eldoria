@@ -157,20 +157,19 @@ void writeHexBytes(
 
 void writePixels(
     std::ostream& out,
-    const eld::image::ImageData& image
+    std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba
 ) {
-    out << "Width: " << image.width << "\n";
-    out << "Height: " << image.height << "\n";
-    out << "Pixels: " << image.pixels.size() << "\n\n";
+    out << "Width: " << width << "\n";
+    out << "Height: " << height << "\n";
+    out << "Pixels: " << rgba.size() / 4 << "\n\n";
     out << "[Decoded Pixels]\n";
 
     for (
         std::size_t index = 0;
-        index < image.pixels.size();
+        index < rgba.size() / 4;
         ++index
     ) {
-        const auto& pixel =
-            image.pixels[index];
+        const auto pixel = eld::graphics::Rgba::fromBytes(&rgba[index * 4]);
 
         out << index
             << ": "
@@ -223,7 +222,7 @@ void writeSelection(
 
 void writeModel(
     std::ostream& out,
-    const eld::model::ModelData& model,
+    const eld::assets::model::Model& model,
     std::optional<std::uint16_t> modelId
 ) {
     out << "[Model]\n";
@@ -998,22 +997,22 @@ bool dumpActiveAsset(
             }
         }
 
-        if (state.activeTexture.has_value()) {
+        if (static_cast<bool>(state.activeTexture)) {
             out << "\n[Texture]\n";
             writePixels(
                 out,
-                *state.activeTexture
+                state.activeTexture->width, state.activeTexture->height, state.activeTexture->rgba
             );
         }
 
-        if (state.activeSprite.has_value()) {
+        if (state.activeSpritePreview) {
             out << "\n[Sprite]\n";
             out << "Frame: "
                 << state.selection.frameId
                 << "\n";
             writePixels(
                 out,
-                state.activeSprite->image
+                state.activeSpritePreview->width, state.activeSpritePreview->height, state.activeSpritePreview->bytes()
             );
         }
 
@@ -1021,7 +1020,7 @@ bool dumpActiveAsset(
             out << "\n[Image]\n";
             writePixels(
                 out,
-                *state.activeImage
+                state.activeImage->width, state.activeImage->height, state.activeImage->bytes()
             );
         }
 
@@ -1058,8 +1057,8 @@ bool dumpActiveAsset(
             !state.activeIdentityKit.has_value() &&
             !state.activeFloor.has_value() &&
             !state.activeFont.has_value() &&
-            !state.activeTexture.has_value() &&
-            !state.activeSprite.has_value() &&
+            !static_cast<bool>(state.activeTexture) &&
+            !state.activeSpritePreview &&
             !state.activeImage.has_value() &&
             !state.activeModel.has_value()
         ) {
