@@ -1,4 +1,4 @@
-#include "ClassicTerrainShape.h"
+#include "TerrainShape.h"
 
 #include <array>
 #include <stdexcept>

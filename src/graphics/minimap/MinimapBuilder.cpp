@@ -1,4 +1,4 @@
-#include "ClassicMinimapMap.h"
+#include "minimap/MinimapBuilder.h"
 
 #include "image/ImageBuilder.h"
 #include "sprite/SpriteBuilder.h"
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "region/terrain/ClassicTerrainShape.h"
+#include "region/terrain/TerrainShape.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/location/LocationDefinition.h"
 #include "image/sprite/SpriteStore.h"
@@ -22,7 +22,7 @@ using eld::graphics::RgbaImage;
 using eld::graphics::Rgba;
 using eld::world::TileLocalPosition;
 
-constexpr int TilePixels = ClassicMinimapPixelsPerTile;
+constexpr int TilePixels = MinimapPixelsPerTile;
 constexpr int LastTilePixel = TilePixels - 1;
 constexpr std::string_view SceneSprites = "mapscene.dat";
 constexpr std::string_view FunctionSprites = "mapfunction.dat";
@@ -32,7 +32,7 @@ struct MapPixel {
     int y;
 };
 
-MapPixel tileCorner(const ClassicMinimapMap& map, int x, int y) {
+MapPixel tileCorner(const Minimap& map, int x, int y) {
     return {
         (x - map.origin.x) * TilePixels,
         static_cast<int>(map.image.height) - (y - map.origin.y + 1) * TilePixels,
@@ -180,7 +180,7 @@ const auto& overlayMasks() {
     return masks;
 }
 
-void paintTerrain(ClassicMinimapMap& map, const eld::world::Region& terrain,
+void paintTerrain(Minimap& map, const eld::world::Region& terrain,
                   int plane, FloorColours& colours) {
     const auto& masks = overlayMasks();
     // Draw upward through eligible source layers so a bridge deck covers its lower surface.
@@ -270,7 +270,7 @@ void stampSceneSprite(RgbaImage& image, MapPixel corner, const eld::world::Locat
     }
 }
 
-ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions) {
+Minimap allocateMap(std::span<const eld::world::Region* const> regions) {
     if (regions.empty()) {
         return {};
     }
@@ -299,11 +299,11 @@ ClassicMinimapMap allocateMap(std::span<const eld::world::Region* const> regions
 
 } // namespace
 
-ClassicMinimapMap buildClassicMinimapMap(
+Minimap MinimapBuilder::build(
     const eld::world::World& world, int effectivePlane,
     const eld::floor::FloorStore& floors, const eld::assets::image::TextureStore& textures,
     const eld::assets::image::SpriteStore& sprites,
-    std::span<const ClassicMinimapSceneryOverride> overrides) {
+    std::span<const MinimapSceneryOverride> overrides) const {
     std::vector<const eld::world::Region*> regions;
     for (const auto id : world.loadedRegionIds()) {
         regions.push_back(world.region(id));

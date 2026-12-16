@@ -14,6 +14,7 @@
 #include <optional>
 #include "graphics/animation/ModelAnimator.h"
 #include "appearance/PlayerAppearanceBuilder.h"
+#include "minimap/MinimapBuilder.h"
 
 #include "model/ModelLibrary.h"
 #include <array>
@@ -766,7 +767,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
     if ((!editor_ || !editor_->active()) && playerObjectIndex_ && !disconnected_ &&
         !pendingCorrection_ && scene_.objects[*playerObjectIndex_].visible) {
         if (minimapPlane_ != player_.tile.plane) {
-            minimapMap_ = eld::graphics::buildClassicMinimapMap(
+            minimapMap_ = eld::graphics::MinimapBuilder{}.build(
                 world_, player_.tile.plane, assets_.floors, assets_.textures,
                 assets_.sprites, minimapScenery_);
             minimapPlane_ = player_.tile.plane;

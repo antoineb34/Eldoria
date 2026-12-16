@@ -665,9 +665,9 @@ namespace eld::client
         itemBindings_ = std::move(byId);
     }
 
-    std::vector<eld::graphics::ClassicMinimapSceneryOverride> WorldScene::minimapScenery() const
+    std::vector<eld::graphics::MinimapSceneryOverride> WorldScene::minimapScenery() const
     {
-        std::vector<eld::graphics::ClassicMinimapSceneryOverride> result;
+        std::vector<eld::graphics::MinimapSceneryOverride> result;
         result.reserve(treeBindings_.size());
         for (const auto& [key, binding] : treeBindings_) {
             const auto placement = binding.placement;

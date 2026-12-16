@@ -83,7 +83,7 @@ TEST_CASE("Classic minimap hit tests the last presented cache aperture at drawab
     const eld::assets::image::SpriteStore sprites(cache, eld::assets::image::SpriteArchive::Media);
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 128;
-    eld::graphics::ClassicMinimapMap map{{3216, 3216}, {AtlasSize, AtlasSize,
+    eld::graphics::Minimap map{{3216, 3216}, {AtlasSize, AtlasSize,
         std::vector<eld::graphics::Rgba>(AtlasSize * AtlasSize, {40, 80, 20, 255})}, {}};
     // The tile immediately west of the player is missing.
     for (int y = 60; y < 64; ++y) {
@@ -141,7 +141,7 @@ TEST_CASE("The native walk flag follows rotation and region seams and clears wit
     ClassicMinimap minimap(sprites);
     constexpr int AtlasSize = 512;
     constexpr eld::graphics::Rgba Floor{40, 80, 20, 255};
-    eld::graphics::ClassicMinimapMap map{{3200, 3200}, {AtlasSize, AtlasSize,
+    eld::graphics::Minimap map{{3200, 3200}, {AtlasSize, AtlasSize,
         std::vector<eld::graphics::Rgba>(AtlasSize * AtlasSize, Floor)}, {}};
     const auto bounds = ClassicLayout{}.minimap;
     const TilePosition target{3265, 3238, 0};

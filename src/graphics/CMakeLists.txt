@@ -17,13 +17,12 @@ add_library(eldoria_graphics STATIC
     region/terrain/TerrainBuilder.cpp
     region/picking/TerrainPicker.cpp
     region/picking/ScenePicker.cpp
-    region/terrain/ClassicTerrainLighting.cpp
-    region/terrain/ClassicTerrainAppearance.cpp
-    region/terrain/ClassicTerrainShape.cpp
-    map/ClassicMinimapMap.cpp
+    region/terrain/TerrainLighting.cpp
+    region/terrain/TerrainShape.cpp
+    minimap/MinimapBuilder.cpp
     region/location/LocationBuilder.cpp
     region/location/LocationBatchBuilder.cpp
-    region/location/DeduplicateVertices.cpp
+    region/DeduplicateStaticVertices.cpp
 
     appearance/ModelAssembly.cpp
     appearance/ItemAppearanceBuilder.cpp

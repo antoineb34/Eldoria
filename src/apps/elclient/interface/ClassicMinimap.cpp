@@ -11,7 +11,7 @@ namespace eld::client {
 namespace {
 
 constexpr int CompassCenter = 16;
-constexpr double PixelsPerTile = eld::graphics::ClassicMinimapPixelsPerTile;
+constexpr double PixelsPerTile = eld::graphics::MinimapPixelsPerTile;
 
 struct EastNorth {
     double east;
@@ -106,7 +106,7 @@ void ClassicMinimap::reloadSprites() {
     invalidate();
 }
 
-bool ClassicMinimap::prepare(const eld::graphics::ClassicMinimapMap* map,
+bool ClassicMinimap::prepare(const eld::graphics::Minimap* map,
                              std::optional<ClassicMinimapProjection> projection, InterfaceRect drawable,
                              std::optional<eld::world::TilePosition> walkingDestination) {
     if (!map) {
@@ -134,7 +134,7 @@ void ClassicMinimap::invalidate() {
     presented_.reset();
 }
 
-void ClassicMinimap::compose(const eld::graphics::ClassicMinimapMap* map,
+void ClassicMinimap::compose(const eld::graphics::Minimap* map,
                              const ClassicMinimapProjection& projection) {
     std::fill(image_.pixels.begin(), image_.pixels.end(), eld::graphics::Rgba{});
     for (int y = 0; y < Height; ++y) {
@@ -176,7 +176,7 @@ void ClassicMinimap::compose(const eld::graphics::ClassicMinimapMap* map,
     }
 }
 
-void ClassicMinimap::drawIcons(const eld::graphics::ClassicMinimapMap& map,
+void ClassicMinimap::drawIcons(const eld::graphics::Minimap& map,
                               const ClassicMinimapProjection& projection) {
     for (const auto& icon : map.icons) {
         if (icon.spriteId >= iconSprites_.size()) {

@@ -1,4 +1,4 @@
-#include "DeduplicateVertices.h"
+#include "region/DeduplicateStaticVertices.h"
 
 #include <array>
 #include <bit>
@@ -25,7 +25,7 @@ struct VertexHash {
 
 }
 
-void deduplicateVertices(eld::render::RenderMesh& mesh) {
+void deduplicateStaticVertices(eld::render::RenderMesh& mesh) {
     auto& vertices = mesh.vertices;
     if (vertices.empty() || vertices.size() > std::numeric_limits<std::uint32_t>::max()) {
         return;

@@ -5,6 +5,6 @@
 namespace eld::graphics {
 
 // Compact equal vertex attributes while preserving the index stream's length and order.
-void deduplicateVertices(eld::render::RenderMesh& mesh);
+void deduplicateStaticVertices(eld::render::RenderMesh& mesh);
 
 }

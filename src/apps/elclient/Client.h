@@ -281,10 +281,10 @@ private:
     CanvasTransform interfaceTransform_;
     CanvasRenderer interfaceRenderer_;
     ClassicInterface interface_;
-    eld::graphics::ClassicMinimapMap minimapMap_;
+    eld::graphics::Minimap minimapMap_;
     std::optional<int> minimapPlane_;
     std::shared_ptr<const eld::location::LocationDefinition> fireDefinition_;
-    std::vector<eld::graphics::ClassicMinimapSceneryOverride> minimapScenery_;
+    std::vector<eld::graphics::MinimapSceneryOverride> minimapScenery_;
     GameplayInput gameplay_;
     eld::client::PlayerActionPresentation actionPresentation_;
     std::optional<eld::protocol::GameplayTick> confirmedGameplay_;

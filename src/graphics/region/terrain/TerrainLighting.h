@@ -9,7 +9,7 @@
 namespace eld::graphics::terrain
 {
 
-struct ClassicCornerShades
+struct TerrainCornerShades
 {
     int southwest = 0;
     int southeast = 0;
@@ -17,19 +17,19 @@ struct ClassicCornerShades
     int northwest = 0;
 };
 
-struct ClassicSurfaceLighting
+struct TerrainSurfaceLighting
 {
-    ClassicCornerShades shades{};
+    TerrainCornerShades shades{};
     bool visible = false;
 };
 
-struct ClassicTileLighting
+struct TerrainTileLighting
 {
-    ClassicSurfaceLighting underlay{};
-    ClassicSurfaceLighting overlay{};
+    TerrainSurfaceLighting underlay{};
+    TerrainSurfaceLighting overlay{};
 };
 
-ClassicTileLighting buildClassicTerrainLighting(
+TerrainTileLighting buildTerrainLighting(
     const eld::world::Region& terrain,
     const eld::world::TerrainLayerPosition& position,
     const eld::floor::FloorStore& floors
@@ -37,7 +37,7 @@ ClassicTileLighting buildClassicTerrainLighting(
 
 int classicShadeForPoint(
     int pointType,
-    const ClassicCornerShades& shades
+    const TerrainCornerShades& shades
 );
 
 eld::math::Vec4 classicTerrainColor(
