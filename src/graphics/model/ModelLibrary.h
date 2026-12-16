@@ -12,23 +12,27 @@ namespace eld::graphics {
 
 class ModelLibrary {
 public:
-    ModelLibrary(const eld::model::ModelStore& store, TextureLibrary& textures);
+    ModelLibrary(const eld::assets::model::ModelStore& store, TextureLibrary& textures);
 
     // Share a native model by ID while an external owner keeps it alive.
-    std::shared_ptr<const eld::render::Model> get(std::uint16_t id);
+    std::shared_ptr<const eld::render::Model> get(assets::model::ModelId id);
+    void invalidate(assets::model::ModelId id);
+    std::shared_ptr<const eld::render::Model> reload(assets::model::ModelId id);
 
-    // Publish modified or transient model data without caching it under a native ID.
     void invalidateMaterials();
-
-    std::shared_ptr<const eld::render::Model> create(const eld::model::ModelData& source);
+    // Publish transient model data without caching it under a native ID.
+    std::shared_ptr<const eld::render::Model> create(const eld::assets::model::Model& source);
 
 private:
-    std::shared_ptr<const eld::render::Model> buildModel(const eld::model::ModelData& source);
+    struct CachedModel {
+        std::weak_ptr<const assets::model::Model> source;
+        std::weak_ptr<const render::Model> renderModel;
+    };
 
-    const eld::model::ModelStore& store_;
+    const eld::assets::model::ModelStore& store_;
     ModelBuilder builder_;
     std::mutex mutex_;
-    std::unordered_map<std::uint16_t, std::weak_ptr<const eld::render::Model>> models_;
+    std::unordered_map<assets::model::ModelId, CachedModel> models_;
 };
 
 }

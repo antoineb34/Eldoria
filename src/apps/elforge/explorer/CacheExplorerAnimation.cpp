@@ -142,7 +142,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     const NpcView view;
 
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::assets::model::Model> model =
         view.build(*definition, modelStore_);
 
     if (!model.has_value()) {
@@ -171,10 +171,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     const LocationView view;
 
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::assets::model::Model> model =
         view.build(*definition, modelStore_);
 
-    std::optional<eld::model::ModelData> animationSource =
+    std::optional<eld::assets::model::Model> animationSource =
         view.buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
@@ -203,10 +203,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     const SpotAnimationView view;
 
-    std::optional<eld::model::ModelData> model =
+    std::optional<eld::assets::model::Model> model =
         view.build(*definition, modelStore_);
 
-    std::optional<eld::model::ModelData> animationSource =
+    std::optional<eld::assets::model::Model> animationSource =
         view.buildAnimationSource(*definition, modelStore_);
 
     if (!model.has_value() || !animationSource.has_value()) {
@@ -289,7 +289,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   const eld::graphics::AnimatedModelFrame animated = modelAnimator_.apply(
       *animationSource_, resolved->frame, resolved->skeleton);
 
-  eld::model::ModelData displayMesh = animated.mesh;
+  eld::assets::model::Model displayMesh = animated.mesh;
 
   if (animationTargetKind_ == AnimationTargetKind::Location &&
       state_.activeLocation) {
@@ -333,7 +333,7 @@ void CacheExplorer::ensureActionGrid() {
     return;
   }
 
-  eld::model::ModelData grid;
+  eld::assets::model::Model grid;
 
   constexpr int HalfLines = 10;
   constexpr float Spacing = 50.0f;
@@ -363,13 +363,13 @@ void CacheExplorer::ensureActionGrid() {
       grid.vertices.push_back({x0 + HalfThickness, 0.0f, z0, std::nullopt});
     }
 
-    eld::model::Face first;
+    eld::assets::model::Face first;
     first.a = base;
     first.b = base + 1;
     first.c = base + 2;
     first.color = color;
 
-    eld::model::Face second;
+    eld::assets::model::Face second;
     second.a = base;
     second.b = base + 2;
     second.c = base + 3;
@@ -466,7 +466,7 @@ void CacheExplorer::ensureActionTargetMarker() {
     return;
   }
 
-  eld::model::ModelData marker;
+  eld::assets::model::Model marker;
 
   marker.vertices.resize(5);
   marker.vertices[0].x = 0.0f;
@@ -491,7 +491,7 @@ void CacheExplorer::ensureActionTargetMarker() {
 
   const auto addFace = [&marker](std::uint32_t a, std::uint32_t b,
                                  std::uint32_t c) {
-    eld::model::Face face;
+    eld::assets::model::Face face;
     face.a = a;
     face.b = b;
     face.c = c;
@@ -516,7 +516,7 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
 
   NpcActionEffectState &effect = npcActionEffects_.at(effectIndex);
 
-  eld::model::ModelData displayMesh = effect.sourceMesh;
+  eld::assets::model::Model displayMesh = effect.sourceMesh;
 
   if (effect.player) {
     const auto resolved = effect.player->currentFrame();
@@ -572,7 +572,7 @@ void CacheExplorer::appendActionEffects(
       continue;
     }
 
-    std::optional<eld::model::ModelData> source =
+    std::optional<eld::assets::model::Model> source =
         view.buildAnimationSource(*definition, modelStore_);
 
     if (!source.has_value()) {
@@ -714,7 +714,7 @@ void CacheExplorer::updateNpcActionEffects(std::uint64_t deltaMilliseconds) {
         float minGraphicsY = -animationSource_->vertices.front().y;
         float maxGraphicsY = minGraphicsY;
 
-        for (const eld::model::Vertex &vertex : animationSource_->vertices) {
+        for (const eld::assets::model::Vertex &vertex : animationSource_->vertices) {
           const float graphicsY = -vertex.y;
 
           minGraphicsY = std::min(minGraphicsY, graphicsY);

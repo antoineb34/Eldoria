@@ -169,8 +169,8 @@ const char *animationTransformTypeName(eld::animation::TransformType type) {
 }
 
 std::string buildModelDebugText(const CacheExplorerState &state,
-                                const eld::model::ModelData &model) {
-  const eld::model::ModelData &asset = model;
+                                const eld::assets::model::Model &model) {
+  const eld::assets::model::Model &asset = model;
 
   std::array<int, 12> priorityCounts{};
   std::array<int, 4> renderTypeCounts{};
@@ -178,7 +178,7 @@ std::string buildModelDebugText(const CacheExplorerState &state,
   int alphaFaces = 0;
   int texturedFaces = 0;
 
-  for (const eld::model::Face &face : asset.faces) {
+  for (const eld::assets::model::Face &face : asset.faces) {
     if (face.priority < priorityCounts.size()) {
       priorityCounts[face.priority]++;
     }
@@ -1173,9 +1173,9 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeModel) {
-    const eld::model::ModelData &model = *state.activeModel;
+    const eld::assets::model::Model &model = *state.activeModel;
 
-    const eld::model::ModelData &asset = model;
+    const eld::assets::model::Model &asset = model;
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -1195,7 +1195,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
 
     std::array<int, 12> priorityCounts{};
 
-    for (const eld::model::Face &face : asset.faces) {
+    for (const eld::assets::model::Face &face : asset.faces) {
       if (face.priority < priorityCounts.size()) {
         priorityCounts[face.priority]++;
       }

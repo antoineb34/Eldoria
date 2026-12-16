@@ -222,7 +222,7 @@ void writeSelection(
 
 void writeModel(
     std::ostream& out,
-    const eld::model::ModelData& model,
+    const eld::assets::model::Model& model,
     std::optional<std::uint16_t> modelId
 ) {
     out << "[Model]\n";

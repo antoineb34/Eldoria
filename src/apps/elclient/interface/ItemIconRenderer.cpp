@@ -64,7 +64,7 @@ void drawShadow(eld::graphics::RgbaImage& image) {
 } // namespace
 
 ItemIconRenderer::ItemIconRenderer(const eld::item::ItemStore& items,
-                                   const eld::model::ModelStore& models,
+                                   const eld::assets::model::ModelStore& models,
                                    eld::graphics::TextureLibrary& textures)
     : items_(items), models_(models), textures_(textures) {}
 
@@ -111,7 +111,7 @@ eld::graphics::RgbaImage ItemIconRenderer::renderModel(
         modelHeight = std::max(modelHeight, -vertex.y);
     }
 
-    auto model = eld::graphics::ModelBuilder(textures_).build(*source);
+    auto model = *eld::graphics::ModelBuilder(textures_).build(*source);
     const float pitch = item.rotationX * AngleScale;
     const float yaw = item.rotationY * AngleScale;
     const float roll = item.rotationZ * AngleScale;

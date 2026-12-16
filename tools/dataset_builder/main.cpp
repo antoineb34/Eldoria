@@ -410,7 +410,7 @@ static void inspectModel(
     const WorldIndex& world,
     std::uint16_t modelId
 ) {
-    const auto* model =
+    const auto model =
         assets.models.find(modelId);
 
     if (!model) {
@@ -554,8 +554,8 @@ static void exportDataset(
         for (const std::uint16_t modelId :
              modelIds) {
 
-            const auto& model =
-                assets.models.data(modelId);
+            const auto loaded = assets.models.read(modelId);
+            const auto& model = *loaded;
 
             const auto found =
                 references.find(modelId);
@@ -610,8 +610,8 @@ static void exportDataset(
         for (const std::uint16_t modelId :
              modelIds) {
 
-            const auto& model =
-                assets.models.data(modelId);
+            const auto loaded = assets.models.read(modelId);
+            const auto& model = *loaded;
 
             for (std::size_t i = 0;
                  i < model.vertices.size();
@@ -679,8 +679,8 @@ static void exportDataset(
         for (const std::uint16_t modelId :
              modelIds) {
 
-            const auto& model =
-                assets.models.data(modelId);
+            const auto loaded = assets.models.read(modelId);
+            const auto& model = *loaded;
 
             for (std::size_t i = 0;
                  i < model.faces.size();

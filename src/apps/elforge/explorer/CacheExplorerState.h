@@ -27,7 +27,7 @@
 #include "location/LocationData.h"
 #include "message/MessageData.h"
 #include "message_animation/MessageAnimationData.h"
-#include "model/ModelData.h"
+#include "assets/model/Model.h"
 #include "npc/NpcData.h"
 #include "parameter/ParameterData.h"
 #include "sequence/SequenceResource.h"
@@ -104,7 +104,7 @@ struct CacheExplorerState {
   std::optional<MapTileSelection> selectedMapTile;
   std::optional<std::size_t> selectedMapLocationOrdinal;
 
-  std::optional<eld::model::ModelData> activeModel;
+  std::optional<eld::assets::model::Model> activeModel;
 
   std::shared_ptr<const eld::render::Model> activeRenderModel;
 

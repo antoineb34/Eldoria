@@ -26,7 +26,7 @@ namespace {
 constexpr float Epsilon = 0.000001f;
 
 eld::math::Vec3 toGraphicsPosition(
-    const eld::model::Vertex& vertex
+    const eld::assets::model::Vertex& vertex
 ) {
     return {
         vertex.x,
@@ -118,8 +118,8 @@ eld::math::Vec4 convertColor(
 }
 
 void validateFace(
-    const eld::model::Face& face,
-    const eld::model::ModelData& source
+    const eld::assets::model::Face& face,
+    const eld::assets::model::Model& source
 ) {
     if (
         face.a >= source.vertices.size() ||
@@ -133,8 +133,8 @@ void validateFace(
 }
 
 eld::math::Vec3 calculateFaceNormal(
-    const eld::model::Face& face,
-    const eld::model::ModelData& source
+    const eld::assets::model::Face& face,
+    const eld::assets::model::Model& source
 ) {
     const eld::math::Vec3 a =
         toGraphicsPosition(source.vertices.at(face.a));
@@ -182,8 +182,8 @@ eld::math::Vec2 projectUv(
 }
 
 std::array<eld::math::Vec2, 3> calculateFaceUvs(
-    const eld::model::Face& face,
-    const eld::model::ModelData& source
+    const eld::assets::model::Face& face,
+    const eld::assets::model::Model& source
 ) {
     std::array<eld::math::Vec2, 3> result{
         eld::math::Vec2{0.0f, 0.0f},
@@ -204,7 +204,7 @@ std::array<eld::math::Vec2, 3> calculateFaceUvs(
         );
     }
 
-    const eld::model::TextureMapping& mapping =
+    const eld::assets::model::TextureMapping& mapping =
         source.textureMappings.at(mappingIndex);
 
     if (
@@ -341,9 +341,9 @@ ModelBuilder::ModelBuilder(
     : textures_(textures) {
 }
 
-Model ModelBuilder::build(
-    const eld::model::ModelData& source
-) {
+std::shared_ptr<const Model> ModelBuilder::build(
+    const eld::assets::model::Model& source
+) const {
     Model model;
     RenderMesh mesh;
 
@@ -360,7 +360,7 @@ Model ModelBuilder::build(
         faceIndex < source.faces.size();
         faceIndex++
     ) {
-        const eld::model::Face& face =
+        const eld::assets::model::Face& face =
             source.faces.at(faceIndex);
 
         validateFace(face, source);
@@ -397,7 +397,7 @@ Model ModelBuilder::build(
         faceIndex < source.faces.size();
         faceIndex++
     ) {
-        const eld::model::Face& face =
+        const eld::assets::model::Face& face =
             source.faces.at(faceIndex);
 
         std::shared_ptr<const Texture> texture;
@@ -497,7 +497,7 @@ Model ModelBuilder::build(
 
     model.meshes.push_back(std::move(mesh));
 
-    return model;
+    return Model::create(std::move(model));
 }
 
 }

@@ -40,7 +40,7 @@ releases it.
 ## Models
 
 ```text
-ModelStore -> ModelData -> ModelBuilder -> ModelLibrary
+ModelStore -> Model -> ModelBuilder -> ModelLibrary
                                                |
                                                v
                               shared_ptr<const render::Model> -> RenderObject
@@ -49,13 +49,13 @@ ModelStore -> ModelData -> ModelBuilder -> ModelLibrary
 `ModelBuilder` uses `TextureLibrary` for native face textures.
 `Model::create` validates mesh indices and material sections, calculates
 local bounds, and publishes a shared immutable model. `ModelStore::data(id)`
-resolves the native ID to identity-free `ModelData`. A synchronized weak cache
+resolves the native ID to identity-free `Model`. A synchronized weak cache
 lets concurrent lookups in one `ModelLibrary` share a live model. The library
 rebuilds an expired model and publishes independent uncached models for
 transient inputs. Each `RenderObject` retains its model and owns its transform
 and visibility.
 
-`ModelEncoder` takes `ModelData` in native coordinates and produces an
+`ModelEncoder` takes `Model` in native coordinates and produces an
 uncompressed model payload for `ModelDecoder`. The cache index supplies the
 model ID. Cache storage owns compression and publication. A publication path
 that needs to preserve an untouched file byte for byte must keep its original

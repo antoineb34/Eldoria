@@ -15,30 +15,15 @@ namespace eld::elforge {
 
 namespace {
 
-std::optional<eld::model::ModelData> copyModel(
-    const eld::model::ModelStore& repository,
-    std::uint16_t modelId
-) {
-    const eld::model::ModelData* source =
-        repository.find(modelId);
-
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-
-    return *source;
-}
-
-
-void appendMesh(eld::model::ModelData &destination,
-                eld::model::ModelData source) {
+void appendMesh(eld::assets::model::Model &destination,
+                eld::assets::model::Model source) {
   const std::uint32_t vertexOffset =
       static_cast<std::uint32_t>(destination.vertices.size());
 
   const std::uint32_t mappingOffset =
       static_cast<std::uint32_t>(destination.textureMappings.size());
 
-  for (eld::model::Face &face : source.faces) {
+  for (eld::assets::model::Face &face : source.faces) {
     face.a += vertexOffset;
     face.b += vertexOffset;
     face.c += vertexOffset;
@@ -48,7 +33,7 @@ void appendMesh(eld::model::ModelData &destination,
     }
   }
 
-  for (eld::model::TextureMapping &mapping : source.textureMappings) {
+  for (eld::assets::model::TextureMapping &mapping : source.textureMappings) {
     mapping.originVertex += vertexOffset;
     mapping.uVertex += vertexOffset;
     mapping.vVertex += vertexOffset;
@@ -66,9 +51,9 @@ void appendMesh(eld::model::ModelData &destination,
 }
 
 void applyIdentityKitRecolors(
-    eld::model::ModelData &mesh,
+    eld::assets::model::Model &mesh,
     const eld::identity_kit::IdentityKitData &definition) {
-  for (eld::model::Face &face : mesh.faces) {
+  for (eld::assets::model::Face &face : mesh.faces) {
     for (std::size_t index = 0; index < definition.recolorSources.size();
          ++index) {
       if (definition.recolorSources[index].has_value() &&
@@ -212,9 +197,9 @@ defaultIdentityKit(std::uint8_t bodyPartId,
 
 } // namespace
 
-std::optional<eld::model::ModelData>
+std::optional<eld::assets::model::Model>
 ItemView::build(const eld::item::ItemData &definition,
-                const eld::model::ModelStore &repository) const {
+                const eld::assets::model::ModelStore &repository) const {
   return eld::graphics::prepareInventoryModel(definition, repository);
 }
 
@@ -228,15 +213,15 @@ bool ItemView::hasEquippedModel(const eld::item::ItemData &definition,
       [](const std::optional<std::uint16_t> &id) { return id.has_value(); });
 }
 
-std::optional<eld::model::ModelData> ItemView::buildEquipped(
+std::optional<eld::assets::model::Model> ItemView::buildEquipped(
     const eld::item::ItemData &definition, ItemViewGender gender,
     const eld::identity_kit::IdentityKitStore &identityKits,
-    const eld::model::ModelStore &repository) const {
+    const eld::assets::model::ModelStore &repository) const {
   if (!hasEquippedModel(definition, gender)) {
     return std::nullopt;
   }
 
-  eld::model::ModelData combined;
+  eld::assets::model::Model combined;
 
   const HiddenBobParts hidden = hiddenBodyParts(definition);
   const std::uint8_t genderOffset = gender == ItemViewGender::Male ? 0 : 7;
@@ -256,14 +241,15 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
     }
 
     for (const std::uint16_t modelId : kit->modelIds) {
-      std::optional<eld::model::ModelData> model = copyModel(repository, modelId);
+      const auto source = repository.find(modelId);
 
-      if (!model.has_value()) {
+      if (!source) {
         continue;
       }
+      auto model = *source;
 
-      applyIdentityKitRecolors(*model, *kit);
-      appendMesh(combined, std::move(*model));
+      applyIdentityKitRecolors(model, *kit);
+      appendMesh(combined, std::move(model));
       foundBody = true;
     }
   }
@@ -283,23 +269,24 @@ std::optional<eld::model::ModelData> ItemView::buildEquipped(
       continue;
     }
 
-    std::optional<eld::model::ModelData> model = copyModel(repository, *modelId);
+    const auto source = repository.find(*modelId);
 
-    if (!model.has_value()) {
+    if (!source) {
       continue;
     }
+    auto model = *source;
 
     // Matches Item.getEquippedModel(): worn models use their
     // authored size, receive only the gender-specific Y translation and
     // item recolours, and are then merged into the player appearance.
     if (verticalOffset != 0) {
-      for (eld::model::Vertex &vertex : model->vertices) {
+      for (eld::assets::model::Vertex &vertex : model.vertices) {
         vertex.y += static_cast<float>(verticalOffset);
       }
     }
 
-    eld::graphics::applyItemRecolors(*model, definition);
-    appendMesh(combined, std::move(*model));
+    eld::graphics::applyItemRecolors(model, definition);
+    appendMesh(combined, std::move(model));
     foundEquipment = true;
   }
 

@@ -191,8 +191,9 @@ void placement(const eld::cache::Cache& cache, std::uint16_t regionId, std::uint
 }
 
 void model(const eld::cache::Cache& cache, std::uint16_t modelId) {
-    const eld::model::ModelStore models(cache);
-    const auto& data = models.data(modelId);
+    const eld::assets::model::ModelStore models(cache);
+    const auto loaded = models.read(modelId);
+    const auto& data = *loaded;
     for (const auto& vertex : data.vertices) {
         std::cout << "v," << vertex.x << ',' << vertex.y << ',' << vertex.z << '\n';
     }
@@ -257,7 +258,7 @@ std::uint16_t installScenery(eld::cache::Cache& cache, const fs::path& input,
                              std::optional<std::uint16_t> expected)
 {
     auto mesh = readBytes(input / "model.bin");
-    eld::model::ModelDecoder{}.decode(mesh);
+    eld::assets::model::ModelDecoder{}.decode(mesh);
     auto models = cache.open(IndexId::Models);
     std::uint16_t modelId;
     if (!expected) {

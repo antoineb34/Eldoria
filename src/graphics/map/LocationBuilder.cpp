@@ -141,7 +141,7 @@ LocationBuildResult buildLocations(
     const auto& placements,
     std::size_t scenePlane,
 
-    const eld::model::ModelStore& models,
+    const eld::assets::model::ModelStore& models,
     eld::graphics::ModelLibrary& modelLibrary
 ) {
     LocationBuildResult result;
@@ -452,7 +452,7 @@ LocationBuildResult buildLocations(
 
 LocationBuildResult LocationBuilder::build(
     const eld::world::Region& region, std::size_t scenePlane,
-    const eld::model::ModelStore& models,
+    const eld::assets::model::ModelStore& models,
     ModelLibrary& modelLibrary
 ) const {
     return buildLocations(region.origin(), region.locations(), scenePlane, models, modelLibrary);
@@ -460,7 +460,7 @@ LocationBuildResult LocationBuilder::build(
 
 LocationBuildResult LocationBuilder::build(
     eld::world::TerrainOrigin origin, std::span<const eld::world::Location> placements, std::size_t scenePlane,
-    const eld::model::ModelStore& models,
+    const eld::assets::model::ModelStore& models,
     ModelLibrary& modelLibrary
 ) const {
     return buildLocations(origin, placements, scenePlane, models, modelLibrary);

@@ -75,18 +75,18 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     fs::resize_file(cacheDirectory.root / "main_file_cache.idx1", 2 * eld::cache::IndexEntry::TotalSize);
     const auto otherId = nativeModels.create(
         {nativeTriangle, CompressionType::None}, eld::cache::FileIdAllocationPolicy::Append);
-    const eld::model::ModelStore store(cache);
+    const eld::assets::model::ModelStore store(cache);
     CHECK(store.listIds() == std::vector<std::uint16_t>{0, 2});
     CHECK(store.count() == 2);
     CHECK(store.contains(id));
     CHECK(store.contains(otherId));
     CHECK_FALSE(store.contains(1));
-    CHECK(store.find(1) == nullptr);
-    CHECK_THROWS_AS(store.data(1), std::runtime_error);
+    CHECK(!store.find(1));
+    CHECK_THROWS_AS(store.read(1), std::runtime_error);
 
-    const auto& source = store.data(id);
-    CHECK(store.find(id) == &source);
-    const auto& [vertices, faces, mappings] = source;
+    const auto source = store.read(id);
+    CHECK(store.find(id) == source);
+    const auto& [vertices, faces, mappings] = *source;
     REQUIRE(vertices.size() == 3);
     CHECK(vertices[1].x == 2);
     CHECK(vertices[2].x == 0);
@@ -130,7 +130,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(rebuilt->bounds->minimum.y == -3);
     CHECK(nativeLifetime.owner_before(rebuilt) != rebuilt.owner_before(nativeLifetime));
 
-    auto modified = source;
+    auto modified = *source;
     modified.vertices = {{-1, 0, 0}, {2, 0, 0}, {0, 3, 0}};
     modified.faces = {{.b = 1, .c = 2}};
     const auto transient = library.create(modified);
@@ -140,6 +140,14 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(transient->bounds->minimum.y == -3.0f);
     CHECK(library.create(modified) != transient);
     CHECK(library.get(id) == rebuilt);
+
+    RenderObject oldObject{rebuilt, {}};
+    nativeModels.update(id, {nativeTriangle, CompressionType::None});
+    CHECK(library.get(id) == rebuilt);
+    const auto reloaded = library.reload(id);
+    CHECK(reloaded != rebuilt);
+    CHECK(oldObject.model == rebuilt);
+    CHECK(library.get(id) == reloaded);
 }
 
 TEST_CASE("Texture libraries share live native textures and rebuild expired textures", "[texture]") {

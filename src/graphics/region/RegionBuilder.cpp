@@ -23,7 +23,7 @@ void accumulate(const eld::render::Model& model, std::size_t& triangles, std::si
 
 }
 
-RegionBuilder::RegionBuilder(const eld::floor::FloorStore& floors, const eld::model::ModelStore& models,
+RegionBuilder::RegionBuilder(const eld::floor::FloorStore& floors, const eld::assets::model::ModelStore& models,
                              TextureLibrary& textures, ModelLibrary& modelLibrary)
     : floors_(floors), models_(models), textures_(textures), modelLibrary_(modelLibrary) {}
 

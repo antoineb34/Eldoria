@@ -11,7 +11,7 @@ namespace eld::client {
 
 class ItemIconRenderer {
 public:
-    ItemIconRenderer(const eld::item::ItemStore& items, const eld::model::ModelStore& models,
+    ItemIconRenderer(const eld::item::ItemStore& items, const eld::assets::model::ModelStore& models,
                      eld::graphics::TextureLibrary& textures);
 
     std::uint16_t visualItem(std::uint16_t itemId, std::uint32_t quantity) const;
@@ -21,7 +21,7 @@ private:
     eld::graphics::RgbaImage renderModel(const eld::item::ItemData& item, float zoomScale) const;
 
     const eld::item::ItemStore& items_;
-    const eld::model::ModelStore& models_;
+    const eld::assets::model::ModelStore& models_;
     eld::graphics::TextureLibrary& textures_;
 };
 

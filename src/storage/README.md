@@ -18,6 +18,9 @@ bytes. Store writers hold the exclusive lock through DAT and IDX publication.
 reject a stale snapshot. Decompression happens from owned data outside the
 read lock.
 
-The locks coordinate cooperating processes. Higher-level publishers own staged
-multi-file transactions and rollback. Storage has no fsync-level crash
-durability, deletion, sector reuse, orphan-sector recovery, or compaction.
+The locks coordinate cooperating processes. `Cache::editStaged` edits a
+marked, idle cache copy, verifies the complete candidate, and exchanges the
+directory on Linux. It verifies the result again and restores the old directory
+if this readback fails. This is an isolated editing workflow. Storage has no
+live multi-record transaction API, fsync-level crash durability, deletion,
+sector reuse, orphan-sector recovery, or compaction.

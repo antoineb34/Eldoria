@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -17,7 +18,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "archive/ArchiveHashes.h"
+#include "archive/ArchiveReader.h"
+#include "archive/ArchiveWriter.h"
 #include "binary/ByteReader.h"
+#include "cache/Sector.h"
+
+#include <zlib.h>
 #include "cache/Cache.h"
 #include "model/ModelDecoder.h"
 #include "model/ModelEncoder.h"
@@ -27,25 +34,25 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 using eld::binary::ByteReader;
-using eld::model::Face;
-using eld::model::ModelData;
-using eld::model::ModelDecoder;
-using eld::model::ModelEncoder;
-using eld::model::ModelStore;
-using eld::model::TextureMapping;
-using eld::model::Vertex;
+using eld::assets::model::Face;
+using eld::assets::model::Model;
+using eld::assets::model::ModelDecoder;
+using eld::assets::model::ModelEncoder;
+using eld::assets::model::ModelStore;
+using eld::assets::model::TextureMapping;
+using eld::assets::model::Vertex;
 
 constexpr std::size_t FooterSize = 18;
 constexpr std::size_t MaxU16 = 65535;
 
-ModelData triangle() {
-    ModelData data;
+Model triangle() {
+    Model data;
     data.vertices = {{0, 0, 0}, {32, -32, 0}, {0, 0, 32}};
     data.faces = {{0, 1, 2, 4105}, {0, 2, 1, 65535}};
     return data;
 }
 
-void checkModel(const ModelData& expected, const ModelData& actual) {
+void checkModel(const Model& expected, const Model& actual) {
     const auto vertexFields = [](const Vertex& vertex) {
         return std::tie(vertex.x, vertex.y, vertex.z, vertex.skin);
     };
@@ -61,7 +68,7 @@ void checkModel(const ModelData& expected, const ModelData& actual) {
     CHECK(std::ranges::equal(expected.textureMappings, actual.textureMappings, {}, mappingFields, mappingFields));
 }
 
-Bytes roundTrip(const ModelData& data) {
+Bytes roundTrip(const Model& data) {
     const ModelEncoder encoder;
     const auto payload = encoder.encode(data);
     checkModel(data, ModelDecoder{}.decode(payload));
@@ -75,6 +82,7 @@ struct EmptyCache {
         const auto* created = ::mkdtemp(name.data());
         REQUIRE(created);
         root = created;
+        REQUIRE(std::ofstream(root / ".asset-pipeline-copy"));
         REQUIRE(std::ofstream(root / "main_file_cache.dat", std::ios::binary));
         for (int i = 0; i < 5; ++i) {
             REQUIRE(std::ofstream(root / ("main_file_cache.idx" + std::to_string(i)), std::ios::binary));
@@ -95,7 +103,7 @@ TEST_CASE("ModelEncoder canonicalizes native defaults and leaves the ID to the c
     CHECK(roundTrip({}) == Bytes(FooterSize, 0));
 
     // One zero vertex with a two-byte zero X delta and a skin flag on an
-    // empty face table. Both layouts decode to the same ModelData.
+    // empty face table. Both layouts decode to the same Model.
     const Bytes native{
         1, 0xc0, 0,
         0, 1, 0, 0, 0, 0, 42, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0
@@ -171,7 +179,7 @@ TEST_CASE("ModelEncoder preserves textured and typed faces with distinct mapping
 }
 
 TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]") {
-    ModelData data;
+    Model data;
     data.vertices.resize(16);
     data.faces = {{10, 11, 12}, {10, 12, 13}, {13, 12, 14}, {12, 13, 15}};
 
@@ -181,7 +189,7 @@ TEST_CASE("ModelEncoder uses all four face index compression opcodes", "[model]"
 }
 
 TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "[model]") {
-    ModelData data;
+    Model data;
     data.vertices.resize(32001);
 
     SECTION("Opcode 3 with a positive delta beyond the limit") {
@@ -199,7 +207,7 @@ TEST_CASE("ModelEncoder uses full face indices when a reuse delta cannot fit", "
 }
 
 TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
-    ModelData data;
+    Model data;
     SECTION("coordinate deltas and unchanged vertices") {
         data.vertices = {{-64, 63, -65}, {-129, -1, -1}, {-16513, 16382, -16385},
                          {-130, -2, -2}, {-130, -2, -2}};
@@ -222,7 +230,7 @@ TEST_CASE("ModelEncoder preserves signed smart delta boundaries", "[model]") {
 }
 
 TEST_CASE("ModelEncoder reconstructs integer deltas when native coordinates round to floats", "[model]") {
-    ModelData data;
+    Model data;
     for (int i = 1; i <= 1024; ++i) {
         data.vertices.push_back({.x = static_cast<float>(i * 16383)});
     }
@@ -236,7 +244,7 @@ TEST_CASE("ModelEncoder reconstructs integer deltas when native coordinates roun
 }
 
 TEST_CASE("ModelEncoder accepts maximum native counts, indices and stream lengths", "[model]") {
-    ModelData data;
+    Model data;
     SECTION("maximum counts and the highest texture triangle vertex index") {
         data.vertices.resize(MaxU16);
         data.faces.resize(MaxU16);
@@ -346,7 +354,7 @@ TEST_CASE("ModelEncoder payloads read back through the cache and ModelStore", "[
     for (const auto id : {uncompressedId, compressedId}) {
         CAPTURE(id);
         CHECK(files.get(id).decodedBytes() == payload);
-        checkModel(source, models.data(id));
+        checkModel(source, *models.read(id));
     }
     CHECK(files.get(compressedId).compression() == CompressionType::Gzip);
 }
@@ -370,4 +378,220 @@ TEST_CASE("ModelEncoder round trips every native model in the cache fixture", "[
         REQUIRE(encoder.encode(source) == payload);
     }
     std::cout << "Round-tripped " << entries.size() << " native model entries in " << cachePath << '\n';
+}
+
+namespace {
+
+const std::array SnapshotFiles{
+    "main_file_cache.dat", "main_file_cache.idx0", "main_file_cache.idx1",
+    "main_file_cache.idx2", "main_file_cache.idx3", "main_file_cache.idx4", "LATEST"
+};
+
+Bytes fileBytes(const std::filesystem::path& file) {
+    std::ifstream input(file, std::ios::binary);
+    REQUIRE(input);
+    return {std::istreambuf_iterator<char>(input), {}};
+}
+
+auto snapshot(const EmptyCache& fixture) {
+    std::array<Bytes, SnapshotFiles.size()> result;
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        result[i] = fileBytes(fixture.root / SnapshotFiles[i]);
+    }
+    return result;
+}
+
+constexpr std::uint16_t MetadataArchive = 5;
+constexpr auto None = eld::binary::CompressionType::None;
+using eld::cache::IndexId;
+using eld::archive::ArchiveReader;
+using eld::archive::ArchiveWriter;
+
+void modelMetadata(const eld::cache::Cache& cache, Bytes versions = {}, Bytes checksums = {}, Bytes flags = {}) {
+    auto configs = cache.open(IndexId::Config);
+    for (std::uint16_t i = 0; i < MetadataArchive; ++i) {
+        REQUIRE(configs.create({{0}, None}) == i);
+    }
+    const ArchiveWriter archive({
+        {eld::archive::hashName("model_version"), std::move(versions)},
+        {eld::archive::hashName("model_crc"), std::move(checksums)},
+        {eld::archive::hashName("model_index"), std::move(flags)},
+        {eld::archive::hashName("unrelated.dat"), Bytes(800, 65)}
+    });
+    REQUIRE(configs.create({archive.serialize(eld::archive::ArchiveCompression::MemberBzip2), None}) ==
+            MetadataArchive);
+    std::ofstream(cache.list().front().path.parent_path() / "LATEST") << "revision-000003\n";
+}
+
+std::vector<std::uint8_t> storedMember(const eld::archive::Archive& archive, const char* member) {
+    const auto& file = archive.get(member);
+    const auto bytes = std::span(archive.payload()).subspan(file.data.offset, file.data.size);
+    return {bytes.begin(), bytes.end()};
+}
+
+void verifyModelMetadata(const eld::cache::Cache& cache, eld::assets::model::ModelId id,
+                         std::uint16_t version, std::uint8_t flags) {
+    const auto archive = ArchiveReader{}.read(cache.open(IndexId::Config), MetadataArchive);
+    const auto& versionBytes = archive.get("model_version").payload;
+    const auto& crcBytes = archive.get("model_crc").payload;
+    const auto& flagBytes = archive.get("model_index").payload;
+    const auto bytes = cache.open(IndexId::Models).get(id).storedBytes();
+    REQUIRE(bytes.size() > 2);
+    REQUIRE(flagBytes.size() > id);
+    REQUIRE(versionBytes.size() == flagBytes.size() * 2);
+    REQUIRE(crcBytes.size() == flagBytes.size() * 4);
+    CHECK(flagBytes[id] == flags);
+    CHECK(ByteReader(std::span(versionBytes).subspan(std::size_t{id} * 2)).readU16() == version);
+    CHECK(ByteReader(std::span(bytes).last(2)).readU16() == version);
+    CHECK(ByteReader(std::span(crcBytes).subspan(std::size_t{id} * 4)).readU32() ==
+          crc32_z(0, bytes.data(), bytes.size() - 2));
+}
+
+}
+
+TEST_CASE("ModelStore publishes payload and metadata together on a staged cache", "[model][cache]") {
+    const EmptyCache fixture;
+    const eld::cache::Cache cache(fixture.root);
+    modelMetadata(cache);
+    const auto before = ArchiveReader{}.read(cache.open(IndexId::Config), MetadataArchive);
+    ModelStore models(cache);
+
+    const auto original = triangle();
+    const auto otherId = models.create(original);
+    CHECK(otherId == 0);
+    auto mesh = original;
+    mesh.faces.front().color = 116;
+    const auto id = models.create(mesh);
+    CHECK(id == 1);
+    const auto unchanged = cache.open(IndexId::Models).get(otherId).storedBytes();
+    CHECK(*ModelStore(eld::cache::Cache(fixture.root)).read(id) == mesh);
+    verifyModelMetadata(cache, id, 1, 0);
+    ModelStore stale(cache);
+    const auto held = stale.read(id);
+    CHECK(models.find(id) == models.read(id));
+
+    mesh.faces.front().alpha = 70;
+    models.update(id, mesh);
+    CHECK(*ModelStore(eld::cache::Cache(fixture.root)).read(id) == mesh);
+    CHECK(cache.open(IndexId::Models).get(otherId).storedBytes() == unchanged);
+    verifyModelMetadata(cache, otherId, 1, 0);
+    verifyModelMetadata(cache, id, 2, 0);
+    const auto after = ArchiveReader{}.read(cache.open(IndexId::Config), MetadataArchive);
+    CHECK(before.get("unrelated.dat").payload == after.get("unrelated.dat").payload);
+    CHECK(storedMember(before, "unrelated.dat") == storedMember(after, "unrelated.dat"));
+
+    const auto published = snapshot(fixture);
+    CHECK(stale.read(id) == held);
+    CHECK(held->faces.front().alpha == 0);
+    CHECK_THROWS_AS(stale.update(id, original), eld::cache::WriteConflict);
+    CHECK(snapshot(fixture) == published);
+    stale.refresh(id);
+    CHECK(*stale.read(id) == mesh);
+
+    mesh.vertices[0].x = 0.25f;
+    CHECK_THROWS_AS(models.update(id, mesh), std::invalid_argument);
+    CHECK_THROWS_AS(models.update(2, original), std::out_of_range);
+    CHECK(snapshot(fixture) == published);
+}
+
+TEST_CASE("Isolated cache edits require a marked copy and roll back failed published verification", "[model][cache]") {
+    const EmptyCache fixture;
+    const eld::cache::Cache cache(fixture.root);
+    modelMetadata(cache);
+    auto before = snapshot(fixture);
+    const auto marker = fixture.root / ".asset-pipeline-copy";
+    REQUIRE(std::filesystem::remove(marker));
+    CHECK_THROWS_AS(ModelStore(cache).create(triangle()), std::invalid_argument);
+    CHECK(snapshot(fixture) == before);
+    REQUIRE(std::ofstream(marker));
+
+    int checks = 0;
+    CHECK_THROWS_AS(cache.editStaged([](const auto& candidate) {
+        candidate.open(IndexId::Models).create({{1, 2, 3}, None});
+    }, [&](const auto& checked) {
+        REQUIRE(checked.open(IndexId::Models).get(0).storedBytes() == Bytes{1, 2, 3});
+        if (++checks == 2) {
+            throw std::runtime_error("Simulated post-publication verification failure");
+        }
+    }), std::runtime_error);
+    CHECK(checks == 2);
+    CHECK(snapshot(fixture) == before);
+}
+
+TEST_CASE("ModelStore append honors terminal model ID and rejects malformed metadata before mutation", "[model][cache]") {
+    const EmptyCache fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelStore models(cache);
+    SECTION("last ID is usable with sparse existing slots") {
+        modelMetadata(cache);
+        std::filesystem::resize_file(fixture.root / "main_file_cache.idx1", MaxU16 * 6);
+        CHECK(models.create(triangle()) == MaxU16);
+        CHECK(*models.read(MaxU16) == triangle());
+        verifyModelMetadata(cache, MaxU16, 1, 0);
+        const auto published = snapshot(fixture);
+        CHECK_THROWS_AS(models.create(triangle()), std::out_of_range);
+        CHECK(snapshot(fixture) == published);
+    }
+    SECTION("malformed table size") {
+        modelMetadata(cache, {1}, {}, {});
+        const auto before = snapshot(fixture);
+        CHECK_THROWS(models.create(triangle()));
+        CHECK(snapshot(fixture) == before);
+    }
+    SECTION("nonzero metadata reserves the append ID") {
+        modelMetadata(cache, {0, 1}, {0, 0, 0, 0}, {0});
+        const auto before = snapshot(fixture);
+        CHECK_THROWS(models.create(triangle()));
+        CHECK(snapshot(fixture) == before);
+    }
+}
+
+TEST_CASE("ModelStore preserves a legitimate short DAT tail and rejects a truncated tail", "[model][cache]") {
+    const EmptyCache fixture;
+    const eld::cache::Cache cache(fixture.root);
+    modelMetadata(cache);
+    const Bytes owner{0, 15, 3, 8};
+    auto midi = cache.open(IndexId::Midi);
+    const auto ownerId = midi.create({owner, None});
+    const auto sector = midi.get(ownerId).entry().firstSector;
+    const auto tail = (std::uintmax_t{sector} * eld::cache::Sector::TotalSize) + eld::cache::Sector::HeaderSize + owner.size();
+    const auto dat = fixture.root / "main_file_cache.dat";
+    ModelStore models(cache);
+    SECTION("another index owns the final sector") {
+        std::filesystem::resize_file(dat, tail);
+        const auto before = snapshot(fixture);
+        const auto id = models.create(triangle());
+        const auto after = snapshot(fixture);
+        CHECK(id == 0);
+        CHECK(std::equal(before[0].begin(), before[0].end(), after[0].begin()));
+        CHECK(after[4] == before[4]);
+        CHECK(midi.get(ownerId).storedBytes() == owner);
+        CHECK(cache.open(IndexId::Models).get(id).entry().firstSector == sector + 1);
+    }
+    SECTION("one byte of indexed payload is missing") {
+        std::filesystem::resize_file(dat, tail - 1);
+        const auto before = snapshot(fixture);
+        CHECK_THROWS(models.create(triangle()));
+        CHECK(snapshot(fixture) == before);
+    }
+}
+
+TEST_CASE("ModelDecoder categorizes truncated sections and invalid triangle opcodes", "[model]") {
+    const auto model = triangle();
+    auto bytes = ModelEncoder{}.encode(model);
+    bytes[model.vertices.size()] = 0;
+    try {
+        ModelDecoder{}.decode(bytes);
+        FAIL("Invalid triangle opcode was accepted");
+    } catch (const eld::assets::model::ModelDecodeError& error) {
+        CHECK(error.kind() == eld::assets::model::ModelDecodeErrorKind::Opcode);
+    }
+    bytes = ModelEncoder{}.encode(model);
+    bytes.erase(bytes.begin());
+    try {
+        ModelDecoder{}.decode(bytes);
+        FAIL("Truncated model body was accepted");
+    } catch (const eld::assets::model::ModelDecodeError& error) {
+        CHECK(error.kind() == eld::assets::model::ModelDecodeErrorKind::Layout);
+    }
 }

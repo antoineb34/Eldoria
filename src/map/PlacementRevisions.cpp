@@ -324,11 +324,11 @@ void verifyRegistration(const fs::path& parent, const fs::path& result, std::uin
         throw std::runtime_error("Registration requires a named static shape-10 location with the allocated model");
     }
 
-    const eld::model::ModelStore models(staged);
-    const auto& model = models.data(modelId);
+    const eld::assets::model::ModelStore models(staged);
+    const auto model = models.read(modelId);
     const eld::assets::image::TextureStore oldTextures(source), textures(staged);
     std::set<std::uint16_t> referenced;
-    for (const auto& face : model.faces) {
+    for (const auto& face : model->faces) {
         if (face.textureId) {
             referenced.insert(*face.textureId);
         }

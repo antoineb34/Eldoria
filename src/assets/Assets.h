@@ -58,7 +58,7 @@ public:
     eld::message::MessageStore messages;
     eld::midi::MidiStore midi;
     eld::assets::image::TextureStore textures;
-    eld::model::ModelStore models;
+    eld::assets::model::ModelStore models;
     eld::npc::NpcStore npcs;
     eld::parameter::ParameterStore parameters;
     eld::sequence::SequenceStore sequences;
