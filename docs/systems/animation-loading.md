@@ -40,26 +40,30 @@ Transform types 0 through 5 are preserved, including uninterpreted type 4.
 
 ## Isolated native publication
 
-FrameStore opens read-only by default. The authoring caller must supply a
-disposable cache and choose `Access::IsolatedStaging` for writes. This is
-a caller contract. The Store does not copy a live cache or publish a
-workspace pointer.
+FrameStore always supports immutable reads. Frame publication requires the
+active candidate passed to the editing callback of `Cache::editStaged`.
+Storage ties the write capability to that cache and editing thread and
+expires it before verification. A reopened cache can read saved frames.
 
-In the native review cache, all 16,926 entries of `anim_index` were equal
-to the owning cache file ID plus one. All 582 records had a two-byte
+In the native review cache, the 16,926 published global frame IDs were
+mapped in `anim_index` to the owning cache file ID plus one. All 582 records had a two-byte
 version trailer matching `anim_version` and a CRC32 of the gzip stream,
 excluding that trailer, matching `anim_crc`. The staged writer validates
 the table lengths and index against the decoded frame sets before editing.
 It preserves unrelated archive members, appends a cache file ID for
 creation, and updates the existing cache file ID for replacement. It never
-renumbers unrelated global frame IDs. Its input frame IDs are explicit.
-Global ID collisions and removal of existing published frame IDs are
-rejected before writing.
+renumbers unrelated global frame IDs. Creation can use explicit IDs or
+allocate available IDs in draft order. Updates retain published IDs.
+The writer rejects ID collisions and removal of a published frame before writing.
 
 FrameStore checks the candidate payload with FrameDecoder before writing
 and reads the saved payload and metadata directly from Storage to verify
-the result. A staging cache without animation metadata uses single-record
-publication. A staged metadata-bearing cache writes both the Index 2 file
-and the configuration archive. Discard the stage if either write or cold
-read fails. This operation provides no cross-record transaction or live
-concurrent-write guarantee.
+the result. A candidate without animation metadata needs one record.
+A metadata-bearing candidate contains the Index 2 file and updated
+configuration archive together. For a related sequence, Forge allocates the
+frame IDs before writing the definition and verifies the resolved animation
+from a cold Cache. Storage exchanges the complete candidate on Linux and
+rolls back a failed post-exchange verification. Publication assumes a marked,
+cooperatively owned cache copy. Workspace sidecars have a separate lifetime.
+
+[Forge publication and staging guarantees](forge-publication.md)
