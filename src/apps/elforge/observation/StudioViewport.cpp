@@ -380,7 +380,13 @@ void paneControls(Pane& pane, const ObservedScene& draft) {
     if (ImGui::SmallButton("Camera")) ImGui::OpenPopup("Camera controls");
     cameraMenu(pane, world);
     ImGui::SameLine();
-    pane.dirty |= ImGui::Checkbox("Follow camera", &pane.followCamera);
+    if (ImGui::Checkbox("Follow camera", &pane.followCamera)) {
+        if (pane.followCamera) {
+            pane.options.camera = StudioCamera{.view=draft.cameraView.value_or(forge::CaptureView::Iso),
+                                                .speed=pane.options.camera.speed};
+        }
+        pane.dirty = true;
+    }
     if (const auto* live = std::get_if<LiveDraft>(&draft.draft); live && isModel(*live)) {
         ImGui::SameLine();
         pane.dirty |= ImGui::Checkbox("Native compiled",&pane.options.compiled);

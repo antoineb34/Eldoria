@@ -337,8 +337,7 @@ struct ObservationPanel::Studio {
                 for (std::size_t i = paneCount(); i < panes.size(); ++i) panes[i].cancel();
             }
             ImGui::SameLine();
-            if (ImGui::Checkbox("Follow source",&follow) && !follow)
-                for (auto& pane : panes) pane.followCamera = false;
+            ImGui::Checkbox("Follow source",&follow);
             ImGui::SameLine();
             ImGui::Checkbox("Pause preview",&panes[0].paused);
             ImGui::SameLine();
