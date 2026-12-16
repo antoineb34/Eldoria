@@ -39,25 +39,11 @@ public:
         Wireframe
     };
 
-    enum class WorldPreset {
-        Classic,
-        EnhancedClassic
-    };
-
-    enum class WorldTextureFilter {
-        Material,
-        PixelMipmaps
-    };
-
     enum class SkinningMode { Automatic, Shader, Cpu };
 
     struct FrameOptions {
         PolygonMode polygonMode = PolygonMode::Fill;
         eld::math::Vec4 clearColor;
-        WorldPreset worldPreset = WorldPreset::Classic;
-        WorldTextureFilter worldTextureFilter = WorldTextureFilter::PixelMipmaps;
-        float waterTimeSeconds = 0.0f;
-        bool shadows = true;
         SkinningMode skinning = SkinningMode::Automatic;
     };
 
@@ -121,10 +107,11 @@ private:
 
     void beginFrame(
         const Camera& camera,
+        const Environment* environment,
         const FrameOptions& options
     );
 
-    void setLitWorldCamera(const Camera& camera);
+    void setCameraView(const Camera& camera);
 
     void drawModel(
         const std::shared_ptr<const RenderModel>& model,
@@ -164,7 +151,7 @@ private:
         bool hasMipmaps = false;
     };
 
-    static const eld::math::Vec3 SunDirection;
+    void initializeProgram();
     static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
     std::string poseVertexSource(std::string_view body) const;
     static PoseUniforms poseUniforms(GLuint program);
@@ -172,7 +159,7 @@ private:
     void bindPose(const PoseUniforms& uniforms, const Pose* pose, std::size_t meshIndex);
     static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model);
     void initializeShadowMap();
-    void renderShadowMap(const RenderScene& scene);
+    void renderShadowMap(const RenderScene& scene, const eld::math::Vec3& sunlightDirection);
     void destroyShadowMap();
     std::size_t shadowMapBytes() const;
 
@@ -226,7 +213,7 @@ private:
     GLint hasTextureLocation_ = -1;
     GLint alphaModeLocation_ = -1;
     GLint unlitLocation_ = -1;
-    GLint enhancedLocation_ = -1;
+    GLint environmentEnabledLocation_ = -1;
     GLint sunlightLocation_ = -1;
     GLint ambientLightLocation_ = -1;
     GLint sunlightColorLocation_ = -1;
@@ -244,7 +231,7 @@ private:
     void ensureMipmaps(GpuTexture& texture);
     static void configureTextureSampler(const Sampler& sampler, bool pixelMipmaps);
 
-    bool enhanced_ = false;
+    bool environmentEnabled_ = false;
     bool pixelMipmaps_ = false;
     FrameStats stats_{};
 

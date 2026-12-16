@@ -643,28 +643,25 @@ void Client::processEvents(
             ) {
             case SDL_SCANCODE_F6:
             {
-                using Preset = eld::render::opengl::OpenGLRenderer::WorldPreset;
-                worldPreset_ = worldPreset_ == Preset::Classic
-                    ? Preset::EnhancedClassic : Preset::Classic;
+                worldPreset_ = worldPreset_ == WorldPreset::Classic
+                    ? WorldPreset::EnhancedClassic : WorldPreset::Classic;
                 showGraphicsPreset();
                 break;
             }
 
             case SDL_SCANCODE_F7:
             {
-                using Renderer = eld::render::opengl::OpenGLRenderer;
-                if (worldPreset_ == Renderer::WorldPreset::EnhancedClassic)
+                if (worldPreset_ == WorldPreset::EnhancedClassic)
                 {
-                    using Filter = Renderer::WorldTextureFilter;
-                    worldTextureFilter_ = worldTextureFilter_ == Filter::PixelMipmaps
-                        ? Filter::Material : Filter::PixelMipmaps;
+                    worldTextureFilter_ = worldTextureFilter_ == WorldTextureFilter::PixelMipmaps
+                        ? WorldTextureFilter::Material : WorldTextureFilter::PixelMipmaps;
                     showGraphicsPreset();
                 }
                 break;
             }
 
             case SDL_SCANCODE_F8:
-                if (worldPreset_ == eld::render::opengl::OpenGLRenderer::WorldPreset::EnhancedClassic)
+                if (worldPreset_ == WorldPreset::EnhancedClassic)
                 {
                     worldShadows_ = !worldShadows_;
                     showGraphicsPreset();
@@ -709,11 +706,10 @@ void Client::processEvents(
 
 void Client::showGraphicsPreset() const
 {
-    using Renderer = eld::render::opengl::OpenGLRenderer;
     std::string title = "Eldoria - Classic";
-    if (worldPreset_ == Renderer::WorldPreset::EnhancedClassic)
+    if (worldPreset_ == WorldPreset::EnhancedClassic)
     {
-        title = worldTextureFilter_ == Renderer::WorldTextureFilter::PixelMipmaps
+        title = worldTextureFilter_ == WorldTextureFilter::PixelMipmaps
             ? "Eldoria - Enhanced Classic | pixel mipmaps"
             : "Eldoria - Enhanced Classic | original filtering";
         title += worldShadows_ ? " | shadows on" : " | shadows off";
@@ -727,7 +723,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
     using Renderer = eld::render::opengl::OpenGLRenderer;
     using PolygonMode = Renderer::PolygonMode;
     const bool capturing = authoring && authoring->capturePending();
-    const float waterTime = worldPreset_ == Renderer::WorldPreset::EnhancedClassic && !capturing
+    const float waterTime = worldPreset_ == WorldPreset::EnhancedClassic && !capturing
         ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
     if (!interfaceTransform_.valid() || scene_.camera.viewportWidth == 0 ||
         scene_.camera.viewportHeight == 0) {
@@ -742,15 +738,24 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
             scene_.objects.insert(scene_.objects.end(), overlays.begin(), overlays.end());
         }
     }
+    if (worldPreset_ == WorldPreset::EnhancedClassic) {
+        scene_.environment = eld::render::Environment{
+            .ambientLight = {0.69f, 0.73f, 0.77f},
+            .sunlightColor = {0.43f, 0.37f, 0.30f},
+            .sunlightDirection = eld::math::Vec3{-0.52f, 0.84f, 0.33f}.normalized(),
+            .fogColor = {0.31f, 0.40f, 0.455f},
+            .shadows = worldShadows_,
+            .pixelMipmaps = worldTextureFilter_ == WorldTextureFilter::PixelMipmaps,
+            .waterTimeSeconds = waterTime
+        };
+    } else {
+        scene_.environment.reset();
+    }
     const auto stats = renderer_.render(
         scene_,
         {
             .polygonMode = wireframe_ ? PolygonMode::Wireframe : PolygonMode::Fill,
-            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
-            .worldPreset = worldPreset_,
-            .worldTextureFilter = worldTextureFilter_,
-            .waterTimeSeconds = waterTime,
-            .shadows = worldShadows_
+            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f}
         }
     );
 

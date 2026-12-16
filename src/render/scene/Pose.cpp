@@ -1,4 +1,4 @@
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 #include <algorithm>
 #include <cmath>

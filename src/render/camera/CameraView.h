@@ -4,9 +4,9 @@
 
 #include "Camera.h"
 
-namespace eld::render::opengl {
+namespace eld::render {
 
-struct LitWorldCamera {
+struct CameraView {
     eld::math::Vec3 right;
     eld::math::Vec3 up;
     eld::math::Vec3 forward;
@@ -14,7 +14,7 @@ struct LitWorldCamera {
     float verticalProjectionScale;
 };
 
-inline LitWorldCamera buildLitWorldCamera(const Camera& camera)
+inline CameraView buildCameraView(const Camera& camera)
 {
     // The LitWorld view looks along -Z at zero yaw and pitch.
     const float yawCos = std::cos(camera.rotation.y);

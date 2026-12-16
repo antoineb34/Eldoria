@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "render/camera/LitWorldCamera.h"
+#include "render/camera/CameraView.h"
 #include "image/sprite/SpriteStore.h"
 #include "sprite/SpriteBuilder.h"
 
@@ -41,7 +41,7 @@ const eld::graphics::Rgba* pixelAt(const eld::graphics::RgbaImage& image, int x,
 
 ClassicMinimapProjection ClassicMinimapProjection::fromCamera(
     eld::world::TilePosition tile, eld::world::TileLocalPosition local, const eld::render::Camera& camera) {
-    const auto basis = eld::render::opengl::buildLitWorldCamera(camera);
+    const auto basis = eld::render::buildCameraView(camera);
     return {tile, local, basis.right.x, -basis.right.z};
 }
 

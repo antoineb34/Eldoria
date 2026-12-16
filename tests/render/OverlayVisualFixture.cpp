@@ -1,3 +1,4 @@
+#include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/model/RenderModel.h"
 #include "sdl/SdlOpenGLContext.h"
@@ -15,7 +16,7 @@ namespace {
 using namespace eld;
 using render::opengl::OpenGLRenderer;
 using math::Vec3;
-using Preset = OpenGLRenderer::WorldPreset;
+enum class Preset { Classic, EnhancedClassic };
 constexpr int Width = 512;
 constexpr int Height = 334;
 
@@ -32,10 +33,13 @@ struct Frame {
 
 Frame draw(OpenGLRenderer& renderer, const render::RenderScene& scene, Preset preset,
            GLenum expectedDepthFunc) {
-    const auto stats = renderer.render(scene, {
+    auto submitted = scene;
+    if (preset == Preset::EnhancedClassic) {
+        submitted.environment = eld::test::FixtureEnvironment;
+        submitted.environment->waterTimeSeconds = 2.15f;
+    }
+    const auto stats = renderer.render(submitted, {
         .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
-        .worldPreset = preset,
-        .waterTimeSeconds = 2.15f,
     });
     GLint depthFunc = 0;
     glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace eld::render::opengl {
 
@@ -172,24 +172,26 @@ std::size_t OpenGLRenderer::shadowMapBytes() const {
     return shadowTexture_ ? static_cast<std::size_t>(ShadowSize) * ShadowSize * 3 : 0;
 }
 
-void OpenGLRenderer::renderShadowMap(const RenderScene& scene) {
+void OpenGLRenderer::renderShadowMap(const RenderScene& scene, const eld::math::Vec3& sunlightDirection) {
     if (!shadowFramebuffer_) {
         initializeShadowMap();
     }
 
     // Fit a bounded orthographic light view around the current camera's scene area.
     // Snap the light-space center to whole shadow texels as the camera moves.
-    const auto right = eld::math::Vec3{0.0f, 1.0f, 0.0f}.cross(SunDirection).normalized();
-    const auto up = SunDirection.cross(right);
+    const auto referenceUp = sunlightDirection.x == 0.0f && sunlightDirection.z == 0.0f
+        ? eld::math::Vec3{0.0f, 0.0f, 1.0f} : eld::math::Vec3{0.0f, 1.0f, 0.0f};
+    const auto right = referenceUp.cross(sunlightDirection).normalized();
+    const auto up = sunlightDirection.cross(right);
     const auto& cameraPosition = scene.camera.position;
     constexpr float texel = 2.0f * ShadowRadius / ShadowSize;
     const float centerX = std::round(cameraPosition.dot(right) / texel) * texel;
     const float centerY = std::round(cameraPosition.dot(up) / texel) * texel;
-    const float centerZ = cameraPosition.dot(SunDirection);
+    const float centerZ = cameraPosition.dot(sunlightDirection);
     shadowViewProjection_ = {{
-        {right.x / ShadowRadius, up.x / ShadowRadius, -SunDirection.x / ShadowDepth, 0.0f},
-        {right.y / ShadowRadius, up.y / ShadowRadius, -SunDirection.y / ShadowDepth, 0.0f},
-        {right.z / ShadowRadius, up.z / ShadowRadius, -SunDirection.z / ShadowDepth, 0.0f},
+        {right.x / ShadowRadius, up.x / ShadowRadius, -sunlightDirection.x / ShadowDepth, 0.0f},
+        {right.y / ShadowRadius, up.y / ShadowRadius, -sunlightDirection.y / ShadowDepth, 0.0f},
+        {right.z / ShadowRadius, up.z / ShadowRadius, -sunlightDirection.z / ShadowDepth, 0.0f},
         {-centerX / ShadowRadius, -centerY / ShadowRadius, centerZ / ShadowDepth, 1.0f}
     }};
 

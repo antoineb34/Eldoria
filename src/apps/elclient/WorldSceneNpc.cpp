@@ -13,7 +13,7 @@
 #include "definition/npc/NpcDefinition.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "graphics/animation/ModelAnimator.h"
-#include "render/camera/LitWorldCamera.h"
+#include "render/camera/CameraView.h"
 #include "graphics/animation/AnimationLibrary.h"
 
 namespace eld::client
@@ -290,7 +290,7 @@ namespace eld::client
 
         const auto center = (model->bounds->minimum + model->bounds->maximum) * 0.5f;
         const auto position = eld::render::buildModelMatrix(object.transform).transformPoint(center);
-        const auto view = eld::render::opengl::buildLitWorldCamera(camera);
+        const auto view = eld::render::buildCameraView(camera);
         const auto offset = position - camera.position;
         const auto depth = offset.dot(view.forward);
         if (!std::isfinite(depth) || depth <= 0 || depth < camera.nearPlane || depth > camera.farPlane) {

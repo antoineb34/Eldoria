@@ -10,7 +10,7 @@
 #include "definition/npc/NpcDefinition.h"
 #include "region/location/LocationBuilder.h"
 #include "region/location/LocationModelBuilder.h"
-#include "region/picking/ScenePicker.h"
+#include "render/picking/ScenePicker.h"
 #include "region/picking/TerrainPicker.h"
 #include "model/InventoryModel.h"
 #include "render/scene/RenderObject.h"
@@ -108,7 +108,7 @@ namespace eld::client
     std::optional<SceneTarget> WorldScene::pickTarget(
         const eld::render::RenderScene& scene, float viewportX, float viewportY
     ) const {
-        const auto hit = eld::graphics::ScenePicker{}.pick(
+        const auto hit = eld::render::ScenePicker{}.pick(
             scene, viewportX, viewportY);
         if (!hit) {
             return std::nullopt;

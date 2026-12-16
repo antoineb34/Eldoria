@@ -16,7 +16,6 @@ add_library(eldoria_graphics STATIC
 
     region/terrain/TerrainBuilder.cpp
     region/picking/TerrainPicker.cpp
-    region/picking/ScenePicker.cpp
     region/terrain/ClassicTerrainLighting.cpp
     region/terrain/ClassicTerrainAppearance.cpp
     region/terrain/ClassicTerrainShape.cpp

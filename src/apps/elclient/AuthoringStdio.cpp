@@ -709,14 +709,13 @@ void AuthoringStdio::captureFrame(const Client& client)
         if (heading < 0) {
             heading += 360.0f;
         }
-        using Preset = eld::render::opengl::OpenGLRenderer::WorldPreset;
         fields << " path=" << std::quoted(cleanText(capture.path.string()))
                << " width=" << width << " height=" << height
                << " camera=" << camera.position.x + client.sceneOrigin_.x << ','
                << client.sceneOrigin_.y - camera.position.z << ',' << camera.position.y << ','
                << heading << ',' << camera.rotation.x / DegreesToRadians
                << " view_plane=" << client.worldScene_.plane()
-               << " preset=" << (client.worldPreset_ == Preset::Classic ? "classic" : "enhanced_classic");
+               << " preset=" << (client.worldPreset_ == Client::WorldPreset::Classic ? "classic" : "enhanced_classic");
     } catch (const std::exception& error) {
         fields << " message=" << std::quoted(cleanText(error.what()));
         reply(capture.request, false, fields.str());

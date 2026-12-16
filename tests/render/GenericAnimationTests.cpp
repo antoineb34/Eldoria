@@ -15,7 +15,7 @@
 #include "archive/ArchiveWriter.h"
 #include "image/texture/TextureStore.h"
 #include "model/ModelBuilder.h"
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 #include "texture/TextureLibrary.h"
 
 namespace {

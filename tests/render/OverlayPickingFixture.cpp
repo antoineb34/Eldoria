@@ -1,12 +1,11 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "region/picking/ScenePicker.h"
-#include "render/camera/LitWorldCamera.h"
+#include "render/picking/ScenePicker.h"
+#include "render/camera/CameraView.h"
 #include "render/model/RenderModel.h"
 
 namespace {
-using namespace eld::graphics;
 using namespace eld::render;
 using eld::math::Vec3;
 
@@ -33,7 +32,7 @@ RenderModel panel(AlphaMode alpha = AlphaMode::Opaque) {
 }
 
 eld::math::Vec2 project(const Camera& cam, Vec3 point) {
-    const auto view = opengl::buildLitWorldCamera(cam);
+    const auto view = buildCameraView(cam);
     const auto fromCamera = point - cam.position;
     const float depth = view.forward.dot(fromCamera);
     return {

@@ -7,8 +7,8 @@
 
 #include "region/location/DeduplicateVertices.h"
 #include "region/location/LocationBatchBuilder.h"
-#include "region/picking/ScenePicker.h"
-#include "render/camera/LitWorldCamera.h"
+#include "render/picking/ScenePicker.h"
+#include "render/camera/CameraView.h"
 
 namespace {
 using namespace eld::graphics;
@@ -64,7 +64,7 @@ RenderModel panel(AlphaMode alpha = AlphaMode::Opaque) {
 }
 
 eld::math::Vec2 project(const Camera& cam, Vec3 point) {
-    const auto view = opengl::buildLitWorldCamera(cam);
+    const auto view = buildCameraView(cam);
     const auto fromCamera = point - cam.position;
     const float depth = view.forward.dot(fromCamera);
     return {
@@ -89,7 +89,7 @@ TEST_CASE("Scene geometry wins by rendered depth across camera rotations and vie
             cam.viewportHeight = 400 * scale;
             // The two instances share a model and overlap at the tested point.
             // Their vertical extent puts the hit well above their placement tiles.
-            const auto direction = opengl::buildLitWorldCamera(cam).forward;
+            const auto direction = buildCameraView(cam).forward;
             Transform behind;
             behind.position = direction * 8;
             behind.rotation.y = cam.rotation.y;
