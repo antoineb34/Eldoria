@@ -1,0 +1,23 @@
+{
+  "style": "lit_world",
+  "view": "orbit",
+  "width": 1000,
+  "height": 768,
+  "near": 0.5,
+  "far": 512,
+  "region": 46260,
+  "plane": 0,
+  "focus": [
+    32,
+    4,
+    -32
+  ],
+  "distance": 187,
+  "orbit_yaw": 0.58,
+  "orbit_pitch": 1.05,
+  "outputs": [
+    "depth",
+    "world_diagnostics",
+    "identification"
+  ]
+}

@@ -284,6 +284,40 @@ private:
             return false;
         };
 
+        const auto appendHeight = [&](TerrainLayerPosition position, int old, int value) {
+            const int delta = value - old;
+            if (!delta) return;
+            edit.corners.push_back({position, old, value});
+            for (int source = plane + 1; source < PlaneCount; ++source) {
+                const TerrainLayerPosition upper{position.x, position.y, source};
+                if (occupied(upper)) break;
+                const int height = ticks(tile(upper));
+                edit.corners.push_back({upper, height, height + delta});
+            }
+        };
+        if (!stroke.heights.empty() || !stroke.surfaces.empty()) {
+            if (!stroke.samples.empty() || !stroke.dabs.empty()) {
+                throw std::invalid_argument("Explicit terrain samples cannot be combined with a brush");
+            }
+            for (const auto& [position, value] : stroke.heights) {
+                if (position.sourcePlane != plane || value < 0 || value > PlaneCount * 255) {
+                    throw InvalidEdit(position, "Invalid explicit height sample");
+                }
+                appendHeight(position, ticks(tile(position)), value);
+            }
+            for (const auto& [position, paintValues, solid] : stroke.surfaces) {
+                if (position.sourcePlane != plane) throw InvalidEdit(position, "Invalid explicit surface sample");
+                const auto before = fields(tile(position));
+                auto after = paint(before, paintValues);
+                if (solid) {
+                    if (*solid) after.settings |= Solid;
+                    else after.settings &= ~Solid;
+                }
+                if (before != after) edit.cells.push_back({position, before, after});
+            }
+            return edit;
+        }
+
         for (const auto& [point, weight] : brushSamples(stroke, [&](RegionId id) { return baseline(id); })) {
             const auto [x, y] = point;
             const TerrainLayerPosition position{x, y, plane};
@@ -346,16 +380,7 @@ private:
             if (!std::isfinite(next) || next <= -.5 || next >= MaxTicks + .5) {
                 throw InvalidEdit(position, "Elevation exceeds the native height range");
             }
-            const int value = static_cast<int>(std::lround(next));
-            const int delta = value - old;
-            if (!delta) continue;
-            edit.corners.push_back({position, old, value});
-            for (int source = plane + 1; source < PlaneCount; ++source) {
-                const TerrainLayerPosition upper{x, y, source};
-                if (occupied(upper)) break;
-                const int height = ticks(tile(upper));
-                edit.corners.push_back({upper, height, height + delta});
-            }
+            appendHeight(position, old, static_cast<int>(std::lround(next)));
         }
         return edit;
     }

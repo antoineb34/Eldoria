@@ -1,0 +1,715 @@
+{
+  "format": "eldoria.forge.publication",
+  "version": 1,
+  "steps": [
+    {
+      "name": "lookout_model",
+      "recipe": {
+        "commands": [
+          {
+            "kind": "cube",
+            "name": "Copper lookout",
+            "rings": 8,
+            "segments": 12,
+            "size": [
+              384.0,
+              384.0,
+              384.0
+            ],
+            "type": "primitive"
+          },
+          {
+            "element": "face",
+            "mesh": "Copper lookout",
+            "query": {
+              "max": [
+                192.0,
+                384.0,
+                192.0
+              ],
+              "min": [
+                -192.0,
+                384.0,
+                -192.0
+              ],
+              "type": "bounds"
+            },
+            "save_as": "cap",
+            "type": "select_geometry"
+          },
+          {
+            "offset": [
+              0.0,
+              192.0,
+              0.0
+            ],
+            "selection": "cap",
+            "type": "extrude"
+          },
+          {
+            "offset": [
+              48.0,
+              0.0,
+              0.0
+            ],
+            "selection": "cap",
+            "type": "translate"
+          },
+          {
+            "color": [
+              0.8399999737739563,
+              0.49000000953674316,
+              0.23000000417232513
+            ],
+            "name": "Copper",
+            "opacity": 1.0,
+            "type": "create_material"
+          },
+          {
+            "material": "Copper",
+            "selection": "cap",
+            "type": "assign_material"
+          }
+        ],
+        "format": "eldoria.forge",
+        "target": {
+          "type": "new_model"
+        },
+        "version": 1
+      },
+      "options": {
+        "quantize_colour": true
+      }
+    },
+    {
+      "name": "copper_tower",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "new_definition",
+          "family": "location"
+        },
+        "commands": [
+          {
+            "type": "definition.set",
+            "fields": {
+              "name": "Copper lookout",
+              "description": "Built at the ford",
+              "models": [
+                {
+                  "id": {
+                    "ref": "lookout_model",
+                    "kind": "model"
+                  },
+                  "type": 10
+                }
+              ],
+              "width": 2,
+              "length": 2,
+              "solid": true,
+              "castsShadow": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "valley",
+      "recipe": {
+        "format": "eldoria.forge",
+        "version": 1,
+        "target": {
+          "type": "world",
+          "regions": [
+            46260,
+            46261,
+            46516,
+            46517
+          ]
+        },
+        "commands": [
+          {
+            "type": "create_region",
+            "id": 46260
+          },
+          {
+            "type": "create_region",
+            "id": 46261
+          },
+          {
+            "type": "create_region",
+            "id": 46516
+          },
+          {
+            "type": "create_region",
+            "id": 46517
+          },
+          {
+            "type": "terrain_profile",
+            "area": {
+              "x": 11520,
+              "y": 11520,
+              "width": 128,
+              "height": 128,
+              "plane": 0
+            },
+            "base_ticks": 55,
+            "features": [
+              {
+                "center": [
+                  11547,
+                  11623
+                ],
+                "radii": [
+                  31,
+                  38
+                ],
+                "delta_ticks": 65
+              },
+              {
+                "center": [
+                  11620,
+                  11620
+                ],
+                "radii": [
+                  38,
+                  35
+                ],
+                "delta_ticks": 70
+              },
+              {
+                "center": [
+                  11621,
+                  11555
+                ],
+                "radii": [
+                  34,
+                  27
+                ],
+                "delta_ticks": 55
+              },
+              {
+                "center": [
+                  11538,
+                  11541
+                ],
+                "radii": [
+                  26,
+                  32
+                ],
+                "delta_ticks": 32
+              },
+              {
+                "center": [
+                  11583,
+                  11582
+                ],
+                "radii": [
+                  34,
+                  70
+                ],
+                "delta_ticks": -22
+              }
+            ],
+            "noise": {
+              "seed": 174,
+              "wavelength": 22,
+              "amplitude_ticks": 9,
+              "octaves": 3
+            }
+          },
+          {
+            "type": "paint_underlay",
+            "area": {
+              "x": 11520,
+              "y": 11520,
+              "width": 128,
+              "height": 128,
+              "plane": 0
+            },
+            "value": 47
+          },
+          {
+            "type": "grade_corridor",
+            "area": {
+              "x": 11520,
+              "y": 11520,
+              "width": 128,
+              "height": 128,
+              "plane": 0
+            },
+            "line": [
+              [
+                11575,
+                11520.5,
+                15
+              ],
+              [
+                11572,
+                11542,
+                19
+              ],
+              [
+                11585,
+                11563,
+                24
+              ],
+              [
+                11590,
+                11576,
+                26
+              ],
+              [
+                11585,
+                11592,
+                28
+              ],
+              [
+                11594,
+                11618,
+                32
+              ],
+              [
+                11588,
+                11646.5,
+                39
+              ]
+            ],
+            "half_width": 4,
+            "shoulder": 10,
+            "overlay": 5,
+            "solid": true
+          },
+          {
+            "type": "grade_corridor",
+            "area": {
+              "x": 11606,
+              "y": 11605,
+              "width": 27,
+              "height": 26,
+              "plane": 0
+            },
+            "line": [
+              [
+                11621,
+                11620,
+                95
+              ]
+            ],
+            "half_width": 4.5,
+            "shoulder": 8,
+            "overlay": 31
+          },
+          {
+            "type": "grade_corridor",
+            "area": {
+              "x": 11528,
+              "y": 11547,
+              "width": 114,
+              "height": 44,
+              "plane": 0
+            },
+            "line": [
+              [
+                11532,
+                11568,
+                63
+              ],
+              [
+                11547,
+                11568,
+                48
+              ],
+              [
+                11562,
+                11573,
+                38
+              ],
+              [
+                11583,
+                11574,
+                34
+              ],
+              [
+                11603,
+                11574,
+                45
+              ],
+              [
+                11618,
+                11571,
+                58
+              ],
+              [
+                11637,
+                11577,
+                56
+              ]
+            ],
+            "half_width": 1.8,
+            "shoulder": 4,
+            "overlay": 9,
+            "solid": false
+          },
+          {
+            "type": "grade_corridor",
+            "area": {
+              "x": 11575,
+              "y": 11567,
+              "width": 28,
+              "height": 15,
+              "plane": 0
+            },
+            "line": [
+              [
+                11581,
+                11574,
+                34
+              ],
+              [
+                11594,
+                11574,
+                39
+              ]
+            ],
+            "half_width": 1.8,
+            "shoulder": 3,
+            "overlay": 34,
+            "solid": false
+          },
+          {
+            "type": "grade_corridor",
+            "area": {
+              "x": 11539,
+              "y": 11565,
+              "width": 27,
+              "height": 44,
+              "plane": 0
+            },
+            "line": [
+              [
+                11555,
+                11572,
+                41
+              ],
+              [
+                11555,
+                11586,
+                45
+              ],
+              [
+                11552,
+                11598,
+                53
+              ],
+              [
+                11544,
+                11603,
+                62
+              ]
+            ],
+            "half_width": 1.6,
+            "shoulder": 4,
+            "overlay": 9
+          },
+          {
+            "type": "terrain_profile",
+            "area": {
+              "x": 11545,
+              "y": 11577,
+              "width": 21,
+              "height": 17,
+              "plane": 0
+            },
+            "base_ticks": 46,
+            "blend_tiles": 3
+          },
+          {
+            "type": "paint_overlay",
+            "area": {
+              "x": 11550,
+              "y": 11580,
+              "width": 12,
+              "height": 10,
+              "plane": 0
+            },
+            "value": 31
+          },
+          {
+            "type": "scatter",
+            "area": {
+              "x": 11526,
+              "y": 11591,
+              "width": 37,
+              "height": 50,
+              "plane": 0
+            },
+            "definitions": [
+              1278,
+              1280,
+              1281
+            ],
+            "count": 36,
+            "seed": 321,
+            "spacing": 3,
+            "constraints": {
+              "rotations": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "max_slope_ticks": 7,
+              "minimum": 26,
+              "cluster_tiles": 14,
+              "underlay": 47,
+              "save_as": "western_forest",
+              "exclude": [
+                {
+                  "x": 11539,
+                  "y": 11591,
+                  "width": 27,
+                  "height": 18,
+                  "plane": 0
+                }
+              ]
+            }
+          },
+          {
+            "type": "scatter",
+            "area": {
+              "x": 11600,
+              "y": 11586,
+              "width": 45,
+              "height": 56,
+              "plane": 0
+            },
+            "definitions": [
+              1278,
+              1280,
+              1281,
+              1276
+            ],
+            "count": 55,
+            "seed": 811,
+            "spacing": 3,
+            "constraints": {
+              "rotations": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "max_slope_ticks": 7,
+              "minimum": 40,
+              "cluster_tiles": 15,
+              "underlay": 47,
+              "save_as": "eastern_forest",
+              "exclude": [
+                {
+                  "x": 11606,
+                  "y": 11605,
+                  "width": 27,
+                  "height": 26,
+                  "plane": 0
+                }
+              ]
+            }
+          },
+          {
+            "type": "scatter",
+            "area": {
+              "x": 11595,
+              "y": 11521,
+              "width": 50,
+              "height": 43,
+              "plane": 0
+            },
+            "definitions": [
+              2090
+            ],
+            "count": 34,
+            "seed": 159,
+            "spacing": 2,
+            "constraints": {
+              "rotations": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "max_slope_ticks": 7,
+              "minimum": 20,
+              "cluster_tiles": 9,
+              "min_height_ticks": 65,
+              "save_as": "outcrops"
+            }
+          },
+          {
+            "type": "scatter",
+            "area": {
+              "x": 11529,
+              "y": 11526,
+              "width": 38,
+              "height": 32,
+              "plane": 0
+            },
+            "definitions": [
+              1278,
+              1280,
+              1342
+            ],
+            "count": 28,
+            "seed": 493,
+            "spacing": 2,
+            "constraints": {
+              "rotations": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "max_slope_ticks": 7,
+              "minimum": 20,
+              "cluster_tiles": 12,
+              "underlay": 47,
+              "save_as": "south_grove"
+            }
+          },
+          {
+            "type": "place_assembly",
+            "parts": [
+              {
+                "definition": {
+                  "ref": "copper_tower",
+                  "kind": "location"
+                },
+                "offset": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "definition": 2090,
+                "offset": [
+                  3,
+                  0,
+                  0
+                ]
+              }
+            ],
+            "anchors": [
+              {
+                "position": [
+                  11551,
+                  11583,
+                  0
+                ],
+                "turns": 0
+              },
+              {
+                "position": [
+                  11560,
+                  11587,
+                  0
+                ],
+                "turns": 2
+              }
+            ],
+            "name": "Copper watch",
+            "save_as": "settlement"
+          },
+          {
+            "type": "place_assembly",
+            "parts": [
+              {
+                "definition": 2068,
+                "offset": [
+                  0,
+                  0,
+                  0
+                ],
+                "shape": 0,
+                "rotation": 1
+              }
+            ],
+            "line": [
+              [
+                11548.25,
+                11592.25
+              ],
+              [
+                11563.25,
+                11592.25
+              ]
+            ],
+            "plane": 0,
+            "spacing": 1,
+            "follow_path": true,
+            "save_as": "yard_fence"
+          },
+          {
+            "type": "place_assembly",
+            "parts": [
+              {
+                "definition": 2068,
+                "offset": [
+                  0,
+                  0,
+                  0
+                ],
+                "shape": 0,
+                "rotation": 3
+              }
+            ],
+            "line": [
+              [
+                11581.25,
+                11575.25
+              ],
+              [
+                11594.25,
+                11575.25
+              ]
+            ],
+            "plane": 0,
+            "spacing": 1,
+            "follow_path": true,
+            "save_as": "north_rail"
+          },
+          {
+            "type": "place_assembly",
+            "parts": [
+              {
+                "definition": 2068,
+                "offset": [
+                  0,
+                  0,
+                  0
+                ],
+                "shape": 0,
+                "rotation": 1
+              }
+            ],
+            "line": [
+              [
+                11581.25,
+                11572.25
+              ],
+              [
+                11594.25,
+                11572.25
+              ]
+            ],
+            "plane": 0,
+            "spacing": 1,
+            "follow_path": true,
+            "save_as": "south_rail"
+          }
+        ]
+      }
+    }
+  ]
+}

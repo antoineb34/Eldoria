@@ -34,6 +34,9 @@ add_library(eldoria_forge STATIC
     world/WorldRecipe.cpp
     world/region/WorldRevisions.cpp
     world/terrain/TerrainEditing.cpp
+    world/procedural/LayoutGeometry.cpp
+    world/procedural/ProceduralTerrain.cpp
+    world/procedural/ProceduralPlacement.cpp
     publication/PublicationPlan.cpp
     model/ModelSession.cpp
     model/Boolean.cpp

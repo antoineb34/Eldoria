@@ -11,6 +11,7 @@
 #include "CaptureCommands.h"
 #include "InspectionCommands.h"
 #include "ModelCommands.h"
+#include "ProceduralCommands.h"
 #include "DefinitionCommands.h"
 #include "WorldCommands.h"
 #include "command/CommandCatalogue.h"
@@ -97,6 +98,7 @@ int run(int argc, char** argv) {
         const std::span args(argv+3,static_cast<std::size_t>(argc-3));
         if (const auto result = runInspectionCommands(argv[1],argv[2],args)) return *result;
         if (const auto result = runCaptureCommands(argv[1],argv[2],args)) return *result;
+        if (const auto result = runProceduralCommands(argv[2],args)) return *result;
     }
     if (argc < 4) {
         throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");

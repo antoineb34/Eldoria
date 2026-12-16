@@ -8,16 +8,10 @@
 
 #include "region/Region.h"
 #include "world/terrain/TerrainEditing.h"
+#include "world/procedural/ProceduralCommands.h"
 
 namespace eld::forge {
 
-struct WorldArea {
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-    int plane = 0;
-};
 using WorldSamples = std::variant<WorldArea, std::string>;
 
 enum class WorldSelectionKind { Tiles, Corners, Locations, Area, Region };
@@ -74,6 +68,7 @@ struct ScatterLocations {
     unsigned count = 1;
     unsigned spacing = 1;
     std::uint8_t shape = 10;
+    std::optional<ScatterConstraints> constraints;
 };
 
 struct CopyPlane {
@@ -91,6 +86,7 @@ struct ImportRegion {
 };
 
 using WorldCommand = std::variant<SelectWorld, EditElevation, EditSurface, PlaceLocation, EditPlacements,
-                                  ScatterLocations, CopyPlane, CreateRegion, CopyRegion, ImportRegion>;
+                                  ScatterLocations, CopyPlane, CreateRegion, CopyRegion, ImportRegion, TerrainProfile,
+                                  GradeCorridor, StampHeightmap, SelectLayoutMask, PlaceAssembly, ReplaceLocations>;
 
 }
