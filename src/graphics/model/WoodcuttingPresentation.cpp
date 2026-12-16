@@ -14,7 +14,7 @@ bool WoodcuttingPresentation::prepare(
     std::uint32_t itemId, std::uint16_t nativeItem, const eld::assets::model::Model& body,
     const eld::animation::presentation::AnimationPresentationCatalog& catalog,
     const eld::item::ItemStore& items, const eld::assets::model::ModelStore& assets,
-    const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
+    AnimationLibrary& animations, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -35,13 +35,13 @@ bool WoodcuttingPresentation::prepare(
     if (binding == profile.bindings.end() || !binding->sequenceId) {
         return false;
     }
-    return prepareSequence(itemId, *item, *binding->sequenceId, body, assets, sequences, modelLibrary);
+    return prepareSequence(itemId, *item, *binding->sequenceId, body, assets, animations, modelLibrary);
 }
 
 bool WoodcuttingPresentation::prepareSequence(
     std::uint32_t itemId, const eld::item::ItemData& tool, std::uint16_t sequenceId,
     const eld::assets::model::Model& body, const eld::assets::model::ModelStore& assets,
-    const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
+    AnimationLibrary& animations, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(itemId)) {
         return true;
@@ -50,30 +50,30 @@ bool WoodcuttingPresentation::prepareSequence(
         return false;
     }
     const auto appearance = prepareWornMaleModel(body, tool, assets);
-    return appearance && prepareModelSequence(itemId, sequenceId, *appearance, sequences, modelLibrary);
+    return appearance && prepareModelSequence(itemId, sequenceId, *appearance, animations, modelLibrary);
 }
 
 bool WoodcuttingPresentation::prepareModelSequence(
     std::uint32_t bindingId, std::uint16_t sequenceId, const eld::assets::model::Model& model,
-    const eld::sequence::SequenceStore& sequences, ModelLibrary& modelLibrary
+    AnimationLibrary& animations, ModelLibrary& modelLibrary
 ) {
     if (animations_.contains(bindingId)) {
         return true;
     }
-    const auto sequence = sequences.find(sequenceId);
-    if (!sequence || sequence->resolvedFrames.empty() || sequence->resolvedFrames.size() != sequence->data.frames.size()) {
+    const auto sequence = animations.find(sequenceId);
+    if (!sequence || sequence->frames.empty()) {
         return false;
     }
 
     Animation animation;
-    animation.frames.reserve(sequence->resolvedFrames.size());
+    animation.frames.reserve(sequence->frames.size());
     eld::graphics::AnimationPlayer timeline;
-    timeline.setSequence(*sequence);
+    timeline.setAnimation(sequence);
     const eld::graphics::ModelAnimator animator;
     std::uint64_t clock = 0;
-    for (const auto& entry : sequence->resolvedFrames) {
-        const auto frame = entry.primary.resource();
-        const auto animated = animator.apply(model, frame.frame, frame.skeleton);
+    for (const auto& entry : sequence->frames) {
+        const auto frame = entry.primary;
+        const auto animated = animator.apply(model, frame.frame(), frame.skeleton().slots);
         const auto renderModel = modelLibrary.create(animated.mesh);
         const auto& bounds = renderModel->bounds;
         if (!bounds) {
@@ -85,9 +85,9 @@ bool WoodcuttingPresentation::prepareModelSequence(
         timeline.stepForward();
     }
 
-    if (sequence->data.frameStep && *sequence->data.frameStep > 0 &&
-        *sequence->data.frameStep < animation.frames.size()) {
-        const auto preceding = animation.frames.size() - *sequence->data.frameStep - 1;
+    if (sequence->definition.frameStep && *sequence->definition.frameStep > 0 &&
+        *sequence->definition.frameStep < animation.frames.size()) {
+        const auto preceding = animation.frames.size() - *sequence->definition.frameStep - 1;
         animation.loopStartMilliseconds = animation.frames[preceding].endMilliseconds;
     }
     animations_.emplace(bindingId, std::move(animation));

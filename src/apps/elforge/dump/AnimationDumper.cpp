@@ -28,13 +28,13 @@ bool dumpAnimation(
     return writeAssetDump(
         path,
         [&inspection](std::ostream& output) {
-            const eld::animation::AnimationData& animation =
-                inspection.animation;
+            const eld::assets::animation::FrameSet& animation =
+                *inspection.animation;
 
             output
                 << "ELDORIA ASSET DUMP\n"
                 << "Type: Animation\n"
-                << "ID: " << animation.id << "\n\n";
+                << "ID: " << inspection.fileId << "\n\n";
 
             output
                 << "[Summary]\n"
@@ -42,7 +42,7 @@ bool dumpAnimation(
                 << animation.frames.size()
                 << "\n"
                 << "Skeleton slots: "
-                << animation.skeleton.size()
+                << animation.skeleton.slots.size()
                 << "\n"
                 << "Sequence references: "
                 << inspection.sequences.size()
@@ -56,11 +56,11 @@ bool dumpAnimation(
             for (
                 std::size_t index = 0;
                 index <
-                    animation.skeleton.size();
+                    animation.skeleton.slots.size();
                 ++index
             ) {
-                const eld::animation::SkeletonSlot& slot =
-                    animation.skeleton[index];
+                const eld::assets::animation::SkeletonSlot& slot =
+                    animation.skeleton.slots[index];
 
                 output
                     << "Slot " << index
@@ -95,7 +95,7 @@ bool dumpAnimation(
                 index < animation.frames.size();
                 ++index
             ) {
-                const eld::animation::AnimationFrameData& frame =
+                const eld::assets::animation::Frame& frame =
                     animation.frames[index];
 
                 output
@@ -118,7 +118,7 @@ bool dumpAnimation(
                         frame.transforms.size();
                     ++transformIndex
                 ) {
-                    const eld::animation::FrameTransform&
+                    const eld::assets::animation::FrameTransform&
                         transform =
                             frame.transforms[
                                 transformIndex

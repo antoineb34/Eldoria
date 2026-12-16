@@ -109,9 +109,9 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   // every frame.
   viewState.activePreviewUseIndex = previewIndex;
 
-  const auto sequence = sequenceStore_.find(use.sequenceId);
+  const auto sequence = animationLibrary_.find(use.sequenceId);
 
-  if (!sequence || sequence->data.frames.empty()) {
+  if (!sequence || sequence->frames.empty()) {
     viewState.previewStatus = "Sequence " + std::to_string(use.sequenceId) +
                               " is unavailable or empty";
 
@@ -254,13 +254,13 @@ void CacheExplorer::startAnimationView(
     return;
   }
 
-  const auto sequence = sequenceStore_.find(*sequenceId);
+  const auto sequence = animationLibrary_.find(*sequenceId);
 
-  if (!sequence || sequence->data.frames.empty()) {
+  if (!sequence || sequence->frames.empty()) {
     return;
   }
 
-  animationPlayer_.setSequence(*sequence);
+  animationPlayer_.setAnimation(sequence);
 
   animationPlayer_.setLooping(true);
 
@@ -274,7 +274,7 @@ void CacheExplorer::rebuildAnimationFrame() {
     return;
   }
 
-  const auto sequence = animationPlayer_.sequence();
+  const auto sequence = animationPlayer_.animation();
 
   if (!sequence) {
     return;
@@ -287,7 +287,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   }
 
   const eld::graphics::AnimatedModelFrame animated = modelAnimator_.apply(
-      *animationSource_, resolved->frame, resolved->skeleton);
+      *animationSource_, resolved->frame(), resolved->skeleton().slots);
 
   eld::assets::model::Model displayMesh = animated.mesh;
 
@@ -304,7 +304,7 @@ void CacheExplorer::rebuildAnimationFrame() {
   *state_.activeModel = displayMesh;
 
   const std::pair<std::uint16_t, std::size_t> key{
-      sequence->data.id, animationPlayer_.frameIndex()};
+      sequence->definition.id, animationPlayer_.frameIndex()};
 
   const auto cached = animationModels_.find(key);
 
@@ -524,7 +524,7 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
     if (resolved) {
       displayMesh =
           modelAnimator_
-              .apply(effect.sourceMesh, resolved->frame, resolved->skeleton)
+              .apply(effect.sourceMesh, resolved->frame(), resolved->skeleton().slots)
               .mesh;
     }
   }
@@ -585,11 +585,11 @@ void CacheExplorer::appendActionEffects(
     effect.sourceMesh = std::move(*source);
 
     if (definition->sequenceId.has_value()) {
-      const auto sequence = sequenceStore_.find(*definition->sequenceId);
+      const auto sequence = animationLibrary_.find(*definition->sequenceId);
 
-      if (sequence && !sequence->data.frames.empty()) {
+      if (sequence && !sequence->frames.empty()) {
         effect.player = std::make_unique<eld::graphics::AnimationPlayer>();
-        effect.player->setSequence(*sequence);
+        effect.player->setAnimation(sequence);
         effect.player->setLooping(effectBinding.projectile);
         effect.player->play();
       }
@@ -994,7 +994,7 @@ void CacheExplorer::renderManualNpcActionComposer() {
 }
 
 void CacheExplorer::renderAnimationPlayerHud() {
-  const auto sequence = animationPlayer_.sequence();
+  const auto sequence = animationPlayer_.animation();
 
   if (!sequence) {
     return;
@@ -1089,17 +1089,13 @@ void CacheExplorer::renderAnimationPlayerHud() {
 
     eld::graphics::AnimationPlayer hoverPlayer;
 
-    hoverPlayer.setSequence(*sequence);
+    hoverPlayer.setAnimation(sequence);
 
     hoverPlayer.setLooping(false);
 
     hoverPlayer.pause();
 
-    for (std::size_t index = 0; index < hoverIndex; ++index) {
-      if (!hoverPlayer.stepForward()) {
-        break;
-      }
-    }
+    hoverPlayer.seek(hoverIndex);
 
     const auto hoverResolved = hoverPlayer.currentFrame();
 
@@ -1111,13 +1107,13 @@ void CacheExplorer::renderAnimationPlayerHud() {
       ImGui::Separator();
 
       ImGui::Text("Global frame: %u",
-                  static_cast<unsigned int>(hoverResolved->frame.id));
+                  static_cast<unsigned int>(hoverResolved->frame().id));
 
       ImGui::Text("Duration: %u ms",
                   static_cast<unsigned int>(
                       hoverPlayer.currentFrameDurationMilliseconds()));
 
-      ImGui::Text("Transforms: %zu", hoverResolved->frame.transforms.size());
+      ImGui::Text("Transforms: %zu", hoverResolved->frame().transforms.size());
     }
 
     ImGui::EndTooltip();
@@ -1134,14 +1130,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
         frameCount - 1);
 
     animationPlayer_.pause();
-    animationPlayer_.restart();
-    animationPlayer_.pause();
-
-    for (std::size_t index = 0; index < target; ++index) {
-      if (!animationPlayer_.stepForward()) {
-        break;
-      }
-    }
+    animationPlayer_.seek(target);
 
     rebuildAnimationFrame();
   }
@@ -1428,7 +1417,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
     // Global frame ID belongs on the right.
     const std::string globalFrame =
         currentResolved ? "#" + std::to_string(static_cast<unsigned int>(
-                                    currentResolved->frame.id))
+                                    currentResolved->frame().id))
                         : "-";
 
     const float globalFrameWidth = ImGui::CalcTextSize(globalFrame.c_str()).x;
@@ -1442,7 +1431,7 @@ void CacheExplorer::renderAnimationPlayerHud() {
           animationPlayer_.currentFrameDurationMilliseconds());
 
       const std::size_t transformCount =
-          currentResolved->frame.transforms.size();
+          currentResolved->frame().transforms.size();
 
       // Duration belongs on the left.
       const std::string durationText = std::to_string(duration) + " ms";

@@ -275,6 +275,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, Gam
           ClassicLayout::Height
       ),
       assets_(cache),
+      animations_(assets_.sequences, assets_.frames),
       textureLibrary_(
           assets_.textures
       ),
@@ -839,7 +840,7 @@ void Client::buildPlayerIdleAnimation(
         )
     {
         if (
-            !assets_.sequences.contains(
+            !animations_.contains(
                 sequenceId
             )
         ) {
@@ -854,14 +855,14 @@ void Client::buildPlayerIdleAnimation(
 
 
         const auto sequence =
-            assets_.sequences.find(
+            animations_.find(
                 sequenceId
             );
 
 
         if (
-            !sequence.has_value() ||
-            sequence->resolvedFrames.empty()
+            !sequence ||
+            sequence->frames.empty()
         ) {
             std::cout
                 << name
@@ -877,27 +878,27 @@ void Client::buildPlayerIdleAnimation(
 
 
         models.reserve(
-            sequence->resolvedFrames.size()
+            sequence->frames.size()
         );
 
         groundOffsets.reserve(
-            sequence->resolvedFrames.size()
+            sequence->frames.size()
         );
 
 
         for (
             const auto& sequenceFrame :
-            sequence->resolvedFrames
+            sequence->frames
         ) {
             const auto frame =
-                sequenceFrame.primary.resource();
+                sequenceFrame.primary;
 
 
             auto animated =
                 animator.apply(
                     appearance,
-                    frame.frame,
-                    frame.skeleton
+                    frame.frame(),
+                    frame.skeleton().slots
                 );
 
 
@@ -967,8 +968,8 @@ void Client::buildPlayerIdleAnimation(
 
 
     if (idleReady) {
-        playerAnimation_.setSequence(
-            assets_.sequences.resource(
+        playerAnimation_.setAnimation(
+            animations_.get(
                 idleSequenceId
             )
         );
@@ -995,20 +996,19 @@ void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
 
     const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
                                 const eld::assets::model::Model& appearance) {
-        const auto sequence = assets_.sequences.find(sequenceId);
-        if (!sequence || sequence->resolvedFrames.empty() ||
-            sequence->resolvedFrames.size() != sequence->data.frames.size()) {
+        const auto sequence = animations_.find(sequenceId);
+        if (!sequence || sequence->frames.empty()) {
             throw std::runtime_error("Missing Oakwatch player sequence " + std::to_string(sequenceId));
         }
         auto& frames = meleeAnimations_[{weapon, sequenceId}];
-        frames.reserve(sequence->resolvedFrames.size());
+        frames.reserve(sequence->frames.size());
         eld::graphics::AnimationPlayer timeline;
-        timeline.setSequence(*sequence);
+        timeline.setAnimation(sequence);
         const eld::graphics::ModelAnimator animator;
         std::uint64_t clock = 0;
-        for (const auto& entry : sequence->resolvedFrames) {
-            const auto frame = entry.primary.resource();
-            const auto animated = animator.apply(appearance, frame.frame, frame.skeleton);
+        for (const auto& entry : sequence->frames) {
+            const auto frame = entry.primary;
+            const auto animated = animator.apply(appearance, frame.frame(), frame.skeleton().slots);
             clock += timeline.currentFrameDurationMilliseconds();
             frames.push_back({modelLibrary_.create(animated.mesh),
                               playerGroundOffset(animated.mesh), clock});
@@ -1179,12 +1179,12 @@ void Client::setPlayerWalking(bool moving)
         : hasRunAnimation ? playerRunAnimationModels_ : playerWalkAnimationModels_;
     const auto& groundOffsets = !moving ? playerAnimationGroundOffsets_
         : hasRunAnimation ? playerRunAnimationGroundOffsets_ : playerWalkAnimationGroundOffsets_;
-    if (models.empty() || groundOffsets.empty() || !assets_.sequences.contains(sequenceId)) {
+    if (models.empty() || groundOffsets.empty() || !animations_.contains(sequenceId)) {
         return;
     }
 
     playerWalking_ = moving;
-    playerAnimation_.setSequence(assets_.sequences.resource(sequenceId));
+    playerAnimation_.setAnimation(animations_.get(sequenceId));
     playerAnimation_.setLooping(true);
     playerAnimation_.restart();
     playerAnimation_.play();
@@ -1922,7 +1922,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             woodcutting_.clear();
             for (const auto& axe : eld::app::oakwatch::NativeAxes) {
                 if (!woodcutting_.prepare(axe.item, axe.nativeItem, *appearance, catalog, assets_.items,
-                                         assets_.models, assets_.sequences, modelLibrary_)) {
+                                         assets_.models, animations_, modelLibrary_)) {
                     throw std::runtime_error("Missing Oakwatch axe presentation for item "
                                              + std::to_string(axe.nativeItem));
                 }

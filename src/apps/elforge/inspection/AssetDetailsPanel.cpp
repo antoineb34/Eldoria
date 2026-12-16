@@ -149,19 +149,19 @@ const char *mapLocKindName(std::uint8_t shape) {
   return "Location";
 }
 
-const char *animationTransformTypeName(eld::animation::TransformType type) {
+const char *animationTransformTypeName(eld::assets::animation::TransformType type) {
   switch (type) {
-  case eld::animation::TransformType::Pivot:
+  case eld::assets::animation::TransformType::Pivot:
     return "Pivot";
-  case eld::animation::TransformType::Translate:
+  case eld::assets::animation::TransformType::Translate:
     return "Translate";
-  case eld::animation::TransformType::Rotate:
+  case eld::assets::animation::TransformType::Rotate:
     return "Rotate";
-  case eld::animation::TransformType::Scale:
+  case eld::assets::animation::TransformType::Scale:
     return "Scale";
-  case eld::animation::TransformType::Unknown4:
+  case eld::assets::animation::TransformType::Unknown4:
     return "Unknown 4";
-  case eld::animation::TransformType::Alpha:
+  case eld::assets::animation::TransformType::Alpha:
     return "Alpha";
   default:
     return "Unknown";
@@ -279,24 +279,24 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   if (state.activeAnimation.has_value()) {
     const AnimationInspection &info = *state.activeAnimation;
 
-    const eld::animation::AnimationData &animation = info.animation;
+    const eld::assets::animation::FrameSet &animation = *info.animation;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("ANIMATION");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(animation.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(info.fileId));
 
     ImGui::Text("Frames: %zu", animation.frames.size());
 
-    ImGui::Text("Skeleton slots: %zu", animation.skeleton.size());
+    ImGui::Text("Skeleton slots: %zu", animation.skeleton.slots.size());
 
     if (!animation.frames.empty()) {
       std::uint16_t minimumFrame = animation.frames.front().id;
 
       std::uint16_t maximumFrame = animation.frames.front().id;
 
-      for (const eld::animation::AnimationFrameData &frame : animation.frames) {
+      for (const eld::assets::animation::Frame &frame : animation.frames) {
         minimumFrame = std::min(minimumFrame, frame.id);
 
         maximumFrame = std::max(maximumFrame, frame.id);
@@ -310,7 +310,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Spacing();
 
     const std::filesystem::path dumpPath =
-        defaultAnimationDumpPath(animation.id);
+        defaultAnimationDumpPath(info.fileId);
 
     if (ImGui::Button("Dump Full Asset")) {
       std::string error;
@@ -785,34 +785,34 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
   }
 
   if (state.activeSequence.has_value()) {
-    const eld::sequence::SequenceResource &sequence = *state.activeSequence;
+    const eld::sequence::SequenceData &sequence = *state.activeSequence;
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextUnformatted("SEQUENCE");
 
-    ImGui::Text("ID: %u", static_cast<unsigned int>(sequence.data.id));
+    ImGui::Text("ID: %u", static_cast<unsigned int>(sequence.id));
 
-    ImGui::Text("Frames: %zu", sequence.data.frames.size());
+    ImGui::Text("Frames: %zu", sequence.frames.size());
 
-    if (sequence.data.frameStep.has_value()) {
+    if (sequence.frameStep.has_value()) {
       ImGui::Text("Frame step: %u",
-                  static_cast<unsigned int>(*sequence.data.frameStep));
+                  static_cast<unsigned int>(*sequence.frameStep));
     } else {
       ImGui::TextUnformatted("Frame step: (none)");
     }
 
     ImGui::Text("Priority: %u",
-                static_cast<unsigned int>(sequence.data.priority));
+                static_cast<unsigned int>(sequence.priority));
 
     ImGui::Text("Maximum loops: %u",
-                static_cast<unsigned int>(sequence.data.maximumLoops));
+                static_cast<unsigned int>(sequence.maximumLoops));
 
-    ImGui::Text("Stretches: %s", sequence.data.stretches ? "yes" : "no");
+    ImGui::Text("Stretches: %s", sequence.stretches ? "yes" : "no");
 
-    for (std::size_t index = 0; index < sequence.data.frames.size(); ++index) {
+    for (std::size_t index = 0; index < sequence.frames.size(); ++index) {
       const eld::sequence::SequenceFrameData &frame =
-          sequence.data.frames[index];
+          sequence.frames[index];
 
       if (frame.secondaryFrameId.has_value()) {
         ImGui::BulletText("%zu: primary %u, secondary %u, duration %u", index,

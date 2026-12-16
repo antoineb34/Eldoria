@@ -52,19 +52,19 @@ std::string jsonEscape(std::string_view value) {
   return output.str();
 }
 
-const char *transformTypeName(eld::animation::TransformType type) {
+const char *transformTypeName(eld::assets::animation::TransformType type) {
   switch (type) {
-  case eld::animation::TransformType::Pivot:
+  case eld::assets::animation::TransformType::Pivot:
     return "pivot";
-  case eld::animation::TransformType::Translate:
+  case eld::assets::animation::TransformType::Translate:
     return "translate";
-  case eld::animation::TransformType::Rotate:
+  case eld::assets::animation::TransformType::Rotate:
     return "rotate";
-  case eld::animation::TransformType::Scale:
+  case eld::assets::animation::TransformType::Scale:
     return "scale";
-  case eld::animation::TransformType::Unknown4:
+  case eld::assets::animation::TransformType::Unknown4:
     return "unknown4";
-  case eld::animation::TransformType::Alpha:
+  case eld::assets::animation::TransformType::Alpha:
     return "alpha";
   default:
     return "unknown";
@@ -79,13 +79,13 @@ void writeIndent(std::ostream &output, int indent) {
 
 void writeInfo(std::ostream &output, const AnimationInspection &info,
                int indent) {
-  const eld::animation::AnimationData &animation = info.animation;
+  const eld::assets::animation::FrameSet &animation = *info.animation;
 
   writeIndent(output, indent);
   output << "{\n";
 
   writeIndent(output, indent + 2);
-  output << "\"animationId\": " << animation.id << ",\n";
+  output << "\"animationId\": " << info.fileId << ",\n";
 
   writeIndent(output, indent + 2);
   output << "\"frameCount\": " << animation.frames.size() << ",\n";
@@ -93,12 +93,12 @@ void writeInfo(std::ostream &output, const AnimationInspection &info,
   writeIndent(output, indent + 2);
   output << "\"skeleton\": {\n";
   writeIndent(output, indent + 4);
-  output << "\"slotCount\": " << animation.skeleton.size() << ",\n";
+  output << "\"slotCount\": " << animation.skeleton.slots.size() << ",\n";
   writeIndent(output, indent + 4);
   output << "\"slots\": [\n";
 
-  for (std::size_t index = 0; index < animation.skeleton.size(); ++index) {
-    const eld::animation::SkeletonSlot &slot = animation.skeleton[index];
+  for (std::size_t index = 0; index < animation.skeleton.slots.size(); ++index) {
+    const eld::assets::animation::SkeletonSlot &slot = animation.skeleton.slots[index];
 
     writeIndent(output, indent + 6);
     output << "{\"index\": " << index
@@ -114,7 +114,7 @@ void writeInfo(std::ostream &output, const AnimationInspection &info,
     }
 
     output << "]}";
-    output << (index + 1 == animation.skeleton.size() ? "\n" : ",\n");
+    output << (index + 1 == animation.skeleton.slots.size() ? "\n" : ",\n");
   }
 
   writeIndent(output, indent + 4);
@@ -126,7 +126,7 @@ void writeInfo(std::ostream &output, const AnimationInspection &info,
   output << "\"frames\": [\n";
 
   for (std::size_t index = 0; index < animation.frames.size(); ++index) {
-    const eld::animation::AnimationFrameData &frame = animation.frames[index];
+    const eld::assets::animation::Frame &frame = animation.frames[index];
 
     writeIndent(output, indent + 4);
     output << "{\n";
@@ -139,7 +139,7 @@ void writeInfo(std::ostream &output, const AnimationInspection &info,
 
     for (std::size_t transformIndex = 0;
          transformIndex < frame.transforms.size(); ++transformIndex) {
-      const eld::animation::FrameTransform &transform =
+      const eld::assets::animation::FrameTransform &transform =
           frame.transforms[transformIndex];
 
       writeIndent(output, indent + 8);

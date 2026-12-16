@@ -1,47 +1,27 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
-#include <map>
+#include <mutex>
 #include <optional>
+#include <unordered_map>
 
 #include "animation/AnimationFrameResource.h"
+#include "animation/FrameStore.h"
 
 namespace eld::animation {
 
-class AnimationStore;
-
-
+// Temporary lifetime bridge for the existing SequenceStore/SequenceResource.
 class AnimationFrameTable {
 public:
-    explicit AnimationFrameTable(
-        const AnimationStore& animations
-    );
+    explicit AnimationFrameTable(const eld::assets::animation::FrameStore& frames);
 
-    std::optional<AnimationFrameResource> find(
-        std::uint16_t frameId
-    ) const;
-
-    bool contains(
-        std::uint16_t frameId
-    ) const;
+    std::optional<AnimationFrameResource> find(std::uint16_t frameId) const;
+    bool contains(std::uint16_t frameId) const;
 
 private:
-    struct FrameLocation {
-        std::uint16_t animationId = 0;
-        std::size_t frameIndex = 0;
-    };
-
-    void build() const;
-
-    const AnimationStore* animations_;
-
-    mutable std::map<
-        std::uint16_t,
-        FrameLocation
-    > frames_;
-
-    mutable bool built_ = false;
+    const eld::assets::animation::FrameStore& frames_;
+    mutable std::mutex mutex_;
+    mutable std::unordered_map<std::uint16_t, eld::assets::animation::FrameReference> pinned_;
 };
 
 }

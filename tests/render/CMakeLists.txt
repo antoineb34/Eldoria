@@ -1,4 +1,4 @@
-add_executable(eldoria_render_resource_tests RenderResourceTests.cpp ModelDocumentTests.cpp ModelInterchangeTests.cpp)
+add_executable(eldoria_render_resource_tests RenderResourceTests.cpp ModelDocumentTests.cpp ModelInterchangeTests.cpp AnimationTests.cpp)
 target_link_libraries(eldoria_render_resource_tests PRIVATE
     Eldoria::Graphics
     Catch2::Catch2WithMain

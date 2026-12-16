@@ -8,8 +8,8 @@ Assets::Assets(const std::filesystem::path& cachePath)
     : cache_(cachePath),
       definitionArchive_(std::make_shared<const eld::archive::Archive>(
           eld::archive::ArchiveReader{}.read(cache_.open(eld::cache::IndexId::Config), 2))),
-      animations(cache_),
-      animationFrames(animations),
+      frames(cache_),
+      animationFrames(frames),
       floors(cache_),
       fonts(cache_),
       identityKits(cache_),

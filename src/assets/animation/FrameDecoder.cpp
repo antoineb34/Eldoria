@@ -1,5 +1,6 @@
-#include "animation/AnimationDecoder.h"
+#include "animation/FrameDecoder.h"
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,9 +9,9 @@
 
 #include "binary/ByteReader.h"
 
-namespace eld::animation {
+namespace eld::assets::animation {
 
-AnimationData AnimationDecoder::decode(
+FrameSet FrameDecoder::decode(
     std::span<const std::uint8_t> payload
 ) const {
     constexpr std::size_t FooterSize = 8;
@@ -22,7 +23,7 @@ AnimationData AnimationDecoder::decode(
         FrameCountSize + FooterSize
     ) {
         throw std::runtime_error(
-            "AnimationData payload is too small"
+            "FrameSet payload is too small"
         );
     }
 
@@ -88,7 +89,7 @@ AnimationData AnimationDecoder::decode(
             size > body.size() - offset
         ) {
             throw std::runtime_error(
-                "AnimationData section exceeds body"
+                "FrameSet section exceeds body"
             );
         }
 
@@ -131,9 +132,9 @@ AnimationData AnimationDecoder::decode(
         );
 
 
-    // AnimationData
+    // FrameSet
 
-    AnimationData animation;
+    FrameSet animation;
 
 
     // Skeleton
@@ -141,23 +142,21 @@ AnimationData AnimationDecoder::decode(
     const auto skeletonSlotCount =
         skeletonData.readU8();
 
-    animation.skeleton.resize(
+    animation.skeleton.slots.resize(
         skeletonSlotCount
     );
 
-    for (
-        SkeletonSlot& slot :
-        animation.skeleton
-    ) {
-        slot.type =
-            static_cast<TransformType>(
-                skeletonData.readU8()
-            );
+    for (auto& slot : animation.skeleton.slots) {
+        const auto type = skeletonData.readU8();
+        if (type > static_cast<std::uint8_t>(TransformType::Alpha)) {
+            throw std::runtime_error("Unsupported animation transform type");
+        }
+        slot.type = static_cast<TransformType>(type);
     }
 
     for (
         SkeletonSlot& slot :
-        animation.skeleton
+        animation.skeleton.slots
     ) {
         const auto groupCount =
             skeletonData.readU8();
@@ -179,13 +178,14 @@ AnimationData AnimationDecoder::decode(
 
     if (!skeletonData.atEnd()) {
         throw std::runtime_error(
-            "AnimationData skeleton did not consume its section exactly"
+            "FrameSet skeleton did not consume its section exactly"
         );
     }
 
 
     // Frames
 
+    std::bitset<65536> frameIds;
     animation.frames.reserve(
         frameCount
     );
@@ -195,20 +195,24 @@ AnimationData AnimationDecoder::decode(
         frameIndex < frameCount;
         ++frameIndex
     ) {
-        AnimationFrameData frame;
+        Frame frame;
 
         frame.id =
             frameHeaders.readU16();
+        if (frameIds.test(frame.id)) {
+            throw std::runtime_error("Duplicate animation frame ID");
+        }
+        frameIds.set(frame.id);
 
         const auto slotCount =
             frameHeaders.readU8();
 
         if (
             slotCount >
-            animation.skeleton.size()
+            animation.skeleton.slots.size()
         ) {
             throw std::runtime_error(
-                "AnimationData frame references more slots than its skeleton owns"
+                "FrameSet frame references more slots than its skeleton owns"
             );
         }
 
@@ -219,13 +223,16 @@ AnimationData AnimationDecoder::decode(
         ) {
             const auto sourceFlags =
                 flags.readU8();
+            if (sourceFlags > 7) {
+                throw std::runtime_error("Invalid animation transform flags");
+            }
 
             if (sourceFlags == 0) {
                 continue;
             }
 
             const TransformType transformType =
-                animation.skeleton[
+                animation.skeleton.slots[
                     slotIndex
                 ].type;
 
@@ -281,7 +288,7 @@ AnimationData AnimationDecoder::decode(
         !delays.atEnd()
     ) {
         throw std::runtime_error(
-            "AnimationData streams were not consumed exactly"
+            "FrameSet streams were not consumed exactly"
         );
     }
 

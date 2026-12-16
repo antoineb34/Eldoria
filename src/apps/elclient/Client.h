@@ -34,6 +34,7 @@
 #include "texture/TextureLibrary.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
+#include "graphics/animation/AnimationLibrary.h"
 #include "graphics/animation/AnimationPlayer.h"
 #include "render/scene/RenderScene.h"
 
@@ -170,6 +171,8 @@ private:
 
     eld::asset::Assets
         assets_;
+
+    eld::graphics::AnimationLibrary animations_;
 
     eld::graphics::TextureLibrary
         textureLibrary_;
