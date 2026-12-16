@@ -35,12 +35,16 @@
   operations. A `File` owns its `Payload`, which owns the ordered `Sector`s.
   Updates preserve the logical file ID while replacing the sector chain.
   [Cache source](src/storage/cache/)
-- **Models.**
-  `ModelLibrary → ModelStore → NativeModel → ModelBuilder → shared_ptr<const render::Model> → RenderObject`.
-  Authoring uses `GltfReader → GltfDocument → ModelCompiler → NativeModel → ModelStore`.
-  `ModelLibrary` shares immutable models, and each `RenderObject` holds its
-  own transform and visibility. [Model assets](src/assets/model/) ·
-  [Graphics model pipeline](src/graphics/model/) · [Render objects](src/render/scene/)
+- **Models.** ModelStore decodes and publishes immutable `assets::model::Model`
+  snapshots. ModelLibrary builds and shares immutable `render::Model` objects.
+  Each RenderObject owns a model reference and its own transform and visibility.
+  ModelReader and ModelDocumentBuilder produce editable `graphics::ModelDocument`
+  values. ModelCompiler converts the document into an Assets Model.
+  [Model architecture and authoring](docs/systems/native-model-authoring.md)
+- **Forge.** Forge owns reusable content editing commands and sessions. The
+  applications and tools use Forge to modify Graphics documents and explicitly
+  commit through Assets Stores. Assets, World, Graphics, and Render do not
+  depend on Forge.
 - **Native regions.** `RegionStore → RegionData → RegionDecoder/RegionEncoder`.
   `RegionStore` reads and caches `RegionData` through `RegionDecoder`.
   `RegionEncoder` converts `RegionData` into native terrain and location
