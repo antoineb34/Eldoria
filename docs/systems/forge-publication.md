@@ -112,8 +112,8 @@ A location's `models[].id` can use a `model` reference and `animationId`
 can use a `sequence` reference. A world `place` command can use the new
 `location` reference in `definition`, together with an absolute
 `[x,y,source_plane]` anchor. A `floor` reference in `paint_underlay` or
-`paint_overlay` resolves a definition ID to the one-based native tile value.
-Literal terrain values continue to use the native representation. Sprite
+`paint_overlay` resolves to the zero-based definition ID expected by the world command.
+Forge's terrain editor converts that ID to the one-based native tile value. Sprite
 groups use the existing image recipes.
 
 ## Ownership and guarantees

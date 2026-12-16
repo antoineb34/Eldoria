@@ -211,14 +211,7 @@ void resolve(Json& step, const std::vector<PublishedAsset>& prior) {
                 return definitionReference(family, field, parent);
             });
         } else {
-            const auto value = command.find("value");
-            const bool floorReference = value != command.end() && value->is_object() && value->contains("ref") &&
-                commandReference(target,command,"value") == "floor";
             resolveValue(command, prior, [&](auto field, auto) { return commandReference(target, command, field); });
-            if (floorReference) {
-                // Native terrain reserves zero; dependency references carry zero-based definition IDs.
-                *value = unsignedField(*value, 254) + 1;
-            }
         }
     }
 }
