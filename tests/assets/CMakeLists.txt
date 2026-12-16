@@ -21,8 +21,7 @@ target_link_libraries(eldoria_asset_tests PRIVATE
     Catch2::Catch2WithMain
 )
 
-include(Catch)
-catch_discover_tests(eldoria_asset_tests)
+eldoria_discover_tests(eldoria_asset_tests)
 
 add_test(NAME "Asset Stores have no world, graphics or render dependencies"
     COMMAND ${CMAKE_COMMAND}
@@ -31,3 +30,5 @@ add_test(NAME "Asset Stores have no world, graphics or render dependencies"
         "-DASSET_INCLUDE_DIRECTORIES=$<TARGET_PROPERTY:eldoria_assets,INCLUDE_DIRECTORIES>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckAssetDependencies.cmake"
 )
+
+eldoria_label_test("Asset Stores have no world, graphics or render dependencies")

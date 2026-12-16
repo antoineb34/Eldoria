@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Check compiled source imports and configured engine target link paths."""
+
+import collections
+import json
+from pathlib import Path
+import re
+import shlex
+import sys
+
+DIRECT = {
+    "binary": set(),
+    "math": set(),
+    "storage": {"binary", "math"},
+    "assets": {"storage", "binary", "math"},
+    "world": {"assets", "binary", "math"},
+    "host": {"math"},
+    "render": {"math", "host"},
+    "graphics": {"assets", "world", "render", "binary", "math"},
+    "forge": {"assets", "graphics", "world", "render", "storage", "binary", "math"},
+    "audio": {"assets", "binary", "math"},
+    "game": {"world", "assets", "binary", "math"},
+    "protocol": {"binary"},
+    "network": {"protocol", "binary"},
+}
+ALIASES = {"Eldoria::HostImGui": "eldoria_host_imgui"}
+TOKEN = re.compile(r"[\w]+(?:::[\w]+)*")
+DIRECTIVES = re.compile(
+    r'^[ \t]*#[ \t]*include[ \t]*(?:"(?P<quoted>[^"\n]+)"|<(?P<angled>[^>\n]+)>)'
+    r'|//[^\n]*|/\*.*?\*/'
+    r'|R"(?P<delimiter>[^ ()\\\t\n]{0,16})\(.*?\)(?P=delimiter)"'
+    r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+    re.M | re.S,
+)
+
+def lower_layers(source):
+    layers = set(DIRECT.get(source, set()))
+    for dependency in DIRECT.get(source, set()):
+        layers.update(lower_layers(dependency))
+    return layers
+
+
+TRANSITIVE = {owner: lower_layers(owner) for owner in DIRECT}
+
+
+def forbidden(source, dependency, allowed):
+    return source not in {"apps", dependency} and dependency not in allowed.get(source, set())
+
+
+def layer(file, root):
+    if not file.is_relative_to(root):
+        return None
+    parts = file.relative_to(root).parts
+    return parts[1] if len(parts) >= 3 and parts[0] == "src" else None
+
+
+def link_violations(graph):
+    records = [row.split("\t", 2) for row in graph.read_text().splitlines()]
+    modules = {target: owner for target, owner, _ in records}
+    edges = {}
+    for target, _, links in records:
+        dependencies = set()
+        for token in TOKEN.findall(links):
+            candidate = ALIASES.get(token, token)
+            if candidate.startswith("Eldoria::"):
+                candidate = "eldoria_" + candidate.removeprefix("Eldoria::").lower()
+            if candidate in modules:
+                dependencies.add(candidate)
+        edges[target] = sorted(dependencies)
+
+    issues = set()
+    for target, owner in modules.items():
+        queue = collections.deque([(target,)])
+        visited = {target}
+        while queue:
+            path = queue.popleft()
+            for dependency in edges[path[-1]]:
+                if dependency in visited:
+                    continue
+                visited.add(dependency)
+                connection = (*path, dependency)
+                if forbidden(owner, modules[dependency], DIRECT if len(connection) == 2 else TRANSITIVE):
+                    issues.add("forbidden link " + " -> ".join(connection))
+                queue.append(connection)
+    return issues, len(modules)
+
+
+def include_paths(command):
+    args = iter(command.get("arguments") or shlex.split(command["command"]))
+    paths = {flag: [] for flag in ("-iquote", "-I", "-isystem", "-idirafter")}
+    for arg in args:
+        for flag, destinations in paths.items():
+            if arg.startswith(flag):
+                value = arg[len(flag):] or next(args)
+                destinations.append((Path(command["directory"]) / value).resolve())
+                break
+    return tuple(paths["-iquote"]), tuple(paths["-I"] + paths["-isystem"] + paths["-idirafter"])
+
+
+def include_violations(commands, root):
+    parsed = {}
+    issues = set()
+    visited = set()
+    inspected = set()
+
+    def imports(path):
+        if path not in parsed:
+            source = path.read_text(encoding="utf-8")
+            parsed[path] = [
+                (match["quoted"] or match["angled"], match["quoted"] is not None,
+                 source.count("\n", 0, match.start()) + 1)
+                for match in DIRECTIVES.finditer(source) if match["quoted"] or match["angled"]
+            ]
+        return parsed[path]
+
+    def check(path, origin, paths, chain):
+        key = (path, origin, paths)
+        if key in visited:
+            return
+        visited.add(key)
+        inspected.add(path)
+        current = layer(path, root)
+        quote_paths, ordinary_paths = paths
+        for name, quoted, number in imports(path):
+            search_paths = (path.parent, *quote_paths, *ordinary_paths) if quoted else ordinary_paths
+            found = next((folder / name for folder in search_paths if (folder / name).is_file()), None)
+            if not found:
+                continue
+            found = found.resolve()
+            dependency = layer(found, root)
+            if dependency is None:
+                continue
+            edge = f"{path.relative_to(root)}:{number} -> {found.relative_to(root)}"
+            if forbidden(current, dependency, DIRECT):
+                issues.add("forbidden include " + edge)
+            elif forbidden(origin, dependency, TRANSITIVE):
+                issues.add(f"transitive forbidden include from {origin}: " + " -> ".join((*chain, edge)))
+            else:
+                check(found, origin, paths, (*chain, edge))
+
+    for command in commands:
+        source = (Path(command["directory"]) / command["file"]).resolve()
+        owner = layer(source, root)
+        if owner is not None:
+            check(source, owner, include_paths(command), ())
+    return issues, len(inspected)
+
+
+def main():
+    root, compile_commands, graph = (Path(arg).resolve() for arg in sys.argv[1:])
+    links, targets = link_violations(graph)
+    includes, sources = include_violations(json.loads(compile_commands.read_text()), root)
+    for issue in sorted(links | includes):
+        print(issue, file=sys.stderr)
+    if not sources or not targets:
+        print("Architecture check had no engine inputs", file=sys.stderr)
+        return 1
+    print(f"Checked {targets} configured engine targets and {sources} compiled source/header files")
+    return bool(links or includes)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

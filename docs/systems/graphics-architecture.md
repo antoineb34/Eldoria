@@ -45,4 +45,4 @@ Graphics turns native asset Models and constructed World Regions into immutable 
 | `region/location/DeduplicateVertices` | `region/DeduplicateStaticVertices` |
 | `graphics/map/ClassicMinimapMap` | `graphics/minimap/Minimap` and `MinimapBuilder` |
 
-ElClient and ElForge call the shared appearance builders. Forge selects concrete file operations at the model session boundary. The woodcutting probe links the shared appearance code and retains ElForge's clip presets. Render integration can update the scene picker's paths and namespace and the relevant camera call sites without changing Graphics model or appearance ownership.
+ElClient and ElForge call the shared appearance builders. Forge selects concrete file operations at the model session boundary. The woodcutting probe links the shared appearance code and retains ElForge's clip presets. Render owns the generic scene picker, scene ray, pose, and camera view. Graphics uses the Render ray to identify terrain in the constructed scene.

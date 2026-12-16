@@ -9,6 +9,5 @@ target_link_libraries(eldoria_archive_tests PRIVATE
     Threads::Threads
 )
 
-include(Catch)
 
-catch_discover_tests(eldoria_archive_tests)
+eldoria_discover_tests(eldoria_archive_tests)

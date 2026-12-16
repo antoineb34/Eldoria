@@ -5,8 +5,7 @@ target_link_libraries(eldoria_render_resource_tests PRIVATE
     Threads::Threads
 )
 
-include(Catch)
-catch_discover_tests(eldoria_render_resource_tests)
+eldoria_discover_tests(eldoria_render_resource_tests)
 
 add_executable(eldoria_ground_pile_render_tests
     GroundPileRenderTests.cpp
@@ -28,7 +27,7 @@ target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
     Eldoria::Forge
     Eldoria::Protocol
 )
-catch_discover_tests(eldoria_ground_pile_render_tests)
+eldoria_discover_tests(eldoria_ground_pile_render_tests)
 
 add_executable(eldoria_qualification_overlay_visual OverlayVisualFixture.cpp)
 target_link_libraries(eldoria_qualification_overlay_visual PRIVATE
@@ -60,7 +59,7 @@ target_link_libraries(eldoria_map_view_tests PRIVATE
     Eldoria::Graphics
     Catch2::Catch2WithMain
 )
-catch_discover_tests(eldoria_map_view_tests)
+eldoria_discover_tests(eldoria_map_view_tests)
 
 add_executable(eldoria_texture_upload_tests TextureUploadTests.cpp)
 target_link_libraries(eldoria_texture_upload_tests PRIVATE
@@ -77,6 +76,18 @@ set_tests_properties("OpenGL reuses a shared texture and releases it after its l
 
 add_executable(eldoria_pose_tests PoseTests.cpp)
 target_link_libraries(eldoria_pose_tests PRIVATE Eldoria::Graphics Eldoria::Host Catch2::Catch2WithMain)
-catch_discover_tests(eldoria_pose_tests PROPERTIES
+eldoria_discover_tests(eldoria_pose_tests PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2"
 )
+
+eldoria_label_test(qualification_overlay_visual)
+eldoria_label_test(qualification_overlay_picking)
+eldoria_label_test("OpenGL reuses a shared texture and releases it after its last owner")
+
+if(ELDORIA_BUILD_BENCHMARKS)
+    add_test(NAME "Measure weighted OpenGL and CPU reference deformation"
+        COMMAND eldoria_pose_tests "[.benchmark]")
+    set_tests_properties("Measure weighted OpenGL and CPU reference deformation" PROPERTIES
+        LABELS "benchmark;opengl;pose"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2")
+endif()

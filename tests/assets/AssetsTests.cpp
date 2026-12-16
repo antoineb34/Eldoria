@@ -326,7 +326,7 @@ TEST_CASE("Assets refreshes all indexed Stores from one native configuration sna
     CHECK(assets.floors.read(0) == updatedFloor);
 }
 
-TEST_CASE("Player appearance selection retains the original identity kit across refresh", "[appearance][ownership]") {
+TEST_CASE("Player appearance selection retains the original identity kit across refresh", "[appearance][ownership][integration]") {
     const DefinitionFixture fixture;
     const eld::cache::Cache cache(fixture.path);
     eld::archive::ArchiveWriter archive;

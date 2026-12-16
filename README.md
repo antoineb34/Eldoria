@@ -84,19 +84,20 @@ The first configure needs GitHub access for the pinned Asio, GLAD, and
 midifile revisions, plus Catch2 when tests are enabled. Git supplies the
 pinned ImGui revision through the submodule.
 
-From the root of a clean checkout, initialize dependencies, build, and run the
-full CTest suite.
+From the root of a clean checkout, initialize the submodule, build, and run
+the cache-free tests. The presets require CMake 3.21 or newer.
 
 ```bash
 git submodule update --init --recursive
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-./tools/dev-heavy.sh build build
-./tools/dev-heavy.sh test build
+./tools/dev-heavy.sh configure --preset development
+./tools/dev-heavy.sh build --preset development
+./tools/dev-heavy.sh test --preset fast
 ```
 
-Tests are opt-in. The default CTest suite needs no game cache.
-The [development build guide](docs/development-builds.md) covers job limits,
-coordination across worktrees, and the optional compiler cache.
+Tests are opt-in. See the [test guide](tests/README.md) for single-purpose
+builds, additional test presets, and full qualification with native fixtures.
+The [development build guide](docs/development-builds.md) covers job limits
+and coordination across worktrees.
 
 ## Launch
 
@@ -108,11 +109,11 @@ at `/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-Regular.otf`.
 
 | Application | Command |
 | --- | --- |
-| ElServer | `./build/bin/elserver` |
-| ElClient online | `./build/bin/elclient --port 43594` |
-| ElClient offline | `./build/bin/elclient --offline` |
-| ElForge | `./build/bin/elforge` |
-| Dataset builder | `./build/bin/eldoria_dataset_builder` |
+| ElServer | `./build/development/bin/elserver` |
+| ElClient online | `./build/development/bin/elclient --port 43594` |
+| ElClient offline | `./build/development/bin/elclient --offline` |
+| ElForge | `./build/development/bin/elforge` |
+| Dataset builder | `./build/development/bin/eldoria_dataset_builder` |
 
 Start ElServer in a separate terminal before launching the online client.
 ElServer listens on loopback by default. ElClient starts in Classic. Press
