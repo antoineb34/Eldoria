@@ -4,6 +4,10 @@ add_executable(elforge
     app/ElForgeApp.cpp
     observation/DraftObserver.cpp
     observation/ObservationPanel.cpp
+    observation/StudioDraft.cpp
+    observation/StudioPreview.cpp
+    observation/StudioViewport.cpp
+    observation/LiveObservation.cpp
     ui/ElForgeTheme.cpp
     ui/IconButton.cpp
     ui/Carousel.cpp

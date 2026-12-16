@@ -92,13 +92,13 @@ int ElForgeApp::run() {
 
     std::string workspace;
     auto project = options_.project;
-    if (!options_.observation.empty()) {
+    if (!options_.observationSources.empty()) {
         const auto* legacy = std::getenv("ELDORIA_FORGE_OBSERVE_WORKSPACE");
         if (options_.workspace.empty() && legacy && *legacy) workspace = legacy;
         else workspace = std::filesystem::canonical(options_.workspace.empty() ? cache_ : options_.workspace).string();
         project = std::filesystem::canonical(project);
     }
-    ObservationPanel observation(cache_,options_.observation,std::move(workspace),project);
+    ObservationPanel observation(cache_,options_.observationSources,workspace,project,options_.output,options_.liveSocket,options_.liveForge);
     bool running = true;
 
     while (running) {
@@ -155,17 +155,23 @@ int ElForgeApp::run() {
                 running = false;
             }
 
-            explorer_.handleEvent(
-                event
-            );
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F8 && !event.key.repeat) {
+                observation.toggle();
+            } else if (!observation.isOpen()) {
+                explorer_.handleEvent(event);
+            }
+        }
+
+        if (!running) break;
+        if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) {
+            SDL_Delay(45);
+            continue;
         }
 
         // Map views use the real OpenGL backend on a hidden tool surface.
         // Prepare before the SDL renderer starts this frame so the two GL
         // contexts never fight over pending renderer commands.
-        explorer_.prepareViewport(
-            renderer
-        );
+        if (!observation.isOpen()) explorer_.prepareViewport(renderer);
 
         observation.prepare(renderer);
         ImGui_ImplSDLRenderer3_NewFrame();
@@ -184,18 +190,20 @@ int ElForgeApp::run() {
             renderer
         );
 
-        explorer_.update();
-        explorer_.renderUi();
-        observation.renderUi();
+        const bool observing = observation.isOpen();
+        if (observing) {
+            observation.renderUi();
+        } else {
+            explorer_.update();
+            explorer_.renderUi();
+        }
 
         ImGui::Render();
 
         // Render the scene first.
         // ImGui is the final compositing layer so popups,
         // cards, menus and tooltips always stay above it.
-        explorer_.renderViewport(
-            renderer
-        );
+        if (!observing) explorer_.renderViewport(renderer);
 
         // Viewport rendering may alter SDL renderer state.
         // Restore the full target before drawing ImGui.

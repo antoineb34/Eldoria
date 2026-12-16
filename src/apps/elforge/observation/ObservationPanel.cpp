@@ -1,112 +1,435 @@
 #include "observation/ObservationPanel.h"
 
 #include <algorithm>
-#include <numbers>
+#include <array>
+#include <ctime>
+#include <fstream>
+#include <cctype>
+#include <utility>
 
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 
+#include "graphics/image/JpegReader.h"
+#include "graphics/image/PngReader.h"
+#include "graphics/image/PngWriter.h"
+#include "observation/StudioViewport.h"
+
 namespace eld::elforge {
 
-ObservationPanel::ObservationPanel(const std::filesystem::path& cache, const std::filesystem::path& checkpoint,
-                                   std::string workspace, const std::filesystem::path& project) {
-    if (checkpoint.empty()) {
-        open_ = false;
-        return;
+namespace {
+
+struct Reference {
+    std::string name;
+    Texture texture{nullptr, SDL_DestroyTexture};
+    std::uint32_t width = 0, height = 0;
+    float zoom = 1.f;
+    ImVec2 pan{};
+};
+
+const char* sourceStatus(ObservationPhase phase) {
+    switch (phase) {
+    case ObservationPhase::Waiting: return "Waiting";
+    case ObservationPhase::Preparing: return "Preparing preview";
+    case ObservationPhase::Ready: return "Watching · preview ready";
+    case ObservationPhase::Error: return "Source or preview error";
     }
-    observer_ = std::make_unique<DraftObserver>(cache,checkpoint,std::move(workspace),
-                                                forge::prepareDraftCheckpoint,project);
-    request_.camera.viewportWidth = 704;
-    request_.camera.viewportHeight = 432;
-    request_.camera.nearPlane = .5f;
-    request_.camera.farPlane = 512;
-    request_.view = forge::CaptureView::Iso;
+    return "";
 }
 
-ObservationPanel::~ObservationPanel() { shutdown(); }
+}
 
-void ObservationPanel::shutdown() {
-    observer_.reset();
-    if (texture_) SDL_DestroyTexture(std::exchange(texture_,nullptr));
+struct ObservationPanel::Studio {
+    std::vector<Channel> channels;
+    std::shared_ptr<LiveObservation> live;
+    LiveObservationSnapshot liveSnapshot;
+    std::uint64_t appliedLiveSerial = 0;
+    std::array<Pane,4> panes;
+    std::vector<Reference> references;
+    std::filesystem::path output;
+    std::unique_ptr<StudioPreviewWorker> files;
+    std::array<char,1024> referencePath{};
+    std::string fileStatus;
+    bool fileBusy = false;
+    std::string pendingReference;
+    std::size_t activeReference = 0;
+    std::size_t selected = 0;
+    int layout = 0;
+    bool open = true;
+    bool follow = true;
+    bool showReference = false;
+
+    std::size_t paneCount() const {
+        if (layout == 0) return 1;
+        if (layout == 1) return std::min<std::size_t>(2, channels.size());
+        return std::min(panes.size(), channels.size());
+    }
+
+    void selectChannels() {
+        const auto primary = [&] {
+            if (layout == 2) {
+                const auto world = std::ranges::find_if(channels, [](const auto& channel){
+                    return channel.snapshot.scene && isWorld(channel.snapshot.scene->draft);
+                });
+                if (world != channels.end()) return static_cast<std::size_t>(world - channels.begin());
+            }
+            return selected;
+        }();
+        if (follow || layout != 0) panes[0].select(primary);
+        std::size_t next = 0;
+        for (std::size_t pane = 1; pane < paneCount(); ++pane) {
+            if (next == panes[0].channel) ++next;
+            if (!panes[pane].pinned) panes[pane].select(next);
+            ++next;
+        }
+    }
+
+    StudioPreviewWorker& fileWorker() {
+        if (!files) files = std::make_unique<StudioPreviewWorker>();
+        return *files;
+    }
+
+    void updateLive() {
+        if (!live) return;
+        live->readChanges(liveSnapshot);
+        if (liveSnapshot.serial == appliedLiveSerial) return;
+        appliedLiveSerial = liveSnapshot.serial;
+        if (!liveSnapshot.error.empty()) {
+            for (auto& channel : channels) if (channel.live) {
+                channel.connection = "Service unavailable";
+                channel.operation.clear();
+            }
+            return;
+        }
+        for (auto& channel : channels) {
+            if (channel.live && std::ranges::none_of(liveSnapshot.agents,[&](const auto& agent) {
+                return agent.name == channel.source.name;
+            })) {
+                channel.connection = "Disconnected";
+                channel.operation.clear();
+            }
+        }
+        for (const auto& agent : liveSnapshot.agents) {
+            const auto found = std::ranges::find_if(channels,[&](const auto& channel) {
+                return channel.live && channel.source.name == agent.name;
+            });
+            const auto index = static_cast<std::size_t>(found-channels.begin());
+            if (found == channels.end()) {
+                channels.push_back(Channel{.source={ObservationSource::Kind::Recipe,agent.name,{}},.live=true});
+            }
+            auto& channel = channels[index];
+            if (channel.connection == "Service unavailable") {
+                for (auto& pane : panes) if (pane.channel == index) pane.dirty = true;
+            }
+            channel.role = agent.role;
+            channel.connection = agent.connected ? "Connected" : "Disconnected";
+            channel.operation = agent.operation;
+            if (!agent.draft) continue;
+            const auto& draft = *agent.draft;
+            auto& snapshot = channel.snapshot;
+            const auto* prior = snapshot.scene ? std::get_if<LiveDraft>(&snapshot.scene->draft) : nullptr;
+            if (!prior || *prior != draft) {
+                snapshot.scene = std::make_shared<const ObservedScene>(ObservedScene{
+                    draft.revision,"Live Forge draft",std::nullopt,draft,draft.name+" · "+draft.family,{}});
+                if (snapshot.activity.size() == 64) snapshot.activity.pop_front();
+                snapshot.activity.push_back({.generation=draft.revision,.asset=draft.name,.operation="Draft observed",
+                    .received=std::chrono::system_clock::now(),.valid=true,.measured=false});
+            }
+            for (const auto& event : agent.activity) {
+                const auto known = std::ranges::any_of(snapshot.activity,[&](const auto& entry){
+                    if (event.sourceEvent) return event.sourceEvent == entry.sourceEvent;
+                    return entry.generation == event.generation && entry.asset == event.asset &&
+                        entry.operation == event.operation && entry.diagnostic == event.diagnostic;
+                });
+                if (!known) {
+                    if (snapshot.activity.size() == 64) snapshot.activity.pop_front();
+                    snapshot.activity.push_back(event);
+                }
+            }
+        }
+    }
+
+    void prepare(SDL_Renderer* renderer) {
+        updateLive();
+        if (channels.empty()) return;
+        for (auto& channel : channels) if (channel.observer) channel.observer->readChanges(channel.snapshot);
+        selectChannels();
+        for (std::size_t i = 0; i < paneCount(); ++i)
+            panes[i].prepare(renderer, channels[panes[i].channel].snapshot, live);
+        if (!files) return;
+        if (auto completed = files->take()) {
+            auto& result = completed->frame;
+            fileBusy = false;
+            try {
+                if (!result.error.empty()) throw std::runtime_error(result.error);
+                if (!result.image.pixels.empty()) {
+                    references.push_back({std::exchange(pendingReference,{}),upload(renderer,result.image),
+                                          result.image.width,result.image.height});
+                    activeReference = references.size()-1;
+                    fileStatus.clear();
+                } else fileStatus = result.detail;
+            } catch (const std::exception& error) {
+                fileStatus = error.what();
+            }
+            pendingReference.clear();
+        }
+    }
+
+    void referenceUi(ImVec2 size) {
+        ImGui::BeginChild("References", size, ImGuiChildFlags_Borders);
+        ImGui::TextColored(Accent,"References");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##file","Project PNG or JPEG path",referencePath.data(),referencePath.size());
+        ImGui::BeginDisabled(fileBusy || references.size() >= 8 || referencePath[0] == '\0');
+        if (ImGui::Button("Open image")) {
+            const std::filesystem::path path(referencePath.data());
+            pendingReference = path.filename().string();
+            fileBusy = true;
+            fileWorker().submit([path] {
+                auto extension = path.extension().string();
+                std::ranges::transform(extension, extension.begin(), [](unsigned char c){return std::tolower(c);});
+                auto image = extension == ".jpg" || extension == ".jpeg"
+                    ? graphics::JpegReader{}.read(path) : graphics::PngReader{}.read(path);
+                if (image.pixels.size() > 4096u * 4096u) throw std::runtime_error("Reference exceeds the Studio pixel budget");
+                return StudioFrame{.image = std::move(image)};
+            });
+        }
+        ImGui::EndDisabled();
+        if (!fileStatus.empty()) ImGui::TextWrapped("%s",fileStatus.c_str());
+        if (!references.empty()) {
+            auto& ref = references[activeReference];
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##reference",ref.name.c_str())) {
+                for (std::size_t i = 0; i < references.size(); ++i) {
+                    ImGui::PushID(static_cast<int>(i));
+                    if (ImGui::Selectable(references[i].name.c_str(),i==activeReference)) activeReference = i;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::SmallButton("Reset view")) { ref.zoom = 1; ref.pan = {}; }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Close image")) {
+                references.erase(references.begin() + static_cast<std::ptrdiff_t>(activeReference));
+                activeReference = 0;
+            } else {
+                const auto canvas = imageCanvas("Reference",ref.texture.get(),ref.width,ref.height,
+                    ImGui::GetContentRegionAvail(),ref.zoom,ref.pan,false,true);
+                moveImage(canvas,ref.zoom,ref.pan);
+            }
+        }
+        ImGui::EndChild();
+    }
+
+    void sidebar(ImVec2 size) {
+        ImGui::BeginChild("Sources",size,ImGuiChildFlags_Borders);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(Accent,"Observation sources");
+        ImGui::TextDisabled("%s", live ? "Forge service · read only" : "Local files · read only");
+        if (!liveSnapshot.error.empty()) ImGui::TextColored(Warning,"%s",liveSnapshot.error.c_str());
+        for (std::size_t i = 0; i < channels.size(); ++i) {
+            const auto& channel = channels[i];
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(channel.source.name.c_str(), i == selected)) selected = i;
+            if (channel.live) {
+                ImGui::TextDisabled("%s · %s",channel.role.c_str(),channel.connection.c_str());
+                if (!channel.operation.empty()) ImGui::TextColored(Accent,"Executing %s",channel.operation.c_str());
+                else if (channel.connection == "Connected") ImGui::TextDisabled("No running operation reported");
+            } else {
+                ImGui::TextDisabled("%s",sourceStatus(channel.snapshot.phase));
+            }
+            if (channel.snapshot.scene) ImGui::TextWrapped("%s",channel.snapshot.scene->asset.c_str());
+            if (!channel.snapshot.error.empty()) ImGui::TextColored(Warning,"%s",channel.snapshot.error.c_str());
+            ImGui::Spacing();
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        const auto& channel = channels[selected];
+        auto& pane = panes[0];
+        if (!follow && ImGui::SmallButton("Inspect selected source")) pane.select(selected);
+        if (channel.snapshot.scene) {
+            const auto& draft = *channel.snapshot.scene;
+            ImGui::Text("Draft %llu",static_cast<unsigned long long>(draft.generation));
+            ImGui::TextWrapped("%s",draft.summary.c_str());
+            if (!draft.warning.empty()) ImGui::TextColored(Warning,"%s",draft.warning.c_str());
+            if (const auto* model = std::get_if<ObservedModel>(&draft.draft); model && !model->warning.empty())
+                ImGui::TextColored(Warning,"%s",model->warning.c_str());
+        }
+        {
+            ImGui::Spacing();
+            ImGui::TextColored(Accent,"Recent activity");
+            if (ImGui::BeginChild("Activity",{0,0},ImGuiChildFlags_None)) {
+                for (auto it = channel.snapshot.activity.rbegin(); it != channel.snapshot.activity.rend(); ++it) {
+                    ImGui::PushID(static_cast<int>(std::distance(channel.snapshot.activity.rbegin(),it)));
+                    const auto received = std::chrono::system_clock::to_time_t(it->received);
+                    std::array<char,16> time{};
+                    if (const auto* local = std::localtime(&received)) std::strftime(time.data(),time.size(),"%H:%M:%S",local);
+                    ImGui::TextColored(it->valid ? Muted : Warning,"%s · %s",time.data(),it->valid ? "Ready" : "Error");
+                    if (it->measured) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("%lld ms",static_cast<long long>(it->preparation.count()));
+                    }
+                    const auto entry = "Draft " + std::to_string(it->generation) +
+                        (it->asset.empty() ? "" : " · " + it->asset);
+                    const bool current = channel.snapshot.scene && channel.snapshot.scene->generation == it->generation;
+                    ImGui::BeginDisabled(!current || !it->valid);
+                    if (ImGui::Selectable(entry.c_str())) { pane.select(selected); layout = 0; }
+                    ImGui::EndDisabled();
+                    ImGui::TextWrapped("%s",it->operation.c_str());
+                    if (!it->diagnostic.empty()) ImGui::TextColored(Warning,"%s",it->diagnostic.c_str());
+                    ImGui::Separator();
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndChild();
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::EndChild();
+    }
+
+    void capture() {
+        if (fileBusy || panes[0].frame.image.pixels.empty()) return;
+        const auto path = (output.empty() ? std::filesystem::path("captures") : output) /
+            ("studio-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".png");
+        // Share the visible frame without copying its pixel buffer on this thread.
+        auto image = std::make_shared<graphics::RgbaImage>();
+        *image = std::move(panes[0].frame.image);
+        panes[0].frame.image.width = image->width;
+        panes[0].frame.image.height = image->height;
+        panes[0].dirty = true;
+        fileWorker().submit([path, image = std::move(image), metadata=panes[0].frame.metadata] {
+            std::filesystem::create_directories(path.parent_path());
+            graphics::PngWriter{}.write(path,*image);
+            if (!metadata.empty()) {
+                auto document = nlohmann::json::parse(metadata);
+                const auto bytes = image->bytes();
+                document["color_sha256"] = forge::contentFingerprint({
+                    reinterpret_cast<const char*>(bytes.data()),bytes.size()});
+                document["files"]["color"] = std::filesystem::absolute(path).string();
+                auto sidecar = path;
+                sidecar.replace_extension(".json");
+                std::ofstream out(sidecar);
+                if (!(out << document.dump(2) << '\n'))
+                    throw std::runtime_error("Unable to write capture metadata " + sidecar.string());
+            }
+            return StudioFrame{.detail = "Saved " + path.string()};
+        });
+        fileBusy = true;
+        fileStatus = "Saving capture…";
+    }
+
+    void render() {
+        const auto* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                           ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+        if (ImGui::Begin("Live Studio",nullptr,flags)) {
+            ImGui::TextColored(Accent,"LIVE STUDIO");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Cache Explorer  F8")) {
+                open = false;
+                for (auto& pane : panes) pane.cancel();
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(154.f);
+            if (ImGui::Combo("##layout",&layout,"Single\0Side by side\0World + assets\0Grid\0")) {
+                for (std::size_t i = paneCount(); i < panes.size(); ++i) panes[i].cancel();
+            }
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Follow source",&follow) && !follow)
+                for (auto& pane : panes) pane.followCamera = false;
+            ImGui::SameLine();
+            ImGui::Checkbox("Pause preview",&panes[0].paused);
+            ImGui::SameLine();
+            ImGui::Checkbox("References",&showReference);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(fileBusy || panes[0].frame.image.pixels.empty());
+            if (ImGui::SmallButton("Save preview")) capture();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::TextDisabled("%.1f ms / UI frame",1000.f/std::max(1.f,ImGui::GetIO().Framerate));
+            ImGui::Separator();
+            if (!showReference && !fileStatus.empty()) ImGui::TextWrapped("%s",fileStatus.c_str());
+            if (channels.empty()) {
+                ImGui::TextWrapped("%s",liveSnapshot.error.empty() ? "Waiting for Forge agents" : liveSnapshot.error.c_str());
+                ImGui::End();
+                return;
+            }
+            const auto size = ImGui::GetContentRegionAvail();
+            const auto spacing = ImGui::GetStyle().ItemSpacing.x;
+            const float left = std::clamp(size.x * .19f, 180.f, 275.f);
+            const float right = showReference ? std::clamp(size.x * .25f, 180.f, 420.f) : 0.f;
+            sidebar({left,size.y});
+            ImGui::SameLine();
+            const ImVec2 main{std::max(1.f,size.x-left-right-spacing*(showReference?2:1)),size.y};
+            ImGui::BeginChild("Viewports",main);
+            const auto count = paneCount();
+            const auto draw = [&](std::size_t index, ImVec2 dimensions, bool compact) {
+                ImGui::PushID(static_cast<int>(index));
+                renderPane(panes[index],channels,dimensions,compact,index > 0,live);
+                ImGui::PopID();
+            };
+            if (count == 1) draw(0,main,false);
+            else if (layout == 2) {
+                const auto wide = std::max(1.f,main.x*.69f);
+                draw(0,{wide,main.y},false);
+                ImGui::SameLine();
+                ImGui::BeginChild("Asset previews",{0,main.y});
+                for (std::size_t i = 1; i < count; ++i)
+                    draw(i,{0,std::max(1.f,(main.y-spacing*(count-2))/(count-1))},true);
+                ImGui::EndChild();
+            } else {
+                const auto width = std::max(1.f,(main.x-spacing)*.5f);
+                const auto height = count <= 2 ? main.y : std::max(1.f,(main.y-spacing)*.5f);
+                for (std::size_t i = 0; i < count; ++i) {
+                    if (i%2) ImGui::SameLine();
+                    draw(i,{width,height},count > 2);
+                }
+            }
+            ImGui::EndChild();
+            if (showReference) {
+                ImGui::SameLine();
+                referenceUi({right,size.y});
+            }
+        }
+        ImGui::End();
+    }
+};
+
+ObservationPanel::ObservationPanel(const std::filesystem::path& cache, std::vector<ObservationSource> sources,
+                                   const std::string& workspace, const std::filesystem::path& project,
+                                   std::filesystem::path output, std::filesystem::path socket, std::filesystem::path forge) {
+    if (sources.empty() && socket.empty()) return;
+    studio_ = std::make_unique<Studio>();
+    studio_->output = std::move(output);
+    if (!socket.empty()) studio_->live = std::make_shared<LiveObservation>(std::move(forge),std::move(socket));
+    for (auto& source : sources) {
+        auto observer = source.kind == ObservationSource::Kind::Checkpoint
+            ? std::make_unique<DraftObserver>(cache,source.file,workspace,forge::prepareDraftCheckpoint,project)
+            : std::make_unique<DraftObserver>(DraftObserver::RecipeFile{},cache,source.file);
+        studio_->channels.push_back({std::move(source),std::move(observer)});
+    }
+}
+
+ObservationPanel::~ObservationPanel() = default;
+
+bool ObservationPanel::isOpen() const { return studio_ && studio_->open; }
+
+void ObservationPanel::toggle() {
+    if (!studio_) return;
+    studio_->open = !studio_->open;
+    if (!studio_->open) for (auto& pane : studio_->panes) pane.cancel();
 }
 
 void ObservationPanel::prepare(SDL_Renderer* renderer) {
-    if (!observer_ || paused_ || !open_) return;
-    const auto latest = observer_->latest();
-    const auto candidate = latest.scene;
-    if ((!candidate || candidate == attempted_) && !dirty_) return;
-    if (!candidate) return;
-    attempted_ = candidate;
-    dirty_ = false;
-
-    auto request = request_;
-    request.style = lit_ ? forge::CaptureStyle::LitWorld : forge::CaptureStyle::SoftwarePreview;
-    if (follow_ && candidate->cameraView) {
-        request.view = *candidate->cameraView;
-    } else {
-        request.view = forge::CaptureView::Orbit;
-        request.distance = distance_;
-    }
-    try {
-        const auto result = forge::capture(candidate->scene,request);
-        const auto& image = result.color;
-        using Texture = std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>;
-        Texture texture(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,
-                                          image.width,image.height),SDL_DestroyTexture);
-        if (!texture || !SDL_UpdateTexture(texture.get(),nullptr,image.pixels.data(),image.width*4)) {
-            throw std::runtime_error(SDL_GetError());
-        }
-        if (observer_->latest().scene != candidate) return;
-        SDL_DestroyTexture(texture_);
-        texture_ = texture.release();
-        visible_ = candidate;
-        visibleRequest_ = request;
-        selection_.clear();
-        status_.clear();
-    } catch (const std::exception& error) {
-        status_ = error.what();
-    }
+    if (isOpen()) studio_->prepare(renderer);
 }
 
 void ObservationPanel::renderUi() {
-    if (!open_) {
-        if (observer_ && ImGui::IsKeyPressed(ImGuiKey_F8,false)) open_ = true;
-        return;
-    }
-    ImGui::SetNextWindowSize({742,603},ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Draft observation",&open_)) {
-        ImGui::Checkbox("Pause",&paused_);
-        ImGui::SameLine();
-        dirty_ |= ImGui::Checkbox("Follow checkpoint camera",&follow_);
-        ImGui::SameLine();
-        dirty_ |= ImGui::Checkbox("Lit world",&lit_);
-        if (!follow_) {
-            dirty_ |= ImGui::SliderAngle("Heading",&request_.orbitYaw,-180,180);
-            dirty_ |= ImGui::SliderAngle("Elevation",&request_.orbitPitch,-20,89);
-            dirty_ |= ImGui::SliderFloat("Distance",&distance_,4,180);
-        }
-        if (visible_) {
-            ImGui::Text("Visible draft %llu",static_cast<unsigned long long>(visible_->generation));
-            ImGui::TextWrapped("%s",visible_->summary.c_str());
-        } else ImGui::TextUnformatted("Waiting for a verified checkpoint");
-        const auto error = observer_ ? observer_->latest().error : std::string{};
-        if (!error.empty()) ImGui::TextWrapped("Checkpoint error: %s",error.c_str());
-        if (!status_.empty()) ImGui::TextWrapped("%s",status_.c_str());
-        if (texture_) {
-            const auto width = std::max(1.f,std::min(704.f,ImGui::GetContentRegionAvail().x));
-            const ImVec2 dimensions{width,width*432.f/704.f};
-            const auto origin = ImGui::GetCursorScreenPos();
-            ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture_)),dimensions);
-            if (ImGui::IsItemClicked() && visibleRequest_.style == forge::CaptureStyle::LitWorld) {
-                const auto mouse = ImGui::GetMousePos();
-                const auto hit = forge::pickCapture(visible_->scene,visibleRequest_,
-                    (mouse.x-origin.x)*704.f/dimensions.x,(mouse.y-origin.y)*432.f/dimensions.y);
-                selection_ = hit.at("object").is_null() ? hit.at("terrain").dump() : hit.at("object").dump();
-            }
-            if (!selection_.empty()) ImGui::TextWrapped("%s",selection_.c_str());
-        }
-    }
-    ImGui::End();
+    if (isOpen()) studio_->render();
 }
+
+void ObservationPanel::shutdown() { studio_.reset(); }
 
 }

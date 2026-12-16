@@ -4,6 +4,7 @@
 #include <string>
 
 #include "explorer/CacheExplorer.h"
+#include "observation/ObservationPanel.h"
 
 namespace eld::elforge {
 
@@ -13,7 +14,9 @@ struct ForgeOptions {
     std::string world = "eldoria";
     std::string profile = "oakwatch";
     std::filesystem::path workspace;
-    std::filesystem::path observation;
+    std::vector<ObservationSource> observationSources;
+    std::filesystem::path liveSocket;
+    std::filesystem::path liveForge = "forge";
     std::string revision;
     std::filesystem::path output;
     std::filesystem::path font;

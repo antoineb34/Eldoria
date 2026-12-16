@@ -33,6 +33,8 @@ public:
     ImageSelection analyzeSelection(const SelectionShape& shape) const;
     ImageDifference compare() const;
     ImagePreview preview(const PreviewOptions& options, graphics::ImageCompileOptions compile = {}) const;
+    std::size_t previewFrameCount() const;
+    graphics::RgbaImage previewFrame(std::size_t frame) const;
     std::shared_ptr<const render::Texture> previewTexture() const;
     void exportPng(const std::filesystem::path& path, graphics::ImageBounds bounds = graphics::ImageBounds::Frame) const;
     void duplicate(ImageDestination destination);
