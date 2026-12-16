@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "publication/PublicationPlan.h"
 
 #include <algorithm>
@@ -273,6 +275,7 @@ Json resolvePublicationRecipe(Json recipe, const std::vector<PublishedAsset>& pr
 }
 
 PublicationPlan PublicationPlan::read(std::string_view source) {
+    eld::diagnostics::Scope timing(eld::diagnostics::Stage::RecipeValidation, source.size());
     try {
         const auto document = parse(source);
         keys(document, {"format", "version", "steps"});
@@ -351,6 +354,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                                           std::optional<std::string_view> expectedSource,
                                           std::optional<std::string_view> expectedCandidate,
                                           const Inspect& inspect) const {
+    eld::diagnostics::Scope timing(eld::diagnostics::Stage::Publication);
     using assets::animation::FrameStore;
     using assets::model::ModelStore;
     using assets::region::RegionStore;
@@ -532,6 +536,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                 }
             }
         }, [&](const cache::Cache& cold) {
+            const eld::diagnostics::Scope verification(eld::diagnostics::Stage::Validation);
             for (const auto& check : checks) check(cold);
             const auto snapshot = fingerprint(cold);
             if (expectedCandidate && snapshot != *expectedCandidate) {

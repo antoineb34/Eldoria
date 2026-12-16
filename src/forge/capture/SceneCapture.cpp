@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "capture/SceneCapture.h"
 
 #include <algorithm>
@@ -262,6 +264,7 @@ CaptureScene WorldCapture::scene(std::uint16_t centre, int plane, std::string re
     std::ranges::sort(ids);
     for (const auto id : ids) {
         auto found = resources.regions.find(id);
+        eld::diagnostics::renderCacheLookup(found != resources.regions.end());
         if (found == resources.regions.end()) {
             found = resources.regions.emplace(id, resources.regionScene(id, *result.origin, plane)).first;
             ++resources.built;
@@ -366,6 +369,7 @@ CaptureResult capture(const CaptureScene& submitted, const CaptureRequest& reque
 }
 
 CaptureResult CaptureRenderer::render(const CaptureScene& submitted, const CaptureRequest& request) {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Rendering);
     RenderScene scene = submitted.scene;
     scene.camera = resolveCamera(submitted,request);
     if (request.environment && request.style != CaptureStyle::LitWorld) {

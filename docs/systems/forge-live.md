@@ -135,3 +135,10 @@ copy and rebuilds dependent sessions there. This is the point where
 dependency changes can require replay. Live mode accepts self-contained
 recipes. Standalone commands remain available for file imports,
 diagnostic image bundles, checkpoint export and final publication.
+
+## Diagnostics
+
+Use `forge diagnostics summary` or press **F9** in ElForge live mode to
+inspect the diagnostic stream. The [Forge diagnostics guide](forge-diagnostics.md)
+covers the event schema, filtering, agent annotations, retention and
+portable exports.

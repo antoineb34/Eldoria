@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "world/region/RegionLoader.h"
 
 #include <algorithm>
@@ -89,6 +91,7 @@ Region::Terrains loadTerrain(const assets::region::RegionStore& regions, const T
 
 Region RegionLoader::load(const assets::region::Region& data, const SpawnSource& spawns,
                           const TerrainSource& neighborTerrain) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::RegionBuild);
     auto terrains = loadTerrain(regions_, neighborTerrain, data);
     const auto& records = spawns ? spawns(data.id) : data.locations;
     const auto origin = Region::originFor(data.id);

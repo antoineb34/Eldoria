@@ -21,6 +21,7 @@ public:
     nlohmann::json run(const nlohmann::json& request);
     nlohmann::json inspect(const nlohmann::json& request);
     std::pair<CaptureScene, CaptureRequest> prepareCapture(const nlohmann::json& request);
+    void observeCapture(const nlohmann::json& request) const noexcept;
     std::optional<graphics::RgbaImage> imageCapture(const nlohmann::json& request);
 
 private:

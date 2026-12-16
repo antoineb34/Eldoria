@@ -23,7 +23,7 @@ using namespace std::chrono_literals;
         "serve CACHE STATE WORLD_BUILDER [PROJECT] | join AGENT [--token-only] | status | leave | events CURSOR | "
         "open DRAFT TARGET [key=JSON] | apply DRAFT REVISION COMMAND [key=JSON] | batch DRAFT REVISION FILE | "
         "inspect DRAFT [QUERY [key=JSON]] | deliver DRAFT REVISION [key=JSON] | capture DRAFT PNG [key=JSON] | "
-        "pick DRAFT X Y [key=JSON] | wait OPERATION [PNG] | export DRAFT RECIPE [--symbolic] | export-plan PLAN");
+        "pick DRAFT X Y [key=JSON] | wait OPERATION [PNG] | export DRAFT RECIPE [--symbolic] | export-plan PLAN | annotate KIND CODE [TARGET]");
 }
 
 json readJson(const std::filesystem::path& path) {
@@ -110,6 +110,10 @@ int runLiveCommands(std::span<char*> arguments) {
         if (arguments.size() == 2 && args(1) == "--token-only") tokenOnly = true;
         else require(1);
         request["agent"] = args(0);
+    } else if (action == "annotate") {
+        if (arguments.size() != 2 && arguments.size() != 3) usage();
+        request["annotation"] = {{"kind",args(0)},{"code",args(1)}};
+        if (arguments.size() == 3) request["annotation"]["target"] = args(2);
     } else if (action == "status" || action == "leave") require(0);
     else if (action == "events" || action == "wait") {
         if (action == "wait" && arguments.size() == 2) output = arguments[1];
@@ -168,7 +172,7 @@ int runLiveCommands(std::span<char*> arguments) {
     if (!asynchronous && reply.document.value("state","") == "queued" && action != "wait") {
         const auto operation = reply.document.at("operation");
         do {
-            reply = requestLive(socket, {{"op","wait"},{"operation",operation},{"timeout_ms",20000u}});
+            reply = requestLive(socket, {{"op","wait"},{"operation",operation},{"timeout_ms",20000u},{"client","forge-auto-wait"}});
         } while (reply.document.value("state","") == "queued" || reply.document.value("state","") == "running");
     }
     if (reply.document.value("ok",false)) {

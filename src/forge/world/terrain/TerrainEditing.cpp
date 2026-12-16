@@ -1,3 +1,5 @@
+#include "../../../diagnostics/Profile.h"
+
 #include "TerrainEditing.h"
 
 #include <algorithm>
@@ -94,6 +96,7 @@ double weightAt(TerrainFalloff falloff, double distance, double radius)
 
 std::map<Sample, double> brushSamples(const TerrainStroke& stroke, const eld::world::TerrainSource& source)
 {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Terrain);
     const auto& brush = stroke.brush;
     if (stroke.sourcePlane < 0 || stroke.sourcePlane >= PlaneCount ||
         !std::isfinite(brush.radius) || brush.radius <= 0 || brush.radius > MapSize ||
@@ -220,6 +223,7 @@ public:
     void apply(const TerrainEdit& edit, const World& world, const eld::world::SpawnSource& spawns,
                std::span<const TilePosition> protectedTiles, const Publish& publish) override
     {
+        const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Terrain);
         if (edit.empty()) return;
         auto draft = prepare(edit, world);
         auto update = buildUpdate(draft, world, spawns, protectedTiles);

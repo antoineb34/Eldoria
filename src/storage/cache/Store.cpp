@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "Store.h"
 
 #include <cerrno>
@@ -55,12 +57,11 @@ Store::Store(
 File Store::get(
     std::uint16_t fileId
 ) const {
+    eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheRead);
     const DataLock lock(dataPath_, LOCK_SH);
-    return reader_.readFile(
-        dataPath_,
-        index_,
-        fileId
-    );
+    auto file = reader_.readFile(dataPath_, index_, fileId);
+    timing.bytes(file.entry().size);
+    return file;
 }
 
 std::optional<FileEntry> Store::find(
@@ -133,6 +134,7 @@ std::uint16_t Store::create(
     FileData data,
     FileIdAllocationPolicy policy
 ) {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheWrite, data.bytes.size());
     if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
     return writer_.createFile(
@@ -147,6 +149,7 @@ void Store::update(
     std::uint16_t fileId,
     FileData data
 ) {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheWrite, data.bytes.size());
     if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
     writer_.updateFile(
@@ -158,6 +161,7 @@ void Store::update(
 }
 
 File Store::replace(const File& expected, FileData data) {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheWrite, data.bytes.size());
     if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
     const auto entry = reader_.findEntry(index_, expected.id());

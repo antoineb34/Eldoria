@@ -13,7 +13,9 @@ using nlohmann::json;
 using namespace std::chrono_literals;
 
 forge::LiveReply request(const std::filesystem::path& socket, const json& document) {
-    auto result = forge::requestLive(socket, document, 2s);
+    auto observed = document;
+    observed["client"] = "elforge-observer";
+    auto result = forge::requestLive(socket, observed, 2s);
     if (!result.document.value("ok",false)) throw std::runtime_error(result.document.value("message","Live Forge request failed"));
     return result;
 }
@@ -87,7 +89,8 @@ void LiveObserver::run(std::stop_token stop, const std::filesystem::path& socket
             }
             const json key{draft.at("preview_revision"),camera};
             if (key == attempted) continue;
-            auto reply = request(socket, {{"op","capture"},{"draft",name},{"capture",camera}});
+            const auto trigger = attempted.is_array() && attempted.at(1) != camera ? "camera-change" : "draft-refresh";
+            auto reply = request(socket, {{"op","capture"},{"draft",name},{"capture",camera},{"trigger",trigger}});
             pending = reply.document.at("operation").get<std::uint64_t>();
             attempted = key;
         } catch (const std::exception& error) {

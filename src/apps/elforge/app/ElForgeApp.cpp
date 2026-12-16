@@ -8,6 +8,7 @@
 #include "ui/ElForgeTheme.h"
 #include "observation/ObservationPanel.h"
 #include "observation/LiveObservationPanel.h"
+#include "diagnostics/DiagnosticsPanel.h"
 
 #include <SDL3/SDL.h>
 
@@ -101,7 +102,11 @@ int ElForgeApp::run() {
     }
     ObservationPanel observation(cache_,options_.observation,std::move(workspace),project);
     std::unique_ptr<LiveObservationPanel> liveObservation;
-    if (!options_.liveSocket.empty()) liveObservation = std::make_unique<LiveObservationPanel>(options_.liveSocket);
+    std::unique_ptr<DiagnosticsPanel> diagnostics;
+    if (!options_.liveSocket.empty()) {
+        liveObservation = std::make_unique<LiveObservationPanel>(options_.liveSocket);
+        diagnostics = std::make_unique<DiagnosticsPanel>(options_.liveSocket);
+    }
     bool running = true;
 
     while (running) {
@@ -192,6 +197,7 @@ int ElForgeApp::run() {
         explorer_.renderUi();
         observation.renderUi();
         if (liveObservation) liveObservation->renderUi();
+        if (diagnostics) diagnostics->renderUi();
 
         ImGui::Render();
 
@@ -226,6 +232,7 @@ int ElForgeApp::run() {
         SDL_Delay(16);
     }
 
+    diagnostics.reset();
     liveObservation.reset();
     observation.shutdown();
     explorer_.shutdown();

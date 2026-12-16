@@ -2,6 +2,7 @@ add_executable(elforge
     main.cpp
 
     app/ElForgeApp.cpp
+    diagnostics/DiagnosticsPanel.cpp
     observation/DraftObserver.cpp
     observation/ObservationPanel.cpp
     observation/LiveObservationPanel.cpp

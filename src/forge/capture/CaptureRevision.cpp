@@ -1,4 +1,5 @@
 #include "capture/SceneCapture.h"
+#include "../../diagnostics/Profile.h"
 #include "command/CommandSequence.h"
 #include "command/CommandWriter.h"
 
@@ -69,6 +70,7 @@ std::string contentFingerprint(std::string_view bytes) {
 }
 
 std::string cacheFingerprint(const std::filesystem::path& root) {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheFingerprint);
     Sha256 digest;
     constexpr std::array Names{"main_file_cache.dat","main_file_cache.idx0","main_file_cache.idx1",
                          "main_file_cache.idx2","main_file_cache.idx3","main_file_cache.idx4"};

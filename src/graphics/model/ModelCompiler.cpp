@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "model/ModelCompiler.h"
 
 #include <algorithm>
@@ -467,6 +469,7 @@ struct Compilation {
 }
 
 assets::model::Model ModelCompiler::compile(const ModelDocument& document, const ModelCompileOptions& options) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::ModelCompile);
     document.validate();
     if (!document.animations.empty()) {
         fail(Kind::Scene, "Model document", "animation clips cannot be encoded in a native model");

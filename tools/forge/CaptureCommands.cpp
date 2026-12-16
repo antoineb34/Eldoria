@@ -15,6 +15,7 @@
 #include "capture/SceneCapture.h"
 #include "capture/WorldDiagnostics.h"
 #include "command/CommandReader.h"
+#include "diagnostics/Telemetry.h"
 #include "command/CommandWriter.h"
 #include "graphics/image/PngReader.h"
 #include "graphics/image/PngWriter.h"
@@ -75,6 +76,7 @@ json sceneQuery(const cache::Cache& cache, const CommandSequence& recipe, std::s
     const auto expected = action == "capture" ? 3 : action == "capture-pick" ? 4 : 5;
     if (args.size() != static_cast<std::size_t>(expected)) throw ForgeError(ErrorKind::Recipe,"Wrong capture argument count");
     const auto spec = readJson(args[1],64*1024);
+    if (forge::diagnostics::Operation::enabled()) forge::diagnostics::Operation::parameters(spec);
     auto options = parseCaptureRequest(spec);
     std::optional<WorldInspection> world;
     CaptureScene scene;
@@ -158,6 +160,7 @@ json sceneQuery(const cache::Cache& cache, const CommandSequence& recipe, std::s
     metadata["animation_time_ms"] = spec.value("animation_time_ms",0.0);
     const auto prefix = std::filesystem::absolute(args[2]);
     const auto colorBytes = result.color.bytes();
+    forge::diagnostics::Operation::capture(metadata,colorBytes);
     metadata["color_sha256"] = contentFingerprint({reinterpret_cast<const char*>(colorBytes.data()),colorBytes.size()});
     auto& files = metadata["files"];
     const auto png = [&](std::string_view role, const graphics::RgbaImage& pixels) {

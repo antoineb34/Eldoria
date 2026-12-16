@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "live/LiveSocket.h"
 
 #include <algorithm>
@@ -169,6 +171,7 @@ Descriptor Listener::accept() const {
 }
 
 LiveReply receive(int socket) {
+    eld::diagnostics::Scope timing(eld::diagnostics::Stage::SocketRead);
     std::array<std::uint8_t, 8> header{};
     readBytes(socket, header.data(), header.size());
     const auto sizeAt = [&](std::size_t offset) {
@@ -181,6 +184,7 @@ LiveReply receive(int socket) {
     std::vector<std::uint8_t> attachment(sizeAt(4));
     readBytes(socket, document.data(), document.size());
     readBytes(socket, attachment.data(), attachment.size());
+    timing.bytes(header.size() + document.size() + attachment.size());
     auto parsed = nlohmann::json::parse(document, [](int depth, auto, auto&) {
         if (depth > 32) throw std::runtime_error("Forge message exceeds the nesting limit");
         return true;
@@ -189,6 +193,7 @@ LiveReply receive(int socket) {
 }
 
 void send(int socket, const LiveReply& reply) {
+    eld::diagnostics::Scope timing(eld::diagnostics::Stage::SocketWrite);
     const auto document = reply.document.dump();
     std::array<std::uint8_t, 8> header{};
     const auto writeSize = [&](std::size_t offset, std::size_t size) {
@@ -198,6 +203,7 @@ void send(int socket, const LiveReply& reply) {
             size >>= 8;
         }
     };
+    timing.bytes(header.size() + document.size() + reply.attachment.size());
     writeSize(0, document.size());
     writeSize(4, reply.attachment.size());
     writeBytes(socket, header.data(), header.size());

@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -591,6 +593,7 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             }
             applyEdit(std::move(edit), world, protectedTiles, publish);
         } else if constexpr (std::is_same_v<Type, ScatterLocations>) {
+            const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             if (item.definitions.empty() || !item.spacing || item.spacing > 64 || item.count > 4096 || item.shape > 63) {
                 throw ForgeError(ErrorKind::Operation, "Invalid scatter definition list, spacing, count or shape");
             }

@@ -270,6 +270,8 @@ std::string CommandCatalogue::json() const {
     action("live wait","inspect",{"operation","[png]"},"operation state or result");
     action("live deliver","preview",{"draft","revision","[key=JSON...]"},"allocated identities in the private preview candidate");
     action("live export","export",{"draft","recipe","[--symbolic]"},"deterministic recipe JSON");
+    action("live annotate","diagnostics",{"kind","code","[target]"},"optional structured agent-reported activity");
+    action("diagnostics","inspect",{"view","[filters]"},"versioned diagnostic reports, timelines and portable exports");
     action("live export-plan","export",{"plan"},"ordinary coordinated publication plan with source snapshot");
 
     return Json{{"format","eldoria.forge.catalogue"},{"version",1},

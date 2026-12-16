@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "command/CommandExecutor.h"
 
 #include "animation/FrameSession.h"
@@ -17,23 +19,28 @@ void CommandSequence::append(const CommandSequence& next) {
 }
 
 void CommandExecutor::execute(ImageSession& session, const CommandSequence& sequence) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CommandExecution);
     session.execute(sequence);
 }
 
 void CommandExecutor::execute(ModelSession& session, const CommandSequence& sequence) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CommandExecution);
     session.execute(sequence);
 }
 
 void CommandExecutor::execute(DefinitionSession& session, const CommandSequence& sequence) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CommandExecution);
     session.execute(sequence);
 }
 
 void CommandExecutor::execute(animation::FrameSession& session, const CommandSequence& sequence) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CommandExecution);
     session.execute(sequence);
 }
 
 void CommandExecutor::execute(WorldSession& session, const CommandSequence& sequence,
                               const floor::FloorStore* floors) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CommandExecution);
     session.execute(sequence, floors);
 }
 

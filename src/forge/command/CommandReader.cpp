@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "command/CommandReader.h"
 #include "command/CommandCatalogue.h"
 #include "command/RecipeJson.h"
@@ -568,6 +570,7 @@ ModelCommand modelCommand(const Json& value) {
 }
 
 CommandSequence CommandReader::read(std::string_view json) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::RecipeParse, json.size());
     if (json.size() > MaxRecipeBytes) bad("Recipe exceeds the input size limit");
     try {
         std::vector<std::set<std::string, std::less<>>> members;
@@ -659,6 +662,7 @@ DefinitionCommand CommandReader::readDefinitionEdit(DefinitionFamily family, std
 }
 
 CommandSequence CommandReader::load(const std::filesystem::path& file) const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::RecipeRead);
     std::ifstream input(file, std::ios::binary | std::ios::ate);
     const auto size = input.tellg();
     if (size < 0 || size > static_cast<std::streamoff>(MaxRecipeBytes)) bad("Cannot read recipe: " + file.string());

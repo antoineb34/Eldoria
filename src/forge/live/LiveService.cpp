@@ -13,6 +13,7 @@
 
 #include <poll.h>
 
+#include "diagnostics/Telemetry.h"
 #include "image/PngWriter.h"
 #include "live/LiveWorkspace.h"
 #include "session/Validation.h"
@@ -22,6 +23,39 @@ namespace {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
+namespace diag = diagnostics;
+
+diag::Source source(const Json& request) {
+    if (request.is_object() && !request.contains("session") &&
+        request.contains("client") && request["client"] == "elforge-observer") return diag::Source::Observer;
+    return diag::Source::Unattributed;
+}
+
+bool suppressDiagnostic(const Json& request) {
+    if (!request.is_object() || !request.contains("op")) return false;
+    const auto& op = request["op"];
+    return op == "diagnostics-location" || ((op == "events" || op == "status") && source(request) == diag::Source::Observer) ||
+        (op == "wait" && (source(request) == diag::Source::Observer ||
+                          (request.contains("client") && request["client"] == "forge-auto-wait")));
+}
+
+std::unique_ptr<live::Workspace> openWorkspace(const LiveServiceOptions& options, diag::Telemetry& telemetry) {
+    const auto id = telemetry.identify();
+    diag::Operation diagnostic(telemetry, id, diag::Source::Service, {{"op","start"}});
+    try {
+        auto workspace = std::make_unique<live::Workspace>(options);
+        if (diagnostic.active()) {
+            diagnostic.result("build", diag::buildInformation());
+            diagnostic.result("source_snapshot", workspace->status().at("source_snapshot"));
+            diagnostic.result("project_configured", !options.project.empty());
+        }
+        diagnostic.finish({{"ok",true}});
+        return workspace;
+    } catch (...) {
+        diagnostic.failure("io");
+        throw;
+    }
+}
 
 volatile std::sig_atomic_t interrupted = 0;
 
@@ -69,18 +103,24 @@ LiveReply replyTo(Function&& action) {
 class Service {
 public:
     explicit Service(const LiveServiceOptions& options)
-        : workspace_(options), listener_(options.socket), status_(workspace_.status()) {}
+        : listener_(options.socket), telemetry_(options.state / "diagnostics"),
+          workspace_(openWorkspace(options, telemetry_)), status_(workspace_->status()) {}
 
     void serve() {
-        std::jthread receiver([this] { receive(); });
-        std::jthread validator([this] { work(false); });
-        try {
-            work(true);
-        } catch (...) {
+        {
+            std::jthread receiver([this] { receive(); });
+            std::jthread validator([this] { work(false); });
+            try {
+                work(true);
+            } catch (...) {
+                stop();
+                throw;
+            }
             stop();
-            throw;
         }
-        stop();
+        diag::Operation diagnostic(telemetry_, telemetry_.identify(), diag::Source::Service, {{"op","stop"}});
+        if (const auto* store = telemetry_.store()) diagnostic.result("dropped", store->dropped());
+        diagnostic.finish({{"ok",true}});
     }
 
 private:
@@ -89,6 +129,9 @@ private:
         Json request;
         std::string state = "queued";
         std::shared_ptr<const LiveReply> reply;
+        diag::OperationIdentity identity;
+        Clock::time_point queued;
+        diag::Source source;
     };
 
     struct Client {
@@ -109,20 +152,17 @@ private:
                 auto socket = listenerReady();
                 if (socket.get() == -1) continue;
                 if (clients.size() >= 32) {
+                    diag::Operation diagnostic(telemetry_, telemetry_.identify(), diag::Source::Service, {{"op","request"}});
+                    diagnostic.failure("busy","Forge connection limit reached");
                     live::send(socket.get(), {{{"ok",false},{"category","busy"},{"message","Forge connection limit reached"}},{}});
                     continue;
                 }
                 auto done = std::make_shared<std::atomic_bool>(false);
                 clients.push_back({done, std::jthread([this, done, socket = std::move(socket)] {
                     try {
-                        const auto input = live::receive(socket.get());
-                        const auto reply = replyTo([&] {
-                            if (!input.attachment.empty()) throw ForgeError(ErrorKind::Recipe,"Forge requests do not accept attachments");
-                            return dispatch(input.document);
-                        });
-                        live::send(socket.get(), reply);
+                        serveClient(socket.get());
                     } catch (const std::exception&) {
-                        // A disconnected client may retry its journalled mutation.
+                        // Keep the request failure local to this client thread.
                     }
                     *done = true;
                 })});
@@ -131,6 +171,40 @@ private:
             std::cerr << "Forge listener: " << error.what() << '\n';
         }
         stop();
+    }
+
+    void serveClient(int socket) {
+        eld::diagnostics::Profile transport;
+        LiveReply input;
+        try {
+            const eld::diagnostics::ProfileBinding binding(telemetry_.store() ? &transport : nullptr);
+            input = live::receive(socket);
+        } catch (const std::exception&) {
+            diag::Operation diagnostic(telemetry_, telemetry_.identify(), diag::Source::Unattributed, {{"op","read"}});
+            diagnostic.transport(transport, true);
+            diagnostic.defer();
+            return;
+        }
+
+        const auto id = suppressDiagnostic(input.document) ? diag::OperationIdentity{} : telemetry_.identify();
+        diag::Operation diagnostic(telemetry_, id, source(input.document), input.document);
+        const auto reply = replyTo([&] {
+            if (!input.attachment.empty()) throw ForgeError(ErrorKind::Recipe,"Forge requests do not accept attachments");
+            return dispatch(input.document, diagnostic, id);
+        });
+        const bool queued = reply.document.value("state","") == "queued" &&
+            (!input.document.contains("op") || input.document["op"] != "wait");
+        if (queued) diagnostic.defer();
+        else diagnostic.finish(reply.document, reply.attachment.size());
+        bool failed = false;
+        try {
+            const eld::diagnostics::ProfileBinding binding(diagnostic.active() ? &transport : nullptr);
+            live::send(socket, reply);
+        } catch (const std::exception&) {
+            // A disconnected client may retry its journalled mutation.
+            failed = true;
+        }
+        diagnostic.transport(transport, failed);
     }
 
     live::Descriptor listenerReady() {
@@ -157,7 +231,7 @@ private:
     }
 
     void updateStatus(bool announce) {
-        auto status = workspace_.status();
+        auto status = workspace_->status();
         std::lock_guard lock(mutex_);
         if (announce && status.at("change") != status_.at("change")) {
             event({{"type","workspace"},{"change",status.at("change")},{"world",status.at("world")}});
@@ -165,11 +239,18 @@ private:
         status_.swap(status);
     }
 
-    LiveReply dispatch(const Json& input) {
+    LiveReply dispatch(const Json& input, diag::Operation& diagnostic, const diag::OperationIdentity& identity) {
         const auto op = input.at("op").get<std::string>();
+        if (op == "diagnostics-location") {
+            const auto* store = telemetry_.store();
+            return {{{"ok",true},{"enabled",store != nullptr},
+                     {"directory",store ? store->directory().string() : ""},
+                     {"dropped",store ? store->dropped() : 0},
+                     {"retention_hours",diag::Retention::fromEnvironment().hours}}, {}};
+        }
         if (op == "status" || op == "events") {
             if (std::unique_lock lock(workspaceLock_, std::try_to_lock); lock.owns_lock()) {
-                if (input.contains("session")) workspace_.run({{"op","status"},{"session",input.at("session")}});
+                if (input.contains("session")) workspace_->run({{"op","status"},{"session",input.at("session")}});
                 updateStatus(false);
             }
             std::unique_lock lock(mutex_);
@@ -196,6 +277,7 @@ private:
             const auto found = std::ranges::find(operations_, id, [](const auto& operation) { return operation->id; });
             if (found == operations_.end()) throw ForgeError(ErrorKind::Target,"Forge operation is absent or has expired");
             const auto operation = *found;
+            diagnostic.correlate(operation->identity.correlation);
             const auto timeout = std::min(input.value("timeout_ms",0u), 20000u);
             changed_.wait_for(lock, std::chrono::milliseconds(timeout), [&] { return operation->reply || closing_; });
             if (operation->reply) return *operation->reply;
@@ -209,13 +291,18 @@ private:
                 if (finished == operations_.end()) throw ForgeError(ErrorKind::Operation,"Forge operation queue is full");
                 operations_.erase(finished);
             }
-            auto operation = std::make_shared<Operation>(Operation{++operation_, input});
+            auto operation = std::make_shared<Operation>(Operation{
+                .id=++operation_, .request=input, .identity=identity, .queued=Clock::now(), .source=source(input)});
+            diagnostic.queue("queued", operation->id, std::ranges::count_if(operations_, [](const auto& entry) {
+                return entry->state == "queued";
+            }) + 1);
             operations_.push_back(operation);
             event({{"type","operation"},{"operation",operationStatus(*operation)}});
             return {{{"ok",true},{"state","queued"},{"operation",operation->id}},{}};
         }
         std::lock_guard lock(workspaceLock_);
-        auto document = workspace_.run(input);
+        diagnostic.started();
+        auto document = workspace_->run(input);
         updateStatus(true);
         if (!document.value("ok",false)) {
             std::lock_guard eventsLock(mutex_);
@@ -228,6 +315,7 @@ private:
         std::optional<CaptureRenderer> renderer;
         while (!closing_ && !interrupted) {
             std::shared_ptr<Operation> operation;
+            std::size_t depth = 0;
             {
                 std::unique_lock lock(mutex_);
                 changed_.wait_for(lock, 100ms, [&] {
@@ -242,13 +330,18 @@ private:
                 });
                 if (!operation) continue;
                 operation->state = "running";
+                depth = std::ranges::count_if(operations_, [](const auto& entry) { return entry->state == "queued"; });
                 event({{"type","operation"},{"operation",operationStatus(*operation)}});
             }
             const auto started = Clock::now();
+            diag::Operation diagnostic(telemetry_, operation->identity, operation->source, operation->request, operation->queued);
+            diagnostic.queue("running", operation->id, depth);
             auto result = replyTo([&] {
                 if (!render) {
                     std::lock_guard lock(workspaceLock_);
-                    auto document = workspace_.run(operation->request);
+                    if (diagnostic.active()) diag::Operation::count("workspace_wait_us",
+                        std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count());
+                    auto document = workspace_->run(operation->request);
                     updateStatus(true);
                     return LiveReply{std::move(document),{}};
                 }
@@ -259,6 +352,7 @@ private:
             result.document["state"] = result.document.value("ok",false) ? "completed" : "failed";
             result.document["operation_duration_us"] =
                 std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count();
+            diagnostic.finish(result.document, result.attachment.size());
             {
                 std::lock_guard lock(mutex_);
                 operation->state = result.document.at("state").get<std::string>();
@@ -275,9 +369,15 @@ private:
         std::optional<std::pair<CaptureScene, CaptureRequest>> snapshot;
         {
             std::lock_guard lock(workspaceLock_);
+            if (diag::Operation::enabled()) {
+                diag::Operation::count("workspace_wait_us",
+                    std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count());
+                workspace_->observeCapture(request);
+            }
+            const diag::Scope prepare(diag::Stage::ScenePreparation);
             const auto op = request.at("op");
-            if (op == "capture") image = workspace_.imageCapture(request);
-            if (!image) snapshot = workspace_.prepareCapture(request);
+            if (op == "capture") image = workspace_->imageCapture(request);
+            if (!image) snapshot = workspace_->prepareCapture(request);
         }
         const auto prepared = Clock::now();
         Json meta{{"ok",true}};
@@ -296,11 +396,17 @@ private:
         meta["scene_us"] = std::chrono::duration_cast<std::chrono::microseconds>(prepared - start).count();
         meta["render_us"] = std::chrono::duration_cast<std::chrono::microseconds>(rendered - prepared).count();
         meta["png_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - rendered).count();
+        if (diag::Operation::enabled()) {
+            try {
+                diag::Operation::capture(meta.value("capture",Json::object()),image->bytes());
+            } catch (...) {}
+        }
         return {std::move(meta), std::move(png)};
     }
 
-    live::Workspace workspace_;
     live::Listener listener_;
+    diag::Telemetry telemetry_;
+    std::unique_ptr<live::Workspace> workspace_;
     std::mutex workspaceLock_;
     std::mutex mutex_;
     std::condition_variable changed_;
@@ -324,6 +430,7 @@ void serveLiveForge(const LiveServiceOptions& options) {
             throw std::invalid_argument("Keep live Forge journal and socket outside the native source cache");
         }
     }
+    live::requirePrivateDirectory(options.state);
     Service service(options);
     std::cout << "Forge listening at " << options.socket.string() << std::endl;
     service.serve();

@@ -1,7 +1,33 @@
 find_package(nlohmann_json 3.11 REQUIRED)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE diagnostic_git_commit
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --abbrev-ref HEAD
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE diagnostic_git_branch
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    foreach(ref IN ITEMS HEAD "${diagnostic_git_branch}")
+        if(NOT ref STREQUAL "HEAD")
+            set(ref "refs/heads/${ref}")
+        endif()
+        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --path-format=absolute --git-path "${ref}"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE ref_file OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(EXISTS "${ref_file}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ref_file}")
+        endif()
+    endforeach()
+endif()
+configure_file(diagnostics/BuildInfo.h.in diagnostics/BuildInfo.h @ONLY)
+
 add_library(eldoria_forge STATIC
+    diagnostics/Analysis.cpp
+    diagnostics/EventStore.cpp
+    diagnostics/Export.cpp
+    diagnostics/Privacy.cpp
+    diagnostics/Telemetry.cpp
     animation/FrameEditing.cpp
     animation/FrameRecipe.cpp
     animation/ModelAnimationEditing.cpp
@@ -47,6 +73,6 @@ add_library(eldoria_forge STATIC
     model/Uv.cpp
 )
 add_library(Eldoria::Forge ALIAS eldoria_forge)
-target_include_directories(eldoria_forge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(eldoria_forge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(eldoria_forge PUBLIC Eldoria::Assets Eldoria::Graphics Eldoria::Render
     PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto ZLIB::ZLIB)

@@ -1,3 +1,5 @@
+#include "../../diagnostics/Profile.h"
+
 #include "File.h"
 
 #include <algorithm>
@@ -86,6 +88,7 @@ std::vector<std::uint8_t> File::storedBytes() const {
 }
 
 std::vector<std::uint8_t> File::decodedBytes() const {
+    const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheDecode, entry_.size);
     auto bytes = storedBytes();
     if (compressionType_ == eld::binary::CompressionType::None) {
         return bytes;
