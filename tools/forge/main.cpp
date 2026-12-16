@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "FrameCommands.h"
+#include "LiveCommands.h"
 #include "CaptureCommands.h"
 #include "InspectionCommands.h"
 #include "ModelCommands.h"
@@ -85,6 +86,9 @@ PreviewKind previewKind(std::string_view input) {
 }
 
 int run(int argc, char** argv) {
+    if (argc >= 2 && std::string_view(argv[1]) == "live") {
+        return runLiveCommands(std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
+    }
     if (argc == 2 && std::string_view(argv[1]) == "catalogue") {
         std::cout << CommandCatalogue{}.json() << '\n';
         return 0;

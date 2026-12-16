@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
 #include "animation/FrameStore.h"
 #include "command/CommandSequence.h"
 
@@ -27,6 +29,7 @@ struct PublicationResult {
 };
 
 std::string writePublicationResult(const PublicationResult& result, bool published = true);
+nlohmann::json resolvePublicationRecipe(nlohmann::json recipe, const std::vector<PublishedAsset>& prior);
 
 class PublicationPlan {
 public:

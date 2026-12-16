@@ -1,0 +1,669 @@
+#include "live/LiveWorkspace.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cerrno>
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <openssl/rand.h>
+
+#include "animation/FrameEncoder.h"
+#include "animation/FrameSession.h"
+#include "command/CommandExecutor.h"
+#include "command/CommandReader.h"
+#include "command/CommandWriter.h"
+#include "definition/DefinitionSession.h"
+#include "image/ImageSession.h"
+#include "inspection/WorldInspection.h"
+#include "model/ModelSession.h"
+
+namespace eld::forge::live {
+namespace fs = std::filesystem;
+namespace {
+using Json = nlohmann::json;
+
+constexpr auto MaxJournal = 64 * 1024 * 1024;
+constexpr auto MaxCommands = 4096;
+
+[[noreturn]] void error(ErrorKind kind, const std::string& message) {
+    throw ForgeError(kind, message);
+}
+
+std::string_view category(ErrorKind kind) {
+    using enum ErrorKind;
+    switch (kind) {
+    case Recipe: return "recipe";
+    case Target: return "target";
+    case Selection: return "selection";
+    case Operation: return "operation";
+    case Compilation: return "compilation";
+    case Conflict: return "conflict";
+    case Publication: return "publication";
+    }
+    return "operation";
+}
+
+std::string identifier(const Json& value) {
+    auto name = value.get<std::string>();
+    if (name.empty() || name.size() > 64 || !std::ranges::all_of(name, [](unsigned char ch) {
+            return std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.';
+        })) {
+        error(ErrorKind::Recipe, "Expected a name of 1–64 letters, numbers, dots, underscores or hyphens");
+    }
+    return name;
+}
+
+template<class T>
+T number(const Json& value, T maximum) {
+    if (!value.is_number_unsigned() || value.get<std::uint64_t>() > static_cast<std::uint64_t>(maximum)) {
+        error(ErrorKind::Recipe, "Expected an unsigned integer within the supported range");
+    }
+    return value.get<T>();
+}
+
+std::string token() {
+    std::array<unsigned char, 24> bytes{};
+    if (RAND_bytes(bytes.data(), bytes.size()) != 1) throw std::runtime_error("Cannot generate Forge session token");
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string value;
+    for (const auto byte : bytes) {
+        value += hex[byte >> 4];
+        value += hex[byte & 15];
+    }
+    return value;
+}
+
+Descriptor openJournal(const fs::path& path) {
+    requirePrivateDirectory(path);
+    Descriptor file(::open((path / "journal.jsonl").c_str(), O_CREAT | O_RDWR | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600));
+    struct stat status{};
+    if (file.get() < 0 || ::fstat(file.get(), &status) < 0) throw std::runtime_error("Cannot open live Forge journal");
+    if (!S_ISREG(status.st_mode) || (status.st_mode & 077) != 0 || status.st_uid != ::geteuid() ||
+        ::flock(file.get(), LOCK_EX | LOCK_NB) != 0) {
+        throw std::runtime_error("Forge journal must be private and have only one active service");
+    }
+    return file;
+}
+
+void syncDirectory(const fs::path& path) {
+    const Descriptor directory(::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (directory.get() < 0 || ::fsync(directory.get()) != 0) {
+        throw std::runtime_error("Cannot sync Forge session directory");
+    }
+}
+
+void discardAbandonedPreviews(const fs::path& state) {
+    for (const auto& entry : fs::directory_iterator(state)) {
+        const auto name = entry.path().filename().string();
+        if (name.starts_with("preview-") && name.size() == 14 && fs::is_directory(entry.symlink_status()) &&
+            fs::is_regular_file(fs::symlink_status(entry.path() / ".forge-live-preview"))) {
+            fs::remove_all(entry.path());
+        }
+    }
+}
+
+Json recipe(const Json& target, Json commands = Json::array()) {
+    return {{"format", "eldoria.forge"}, {"version", 1}, {"target", target}, {"commands", std::move(commands)}};
+}
+
+Json plan(Json steps) {
+    return {{"format", "eldoria.forge.publication"}, {"version", 1}, {"steps", std::move(steps)}};
+}
+
+void requireSelfContained(const Json& value) {
+    (void)PublicationPlan::readSelfContained(plan(Json::array({{{"name","draft"},{"recipe",value}}})).dump());
+}
+
+CommandSequence parseRecipe(const Json& value, const std::vector<PublishedAsset>& assets) {
+    return CommandReader{}.read(resolvePublicationRecipe(value, assets).dump());
+}
+
+void copyNativeCache(const cache::Cache& source, const fs::path& destination) {
+    fs::create_directory(destination);
+    const auto root = source.list().front().path.parent_path();
+    fs::copy_file(root / "main_file_cache.dat", destination / "main_file_cache.dat");
+    for (const auto& index : source.list()) fs::copy_file(index.path, destination / index.path.filename());
+    std::ofstream marker(destination / ".asset-pipeline-copy");
+    if (!(marker << "Disposable Forge preview cache\n")) throw std::runtime_error("Cannot mark preview cache");
+}
+
+Json validation(const Validation& result) {
+    auto issues = Json::array();
+    for (const auto& issue : result.errors) {
+        issues.push_back({{"category", category(issue.kind)}, {"message", issue.message}});
+    }
+    return {{"valid", result.valid()}, {"errors", std::move(issues)}};
+}
+
+world::TerrainLayerPosition tilePosition(const Json& value) {
+    return {number(value.at("x"), 16383), number(value.at("y"), 16383), number(value.at("plane"), 3)};
+}
+
+}
+
+struct Workspace::Agent {
+    std::string token;
+    std::optional<Clock::time_point> seen;
+};
+
+struct Workspace::Record {
+    Json request;
+    Json result;
+};
+
+struct Workspace::Overlay {
+    fs::path root;
+    cache::Cache cache;
+    std::unique_ptr<Overlay> older;
+
+    Overlay(const fs::path& state, const cache::Cache& source) : root(create(state)), cache(copy(source)) {}
+    ~Overlay() { std::error_code ignored; fs::remove_all(root, ignored); }
+
+private:
+    static fs::path create(const fs::path& state) {
+        auto path = (state / "preview-XXXXXX").string();
+        if (!::mkdtemp(path.data())) throw std::runtime_error("Cannot create disposable Forge preview");
+        return path;
+    }
+
+    cache::Cache copy(const cache::Cache& source) {
+        try {
+            std::ofstream marker(root / ".forge-live-preview");
+            if (!(marker << "Disposable Forge preview\n")) throw std::runtime_error("Cannot mark preview directory");
+            copyNativeCache(source, root / "cache");
+            return cache::Cache(root / "cache");
+        } catch (...) {
+            std::error_code ignored;
+            fs::remove_all(root, ignored);
+            throw;
+        }
+    }
+};
+
+struct Workspace::Draft {
+    std::string owner;
+    Json journal;
+    CommandTarget target;
+    std::variant<std::monostate, std::unique_ptr<ImageSession>, std::unique_ptr<ModelSession>,
+        std::unique_ptr<animation::FrameSession>, std::unique_ptr<DefinitionSession>, std::unique_ptr<WorldInspection>> session;
+    std::unique_ptr<WorldCapture> capture;
+    std::uint64_t revision = 0;
+    std::uint64_t previewRevision = 0;
+    bool delivered = false;
+    Json focus = nullptr;
+    std::vector<std::size_t> transactions;
+
+    template<class T>
+    T& get() { return *std::get<std::unique_ptr<T>>(session); }
+
+    std::set<std::uint16_t> execute(const CommandSequence& sequence) {
+        if (std::holds_alternative<WorldTarget>(target)) return get<WorldInspection>().execute(sequence);
+        std::visit([&](auto& item) {
+            using T = std::decay_t<decltype(item)>;
+            if constexpr (!std::is_same_v<T, std::monostate> && !std::is_same_v<T, std::unique_ptr<WorldInspection>>) {
+                CommandExecutor{}.execute(*item, sequence);
+            }
+        }, session);
+        return {};
+    }
+
+    Json summary() const {
+        return {{"owner", owner}, {"target", journal.at("target")}, {"revision", revision},
+                {"preview_revision", previewRevision}, {"delivered", delivered}, {"working_area", focus}};
+    }
+};
+
+Workspace::Workspace(const LiveServiceOptions& options)
+    : options_(options), sourceSnapshot_(cacheFingerprint(options.cache)), source_(options.cache),
+      journal_(openJournal(options.state)) {
+    (void)identifier(options.worldBuilder);
+    discardAbandonedPreviews(options_.state);
+    recover();
+}
+
+Workspace::~Workspace() = default;
+
+const cache::Cache& Workspace::cache() const { return overlay_ ? overlay_->cache : source_; }
+
+void Workspace::save(const Json& entry) {
+    const auto bytes = entry.dump() + '\n';
+    const auto offset = ::lseek(journal_.get(), 0, SEEK_END);
+    if (offset < 0 || static_cast<std::size_t>(offset) + bytes.size() > MaxJournal) {
+        journalFailed_ = true;
+        throw std::runtime_error("Forge journal reached its storage limit");
+    }
+    std::size_t total = 0;
+    while (total != bytes.size()) {
+        const auto written = ::write(journal_.get(), bytes.data() + total, bytes.size() - total);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) {
+            journalFailed_ = true;
+            throw std::runtime_error("Cannot append Forge journal");
+        }
+        total += static_cast<std::size_t>(written);
+    }
+    if (::fsync(journal_.get()) != 0) {
+        journalFailed_ = true;
+        throw std::runtime_error("Cannot sync Forge journal");
+    }
+}
+
+void Workspace::recover() {
+    const auto header = Json{{"format", "eldoria.forge.live.journal"}, {"version", 1},
+        {"source_snapshot", sourceSnapshot_}, {"world_builder", options_.worldBuilder},
+        {"project",options_.project.string()}};
+    const auto length = ::lseek(journal_.get(), 0, SEEK_END);
+    if (length < 0 || length > MaxJournal) throw std::runtime_error("Invalid Forge journal size");
+    if (length == 0) {
+        save(header);
+        syncDirectory(options_.state);
+        syncDirectory(options_.state.parent_path());
+        return;
+    }
+    std::ifstream stream(options_.state / "journal.jsonl");
+    std::string line;
+    if (!std::getline(stream, line) || stream.eof() || Json::parse(line) != header) {
+        throw std::runtime_error("Forge journal requires its original cache snapshot and world builder");
+    }
+    auto complete = stream.tellg();
+    while (std::getline(stream, line) && !stream.eof()) {
+        complete = stream.tellg();
+        const auto entry = Json::parse(line);
+        const auto name = entry.at("agent").get<std::string>();
+        const auto action = entry.at("action");
+        if (action == "join") {
+            agents_.emplace(name, Agent{entry.at("token").get<std::string>(), {}});
+            ++change_;
+        } else if (action == "change") {
+            const auto& request = entry.at("request");
+            const auto& saved = entry.at("result");
+            const bool didChange = saved.value("ok", false);
+            if (didChange) {
+                auto result = change(name, request);
+                if (result.contains("category") || result.at("revision") != saved.at("revision") ||
+                    (result.contains("assets") && result.at("assets") != saved.at("assets"))) {
+                    throw std::runtime_error("Accepted Forge command differs during recovery");
+                }
+                ++change_;
+            }
+            const auto id = request.at("id").get<std::string>();
+            if (didChange) accepted_.emplace(std::pair{name, id}, Record{request, saved});
+        }
+    }
+    if (static_cast<std::streamoff>(complete) != length &&
+        (::ftruncate(journal_.get(), static_cast<off_t>(complete)) != 0 || ::fsync(journal_.get()) != 0)) {
+        throw std::runtime_error("Cannot repair the incomplete Forge journal tail");
+    }
+}
+
+std::string Workspace::authenticate(const Json& request) {
+    const auto key = request.at("session").get<std::string>();
+    for (auto& [name, agent] : agents_) {
+        if (agent.token == key) {
+            agent.seen = Clock::now();
+            return name;
+        }
+    }
+    error(ErrorKind::Conflict, "Unknown agent session token");
+}
+
+Json Workspace::status() const {
+    if (journalFailed_) throw std::runtime_error("Forge journal failed; restart the service to recover durable state");
+    Json agents = Json::array();
+    const auto now = Clock::now();
+    for (const auto& [name, agent] : agents_) {
+        agents.push_back({{"agent", name}, {"connected", agent.seen && now - *agent.seen < std::chrono::seconds(90)}});
+    }
+    auto drafts = Json::object();
+    for (const auto& [name, item] : drafts_) drafts[name] = item->summary();
+    return {{"ok", true}, {"version", 1}, {"change", change_}, {"source_snapshot", sourceSnapshot_},
+        {"project",options_.project.string()},
+        {"world_builder", options_.worldBuilder}, {"world", world_ ? Json(*world_) : Json(nullptr)},
+        {"agents", std::move(agents)}, {"drafts", std::move(drafts)}};
+}
+
+Workspace::Draft& Workspace::draft(const Json& request) {
+    return const_cast<Draft&>(std::as_const(*this).draft(request));
+}
+
+const Workspace::Draft& Workspace::draft(const Json& request) const {
+    auto name = request.value("draft", world_.value_or(""));
+    const auto found = drafts_.find(name);
+    if (found == drafts_.end()) error(ErrorKind::Target, "Forge draft is absent: " + name);
+    return *found->second;
+}
+
+std::unique_ptr<Workspace::Draft> Workspace::makeDraft(const cache::Cache& cache, std::string owner,
+    const Json& input, const std::vector<PublishedAsset>& assets, const std::vector<std::size_t>& transactions) const {
+    auto draft = std::make_unique<Draft>();
+    draft->owner = std::move(owner);
+    draft->journal = input;
+    auto sequence = parseRecipe(recipe(input.at("target")), assets);
+    draft->target = sequence.target;
+    std::visit([&](const auto& target) {
+        using T = std::decay_t<decltype(target)>;
+        if constexpr (std::is_same_v<T, WorldTarget>) {
+            draft->session = std::make_unique<WorldInspection>(cache, sequence);
+            draft->capture = std::make_unique<WorldCapture>(cache, draft->get<WorldInspection>());
+        } else if constexpr (std::is_same_v<T, ModelTarget>) {
+            draft->session = std::make_unique<ModelSession>(cache, target);
+        } else if constexpr (std::is_same_v<T, ImageTarget>) {
+            draft->session = std::make_unique<ImageSession>(cache, target);
+        } else if constexpr (std::is_same_v<T, DefinitionTarget>) {
+            draft->session = std::make_unique<DefinitionSession>(cache, target);
+        } else {
+            const assets::animation::FrameStore frames(cache);
+            draft->session = std::make_unique<animation::FrameSession>(frames, target);
+        }
+    }, sequence.target);
+    const auto& commands = input.at("commands");
+    std::size_t first = 0;
+    for (const auto count : transactions) {
+        auto batch = Json::array();
+        for (std::size_t i = 0; i < count; ++i) batch.push_back(commands.at(first++));
+        draft->execute(parseRecipe(recipe(input.at("target"), std::move(batch)), assets));
+    }
+    if (first != commands.size()) throw std::logic_error("Live Forge transaction boundaries are incomplete");
+    draft->transactions = transactions;
+    return draft;
+}
+
+Json Workspace::deliver(const std::string& name, Draft& item, const Json& options) {
+    if (std::holds_alternative<WorldTarget>(item.target)) {
+        error(ErrorKind::Target, "Export the world draft with the delivered assets");
+    }
+    auto steps = steps_;
+    steps.push_back({{"name", name}, {"recipe", item.journal}, {"options", options}});
+    const auto start = Clock::now();
+    auto preview = std::make_unique<Overlay>(options_.state, source_);
+    const auto copied = Clock::now();
+    const auto result = PublicationPlan::readSelfContained(plan(steps).dump()).publish(preview->cache, sourceSnapshot_);
+    const auto verified = Clock::now();
+    decltype(drafts_) refreshed;
+    for (const auto& [key, previous] : drafts_) {
+        const bool delivered = key == name || previous->delivered;
+        // Delivered sessions remain as authored. Replaying a create/update against the new
+        // overlay would turn its original source and identity into a different draft.
+        if (delivered) continue;
+        auto current = makeDraft(preview->cache, previous->owner, previous->journal, result.assets, previous->transactions);
+        current->revision = previous->revision;
+        current->previewRevision = previous->previewRevision + 1;
+        current->focus = previous->focus;
+        refreshed.emplace(key, std::move(current));
+    }
+    auto output = Json::parse(writePublicationResult(result, false));
+    output["copy_us"] = std::chrono::duration_cast<std::chrono::microseconds>(copied - start).count();
+    output["publication_plan_us"] = std::chrono::duration_cast<std::chrono::microseconds>(verified - copied).count();
+    output["reload_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - verified).count();
+    for (auto& [key, refreshedDraft] : refreshed) drafts_.at(key).swap(refreshedDraft);
+    item.delivered = true;
+    assets_ = result.assets;
+    steps_.swap(steps);
+    // Keep older overlays alive for delivered sessions whose previews still use them.
+    if (overlay_) preview->older = std::move(overlay_);
+    overlay_ = std::move(preview);
+    return output;
+}
+
+Json Workspace::exportPlan() const {
+    auto steps = steps_;
+    if (world_) steps.push_back({{"name", *world_}, {"recipe", drafts_.at(*world_)->journal}});
+    return plan(std::move(steps));
+}
+
+Json Workspace::change(const std::string& agent, const Json& request) {
+    const auto op = request.at("op").get<std::string>();
+    const auto name = identifier(request.at("draft"));
+    if (op == "open") {
+        if (drafts_.size() >= 32 || drafts_.contains(name)) error(ErrorKind::Conflict, "Forge draft name is unavailable");
+        auto input = recipe(request.at("target"));
+        requireSelfContained(input);
+        const bool world = input.at("target").at("type") == "world";
+        if (world && (world_ || agent != options_.worldBuilder)) {
+            error(ErrorKind::Conflict, "Only the designated world builder can open the shared world draft");
+        }
+        auto item = makeDraft(cache(), agent, input, assets_);
+        auto result = item->summary();
+        drafts_.emplace(name, std::move(item));
+        if (world) world_ = name;
+        return result;
+    }
+    auto& item = draft(request);
+    if (item.owner != agent) error(ErrorKind::Conflict, "Forge draft is owned by " + item.owner);
+    const auto expected = number(request.at("revision"), UINT64_MAX);
+    if (expected != item.revision) {
+        return {{"category","conflict"}, {"message","Forge draft revision changed"}, {"draft",name},
+            {"expected_revision",expected}, {"actual_revision",item.revision}};
+    }
+    if (item.delivered) error(ErrorKind::Conflict, "The delivered Forge draft is frozen");
+    if (op == "deliver") {
+        auto result = deliver(name, item, request.value("options", Json::object()));
+        result["revision"] = ++item.revision;
+        return result;
+    }
+    if (op != "apply") error(ErrorKind::Recipe, "Unknown Forge draft operation");
+    const auto& commands = request.at("commands");
+    if (!commands.is_array() || commands.empty() || commands.size() > 128 ||
+        item.journal.at("commands").size() + commands.size() > MaxCommands) {
+        error(ErrorKind::Recipe, "Expected 1–128 commands and at most 4096 commands in a draft");
+    }
+    auto next = recipe(item.journal.at("target"), commands);
+    const auto start = Clock::now();
+    requireSelfContained(next);
+    auto sequence = parseRecipe(next, assets_);
+    const auto parsed = Clock::now();
+    auto journal = item.journal;
+    for (const auto& command : commands) journal["commands"].push_back(command);
+    auto focus = item.focus;
+    for (const auto& command : commands) {
+        if (command.contains("area") && command["area"].is_object()) focus = command["area"];
+        if (command.contains("position") && command["position"].is_object()) focus = command["position"];
+        if (command.contains("anchor") && command["anchor"].is_array() && command["anchor"].size() == 3) {
+            const auto& anchor = command["anchor"];
+            focus = {{"x",anchor.at(0)},{"y",anchor.at(1)},{"plane",anchor.at(2)}};
+        }
+        if (focus.is_object() && command.contains("plane")) focus["plane"] = command["plane"];
+    }
+    item.transactions.reserve(item.transactions.size() + 1);
+    const auto changed = item.execute(sequence);
+    const auto executed = Clock::now();
+    item.transactions.push_back(commands.size());
+    item.journal.swap(journal);
+    item.focus.swap(focus);
+    ++item.revision;
+    if (item.capture) item.capture->invalidate(changed);
+    if (!item.capture || !changed.empty()) ++item.previewRevision;
+    auto result = item.summary();
+    result["changed_regions"] = changed;
+    result["recipe_and_references_us"] = std::chrono::duration_cast<std::chrono::microseconds>(parsed - start).count();
+    result["execute_us"] = std::chrono::duration_cast<std::chrono::microseconds>(executed - parsed).count();
+    return result;
+}
+
+Json Workspace::run(const Json& input) {
+    if (journalFailed_) throw std::runtime_error("Forge journal failed; restart the service to recover durable state");
+    const auto op = input.at("op").get<std::string>();
+    if (op == "status") {
+        if (input.contains("session") && !input["session"].is_null()) authenticate(input);
+        return status();
+    }
+    if (op == "join") {
+        const auto name = identifier(input.at("agent"));
+        if (agents_.size() >= 64 || agents_.contains(name)) {
+            error(ErrorKind::Conflict, "Agent name is already reserved; reconnect with its session token");
+        }
+        const auto key = token();
+        save({{"action","join"},{"agent",name},{"token",key}});
+        agents_.emplace(name, Agent{key, Clock::now()});
+        ++change_;
+        return {{"ok",true},{"agent",name},{"session",key},{"world_builder",name == options_.worldBuilder}};
+    }
+    const auto agent = authenticate(input);
+    if (op == "leave") {
+        agents_.at(agent).seen.reset();
+        return {{"ok",true}};
+    }
+    if (op == "export") {
+        const auto& item = draft(input);
+        const bool symbolic = input.value("symbolic", false);
+        const auto output = symbolic ? item.journal :
+            Json::parse(CommandWriter{}.write(parseRecipe(item.journal, assets_)));
+        return {{"ok",true},{"recipe",output},{"revision",item.revision}};
+    }
+    if (op == "export-plan") {
+        if (agent != options_.worldBuilder) error(ErrorKind::Conflict, "Only the world builder can export the publication plan");
+        return {{"ok",true},{"plan",exportPlan()},{"source_snapshot",sourceSnapshot_}};
+    }
+    if (op == "inspect") return inspect(input);
+    if (op != "open" && op != "apply" && op != "deliver") error(ErrorKind::Recipe, "Unknown live Forge operation");
+    auto request = input;
+    request.erase("session");
+    const auto id = identifier(request.at("id"));
+    const auto key = std::pair{agent, id};
+    if (const auto item = accepted_.find(key); item != accepted_.end()) {
+        if (item->second.request != request) error(ErrorKind::Conflict, "Request ID was used for a different command");
+        return item->second.result;
+    }
+    const auto started = Clock::now();
+    Json result;
+    try {
+        result = change(agent, request);
+    } catch (const ForgeError& issue) {
+        result = {{"category",category(issue.kind())},{"message",issue.what()}};
+    } catch (const Json::exception& issue) {
+        result = {{"category","recipe"},{"message",issue.what()}};
+    } catch (const std::exception& issue) {
+        result = {{"category","operation"},{"message",issue.what()}};
+    }
+    const bool success = !result.contains("category");
+    result["ok"] = success;
+    result["request_id"] = id;
+    result["agent"] = agent;
+    result["duration_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count();
+    save({{"action","change"},{"agent",agent},{"request",request},{"result",result}});
+    if (success) {
+        ++change_;
+        accepted_.emplace(key, Record{std::move(request), result});
+    }
+    return result;
+}
+
+Json Workspace::inspect(const Json& request) {
+    auto& item = draft(request);
+    const auto query = request.value("query", "summary");
+    const auto arguments = request.value("arguments", Json::object());
+    Json result;
+    if (query == "summary") {
+        result = item.summary();
+        if (std::holds_alternative<ModelTarget>(item.target)) {
+            const auto& doc = item.get<ModelSession>().draft().document;
+            result["meshes"] = doc.meshes.size();
+            result["materials"] = doc.materials.size();
+        } else if (std::holds_alternative<ImageTarget>(item.target)) {
+            const auto& pixels = item.get<ImageSession>().draft();
+            result["width"] = pixels.width;
+            result["height"] = pixels.height;
+        } else if (std::holds_alternative<DefinitionTarget>(item.target)) {
+            result["fields"] = Json::parse(item.get<DefinitionSession>().inspect());
+        } else if (std::holds_alternative<animation::FrameTarget>(item.target)) {
+            auto ids = Json::array();
+            for (const auto& frame : item.get<animation::FrameSession>().draft().frames) ids.push_back(frame.id);
+            result["frame_ids"] = std::move(ids);
+        } else {
+            result["regions"] = item.get<WorldInspection>().regions();
+            result["built_regions"] = item.capture->builtRegions();
+        }
+    } else if (query == "validate") {
+        if (std::holds_alternative<ModelTarget>(item.target)) result = validation(item.get<ModelSession>().validate());
+        else if (std::holds_alternative<ImageTarget>(item.target)) result = validation(item.get<ImageSession>().validate());
+        else if (std::holds_alternative<DefinitionTarget>(item.target)) result = validation(item.get<DefinitionSession>().validate());
+        else if (std::holds_alternative<WorldTarget>(item.target)) result = validation(item.get<WorldInspection>().session().validate());
+        else {
+            const auto& frames = item.get<animation::FrameSession>().draft();
+            const auto bytes = assets::animation::FrameEncoder{}.encode(frames);
+            result = {{"valid",true},{"native_bytes",bytes.size()}};
+        }
+    } else if (std::holds_alternative<WorldTarget>(item.target)) {
+        const auto& world = item.get<WorldInspection>();
+        if (query == "tile") {
+            result = world.tile(tilePosition(arguments), {.5f,.5f});
+        } else if (query == "regions") {
+            result = world.regions(arguments.value("group",""));
+        } else if (query == "path") {
+            const auto first = tilePosition(arguments.at("from"));
+            const auto last = tilePosition(arguments.at("to"));
+            result = world.path({first.x, first.y, first.sourcePlane}, {last.x, last.y, last.sourcePlane});
+        } else if (query == "placements") {
+            const auto p = tilePosition(arguments);
+            const WorldArea area{p.x,p.y,number(arguments.at("width"),16384),number(arguments.at("height"),16384),p.sourcePlane};
+            result = world.placements(area, number(arguments.value("limit",Json(100u)),250u),
+                number(arguments.value("offset",Json(0u)),UINT32_MAX));
+        } else error(ErrorKind::Recipe, "Unknown live world query: " + query);
+    } else error(ErrorKind::Recipe, "Unknown live draft query: " + query);
+    return {{"ok",true},{"revision",item.revision},{"result",std::move(result)}};
+}
+
+std::optional<graphics::RgbaImage> Workspace::imageCapture(const Json& request) {
+    auto& item = draft(request);
+    if (!std::holds_alternative<ImageTarget>(item.target)) return std::nullopt;
+    return item.get<ImageSession>().draft();
+}
+
+std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& request) {
+    auto& item = draft(request);
+    const auto spec = request.value("capture", Json::object());
+    auto options = parseCaptureRequest(spec);
+    if (options.depth || options.normals || options.identification || options.wireframe ||
+        spec.contains("focus_placement") || spec.contains("focus_group") || spec.contains("model_compile")) {
+        error(ErrorKind::Recipe, "Use standalone Forge capture for diagnostic bundles, placement or group focus, or model compile options");
+    }
+    const auto revision = std::to_string(item.revision);
+    CaptureScene scene;
+    if (const auto* world = std::get_if<WorldTarget>(&item.target)) {
+        if (world->regions.empty() && !spec.contains("region")) {
+            error(ErrorKind::Target, "World capture needs a centre region");
+        }
+        const auto region = spec.contains("region") ? number<std::uint16_t>(spec.at("region"), 65535) : world->regions.front();
+        const auto plane = spec.contains("plane") ? number(spec.at("plane"), 3) : 0;
+        scene = item.capture->scene(region, plane, revision);
+        if (spec.contains("focus_tile")) {
+            if (options.focus || options.view == CaptureView::Explicit) {
+                error(ErrorKind::Recipe, "A tile focus requires one preset capture camera target");
+            }
+            auto tile = spec.at("focus_tile");
+            tile["plane"] = tile.at("source_plane");
+            const auto focus = tilePosition(tile);
+            const auto sample = item.get<WorldInspection>().tile(focus, {.5f,.5f});
+            options.focus = math::Vec3{focus.x+.5f-scene.origin->x, sample.at("world_elevation").get<float>(),
+                                       scene.origin->y-focus.y-.5f};
+            if (!options.distance) options.distance = 16;
+        }
+    } else if (std::holds_alternative<ModelTarget>(item.target)) {
+        auto& model = item.get<ModelSession>();
+        render::RenderObject object;
+        if (spec.contains("animation_clip")) {
+            auto animation = model.previewAnimation(NamedGeometry{spec.at("animation_clip").get<std::string>()});
+            const auto time = spec.value("animation_time_ms", 0.0);
+            if (!std::isfinite(time) || time < 0 || time > 1e9) error(ErrorKind::Recipe, "Invalid animation sample time");
+            animation.player.seekMilliseconds(time);
+            object = animation.object();
+        } else {
+            const auto kind = spec.value("model_preview", "editable");
+            if (kind != "editable" && kind != "compiled") error(ErrorKind::Recipe, "Invalid model preview kind");
+            object.model = model.preview(kind == "compiled" ? ModelPreviewKind::Compiled : ModelPreviewKind::Editable);
+        }
+        scene = modelCaptureScene(std::move(object), revision);
+    } else error(ErrorKind::Target, "Live scene capture requires a world or model draft");
+    return {std::move(scene), std::move(options)};
+}
+
+}

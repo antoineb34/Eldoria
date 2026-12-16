@@ -512,17 +512,27 @@ std::shared_ptr<const assets::region::Region> WorldSession::requireTerrain(asset
     return source;
 }
 
-std::vector<RegionDraft> WorldSession::drafts() const
+std::set<assets::region::RegionId> WorldSession::editedRegionIds() const
 {
     auto ids = terrainAuthoring_ ? terrainAuthoring_->editedRegions() : std::set<assets::region::RegionId>{};
     ids.insert(changed_.begin(), changed_.end());
     for (const auto& [id, unused] : newRegions_) ids.insert(id);
+    std::erase_if(ids, [&](const auto id) {
+        if (newRegions_.contains(id)) return false;
+        const auto expected = base(id);
+        return expected && expected->tiles == requireTerrain(id)->tiles && expected->locations == spawns(id);
+    });
+    return ids;
+}
+
+std::vector<RegionDraft> WorldSession::drafts() const
+{
     std::vector<RegionDraft> result;
-    for (auto id : ids) {
+    for (auto id : editedRegionIds()) {
         auto authored = *requireTerrain(id);
         authored.locations = spawns(id);
         auto expected = newRegions_.contains(id) ? nullptr : base(id);
-        if (!expected || *expected != authored) result.push_back({std::move(expected), std::move(authored)});
+        result.push_back({std::move(expected), std::move(authored)});
     }
     return result;
 }

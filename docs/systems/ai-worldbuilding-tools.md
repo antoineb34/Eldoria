@@ -7,6 +7,9 @@ prepares draft geometry through Forge on a worker. The observation panel
 owns SDL textures on the application thread. Default Forge previews and
 normal ElClient rendering continue through their existing paths.
 
+For incremental multi-agent authoring and an updating ElForge preview,
+use the [live Forge workflow](forge-live.md).
+
 ## Modules and contracts
 
 - `src/forge/inspection/AssetInspection.*` provides asset enumeration,

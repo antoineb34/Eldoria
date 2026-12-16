@@ -3,8 +3,11 @@
 #include "publication/CacheFingerprint.h"
 
 #include <filesystem>
+#include <memory>
+#include <set>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json_fwd.hpp>
@@ -90,6 +93,33 @@ struct CaptureResult {
     std::string vendor;
 };
 
+class WorldCapture {
+public:
+    WorldCapture(const cache::Cache& cache, const WorldInspection& inspection);
+    ~WorldCapture();
+    void invalidate(const std::set<std::uint16_t>& regions);
+    CaptureScene scene(std::uint16_t centre, int plane, std::string revision);
+    std::size_t builtRegions() const;
+
+private:
+    struct Resources;
+    std::unique_ptr<Resources> resources_;
+};
+
+// Keep one capture context and its weak GPU model cache on the owning thread.
+class CaptureRenderer {
+public:
+    CaptureRenderer();
+    ~CaptureRenderer();
+    CaptureResult render(const CaptureScene& scene, const CaptureRequest& request);
+
+private:
+    struct Resources;
+    std::unique_ptr<Resources> resources_;
+};
+
+CaptureView parseCaptureView(std::string_view name);
+CaptureRequest parseCaptureRequest(const nlohmann::json& spec);
 CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection& inspection,
                                std::uint16_t centre, int plane, std::string revision);
 CaptureScene modelCaptureScene(render::RenderObject object, std::string revision,

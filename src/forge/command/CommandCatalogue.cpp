@@ -255,6 +255,22 @@ std::string CommandCatalogue::json() const {
     action("list","inspect",{"world_recipe"},"region IDs");
     action("commit","publish",{"recipe"},"published asset identity and family-specific details");
     action("duplicate","publish",{"image_recipe","[sprite_archive]","[sprite_name]"},"published image identity");
+    action("live serve","session",{"cache","state","world_builder","[project]"},"Unix socket and durable JSON command journal");
+    action("live join","session",{"agent","[--token-only]"},"agent token","Set ELDORIA_FORGE_SESSION for mutating calls");
+    action("live status","inspect",{},"agents, drafts, revisions and operations");
+    action("live events","inspect",{"cursor"},"bounded revision and operation events");
+    action("live leave","session",{},"disconnected agent","Retain the token to reconnect");
+    action("live open","draft",{"draft","target_type","[key=JSON...]"},"owned draft at revision zero");
+    action("live apply","draft",{"draft","revision","command","[key=JSON...]"},"revision, changed regions or conflict",
+           "The typed command catalogue above supplies the command fields");
+    action("live batch","draft",{"draft","revision","commands_file"},"one atomic draft revision");
+    action("live inspect","inspect",{"draft","[query]","[key=JSON...]"},"draft state or validation at its current revision");
+    action("live capture","capture",{"draft","png","[key=JSON...]"},"PNG and capture metadata, or operation ID");
+    action("live pick","inspect",{"draft","x","y","[key=JSON...]"},"terrain or placement hit");
+    action("live wait","inspect",{"operation","[png]"},"operation state or result");
+    action("live deliver","preview",{"draft","revision","[key=JSON...]"},"allocated identities in the private preview candidate");
+    action("live export","export",{"draft","recipe","[--symbolic]"},"deterministic recipe JSON");
+    action("live export-plan","export",{"plan"},"ordinary coordinated publication plan with source snapshot");
 
     return Json{{"format","eldoria.forge.catalogue"},{"version",1},
         {"targets", {{"image",{"texture","sprite","title","new","import"}},

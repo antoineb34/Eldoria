@@ -14,6 +14,7 @@ struct ForgeOptions {
     std::string profile = "oakwatch";
     std::filesystem::path workspace;
     std::filesystem::path observation;
+    std::filesystem::path liveSocket;
     std::string revision;
     std::filesystem::path output;
     std::filesystem::path font;

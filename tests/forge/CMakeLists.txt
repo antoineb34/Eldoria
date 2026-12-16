@@ -9,3 +9,14 @@ target_include_directories(eldoria_inspection_capture_tests PRIVATE ${PROJECT_SO
 target_link_libraries(eldoria_inspection_capture_tests PRIVATE Eldoria::Forge Catch2::Catch2WithMain Threads::Threads)
 eldoria_discover_tests(eldoria_inspection_capture_tests PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2")
+
+if(TARGET eldoria_forge_cli)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME "Live Forge agents edit, reconnect and publish a world"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/live_forge.py" "$<TARGET_FILE:eldoria_forge_cli>")
+    set_tests_properties("Live Forge agents edit, reconnect and publish a world" PROPERTIES
+        LABELS "e2e;native-cache;opengl;sockets"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 270
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2")
+endif()

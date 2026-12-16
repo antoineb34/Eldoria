@@ -51,6 +51,10 @@ WorldInspection::WorldInspection(const cache::Cache& cache, const CommandSequenc
     world_ = session_.preview();
 }
 
+std::set<assets::region::RegionId> WorldInspection::execute(const CommandSequence& recipe) {
+    return session_.execute(recipe, world_, &floors_);
+}
+
 json WorldInspection::tile(world::TerrainLayerPosition position, world::TileLocalPosition sample) const {
     requireTile({position.x,position.y,position.sourcePlane});
     if (!(sample.x >= 0 && sample.x <= 1 && sample.y >= 0 && sample.y <= 1)) {

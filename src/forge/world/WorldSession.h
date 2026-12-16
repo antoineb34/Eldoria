@@ -77,6 +77,9 @@ public:
     const WorldTarget& target() const { return target_; }
     void execute(const CommandSequence& sequence, const floor::FloorStore* floors = nullptr,
                  std::span<const world::TilePosition> protectedTiles = {});
+    // Keep a caller-owned preview synchronized without reconstructing its unchanged regions.
+    std::set<assets::region::RegionId> execute(CommandSequence const& sequence, world::World& preview,
+                 const floor::FloorStore* floors = nullptr, std::span<const world::TilePosition> protectedTiles = {});
     world::World preview() const;
     struct SelectionCount { std::size_t samples, placements; };
     std::map<std::string, SelectionCount> selectionCounts() const;
@@ -152,8 +155,13 @@ private:
 
     std::shared_ptr<Checkpoint> checkpoint() const;
     void restore(const Checkpoint& state);
+    std::set<assets::region::RegionId> editedRegionIds() const;
+    std::set<assets::region::RegionId> previewRegionIds() const;
     void run(const WorldCommand& command, world::World& world, const floor::FloorStore* floors,
-             std::span<const world::TilePosition> protectedTiles);
+             std::span<const world::TilePosition> protectedTiles, std::set<assets::region::RegionId>& changed);
+    void requireRecipeTarget(const CommandSequence& sequence);
+    std::set<assets::region::RegionId> executeInWorld(const CommandSequence& sequence, world::World& world,
+             const floor::FloorStore* floors, std::span<const world::TilePosition> protectedTiles, bool extendPreview);
     void replayComposite(const CompositeEdit& edit, bool reverse, const world::World& world,
                          std::span<const world::TilePosition> protectedTiles, const Publish& publish);
     void replay(const Entry& entry, bool reverse,
