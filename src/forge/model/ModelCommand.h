@@ -5,11 +5,9 @@
 #include <vector>
 
 #include "graphics/model/ModelDocument.h"
+#include "model/AnimationCommands.h"
 
 namespace eld::forge {
-
-using GeometryId = graphics::model::Id;
-using NamedGeometry = std::variant<GeometryId, std::string>;
 
 enum class PrimitiveKind { Cube, Plane, Sphere, Cylinder, Cone, Torus };
 
@@ -114,6 +112,6 @@ using ModelCommand = std::variant<AddPrimitive, SelectGeometry, TransformGeometr
     SplitEdges, DissolveEdge, WeldVertices, CollapseEdge, BevelFaces, LoopCut, BooleanModel,
     CreateModelMaterial, AssignModelMaterial, RecolorFaces, RetextureFaces, FlipFaceNormals,
     RecalculateFaceNormals, DuplicateModelMesh, MergeModelMeshes, SeparateModelFaces,
-    ProjectFaceUvs, UnwrapFaceUvs, TransformFaceUvs, DeformGeometry, DecimateMesh>;
+    ProjectFaceUvs, UnwrapFaceUvs, TransformFaceUvs, DeformGeometry, DecimateMesh, AnimationCommand>;
 
 }

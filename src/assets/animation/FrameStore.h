@@ -12,6 +12,11 @@
 
 namespace eld::assets::animation {
 
+struct CreatedFrameSet {
+    std::uint16_t fileId;
+    std::vector<std::uint16_t> frameIds;
+};
+
 class FrameStore {
 public:
     enum class Access { ReadOnly, IsolatedStaging };
@@ -26,6 +31,8 @@ public:
     std::optional<FrameReference> findFrame(std::uint16_t frameId) const;
 
     std::uint16_t create(const FrameSet& frameSet);
+    // Allocate global IDs in frame order for a compiled set with provisional IDs.
+    CreatedFrameSet createAllocatingIds(const FrameSet& frameSet);
     void update(std::uint16_t fileId, const FrameSet& frameSet);
     void refresh();
     std::uint64_t revision() const;
@@ -39,7 +46,8 @@ private:
     std::shared_ptr<const FrameSet> readLocked(std::uint16_t fileId) const;
     const std::unordered_map<std::uint16_t, FrameLocation>& indexLocked() const;
     void clearLocked();
-    std::uint16_t publish(std::optional<std::uint16_t> fileId, const FrameSet& frameSet);
+    std::uint16_t publishLocked(std::optional<std::uint16_t> fileId, const FrameSet& frameSet);
+    void requireStaging() const;
 
     eld::cache::Store files_;
     eld::cache::Store config_;

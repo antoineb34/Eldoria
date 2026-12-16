@@ -38,6 +38,66 @@ they have different semantics from hierarchical joint indices.
 - Type 4 remains uninterpreted. Type 5 adds the X component times eight to
   each affected face alpha and clamps each face independently.
 
+## Generic playback and deformation
+
+`AnimationBuilder` resolves a clip by ID from an immutable `ModelDocument`.
+`AnimationPlayer` samples its timeline in milliseconds. The document stores
+key times and optional clip duration in seconds. Step, vector linear and
+cubic Hermite interpolation follow the imported track semantics. Linear
+rotation uses shortest-path quaternion interpolation, and cubic rotation
+normalizes its Hermite result. Affine-only transforms can appear in the
+hierarchy, but an animation track cannot replace their TRS components.
+
+`ModelAnimator` binds one immutable document to one `RenderModel` built by
+`ModelBuilder`. The builder emits up to four joint influences per vertex in
+an optional mesh buffer. A vertex with zero influence follows its mesh's
+rigid transform. In model-local coordinates, the palette maps each baked
+vertex through the inverse mesh bind, the joint's inverse bind and its
+evaluated hierarchical transform. The RenderObject transform applies after
+deformation. Each object holds its own immutable `Pose`, and null selects
+the static path. A pose belongs to the model it was evaluated for.
+
+The OpenGL 3.3 main, preview and shadow vertex shaders share the same skin
+evaluation. The renderer uploads static skin attributes once per model.
+Only the evaluated matrices change between frames. Palettes use a uniform
+block capped at 256 joints and limited by the context's reported capacity.
+The renderer streams a palette once per pose and uses it in both passes.
+Automatic mode chooses CPU deformation on known software OpenGL drivers.
+Renderer callers can select either path explicitly for qualification.
+Larger palettes use CPU deformation for the whole object before both render
+passes. Software rendering and picking evaluate the same matrices. Posed
+bounds conservatively enclose weighted geometry, and both camera and shadow
+culling use them. Normals use the inverse transpose of the blended linear
+transform, with the original normal as a fallback for a singular transform.
+Generic poses keep each vertex's material, texture coordinates and opacity.
+All native group instructions continue through the fixed-point CPU animator,
+including ordered pivots, scale and per-face alpha.
+
+## Compiling a generic clip for native frames
+
+`AnimationCompiler` accepts a clip, its model document and the exact native
+model compiled from the bind geometry. The current subset uses one skinned
+mesh, at most 255 joint slots, one full weight per vertex and stepped
+translation tracks on its joints. It supports inherited translations from
+parent joints. A face and its texture basis must move together so the native
+path preserves its geometry, normals and texture mapping. Compilation
+rejects rotations, scaling, blended weights, fractional translations,
+incompatible geometry and values outside signed-smart range. Translation
+reverses render Y to match native coordinates. Timing uses full 20 ms client
+cycles and at most 255 sequence frames. Set the duration at least one cycle
+after the last changed key so the last frame has a representable hold. The numerical tolerances are
+`1e-5` native coordinate units and `1e-5` client cycles.
+
+Compilation returns a frame set with provisional frame IDs and ordered
+sequence durations. No cache writes occur during compilation. In Storage
+staging, `FrameStore::createAllocatingIds` returns the actual global frame
+IDs in order. On the combined definition base, Forge can pass those IDs
+and the durations to `SequenceStore` on the same staging cache, then
+verify the frame and sequence records before the directory exchange.
+Sequence identity stays in the Store. Runtime can compare the identity of
+`SequenceStore::read(id)` snapshots after refresh and rebuild for subsequent
+players while existing players retain their resolved frames.
+
 ## Native editing and preview
 
 The Forge operations in `src/forge/animation` edit a mutable `FrameSet`
@@ -79,3 +139,19 @@ the native payload and archive metadata in the candidate. Forge cold-reads
 the frame set before and after the directory exchange. A frame commit
 covers the frame set and animation metadata. Sequence definition publication
 belongs to the definition pipeline. [Native publication details](animation-loading.md)
+
+Generic authoring extends normal Forge model recipes. The `animation_*`
+commands edit the draft's skeletons, joints, bind transforms, bindings,
+influences, clips, tracks and keys. Use IDs or unique names for joints,
+nodes and clips, and vertex IDs or a saved selection to assign weights.
+A track is identified by its clip, node and property. A key in that track
+is identified by its time. Recipe execution is one undoable model edit.
+
+ElForge's Model Forge plays and scrubs an authored clip through the shared
+OpenGL viewport surface, with software preview available if the context or
+readback fails. The headless
+`forge CACHE preview-animation RECIPE CLIP MILLISECONDS PNG` samples the
+same model and pose through the software renderer. `forge CACHE
+compile-animation RECIPE CLIP NATIVE_MODEL_ID FRAME_PAYLOAD` writes
+provisional native bytes and reports the ordered sequence durations.
+For both commands, use a clip name or `#ID`.

@@ -107,6 +107,7 @@ struct CacheExplorerState {
   std::optional<eld::assets::model::Model> activeModel;
 
   std::shared_ptr<const eld::render::RenderModel> activeRenderModel;
+  std::shared_ptr<const eld::render::Pose> activePose;
 
   std::vector<PresentationRenderObject> presentationObjects;
 

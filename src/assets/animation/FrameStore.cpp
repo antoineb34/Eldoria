@@ -202,18 +202,48 @@ std::uint64_t FrameStore::revision() const {
 }
 
 std::uint16_t FrameStore::create(const FrameSet& frameSet) {
-    return publish(std::nullopt, frameSet);
+    const std::lock_guard lock(mutex_);
+    return publishLocked(std::nullopt, frameSet);
+}
+
+CreatedFrameSet FrameStore::createAllocatingIds(const FrameSet& provisional) {
+    const std::lock_guard lock(mutex_);
+    requireStaging();
+    // Validate the draft before replacing any provisional identities.
+    FrameEncoder{}.encode(provisional);
+    const auto& existing = indexLocked();
+    auto candidate = provisional;
+    CreatedFrameSet result{};
+    result.frameIds.reserve(candidate.frames.size());
+    constexpr auto MaximumId = std::numeric_limits<std::uint16_t>::max();
+    std::uint32_t next = 0;
+    for (auto& frame : candidate.frames) {
+        while (next <= MaximumId && existing.contains(static_cast<std::uint16_t>(next))) {
+            ++next;
+        }
+        if (next > MaximumId) {
+            throw std::length_error("No global animation frame IDs remain");
+        }
+        frame.id = static_cast<std::uint16_t>(next++);
+        result.frameIds.push_back(frame.id);
+    }
+    result.fileId = publishLocked(std::nullopt, candidate);
+    return result;
 }
 
 void FrameStore::update(std::uint16_t fileId, const FrameSet& frameSet) {
-    publish(fileId, frameSet);
+    const std::lock_guard lock(mutex_);
+    publishLocked(fileId, frameSet);
 }
 
-std::uint16_t FrameStore::publish(std::optional<std::uint16_t> fileId, const FrameSet& frameSet) {
-    const std::lock_guard lock(mutex_);
+void FrameStore::requireStaging() const {
     if (access_ != Access::IsolatedStaging) {
         throw std::logic_error("Frame publication requires an isolated staging cache");
     }
+}
+
+std::uint16_t FrameStore::publishLocked(std::optional<std::uint16_t> fileId, const FrameSet& frameSet) {
+    requireStaging();
     auto bytes = FrameEncoder{}.encode(frameSet);
     if (decoder_.decode(bytes) != frameSet) {
         throw std::runtime_error("Encoded frame set differs from its draft");

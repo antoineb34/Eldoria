@@ -218,6 +218,90 @@ Json transform(const GeometryTransform& command) {
     }, command);
 }
 
+Json animationVector(math::Vec4 v) {
+    return {v.x, v.y, v.z, v.w};
+}
+
+Json bindTransform(const graphics::model::Transform& value) {
+    if (value.affine) throw ForgeError(ErrorKind::Recipe, "Animation bind commands require a TRS transform");
+    return {{"position", vector(value.position)}, {"rotation", animationVector(value.rotation)}, {"scale", vector(value.scale)}};
+}
+
+std::string_view interpolation(graphics::model::Interpolation value) {
+    using graphics::model::Interpolation;
+    switch (value) {
+    case Interpolation::Step: return "step";
+    case Interpolation::Linear: return "linear";
+    case Interpolation::Cubic: return "cubic";
+    }
+    throw ForgeError(ErrorKind::Recipe, "Unsupported animation interpolation");
+}
+
+Json trackTarget(const TrackTarget& target) {
+    using graphics::model::TrackProperty;
+    std::string_view property;
+    switch (target.property) {
+    case TrackProperty::Translation: property = "translation"; break;
+    case TrackProperty::Rotation: property = "rotation"; break;
+    case TrackProperty::Scale: property = "scale"; break;
+    default: throw ForgeError(ErrorKind::Recipe, "Unsupported track property");
+    }
+    return {{"clip", geometry(target.clip)}, {"node", geometry(target.node)}, {"property", property}};
+}
+
+Json animationKey(const graphics::model::Keyframe& key) {
+    return {{"time", key.time}, {"value", animationVector(key.value)},
+        {"in_tangent", animationVector(key.inTangent)}, {"out_tangent", animationVector(key.outTangent)}};
+}
+
+Json animationCommand(const AnimationCommand& command) {
+    return std::visit([](const auto& value) -> Json {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, CreateSkeleton>) {
+            return {{"type", "animation_create_skeleton"}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, AddJoint>) {
+            return {{"type", "animation_add_joint"}, {"skeleton", geometry(value.skeleton)}, {"name", value.name},
+                {"parent", value.parent ? geometry(*value.parent) : Json()},
+                {"bind", bindTransform(value.bind)}};
+        } else if constexpr (std::is_same_v<T, RemoveJoint>) {
+            return {{"type", "animation_remove_joint"}, {"skeleton", geometry(value.skeleton)}, {"joint", geometry(value.joint)}};
+        } else if constexpr (std::is_same_v<T, ReparentJoint>) {
+            return {{"type", "animation_reparent_joint"}, {"skeleton", geometry(value.skeleton)}, {"joint", geometry(value.joint)},
+                {"parent", value.parent ? geometry(*value.parent) : Json()}};
+        } else if constexpr (std::is_same_v<T, SetBindTransform>) {
+            return {{"type", "animation_set_bind_transform"}, {"skeleton", geometry(value.skeleton)},
+                {"joint", geometry(value.joint)}, {"bind", bindTransform(value.bind)}};
+        } else if constexpr (std::is_same_v<T, BindSkin>) {
+            return {{"type", "animation_bind_skin"}, {"node", geometry(value.node)}, {"skeleton", geometry(value.skeleton)}};
+        } else if constexpr (std::is_same_v<T, AssignWeights>) {
+            Json weights = Json::array();
+            for (const auto& item : value.weights) weights.push_back({{"joint", geometry(item.joint)}, {"weight", item.weight}});
+            return {{"type", "animation_assign_weights"}, {"node", geometry(value.node)},
+                {"vertices", geometry(value.vertexOrSelection)}, {"weights", std::move(weights)}};
+        } else if constexpr (std::is_same_v<T, CreateClip>) {
+            return {{"type", "animation_create_clip"}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, DuplicateClip>) {
+            return {{"type", "animation_duplicate_clip"}, {"clip", geometry(value.clip)}, {"name", value.name}};
+        } else if constexpr (std::is_same_v<T, SetClipDuration>) {
+            return {{"type", "animation_set_duration"}, {"clip", geometry(value.clip)},
+                {"seconds", value.seconds ? Json(*value.seconds) : Json()}};
+        } else if constexpr (std::is_same_v<T, AddTrack> || std::is_same_v<T, SetInterpolation>) {
+            return {{"type", std::is_same_v<T, AddTrack> ? "animation_add_track" : "animation_set_interpolation"},
+                {"track", trackTarget(value.target)}, {"interpolation", interpolation(value.interpolation)}};
+        } else if constexpr (std::is_same_v<T, RemoveTrack>) {
+            return {{"type", "animation_remove_track"}, {"track", trackTarget(value.target)}};
+        } else if constexpr (std::is_same_v<T, AddKeyframe> || std::is_same_v<T, SetKeyframeValue>) {
+            return {{"type", std::is_same_v<T, AddKeyframe> ? "animation_add_keyframe" : "animation_set_keyframe_value"},
+                {"track", trackTarget(value.target)}, {"key", animationKey(value.key)}};
+        } else if constexpr (std::is_same_v<T, RemoveKeyframe>) {
+            return {{"type", "animation_remove_keyframe"}, {"track", trackTarget(value.target)}, {"seconds", value.seconds}};
+        } else {
+            return {{"type", "animation_move_keyframe"}, {"track", trackTarget(value.target)},
+                {"from", value.fromSeconds}, {"to", value.toSeconds}};
+        }
+    }, command);
+}
+
 Json modelCommand(const ModelCommand& command) {
     return std::visit([](const auto& value) -> Json {
         using T = std::decay_t<decltype(value)>;
@@ -295,6 +379,8 @@ Json modelCommand(const ModelCommand& command) {
         } else if constexpr (std::is_same_v<T, DeformGeometry>) {
             return {{"type", "deform"}, {"selection", value.selection}, {"kind", deformName(value.kind)},
                 {"amount", value.amount}, {"axis", value.axis}};
+        } else if constexpr (std::is_same_v<T, AnimationCommand>) {
+            return animationCommand(value);
         } else {
             return {{"type", "decimate"}, {"mesh", geometry(value.mesh)}, {"maximum_faces", value.maximumFaces}};
         }

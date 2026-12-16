@@ -353,8 +353,138 @@ GeometryQuery geometryQuery(const Json& value) {
     bad("Unknown model selection query");
 }
 
+math::Vec4 animationVector(const Json& value) {
+    array(value, 4);
+    return {real32(value[0]), real32(value[1]), real32(value[2]), real32(value[3])};
+}
+
+graphics::model::Transform bindTransform(const Json& value) {
+    keys(value, {"position", "rotation", "scale"});
+    return {.position = vec3(value.at("position")), .rotation = animationVector(value.at("rotation")),
+            .scale = vec3(value.at("scale"))};
+}
+
+graphics::model::TrackProperty trackProperty(const Json& value) {
+    using graphics::model::TrackProperty;
+    const auto name = text(value);
+    if (name == "translation") return TrackProperty::Translation;
+    if (name == "rotation") return TrackProperty::Rotation;
+    if (name == "scale") return TrackProperty::Scale;
+    bad("Unsupported animation track property");
+}
+
+graphics::model::Interpolation interpolation(const Json& value) {
+    using graphics::model::Interpolation;
+    const auto name = text(value);
+    if (name == "step") return Interpolation::Step;
+    if (name == "linear") return Interpolation::Linear;
+    if (name == "cubic") return Interpolation::Cubic;
+    bad("Unsupported animation interpolation");
+}
+
+TrackTarget trackTarget(const Json& value) {
+    keys(value, {"clip", "node", "property"});
+    return {reference(value.at("clip")), reference(value.at("node")), trackProperty(value.at("property"))};
+}
+
+graphics::model::Keyframe keyframe(const Json& value) {
+    keys(value, {"time", "value", "in_tangent", "out_tangent"});
+    return {.time = real(value.at("time")), .value = animationVector(value.at("value")),
+        .inTangent = value.contains("in_tangent") ? animationVector(value.at("in_tangent")) : math::Vec4{0, 0, 0, 0},
+        .outTangent = value.contains("out_tangent") ? animationVector(value.at("out_tangent")) : math::Vec4{0, 0, 0, 0}};
+}
+
+AnimationCommand animationCommand(const Json& value, std::string_view type) {
+    const auto name = [&] { return text(value.at("name")); };
+    const auto skeleton = [&] { return reference(value.at("skeleton")); };
+    const auto joint = [&] { return reference(value.at("joint")); };
+    const auto clip = [&] { return reference(value.at("clip")); };
+    const auto target = [&] { return trackTarget(value.at("track")); };
+    const auto parent = [&]() -> std::optional<NamedGeometry> {
+        return value.contains("parent") && !value.at("parent").is_null()
+            ? std::optional{reference(value.at("parent"))} : std::nullopt;
+    };
+    if (type == "create_skeleton") {
+        keys(value, {"type", "name"});
+        return CreateSkeleton{name()};
+    }
+    if (type == "add_joint") {
+        keys(value, {"type", "skeleton", "name", "parent", "bind"});
+        return AddJoint{skeleton(), name(), parent(),
+            value.contains("bind") ? bindTransform(value.at("bind")) : graphics::model::Transform{}};
+    }
+    if (type == "remove_joint") {
+        keys(value, {"type", "skeleton", "joint"});
+        return RemoveJoint{skeleton(), joint()};
+    }
+    if (type == "reparent_joint") {
+        keys(value, {"type", "skeleton", "joint", "parent"});
+        return ReparentJoint{skeleton(), joint(), parent()};
+    }
+    if (type == "set_bind_transform") {
+        keys(value, {"type", "skeleton", "joint", "bind"});
+        return SetBindTransform{skeleton(), joint(), bindTransform(value.at("bind"))};
+    }
+    if (type == "bind_skin") {
+        keys(value, {"type", "node", "skeleton"});
+        return BindSkin{reference(value.at("node")), skeleton()};
+    }
+    if (type == "assign_weights") {
+        keys(value, {"type", "node", "vertices", "weights"});
+        AssignWeights command{reference(value.at("node")), reference(value.at("vertices")), {}};
+        const auto& weights = value.at("weights");
+        if (!weights.is_array() || weights.size() > 4) bad("A vertex accepts up to four skin weights");
+        for (const auto& weight : weights) {
+            keys(weight, {"joint", "weight"});
+            command.weights.push_back({reference(weight.at("joint")), real(weight.at("weight"))});
+        }
+        return command;
+    }
+    if (type == "create_clip") {
+        keys(value, {"type", "name"});
+        return CreateClip{name()};
+    }
+    if (type == "duplicate_clip") {
+        keys(value, {"type", "clip", "name"});
+        return DuplicateClip{clip(), name()};
+    }
+    if (type == "set_duration") {
+        keys(value, {"type", "clip", "seconds"});
+        const auto& seconds = value.at("seconds");
+        return SetClipDuration{clip(), seconds.is_null() ? std::nullopt : std::optional{real(seconds)}};
+    }
+    if (type == "add_track" || type == "set_interpolation") {
+        keys(value, {"type", "track", "interpolation"});
+        const auto mode = interpolation(value.at("interpolation"));
+        return type == "add_track" ? AnimationCommand{AddTrack{target(), mode}}
+                                   : AnimationCommand{SetInterpolation{target(), mode}};
+    }
+    if (type == "remove_track") {
+        keys(value, {"type", "track"});
+        return RemoveTrack{target()};
+    }
+    if (type == "add_keyframe" || type == "set_keyframe_value") {
+        keys(value, {"type", "track", "key"});
+        const auto key = keyframe(value.at("key"));
+        return type == "add_keyframe" ? AnimationCommand{AddKeyframe{target(), key}}
+                                      : AnimationCommand{SetKeyframeValue{target(), key}};
+    }
+    if (type == "remove_keyframe") {
+        keys(value, {"type", "track", "seconds"});
+        return RemoveKeyframe{target(), real(value.at("seconds"))};
+    }
+    if (type == "move_keyframe") {
+        keys(value, {"type", "track", "from", "to"});
+        return MoveKeyframe{target(), real(value.at("from")), real(value.at("to"))};
+    }
+    bad("Unknown generic animation command: " + std::string(type));
+}
+
 ModelCommand modelCommand(const Json& value) {
     const auto type = text(value.at("type"));
+    if (type.starts_with("animation_")) {
+        return animationCommand(value, std::string_view(type).substr(10));
+    }
     const auto selectionName = [&] { return text(value.at("selection")); };
     if (type == "primitive") {
         keys(value, {"type", "kind", "name", "size", "segments", "rings"});

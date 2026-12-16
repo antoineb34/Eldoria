@@ -40,7 +40,7 @@ add_executable(elforge
     viewport/ViewportPanel.cpp
     viewport/ViewportSurface.cpp
     views/interface/InterfaceViewPanel.cpp
-    views/map/MapViewSurface.cpp
+    viewport/OpenGLViewportSurface.cpp
     views/model/ModelViewPanel.cpp
     views/texture/TextureViewPanel.cpp
     viewport/ViewportWorkspaceRouter.cpp

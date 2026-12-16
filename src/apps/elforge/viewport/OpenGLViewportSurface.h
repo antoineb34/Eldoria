@@ -9,31 +9,28 @@
 
 #include "render/backend/opengl/OpenGLRenderer.h"
 
-#include "views/map/MapViewState.h"
 
 namespace eld::elforge {
 
 struct CacheExplorerState;
 
-class MapViewSurface {
+class OpenGLViewportSurface {
 public:
-    MapViewSurface() = default;
-    ~MapViewSurface();
+    OpenGLViewportSurface() = default;
+    ~OpenGLViewportSurface();
 
-    MapViewSurface(
-        const MapViewSurface&
+    OpenGLViewportSurface(
+        const OpenGLViewportSurface&
     ) = delete;
 
-    MapViewSurface& operator=(
-        const MapViewSurface&
+    OpenGLViewportSurface& operator=(
+        const OpenGLViewportSurface&
     ) = delete;
 
     void shutdown();
 
-    bool prepare(
-        SDL_Renderer* renderer,
-        CacheExplorerState& state
-    );
+    bool prepareMap(SDL_Renderer* renderer, CacheExplorerState& state);
+    bool prepare(SDL_Renderer* renderer, const eld::render::RenderScene& scene, eld::math::Vec4 background);
 
     void draw(
         SDL_Renderer* renderer,
@@ -54,7 +51,7 @@ private:
         int height
     );
 
-    bool makeMapContextCurrent();
+    bool makeContextCurrent();
     void destroyOpenGLContext();
     void destroyOutputTexture();
 
@@ -66,13 +63,14 @@ private:
     SDL_Window* gpuWindow_ = nullptr;
     SDL_GLContext gpuContext_ = nullptr;
 
-    std::unique_ptr<eld::render::opengl::OpenGLRenderer> mapRenderer_;
+    std::unique_ptr<eld::render::opengl::OpenGLRenderer> previewRenderer_;
 
     SDL_Texture* outputTexture_ = nullptr;
     SDL_Renderer* outputRenderer_ = nullptr;
 
     int width_ = 0;
     int height_ = 0;
+    bool lastFrameWasMap_ = false;
 
     std::vector<std::uint8_t> pixels_;
     std::vector<std::uint8_t> flippedPixels_;

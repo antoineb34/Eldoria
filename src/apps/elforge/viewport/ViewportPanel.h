@@ -8,7 +8,7 @@
 #include "viewport/ViewportSurface.h"
 #include "viewport/ViewportWorkspaceRouter.h"
 #include "views/map/MapViewPanel.h"
-#include "views/map/MapViewSurface.h"
+#include "viewport/OpenGLViewportSurface.h"
 #include "views/midi/MidiView.h"
 #include "views/midi/MidiViewPanel.h"
 
@@ -57,7 +57,8 @@ private:
   SDL_Renderer *viewportRenderer_ = nullptr;
 
   ViewportWorkspaceRouter workspaceRouter_;
-  MapViewSurface mapViewSurface_;
+  OpenGLViewportSurface glViewportSurface_;
+  bool animationPreviewReady_ = false;
   MapViewPanel mapViewPanel_;
 
   MidiView midiView_;

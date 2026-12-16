@@ -271,6 +271,45 @@ TEST_CASE("Native fixture frame sets round trip and agree with the frame index",
     std::cout << frames.count() << " frame sets / " << frameCount << " native frames verified\n";
 }
 
+TEST_CASE("FrameStore allocates global IDs in staging and leaves the source intact on failure", "[animation-store]") {
+    const TemporaryCache files;
+    const Cache cache(files.root);
+    REQUIRE(std::ofstream(files.root / ".asset-pipeline-copy").is_open());
+    FrameStore seed(cache, FrameStore::Access::IsolatedStaging);
+    REQUIRE(seed.create(setWith(0)) == 0);
+    REQUIRE(seed.create(setWith(2)) == 1);
+    auto draft = setWith(0);
+    draft.frames.push_back({1, 2, {{0, 10, 0, 0}}});
+    const auto dat = files.bytes("main_file_cache.dat");
+    const auto index = files.bytes("main_file_cache.idx2");
+    const auto config = files.bytes("main_file_cache.idx0");
+
+    CHECK_THROWS(cache.editStaged([&](const Cache& staged) {
+        const auto result = FrameStore(staged, FrameStore::Access::IsolatedStaging).createAllocatingIds(draft);
+        CHECK(result.frameIds == std::vector<std::uint16_t>{1, 3});
+        throw std::runtime_error("Abort related staged work");
+    }, [](const Cache&) {}));
+    CHECK(files.bytes("main_file_cache.dat") == dat);
+    CHECK(files.bytes("main_file_cache.idx2") == index);
+    CHECK(files.bytes("main_file_cache.idx0") == config);
+
+    CreatedFrameSet result;
+    cache.editStaged([&](const Cache& staged) {
+        result = FrameStore(staged, FrameStore::Access::IsolatedStaging).createAllocatingIds(draft);
+    }, [&](const Cache& cold) {
+        FrameStore frames(cold);
+        const auto saved = frames.read(result.fileId);
+        REQUIRE(saved->frames.size() == 2);
+        CHECK(saved->frames[0].id == 1);
+        CHECK(saved->frames[1].id == 3);
+        CHECK(frames.findFrame(2)->frame().transforms[0].x == 5);
+    });
+    CHECK(result.fileId == 2);
+    CHECK(result.frameIds == std::vector<std::uint16_t>{1, 3});
+    CHECK(draft.frames[0].id == 0);
+    CHECK(draft.frames[1].id == 1);
+}
+
 TEST_CASE("A staged native cache publishes frame edits without changing unrelated assets", "[animation-store]") {
     const auto* fixture = std::getenv("ELDORIA_ASSET_TEST_CACHE");
     if (!fixture) {

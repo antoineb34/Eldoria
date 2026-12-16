@@ -160,6 +160,14 @@ void CacheExplorer::update() {
   if (animationSource_.has_value() && animationPlayer_.update(delta)) {
     rebuildAnimationFrame();
   }
+  if (modelAnimationPreview_ && modelAnimationPreview_->player.update(delta)) {
+    try {
+      state_.activePose = modelAnimationPreview_->object().pose;
+    } catch (const std::exception& error) {
+      modelAnimationPreview_->player.pause();
+      modelForgeStatus_ = error.what();
+    }
+  }
 
   updateNpcActionEffects(delta);
 

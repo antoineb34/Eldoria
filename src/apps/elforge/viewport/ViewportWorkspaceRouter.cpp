@@ -52,7 +52,7 @@ ViewportViewKind ViewportWorkspaceRouter::kindFor(
     }
 
     if (
-        state.activeModel.has_value() &&
+        (state.activeModel.has_value() || state.activePose) &&
         state.activeRenderModel
     ) {
         return ViewportViewKind::Model;

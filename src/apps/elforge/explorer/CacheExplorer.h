@@ -258,6 +258,8 @@ private:
   bool imageQuantize_ = false;
   std::string imageForgeStatus_;
   std::unique_ptr<eld::forge::ModelSession> modelSession_;
+  std::optional<eld::forge::ModelAnimationPreview> modelAnimationPreview_;
+  std::size_t modelAnimationClip_ = 0;
   std::array<char, 512> modelRecipePath_{};
   bool modelForgeOpen_ = false;
   bool modelQuantize_ = false;

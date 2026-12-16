@@ -41,6 +41,8 @@ void CacheExplorer::handleSelectionChanged() {
   state_.selectedMapLocationOrdinal.reset();
   state_.activeModel.reset();
   state_.activeRenderModel.reset();
+  state_.activePose.reset();
+  modelAnimationPreview_.reset();
   state_.activeTexture.reset();
   state_.activeSpritePreview.reset();
   state_.activeImage.reset();
