@@ -3,6 +3,7 @@
 #include <catch2/matchers/catch_matchers.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -575,4 +576,41 @@ TEST_CASE("Invalid short DAT tails reject writes without changing any cache byte
     checkCache();
     CHECK_THROWS_AS(maps.update(0, {OriginalPayload, CompressionType::None}), std::runtime_error);
     checkCache();
+}
+
+TEST_CASE("Storage rolls back an isolated multi-record copy when installed readback fails", "[cache]") {
+    const CacheFixture fixture;
+    const auto cache = fixture.cache();
+    const auto root = cache.rootPath();
+    REQUIRE(std::ofstream(root / ".asset-pipeline-copy"));
+    auto models = cache.open(IndexId::Models);
+    auto config = cache.open(IndexId::Config);
+    const auto model = models.create({{1}, CompressionType::None});
+    const auto metadata = config.create({{2}, CompressionType::None});
+    const auto dataBefore = readBytes(fixture.dataPath);
+    std::vector<std::vector<std::uint8_t>> indexesBefore;
+    for (const auto& index : cache.list()) {
+        indexesBefore.push_back(readBytes(index.path));
+    }
+    const std::array indexes{IndexId::Models, IndexId::Config};
+    unsigned verification = 0;
+    const auto edit = [&] {
+        cache.editStagingCopy(indexes, [&](const Cache& stage) {
+            stage.open(IndexId::Models).update(model, {{3}, CompressionType::None});
+            stage.open(IndexId::Config).update(metadata, {{4}, CompressionType::None});
+        }, [&](const Cache& candidate) {
+            CHECK(candidate.open(IndexId::Models).get(model).storedBytes() == std::vector<std::uint8_t>{3});
+            CHECK(candidate.open(IndexId::Config).get(metadata).storedBytes() == std::vector<std::uint8_t>{4});
+            if (++verification == 2) {
+                throw std::runtime_error("Injected verification failure");
+            }
+        });
+    };
+    CHECK_THROWS_WITH(edit(), "Injected verification failure");
+    CHECK(verification == 2);
+    CHECK(readBytes(fixture.dataPath) == dataBefore);
+    for (std::size_t i = 0; i < indexesBefore.size(); ++i) {
+        CHECK(readBytes(cache.list()[i].path) == indexesBefore[i]);
+    }
+    CHECK_FALSE(fs::exists(root / ".cache-publication"));
 }

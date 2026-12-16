@@ -27,6 +27,9 @@ public:
         }
     }
 
+    TemporaryDirectory(const TemporaryDirectory&) = delete;
+    TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
+
     const fs::path& path() const { return path_; }
     void retain() { retained_ = true; }
 

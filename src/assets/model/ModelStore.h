@@ -1,10 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "cache/Cache.h"
@@ -24,6 +25,7 @@ public:
     bool contains(ModelId id) const;
     std::size_t count() const;
 
+    // Publication requires a marked, caller-isolated cache copy.
     ModelId create(const Model& model);
     void update(ModelId id, const Model& model, const Model* expected = nullptr);
     void refresh() const;
