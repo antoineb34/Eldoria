@@ -5,14 +5,13 @@
 #include <cstdint>
 
 #include "SceneRay.h"
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
-namespace eld::graphics {
+namespace eld::render {
 namespace {
 
 using eld::math::Mat4;
 using eld::math::Vec3;
-using namespace eld::render;
 
 Mat4 inverseModelMatrix(const Transform& transform) {
     return Mat4::translation(transform.position * -1.0f)

@@ -19,7 +19,7 @@
 #include "graphics/model/ModelLibrary.h"
 #include "model/ModelSession.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace {
 using namespace eld::forge;

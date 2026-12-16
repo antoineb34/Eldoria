@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace eld::render::opengl {
 

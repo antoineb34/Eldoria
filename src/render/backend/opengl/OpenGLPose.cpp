@@ -5,7 +5,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace eld::render::opengl {
 namespace {

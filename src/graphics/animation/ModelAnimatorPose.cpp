@@ -9,7 +9,7 @@
 #include "animation/Animation.h"
 #include "model/ModelBuilder.h"
 #include "model/ModelDocument.h"
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace eld::graphics {
 namespace {

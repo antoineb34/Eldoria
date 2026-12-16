@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstddef>
 
-#include "SceneRay.h"
+#include "render/picking/SceneRay.h"
 
 namespace eld::graphics {
 namespace {
@@ -42,7 +42,7 @@ std::optional<TerrainHit> TerrainPicker::pickLayer(
     float mouseX,
     float mouseY
 ) const {
-    const auto ray = makeSceneRay(camera, mouseX, mouseY);
+    const auto ray = eld::render::makeSceneRay(camera, mouseX, mouseY);
     if (!ray) {
         return std::nullopt;
     }
@@ -50,8 +50,8 @@ std::optional<TerrainHit> TerrainPicker::pickLayer(
     std::optional<TerrainHit> target;
     float nearestDepth = camera.farPlane;
     for (const auto& surface : surfaces) {
-        const SceneRay localRay{ray->origin - surface.sceneOffset, ray->direction};
-        if (surface.model.bounds && !intersectsBounds(localRay, *surface.model.bounds,
+        const eld::render::SceneRay localRay{ray->origin - surface.sceneOffset, ray->direction};
+        if (surface.model.bounds && !eld::render::intersectsBounds(localRay, *surface.model.bounds,
                 camera.nearPlane, nearestDepth)) {
             continue;
         }
@@ -61,7 +61,7 @@ std::optional<TerrainHit> TerrainPicker::pickLayer(
                 const auto& a = mesh.vertices[mesh.indices[i]].position;
                 const auto& b = mesh.vertices[mesh.indices[i + 1]].position;
                 const auto& c = mesh.vertices[mesh.indices[i + 2]].position;
-                const auto hit = intersectTriangle(localRay, a, b, c);
+                const auto hit = eld::render::intersectTriangle(localRay, a, b, c);
                 if (!hit || hit->depth < camera.nearPlane || hit->depth > nearestDepth
                     || (target && hit->depth == nearestDepth)) {
                     continue;

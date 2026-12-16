@@ -124,7 +124,7 @@ private:
         const FrameOptions& options
     );
 
-    void setLitWorldCamera(const Camera& camera);
+    void setCameraView(const Camera& camera);
 
     void drawModel(
         const std::shared_ptr<const RenderModel>& model,
@@ -165,6 +165,7 @@ private:
     };
 
     static const eld::math::Vec3 SunDirection;
+    void initializeProgram();
     static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
     std::string poseVertexSource(std::string_view body) const;
     static PoseUniforms poseUniforms(GLuint program);

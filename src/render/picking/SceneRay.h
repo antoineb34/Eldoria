@@ -5,17 +5,17 @@
 #include <optional>
 
 #include "render/camera/Camera.h"
-#include "render/camera/LitWorldCamera.h"
+#include "render/camera/CameraView.h"
 #include "render/model/RenderModel.h"
 
-namespace eld::graphics {
+namespace eld::render {
 
 struct SceneRay {
     eld::math::Vec3 origin;
     eld::math::Vec3 direction;
 };
 
-inline bool intersectsBounds(const SceneRay& ray, const eld::render::ModelBounds& bounds, float first, float last) {
+inline bool intersectsBounds(const SceneRay& ray, const ModelBounds& bounds, float first, float last) {
     const auto overlapsAxis = [&first, &last](float origin, float direction, float min, float max) {
         // Expand the slab by a small relative tolerance for a ray on a mesh edge.
         const float margin = 0.000001f * std::max({1.0f, std::abs(min), std::abs(max)});
@@ -41,14 +41,14 @@ struct TriangleIntersection {
     float v;
 };
 
-inline std::optional<SceneRay> makeSceneRay(const eld::render::Camera& camera, float x, float y) {
+inline std::optional<SceneRay> makeSceneRay(const Camera& camera, float x, float y) {
     const float width = static_cast<float>(camera.viewportWidth);
     const float height = static_cast<float>(camera.viewportHeight);
     if (!(x >= 0.0f && x < width && y >= 0.0f && y < height)) {
         return std::nullopt;
     }
 
-    const auto view = eld::render::opengl::buildLitWorldCamera(camera);
+    const auto view = eld::render::buildCameraView(camera);
     const float ndcX = 2.0f * x / width - 1.0f;
     const float ndcY = 1.0f - 2.0f * y / height;
     // Leaving the ray unnormalized keeps its parameter in forward view-depth units.

@@ -5,10 +5,9 @@
 
 #include "render/scene/RenderScene.h"
 
-namespace eld::graphics {
+namespace eld::render {
 
-// An index into this frame's submitted scene. The scene owner resolves it to
-// a placement or visible pile before servicing later resource changes.
+// Identifies geometry in this frame's submitted scene.
 struct ScenePickHit {
     std::size_t objectIndex;
     std::size_t meshIndex;
@@ -19,7 +18,7 @@ struct ScenePickHit {
 class ScenePicker {
 public:
     std::optional<ScenePickHit> pick(
-        const eld::render::RenderScene& scene,
+        const RenderScene& scene,
         float viewportX,
         float viewportY
     ) const;

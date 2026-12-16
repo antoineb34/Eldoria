@@ -9,10 +9,10 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "region/picking/ScenePicker.h"
+#include "render/picking/ScenePicker.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 #include "sdl/SdlOpenGLContext.h"
 
 namespace {
@@ -95,7 +95,7 @@ TEST_CASE("Poses validate their binding and deform software and transparent pick
 
     auto scene = sceneFor();
     scene.objects = {{.model = model, .pose = a}, {.model = model, .pose = b}};
-    const eld::graphics::ScenePicker picker;
+    const eld::render::ScenePicker picker;
     const auto hit = picker.pick(scene, 72, 64);
     REQUIRE(hit);
     CHECK(hit->objectIndex == 0);

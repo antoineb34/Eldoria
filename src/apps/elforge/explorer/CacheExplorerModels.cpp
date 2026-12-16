@@ -7,7 +7,7 @@
 
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace eld::elforge {
 

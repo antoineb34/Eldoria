@@ -1,7 +1,8 @@
 add_library(eldoria_render STATIC
     backend/software/SoftwareRenderer.cpp
     model/RenderModel.cpp
-    model/Pose.cpp
+    picking/ScenePicker.cpp
+    scene/Pose.cpp
     backend/software/SoftwareMeshProjector.cpp
     backend/software/SoftwareTextureSampler.cpp
     backend/software/TriangleRasterizer.cpp
@@ -10,6 +11,9 @@ add_library(eldoria_render STATIC
     texture/Texture.cpp
 
     backend/opengl/OpenGLRenderer.cpp
+    backend/opengl/OpenGLResources.cpp
+    backend/opengl/OpenGLShaders.cpp
+    backend/opengl/OpenGLDraw.cpp
     backend/opengl/OpenGLShadows.cpp
     backend/opengl/OpenGLPose.cpp
 )

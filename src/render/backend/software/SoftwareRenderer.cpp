@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-#include "render/model/Pose.h"
+#include "render/scene/Pose.h"
 
 namespace eld::render {
 

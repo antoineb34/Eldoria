@@ -12,7 +12,7 @@
 #include "interface/NativeCanvasAssets.h"
 #include "world/region/RegionLoader.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "render/camera/LitWorldCamera.h"
+#include "render/camera/CameraView.h"
 #include "sdl/SdlOpenGLContext.h"
 #include "image/texture/TextureStore.h"
 
@@ -103,7 +103,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     scene.camera.farPlane = 18.0f;
     scene.camera.rotation = {-0.53f, 0.0f, 0.0f};
     scene.camera.position = eld::math::Vec3{34.5f, 1.4f, -30.5f}
-        - eld::render::opengl::buildLitWorldCamera(scene.camera).forward * 6.0f;
+        - eld::render::buildCameraView(scene.camera).forward * 6.0f;
     view.buildLoadedRegions(world, {3200, 3200}, scene);
     checkPileCycle(view, items, world, scene, renderer, OpenGLRenderer::WorldPreset::Classic);
 
