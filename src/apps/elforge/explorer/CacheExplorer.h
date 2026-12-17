@@ -77,6 +77,10 @@ private:
   void renderAnimationForge();
   void renderModelForge();
   void renderWorldForge();
+  void refreshWorldDraft();
+  void updateWorldEditor();
+  void renderWorldEditorToolbar();
+  void openSelectedWorldDraft();
   void resetAnimationView();
 
   void startAnimationView(const std::optional<std::uint16_t> &sequenceId);

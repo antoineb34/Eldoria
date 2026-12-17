@@ -13,6 +13,7 @@
 #include "export/AnimationExporter.h"
 #include "inspection/AnimationInspector.h"
 #include "views/map/MapViewState.h"
+#include "authoring/terrain/TerrainStrokeGesture.h"
 
 #include "midi/MidiData.h"
 #include "views/animation/AnimationViewState.h"
@@ -52,6 +53,34 @@ struct MapTileSelection {
   std::size_t plane = 0;
   int x = 0;
   int y = 0;
+};
+
+enum class WorldEditorTool {
+    Select,
+    Raise,
+    Lower,
+    Flatten,
+    Smooth
+};
+
+struct WorldEditorState {
+    bool enabled = false;
+    WorldEditorTool tool = WorldEditorTool::Select;
+
+    forge::TerrainBrush brush;
+    TerrainStrokeGesture gesture;
+
+    std::optional<MapTileSelection> hoveredTile;
+    std::optional<std::uint16_t> strokeRegion;
+    std::optional<forge::TerrainStroke> pendingStroke;
+
+    forge::EditGeneration generation = 0;
+
+    bool draftOpen = false;
+    bool undoRequested = false;
+    bool redoRequested = false;
+
+    std::string status;
 };
 
 struct CacheExplorerState {
@@ -99,6 +128,7 @@ struct CacheExplorerState {
   MidiViewState midiView;
 
   std::optional<MapViewState> activeMap;
+  WorldEditorState worldEditor;
   std::string mapViewError;
 
   std::size_t mapPlane = 0;

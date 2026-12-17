@@ -378,7 +378,10 @@ void CacheExplorer::renderUi() {
 
   const ImVec2 available = ImGui::GetContentRegionAvail();
 
-  const float height = available.y;
+  renderWorldEditorToolbar();
+  updateWorldEditor();
+
+  const float height = ImGui::GetContentRegionAvail().y;
 
   float workspaceWidth = available.x;
 

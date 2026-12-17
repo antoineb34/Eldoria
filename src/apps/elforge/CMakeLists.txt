@@ -3,6 +3,7 @@ add_executable(elforge
 
     app/ElForgeApp.cpp
     play/PlaySession.cpp
+    authoring/terrain/TerrainStrokeGesture.cpp
     diagnostics/DiagnosticsPanel.cpp
     observation/DraftObserver.cpp
     observation/ObservationPanel.cpp

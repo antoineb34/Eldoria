@@ -1,3 +1,4 @@
+#include <iostream>
 #include "viewport/ViewportPanel.h"
 
 #include "sprite/SpriteBuilder.h"
@@ -2327,29 +2328,190 @@ void renderMapInteraction(CacheExplorerState &state,
                           const ImVec2 &viewportSize) {
   ImGui::InvisibleButton("##MapViewportCanvas", viewportSize);
 
-  if (!ImGui::IsItemHovered()) {
-    return;
+  auto& editor = state.worldEditor;
+  auto& io = ImGui::GetIO();
+
+  const bool hovered = ImGui::IsItemHovered();
+  const bool sculpting = editor.enabled && editor.draftOpen &&
+      editor.tool != WorldEditorTool::Select &&
+      state.activeMap && state.mapShowTerrain;
+
+
+  if (editor.enabled &&
+      ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    std::cout << "[Terrain] Click"
+              << " hovered=" << hovered
+              << " sculpting=" << sculpting
+              << " draft=" << editor.draftOpen
+              << " tool=" << static_cast<int>(editor.tool)
+              << std::endl;
   }
 
-  ImGuiIO &io = ImGui::GetIO();
+  editor.hoveredTile.reset();
+
+  if (!sculpting) {
+    editor.gesture.cancel();
+    editor.strokeRegion.reset();
+  }
+
+  if (sculpting) {
+    const auto regionId = state.activeMap->indexEntry.regionId;
+
+    if (editor.gesture.stroke() &&
+        (editor.strokeRegion != regionId ||
+         editor.gesture.stroke()->sourcePlane !=
+             static_cast<int>(state.mapPlane) ||
+         editor.gesture.stroke()->generation != editor.generation)) {
+      editor.gesture.cancel();
+    }
+
+    if (hovered) {
+      // Terrain tools ignore object picking.
+      const auto previousTile = state.selectedMapTile;
+      const auto previousObject = state.selectedMapLocationOrdinal;
+      const bool showObjects = state.mapShowLocs;
+
+      state.mapShowLocs = false;
+      pickMapElement(state, io.MousePos);
+      editor.hoveredTile = state.selectedMapTile;
+      state.mapShowLocs = showObjects;
+
+      state.selectedMapTile = previousTile;
+      state.selectedMapLocationOrdinal = previousObject;
+
+      if (editor.hoveredTile) {
+        const auto tile = *editor.hoveredTile;
+        const auto origin = state.activeMap->region.origin();
+
+        const forge::TerrainDab point{
+            origin.x + tile.x + 0.5,
+            origin.y + tile.y + 0.5
+        };
+
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+          auto brush = editor.brush;
+
+          switch (editor.tool) {
+          case WorldEditorTool::Raise:
+            brush.operation = forge::TerrainBrushOperation::Raise;
+            break;
+          case WorldEditorTool::Lower:
+            brush.operation = forge::TerrainBrushOperation::Lower;
+            break;
+          case WorldEditorTool::Flatten:
+            brush.operation = forge::TerrainBrushOperation::Flatten;
+            break;
+          case WorldEditorTool::Smooth:
+            brush.operation = forge::TerrainBrushOperation::Smooth;
+            break;
+          default:
+            break;
+          }
+
+          std::cout << "[Terrain] Stroke started" << std::endl;
+
+          editor.gesture.begin(
+              editor.generation,
+              static_cast<int>(state.mapPlane),
+              brush, point);
+
+          editor.strokeRegion = regionId;
+        }
+
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+          editor.gesture.move(point);
+        }
+
+        const auto projection = makeMapProjectionContext(state);
+
+        const auto center = projectMapLocalPoint(
+            projection,
+            state.activeMap->tilePoint(tile.plane, {tile.x, tile.y}));
+
+        if (center.valid) {
+          const float radius = static_cast<float>(editor.brush.radius);
+
+          auto* draw = ImGui::GetWindowDrawList();
+
+          draw->PushClipRect(
+              ImGui::GetItemRectMin(),
+              ImGui::GetItemRectMax(), true);
+
+          constexpr int segments = 48;
+
+          for (int i = 0; i < segments; ++i) {
+            const auto project = [&](int index) {
+              const float angle = index * 6.28318530718f / segments;
+
+              auto position = state.activeMap->tilePoint(
+                  tile.plane, {tile.x, tile.y});
+
+              position.x += std::cos(angle) * radius;
+              position.z += std::sin(angle) * radius;
+
+              return projectMapLocalPoint(projection, position);
+            };
+
+            const auto a = project(i);
+            const auto b = project(i + 1);
+
+            if (a.valid && b.valid) {
+              draw->AddLine(a.screen, b.screen,
+                  IM_COL32(225, 240, 170, 255), 2.0f);
+            }
+          }
+
+          draw->PopClipRect();
+        }
+      } else {
+        editor.gesture.suspend();
+      }
+    } else {
+      editor.gesture.suspend();
+    }
+
+    if (editor.gesture.stroke() &&
+        !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        editor.pendingStroke = *editor.gesture.stroke();
+
+        std::cout << "[Terrain] Stroke submitted: "
+                  << editor.pendingStroke->dabs.size()
+                  << " dabs" << std::endl;
+      }
+
+      editor.gesture.cancel();
+      editor.strokeRegion.reset();
+    }
+  }
+
+  if (!hovered) return;
+
+  if (editor.enabled && !io.WantTextInput && io.KeyCtrl) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
+      if (io.KeyShift) editor.redoRequested = true;
+      else editor.undoRequested = true;
+    }
+  }
+
+  if (editor.gesture.stroke()) return;
 
   if (io.MouseWheel != 0.0f) {
     state.mapDistance =
-        std::clamp(state.mapDistance - io.MouseWheel * 4.0f, 24.0f, 180.0f);
-
+        std::clamp(state.mapDistance - io.MouseWheel * 4.0f,
+                   24.0f, 180.0f);
     state.mapViewportDirty = true;
   }
 
-  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+  if (!sculpting && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     pickMapElement(state, io.MousePos);
   }
 
   if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
     state.mapYaw += io.MouseDelta.x * 0.010f;
-
     state.mapPitch =
-        std::clamp(state.mapPitch - io.MouseDelta.y * 0.010f, 0.12f, 1.35f);
-
+        std::clamp(state.mapPitch - io.MouseDelta.y * 0.010f,
+                   0.12f, 1.35f);
     state.mapViewportDirty = true;
   }
 }
