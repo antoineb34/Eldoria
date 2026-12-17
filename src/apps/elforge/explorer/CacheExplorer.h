@@ -1,6 +1,7 @@
 #pragma once
 
 #include "inspection/WorldInspection.h"
+#include "live/LiveService.h"
 #include "world/PlaytestSnapshot.h"
 
 #include <array>
@@ -59,7 +60,13 @@ public:
   void renderUi();
 
   std::optional<eld::world::TilePosition> selectedWorldTile() const;
-  bool hasWorldDraft() const { return bool(worldSession_); }
+  bool hasWorldDraft() const {
+    return authoringHost_ ? sharedDraftOpen_ : bool(worldSession_);
+  }
+
+  void attachAuthoringHost(eld::forge::LiveServiceHost* host) {
+    authoringHost_ = host;
+  }
 
   std::unique_ptr<eld::forge::PlaytestSnapshot>
       createPlaytestSnapshot(
@@ -245,6 +252,16 @@ private:
   bool worldForgeOpen_ = false;
   bool isolatedWorldCopy_ = false;
   std::unique_ptr<eld::forge::WorldInspection> worldSession_;
+  eld::forge::LiveServiceHost* authoringHost_ = nullptr;
+  bool sharedDraftOpen_ = false;
+  std::string sharedSession_;
+  std::string sharedDraft_;
+  std::uint64_t sharedRevision_ = 0;
+  std::uint64_t sharedPreviewRevision_ = 0;
+  std::optional<std::uint16_t> sharedRenderedRegion_;
+
+  void updateSharedWorld();
+  void openSharedWorld();
   std::string worldForgeStatus_;
   std::array<char, 1024> worldRecipePath_{};
   std::array<int, 4> worldEditArea_{0, 0, 1, 1};

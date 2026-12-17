@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "command/CommandExecutor.h"
+#include "live/LiveWorkspace.h"
 #include "command/CommandReader.h"
 #include "views/map/MapView.h"
 
@@ -37,6 +38,27 @@ std::unique_ptr<eld::forge::PlaytestSnapshot>
 CacheExplorer::createPlaytestSnapshot(
     const std::filesystem::path& source) const
 {
+    if (authoringHost_) {
+        std::unique_ptr<eld::forge::PlaytestSnapshot> snapshot;
+
+        if (!authoringHost_->tryAccess([&](auto& workspace) {
+            const auto revision = workspace.worldRevision();
+            if (!revision) return;
+
+            const auto& inspection =
+                workspace.worldInspection(revision->name);
+
+            snapshot =
+                std::make_unique<eld::forge::PlaytestSnapshot>(
+                    source, inspection.session());
+        })) {
+            throw std::runtime_error(
+                "Forge is busy; retry playtest");
+        }
+
+        return snapshot;
+    }
+
     if (!worldSession_) return nullptr;
 
     return std::make_unique<eld::forge::PlaytestSnapshot>(
@@ -76,8 +98,239 @@ void CacheExplorer::refreshWorldDraft()
     state_.mapViewportDirty = true;
 }
 
+void CacheExplorer::openSharedWorld()
+{
+    if (!state_.activeMap || !authoringHost_) return;
+
+    const auto id = state_.activeMap->indexEntry.regionId;
+
+    if (!authoringHost_->tryAccess([&](auto& workspace) {
+        sharedSession_ = workspace.localEditorSession();
+
+        if (!workspace.worldRevision()) {
+            const auto result = workspace.run({
+                {"op", "open"},
+                {"session", sharedSession_},
+                {"id", "editor-open-world"},
+                {"draft", "world"},
+                {"shared", true},
+                {"target", {
+                    {"type", "world"},
+                    {"regions", nlohmann::json::array({id})}
+                }}
+            });
+
+            if (!result.value("ok", false))
+                throw std::runtime_error(
+                    result.value("message", "Cannot open shared draft"));
+        }
+
+        const auto revision = workspace.worldRevision();
+        sharedDraft_ = revision->name;
+        sharedRevision_ = revision->revision;
+        sharedPreviewRevision_ = revision->previewRevision;
+        sharedDraftOpen_ = true;
+    })) {
+        throw std::runtime_error("Forge is busy; try again");
+    }
+
+    worldForgeStatus_ = "Shared world draft opened";
+}
+
+void CacheExplorer::updateSharedWorld()
+{
+    auto& editor = state_.worldEditor;
+
+    try {
+        authoringHost_->tryAccess([&](auto& workspace) {
+            const auto revision = workspace.worldRevision();
+
+            sharedDraftOpen_ = revision.has_value();
+            editor.draftOpen = false;
+
+            if (!revision || !state_.activeMap) return;
+
+            if (sharedSession_.empty())
+                sharedSession_ = workspace.localEditorSession();
+
+            const auto& inspection =
+                workspace.worldInspection(revision->name);
+
+            const auto& session = inspection.session();
+            const auto& world = inspection.world();
+            const auto entry = state_.activeMap->indexEntry;
+            const auto id = entry.regionId;
+            const auto* region = world.region(id);
+
+            const auto& targets = session.target().regions;
+            const bool editable =
+                std::find(targets.begin(), targets.end(), id)
+                    != targets.end();
+
+            if (!region || !editable) {
+                sharedRenderedRegion_.reset();
+                editor.livePreviewVisible = false;
+                editor.previewDabCount = 0;
+                editor.gesture.cancel();
+                editor.pendingStroke.reset();
+                editor.status = "Select a region in the shared draft";
+                return;
+            }
+
+            const auto rebuild = [&](const auto& geometry) {
+                const MapView view(
+                    assets_.regions, assets_.floors,
+                    assets_.locations, assets_.models,
+                    modelLibrary_, textureLibrary_);
+
+                auto next = view.build(
+                    entry, session.sourceRegion(id), geometry);
+
+                next.averagePlaneHeights =
+                    state_.activeMap->averagePlaneHeights;
+
+                state_.activeMap = std::move(next);
+                state_.mapViewportDirty = true;
+            };
+
+            const bool stale =
+                sharedRenderedRegion_ != id ||
+                sharedDraft_ != revision->name ||
+                sharedRevision_ != revision->revision ||
+                sharedPreviewRevision_ != revision->previewRevision;
+
+            if (stale) {
+                editor.gesture.cancel();
+                editor.pendingStroke.reset();
+                editor.livePreviewVisible = false;
+                editor.previewDabCount = 0;
+                rebuild(*region);
+                sharedRenderedRegion_ = id;
+            }
+
+            sharedDraft_ = revision->name;
+            sharedRevision_ = revision->revision;
+            sharedPreviewRevision_ = revision->previewRevision;
+
+            editor.draftOpen = revision->shared;
+            editor.generation = sharedRevision_;
+
+            if (!revision->shared) {
+                editor.status = "World draft is not shared";
+                return;
+            }
+
+            if (std::exchange(editor.undoRequested, false) ||
+                std::exchange(editor.redoRequested, false)) {
+                editor.status = "Shared history is not implemented yet";
+            }
+
+            if (editor.pendingStroke) {
+                auto stroke = std::move(*editor.pendingStroke);
+                editor.pendingStroke.reset();
+                editor.livePreviewVisible = false;
+                editor.previewDabCount = 0;
+
+                if (stroke.generation != sharedRevision_)
+                    throw std::runtime_error(
+                        "World changed during terrain stroke");
+
+                forge::CommandSequence sequence{
+                    session.target(),
+                    {forge::WorldCommand{forge::SculptTerrain{
+                        stroke.sourcePlane,
+                        stroke.brush,
+                        std::move(stroke.dabs)
+                    }}}
+                };
+
+                const auto result = workspace.applyWorld(
+                    sharedSession_, sharedDraft_, sharedRevision_,
+                    "editor-stroke-" +
+                        std::to_string(sharedRevision_),
+                    sequence);
+
+                if (!result.value("ok", false))
+                    throw std::runtime_error(
+                        result.value("message", "Stroke rejected"));
+
+                const auto current = workspace.worldRevision();
+
+                sharedRevision_ = current->revision;
+                sharedPreviewRevision_ = current->previewRevision;
+                editor.generation = sharedRevision_;
+
+                const auto& updated =
+                    workspace.worldInspection(sharedDraft_);
+
+                if (const auto* next = updated.world().region(id))
+                    rebuild(*next);
+
+                editor.status = "Shared terrain updated; revision " +
+                    std::to_string(sharedRevision_);
+                return;
+            }
+
+            const auto& stroke = editor.gesture.stroke();
+
+            if (!stroke && editor.livePreviewVisible) {
+                rebuild(*region);
+                editor.livePreviewVisible = false;
+                editor.previewDabCount = 0;
+            }
+
+            if (stroke &&
+                stroke->generation == sharedRevision_ &&
+                stroke->dabs.size() != editor.previewDabCount &&
+                ImGui::GetTime() - editor.lastPreviewTime >= 0.10) {
+
+                editor.lastPreviewTime = ImGui::GetTime();
+
+                auto candidate = session.previewTerrain(
+                    *stroke, world, {});
+
+                for (const auto& finding : candidate.findings) {
+                    if (finding.kind ==
+                        forge::TerrainFinding::Kind::Error)
+                        throw std::runtime_error(finding.message);
+                }
+
+                for (const auto dependency :
+                     candidate.dependencies.nativeRegions) {
+                    if (std::find(targets.begin(), targets.end(),
+                                  dependency) == targets.end())
+                        throw std::runtime_error(
+                            "Brush crosses the shared draft boundary");
+                }
+
+                for (const auto& geometry : candidate.regions) {
+                    if (geometry.id != id) continue;
+
+                    rebuild(geometry);
+                    editor.livePreviewVisible = true;
+                    break;
+                }
+
+                editor.previewDabCount = stroke->dabs.size();
+                editor.status = "Sculpting shared terrain...";
+            }
+        });
+    } catch (const std::exception& error) {
+        editor.status = error.what();
+        editor.gesture.cancel();
+        editor.pendingStroke.reset();
+        editor.previewDabCount = 0;
+        editor.livePreviewVisible = false;
+        sharedRenderedRegion_.reset();
+    }
+}
+
 void CacheExplorer::openSelectedWorldDraft()
 {
+    if (authoringHost_) {
+        openSharedWorld();
+        return;
+    }
     if (!state_.activeMap || worldSession_) return;
 
     const auto id = state_.activeMap->indexEntry.regionId;
@@ -97,6 +350,10 @@ void CacheExplorer::openSelectedWorldDraft()
 
 void CacheExplorer::updateWorldEditor()
 {
+    if (authoringHost_) {
+        updateSharedWorld();
+        return;
+    }
     auto& editor = state_.worldEditor;
 
 
@@ -343,6 +600,25 @@ void CacheExplorer::renderWorldForge()
 {
     using namespace eld::forge;
     if (!worldForgeOpen_) return;
+
+    if (authoringHost_) {
+        if (ImGui::Begin("World Forge", &worldForgeOpen_)) {
+            if (ImGui::Button("Open shared world")) {
+                try {
+                    openSharedWorld();
+                } catch (const std::exception& error) {
+                    worldForgeStatus_ = error.what();
+                }
+            }
+
+            ImGui::Text("Shared revision: %llu",
+                static_cast<unsigned long long>(sharedRevision_));
+
+            ImGui::TextWrapped("%s", worldForgeStatus_.c_str());
+        }
+        ImGui::End();
+        return;
+    }
     ImGui::SetNextWindowSize({650, 580}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("World Forge", &worldForgeOpen_)) {
         ImGui::End();

@@ -20,6 +20,16 @@ public:
     ~Workspace();
 
     nlohmann::json status() const;
+    std::string localEditorSession();
+
+    struct WorldRevision {
+        std::string name;
+        std::uint64_t revision;
+        std::uint64_t previewRevision;
+        bool shared;
+    };
+
+    std::optional<WorldRevision> worldRevision() const;
     nlohmann::json run(const nlohmann::json& request);
     // Caller serializes access with socket requests. Native commands are
     // journalled in the same format, but never decoded back into commands.

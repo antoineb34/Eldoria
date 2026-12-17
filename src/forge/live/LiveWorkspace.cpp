@@ -550,6 +550,36 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     return result;
 }
 
+std::optional<Workspace::WorldRevision>
+Workspace::worldRevision() const {
+    if (journalFailed_)
+        throw std::runtime_error("Forge journal requires recovery");
+
+    if (!world_) return std::nullopt;
+
+    const auto& item = *drafts_.at(*world_);
+    return WorldRevision{
+        *world_, item.revision,
+        item.previewRevision, item.shared
+    };
+}
+
+std::string Workspace::localEditorSession() {
+    if (journalFailed_)
+        throw std::runtime_error("Forge journal requires recovery");
+
+    const auto& name = options_.worldBuilder;
+
+    if (const auto found = agents_.find(name);
+        found != agents_.end()) {
+        found->second.seen = Clock::now();
+        return found->second.token;
+    }
+
+    return run({{"op","join"},{"agent",name}})
+        .at("session").get<std::string>();
+}
+
 Json Workspace::run(const Json& input) {
     return dispatch(input, nullptr);
 }
@@ -560,14 +590,20 @@ Json Workspace::applyWorld(const std::string& session, const std::string& name,
         error(ErrorKind::Target, "Expected native world commands");
     // Keep the native fast path limited to commands whose typed representation
     // has no external file references or symbolic asset substitutions.
+    bool fastPath = true;
     for (const auto& command : sequence.commands) {
         const auto* world = std::get_if<WorldCommand>(&command);
-        if (!world || !std::holds_alternative<SculptTerrain>(*world))
-            error(ErrorKind::Recipe, "Native fast path currently supports sculpting only");
+        if (!world)
+            error(ErrorKind::Recipe, "Expected a world command");
+
+        if (!std::holds_alternative<SculptTerrain>(*world))
+            fastPath = false;
     }
+
     auto encoded = Json::parse(CommandWriter{}.write(sequence));
     return dispatch({{"op","apply"},{"session",session},{"draft",name},
-        {"revision",revision},{"id",id},{"commands",std::move(encoded.at("commands"))}}, &sequence);
+        {"revision",revision},{"id",id},{"commands",std::move(encoded.at("commands"))}},
+        fastPath ? &sequence : nullptr);
 }
 
 const WorldInspection& Workspace::worldInspection(const std::string& name) const {

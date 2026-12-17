@@ -129,6 +129,8 @@ int ElForgeApp::run() {
                   << options_.liveSocket << std::endl;
     }
 
+    explorer_.attachAuthoringHost(authoringHost.get());
+
     std::string workspace;
     auto project = options_.project;
     if (!options_.observationSources.empty()) {
@@ -433,6 +435,7 @@ int ElForgeApp::run() {
     playSnapshot.reset();
     diagnostics.reset();
     observation.shutdown();
+    explorer_.attachAuthoringHost(nullptr);
     explorer_.shutdown();
 
     ImGui_ImplSDLRenderer3_Shutdown();
