@@ -11,7 +11,7 @@ SdlOpenGLContext::SdlOpenGLContext(
     int majorVersion,
     int minorVersion
 ) {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         std::cerr
             << "SDL_Init failed: "
             << SDL_GetError()
@@ -108,7 +108,7 @@ void SdlOpenGLContext::cleanup() {
     }
 
     if (sdlInitialized_) {
-        SDL_Quit();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
         sdlInitialized_ = false;
     }
 }

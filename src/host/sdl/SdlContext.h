@@ -21,6 +21,7 @@ public:
 
 private:
 
+    bool videoInitialized_ = false;
     SDL_Window* window_ = nullptr;
 
     SDL_Renderer* renderer_ = nullptr;

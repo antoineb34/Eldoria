@@ -10,7 +10,7 @@ SdlContext::SdlContext(
     int height
 ) {
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
 
         std::cerr
             << "SDL_Init failed: "
@@ -19,6 +19,8 @@ SdlContext::SdlContext(
 
         return;
     }
+
+    videoInitialized_ = true;
 
     window_ =
         SDL_CreateWindow(
@@ -35,7 +37,8 @@ SdlContext::SdlContext(
             << SDL_GetError()
             << "\n";
 
-        SDL_Quit();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        videoInitialized_ = false;
 
         return;
     }
@@ -57,7 +60,8 @@ SdlContext::SdlContext(
 
         window_ = nullptr;
 
-        SDL_Quit();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        videoInitialized_ = false;
 
         return;
     }
@@ -78,7 +82,9 @@ SdlContext::~SdlContext() {
         SDL_DestroyWindow(window_);
     }
 
-    SDL_Quit();
+    if (videoInitialized_) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    }
 }
 
 SDL_Window* SdlContext::window() const {
