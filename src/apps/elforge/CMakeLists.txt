@@ -2,6 +2,7 @@ add_executable(elforge
     main.cpp
 
     app/ElForgeApp.cpp
+    play/PlaySession.cpp
     diagnostics/DiagnosticsPanel.cpp
     observation/DraftObserver.cpp
     observation/ObservationPanel.cpp
@@ -56,6 +57,7 @@ target_include_directories(elforge PRIVATE
 )
 
 target_link_libraries(elforge PRIVATE
+    eldoria_client_runtime
     eldoria_project_content
     Eldoria::Forge
     Eldoria::Audio

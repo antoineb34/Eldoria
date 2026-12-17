@@ -1,6 +1,9 @@
 #include "app/ElForgeApp.h"
+#include "play/PlaySession.h"
 
 #include <cstdlib>
+#include <algorithm>
+#include <optional>
 #include "apps/content/ProjectContent.h"
 #include "world/region/WorldRevisions.h"
 #include <utility>
@@ -105,6 +108,34 @@ int ElForgeApp::run() {
     if (!options_.liveSocket.empty()) {
         diagnostics = std::make_unique<DiagnosticsPanel>(options_.liveSocket);
     }
+    PlaySession play;
+
+    bool customSpawn = false;
+    int spawnX = 3232;
+    int spawnY = 3232;
+    int spawnPlane = 0;
+    bool togglePlayRequested = false;
+
+    const auto togglePlay = [&]() {
+        if (play.active()) {
+            play.stop();
+        } else {
+            std::optional<world::TilePosition> spawn;
+
+            if (customSpawn) {
+                spawn = world::TilePosition{
+                    spawnX, spawnY, spawnPlane};
+            }
+
+            play.start(renderer, cache_,
+                app::content::load(
+                    options_.project,
+                    options_.world,
+                    options_.profile),
+                spawn);
+        }
+    };
+
     bool running = true;
 
     while (running) {
@@ -115,6 +146,17 @@ int ElForgeApp::run() {
                 &event
             );
 
+
+            if (event.type == SDL_EVENT_KEY_DOWN &&
+                event.key.key == SDLK_F5 && !event.key.repeat) {
+                togglePlayRequested = true;
+                continue;
+            }
+
+            if (play.active() && event.type != SDL_EVENT_QUIT) {
+                play.handleEvent(event);
+                continue;
+            }
 
             if (
                 event.type ==
@@ -169,6 +211,11 @@ int ElForgeApp::run() {
         }
 
         if (!running) break;
+
+        if (togglePlayRequested) {
+            togglePlayRequested = false;
+            togglePlay();
+        }
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) {
             SDL_Delay(45);
             continue;
@@ -177,7 +224,11 @@ int ElForgeApp::run() {
         // Map views use the real OpenGL backend on a hidden tool surface.
         // Prepare before the SDL renderer starts this frame so the two GL
         // contexts never fight over pending renderer commands.
-        if (!observation.isOpen()) explorer_.prepareViewport(renderer);
+        if (play.active()) {
+            play.prepare(renderer);
+        } else if (!observation.isOpen()) {
+            explorer_.prepareViewport(renderer);
+        }
 
         observation.prepare(renderer);
         ImGui_ImplSDLRenderer3_NewFrame();
@@ -196,8 +247,52 @@ int ElForgeApp::run() {
             renderer
         );
 
+        if (ImGui::BeginMainMenuBar()) {
+            if (ImGui::BeginMenu("Gameplay")) {
+                ImGui::BeginDisabled(play.active());
+
+                ImGui::Checkbox("Custom spawn", &customSpawn);
+
+                if (customSpawn) {
+                    ImGui::SetNextItemWidth(150);
+                    ImGui::InputInt("X", &spawnX);
+                    ImGui::SetNextItemWidth(150);
+                    ImGui::InputInt("Y", &spawnY);
+                    ImGui::SetNextItemWidth(150);
+                    ImGui::InputInt("Plane", &spawnPlane);
+
+                    spawnX = std::clamp(spawnX, 0, 16383);
+                    spawnY = std::clamp(spawnY, 0, 16383);
+                    spawnPlane = std::clamp(spawnPlane, 0, 3);
+                }
+
+                ImGui::EndDisabled();
+                ImGui::Separator();
+
+                if (ImGui::MenuItem(
+                        play.active() ? "Stop" : "Play",
+                        "F5")) {
+                    togglePlayRequested = true;
+                }
+                ImGui::EndMenu();
+            }
+
+            ImGui::Separator();
+            ImGui::TextUnformatted(
+                play.active() ? "PLAY MODE" : "EDIT MODE");
+
+            if (!play.error().empty()) {
+                ImGui::SameLine();
+                ImGui::TextUnformatted(play.error().c_str());
+            }
+
+            ImGui::EndMainMenuBar();
+        }
+
         const bool observing = observation.isOpen();
-        if (observing) {
+        if (play.active()) {
+            play.renderUi();
+        } else if (observing) {
             observation.renderUi();
         } else {
             explorer_.update();
@@ -210,7 +305,8 @@ int ElForgeApp::run() {
         // Render the scene first.
         // ImGui is the final compositing layer so popups,
         // cards, menus and tooltips always stay above it.
-        if (!observing) explorer_.renderViewport(renderer);
+        if (!observing && !play.active())
+            explorer_.renderViewport(renderer);
 
         // Viewport rendering may alter SDL renderer state.
         // Restore the full target before drawing ImGui.
@@ -236,6 +332,7 @@ int ElForgeApp::run() {
         SDL_Delay(16);
     }
 
+    play.stop();
     diagnostics.reset();
     observation.shutdown();
     explorer_.shutdown();
