@@ -34,7 +34,14 @@ int main(int argc, char** argv) {
             }
         }
 
-        eld::client::Client client(server, !options.offline, options.title, std::move(project), {},
+        eld::host::SdlOpenGLContext host(
+            options.title.c_str(),
+            eld::client::ClassicLayout::Width,
+            eld::client::ClassicLayout::Height);
+
+        if (!host.valid()) return 1;
+
+        eld::client::Client client(host, server, !options.offline, options.title, std::move(project), {},
                                    options.cache, options.spawn, options.logRegions);
         return client.run();
     } catch (const std::exception& error) {

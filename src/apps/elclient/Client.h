@@ -52,7 +52,7 @@ struct GameplayInput {
 
 class Client {
 public:
-    Client(ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay = {},
+    Client(eld::host::SdlOpenGLContext& host, ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay = {},
            const std::filesystem::path& cache = "cache",
            std::optional<eld::world::TilePosition> launchSpawn = std::nullopt, bool logRegions = true);
     ~Client();
@@ -178,8 +178,7 @@ private:
     // Order matters:
     // systems below hold references to objects declared above them.
 
-    eld::host::SdlOpenGLContext
-        sdl_;
+    eld::host::SdlOpenGLContext& host_;
 
     eld::asset::Assets
         assets_;

@@ -253,7 +253,7 @@ std::optional<float> playerSupportHeight(
 }
 
 
-Client::Client(ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay,
+Client::Client(eld::host::SdlOpenGLContext& host, ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay,
                const std::filesystem::path& cache,
                std::optional<eld::world::TilePosition> launchSpawn, bool logRegions)
     : online_(online),
@@ -261,11 +261,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, app
       project_(std::move(project)),
       logRegions_(logRegions),
       server_(server),
-      sdl_(
-          title.c_str(),
-          ClassicLayout::Width,
-          ClassicLayout::Height
-      ),
+      host_(host),
       assets_(cache),
       animations_(assets_.sequences, assets_.frames),
       textureLibrary_(
@@ -421,8 +417,8 @@ void Client::syncInterfaceSize()
     int height = 0;
     int drawableWidth = 0;
     int drawableHeight = 0;
-    SDL_GetWindowSize(sdl_.window(), &width, &height);
-    SDL_GetWindowSizeInPixels(sdl_.window(), &drawableWidth, &drawableHeight);
+    SDL_GetWindowSize(host_.window(), &width, &height);
+    SDL_GetWindowSizeInPixels(host_.window(), &drawableWidth, &drawableHeight);
     resizeViewport(width, height, drawableWidth, drawableHeight);
 }
 
@@ -612,7 +608,7 @@ void Client::showGraphicsPreset() const
             : " - Enhanced Classic | original filtering");
         title += worldShadows_ ? " | shadows on" : " | shadows off";
     }
-    SDL_SetWindowTitle(sdl_.window(), title.c_str());
+    SDL_SetWindowTitle(host_.window(), title.c_str());
     std::cout << title << '\n';
 }
 
@@ -682,7 +678,7 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
 
 
     SDL_GL_SwapWindow(
-        sdl_.window()
+        host_.window()
     );
 
     return stats;
@@ -1912,7 +1908,7 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 
 bool Client::initialize()
 {
-    if (!sdl_.valid()) {
+    if (!host_.valid()) {
         return false;
     }
 

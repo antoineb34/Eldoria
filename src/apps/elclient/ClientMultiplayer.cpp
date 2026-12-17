@@ -708,6 +708,6 @@ namespace eld::client
         if (!status.empty()) {
             title += " | " + status;
         }
-        SDL_SetWindowTitle(sdl_.window(), title.c_str());
+        SDL_SetWindowTitle(host_.window(), title.c_str());
     }
 }
