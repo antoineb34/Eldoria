@@ -2341,6 +2341,55 @@ void renderMapInteraction(CacheExplorerState &state,
 
   editor.hoveredTile.reset();
 
+  using StudioTool = eld::studio::Tool;
+
+  const bool moving = state.studioWorldCanvas &&
+      state.studioTool == StudioTool::Move &&
+      state.activeMap && editor.draftOpen;
+
+  if (!moving || (state.objectDrag &&
+      (state.objectDrag->generation != editor.generation ||
+       state.objectDrag->region !=
+           state.activeMap->indexEntry.regionId))) {
+    state.objectDrag.reset();
+  }
+
+  if (hovered && state.studioWorldCanvas &&
+      state.activeMap && editor.draftOpen &&
+      (state.studioTool == StudioTool::Place ||
+       state.studioTool == StudioTool::Paint ||
+       moving)) {
+
+    const auto previousTile = state.selectedMapTile;
+    const auto previousObject = state.selectedMapLocationOrdinal;
+
+    pickMapElement(state, io.MousePos, false);
+    editor.hoveredTile = state.selectedMapTile;
+
+    state.selectedMapTile = previousTile;
+    state.selectedMapLocationOrdinal = previousObject;
+  }
+
+  if (state.objectDrag &&
+      ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+
+    if (hovered && editor.hoveredTile &&
+        ([] {
+          const auto delta = ImGui::GetMouseDragDelta(
+              ImGuiMouseButton_Left);
+          return delta.x * delta.x + delta.y * delta.y > 0.0f;
+        }())) {
+      auto action = *state.objectDrag;
+      action.tile = editor.hoveredTile;
+      state.worldClick = action;
+    }
+
+    state.objectDrag.reset();
+  }
+
+  if (state.objectDrag && editor.hoveredTile)
+    state.selectedMapTile = editor.hoveredTile;
+
   if (!sculpting) {
     editor.gesture.cancel();
     editor.strokeRegion.reset();
@@ -2486,8 +2535,9 @@ void renderMapInteraction(CacheExplorerState &state,
 
   if (io.MouseWheel != 0.0f) {
     state.mapDistance =
-        std::clamp(state.mapDistance - io.MouseWheel * 4.0f,
-                   24.0f, 180.0f);
+        std::clamp(state.mapDistance *
+                    std::pow(0.85f, io.MouseWheel),
+                    4.0f, 240.0f);
     state.mapViewportDirty = true;
   }
 
@@ -2509,6 +2559,11 @@ void renderMapInteraction(CacheExplorerState &state,
           state.selectedMapTile,
           state.selectedMapLocationOrdinal
       };
+
+      if (moving && state.selectedMapLocationOrdinal) {
+        state.objectDrag = state.worldClick;
+        state.worldClick.reset();
+      }
     }
   }
 

@@ -79,12 +79,49 @@ MapViewState MapView::build(const eld::assets::metadata::RegionIndexEntry &index
     });
     view.terrainObjectIndices[plane] = appendObject(std::move(build.terrain->object));
     view.averagePlaneHeights[plane] = averagePlaneHeight(view.region.plane(plane).terrain());
-    for (auto &object : build.scenery.objects) {
-      view.locObjectIndices[plane].push_back(appendObject(std::move(object)));
+    for (std::size_t i = 0;
+         i < build.scenery.objects.size(); ++i) {
+      const auto index = appendObject(
+          std::move(build.scenery.objects[i]));
+
+      view.locObjectIndices[plane].push_back(index);
+
+      const auto& placement = build.scenery.placements.at(i);
+      const auto& model = view.scene.objects[index].model;
+
+      if (!model) continue;
+
+      if (placement.direct) {
+        for (std::size_t m = 0; m < model->meshes.size(); ++m) {
+          view.pickRanges.push_back({
+              index, *placement.direct, m, 0,
+              model->meshes[m].indices.size()
+          });
+        }
+      } else {
+        for (const auto& range : placement.ranges) {
+          view.pickRanges.push_back({
+              index, range.locationIndex, 0,
+              range.firstIndex, range.indexCount
+          });
+        }
+      }
     }
     for (auto &decoration : build.scenery.decorations) {
       const auto inset = appendObject(std::move(decoration.inset));
       const auto outset = appendObject(std::move(decoration.outset));
+      for (const auto index : {inset, outset}) {
+        const auto& model = view.scene.objects[index].model;
+        if (!model) continue;
+
+        for (std::size_t m = 0; m < model->meshes.size(); ++m) {
+          view.pickRanges.push_back({
+              index, decoration.locationIndex, m, 0,
+              model->meshes[m].indices.size()
+          });
+        }
+      }
+
       auto anchor = decoration.anchor;
       anchor.z = -anchor.z;
       view.cameraVariants.push_back({plane, decoration.locationIndex, decoration.rotation, anchor, inset, outset});

@@ -232,6 +232,7 @@ void CacheExplorer::updateSharedWorld()
                 sharedPreviewRevision_ != revision->previewRevision;
 
             if (stale) {
+                state_.objectDrag.reset();
                 studio_.selection.clear();
                 state_.worldClick.reset();
                 editor.gesture.cancel();
@@ -320,7 +321,8 @@ void CacheExplorer::updateSharedWorld()
                         });
 
                         if (click.tool == Tool::Erase ||
-                            click.tool == Tool::Rotate) {
+                            click.tool == Tool::Rotate ||
+                            (click.tool == Tool::Move && click.tile)) {
 
                             const auto& locations =
                                 state_.activeMap->region.locations();
@@ -358,14 +360,31 @@ void CacheExplorer::updateSharedWorld()
                             const auto operation =
                                 click.tool == Tool::Erase
                                 ? PlacementOperation::Remove
-                                : PlacementOperation::Rotate;
+                                : click.tool == Tool::Move
+                                  ? PlacementOperation::Move
+                                  : PlacementOperation::Rotate;
+
+                            int destinationX = pivotX;
+                            int destinationY = pivotY;
+
+                            if (click.tool == Tool::Move && click.tile) {
+                                const auto origin =
+                                    state_.activeMap->region.origin();
+
+                                destinationX = int(origin.x) + click.tile->x;
+                                destinationY = int(origin.y) + click.tile->y;
+
+                                if (destinationX == pivotX &&
+                                    destinationY == pivotY)
+                                    return;
+                            }
 
                             commands.emplace_back(EditPlacements{
                                 operation,
                                 "studio-selection",
                                 {pivotX, pivotY, pivotPlane},
-                                {pivotX, pivotY, pivotPlane},
-                                1,
+                                {destinationX, destinationY, pivotPlane},
+                                click.tool == Tool::Rotate ? 1 : 0,
                                 "Studio selection"
                             });
                         }
@@ -974,29 +993,6 @@ void CacheExplorer::renderWorldForge()
                     applyBatch({std::move(command)});
                 };
 
-                static int constructionTool = 0;
-                static std::optional<eld::world::TilePosition>
-                    lastConstructionTile;
-
-                const char* tools[]{
-                    "Select",
-                    "Place object",
-                    "Paint surface"
-                };
-
-                ImGui::SeparatorText("Construction tool");
-
-                if (ImGui::Combo("Tool", &constructionTool,
-                                 tools, 3)) {
-                    lastConstructionTile = selectedWorldTile();
-                }
-
-                if (constructionTool != 0) {
-                    ImGui::TextWrapped(
-                        "Click a terrain tile to apply the tool. "
-                        "Return to Select to stop construction.");
-                }
-
                 constexpr const char* surfaceOps[]{
                     "Paint underlay",
                     "Paint overlay",
@@ -1042,54 +1038,6 @@ void CacheExplorer::renderWorldForge()
 
                 ImGui::SliderInt("Rotation",
                     &worldEditTurn_, 0, 3);
-
-                const auto clickedTile = selectedWorldTile();
-
-                if (constructionTool != 0 &&
-                    clickedTile &&
-                    (!lastConstructionTile ||
-                     clickedTile->x != lastConstructionTile->x ||
-                     clickedTile->y != lastConstructionTile->y ||
-                     clickedTile->plane !=
-                         lastConstructionTile->plane)) {
-
-                    lastConstructionTile = clickedTile;
-
-                    if (constructionTool == 1 &&
-                        worldEditDefinition_ >= 0 &&
-                        worldEditDefinition_ <= 65535) {
-
-                        apply(PlaceLocation{
-                            static_cast<std::uint16_t>(
-                                worldEditDefinition_),
-                            {
-                                clickedTile->x,
-                                clickedTile->y,
-                                clickedTile->plane
-                            },
-                            10,
-                            static_cast<std::uint8_t>(
-                                worldEditTurn_)
-                        });
-
-                    } else if (constructionTool == 2) {
-
-                        apply(EditSurface{
-                            static_cast<SurfaceOperation>(
-                                surfaceOperation),
-                            WorldArea{
-                                clickedTile->x,
-                                clickedTile->y,
-                                1, 1,
-                                clickedTile->plane
-                            },
-                            worldEditValue_
-                        });
-                    }
-                }
-
-                if (constructionTool == 0)
-                    lastConstructionTile = clickedTile;
 
                 if (ImGui::Button("Place location")) {
                     if (worldEditDefinition_ < 0 ||

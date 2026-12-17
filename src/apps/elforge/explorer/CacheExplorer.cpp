@@ -282,10 +282,17 @@ void CacheExplorer::renderUi() {
       }
 
       ImGui::SameLine();
-      ImGui::Checkbox("Objects", &state_.mapShowLocs);
+      if (ImGui::Checkbox("Objects", &state_.mapShowLocs)) {
+        state_.mapViewportDirty = true;
+        state_.selectedMapLocationOrdinal.reset();
+        studio_.selection.clear();
+      }
 
       ImGui::SameLine();
-      ImGui::Checkbox("Terrain", &state_.mapShowTerrain);
+      if (ImGui::Checkbox("Terrain", &state_.mapShowTerrain)) {
+        state_.mapViewportDirty = true;
+        state_.selectedMapTile.reset();
+      }
 
       if (studio_.tool == Tool::Sculpt) {
         if (state_.worldEditor.tool ==
@@ -338,6 +345,7 @@ void CacheExplorer::renderUi() {
     }
 
     state_.worldEditor.enabled = true;
+    state_.worldEditor.brush.constrainHeight = true;
     state_.studioTool = studio_.tool;
 
     updateWorldEditor();
@@ -490,7 +498,7 @@ void CacheExplorer::renderUi() {
           ImGui::TextWrapped("Click to select.");
           break;
         case Tool::Move:
-          ImGui::TextDisabled("Move tool under development.");
+          ImGui::TextWrapped("Drag an object to its new position.");
           break;
         case Tool::Rotate:
           ImGui::TextWrapped("Click an object to rotate it.");

@@ -147,6 +147,7 @@ struct CacheExplorerState {
   };
 
   std::optional<WorldClick> worldClick;
+  std::optional<WorldClick> objectDrag;
   std::string mapViewError;
 
   std::size_t mapPlane = 0;

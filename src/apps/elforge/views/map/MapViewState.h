@@ -38,7 +38,16 @@ struct MapViewStats {
   double buildMilliseconds = 0.0;
 };
 
+struct MapPickRange {
+    std::size_t object;
+    std::size_t ordinal;
+    std::size_t mesh;
+    std::size_t firstIndex;
+    std::size_t indexCount;
+};
+
 struct MapViewState {
+  std::vector<MapPickRange> pickRanges;
   eld::assets::metadata::RegionIndexEntry indexEntry;
   eld::assets::region::Region centerTerrain; // Native inspection and dumps.
   eld::world::Region region;

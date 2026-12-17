@@ -67,6 +67,7 @@ public:
   void cancelStudioTool() {
     studio_.cancel();
     state_.worldClick.reset();
+    state_.objectDrag.reset();
     state_.worldEditor.tool = WorldEditorTool::Select;
     state_.worldEditor.gesture.cancel();
     state_.worldEditor.pendingStroke.reset();

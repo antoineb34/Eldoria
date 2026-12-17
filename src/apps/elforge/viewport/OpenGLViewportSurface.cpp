@@ -131,7 +131,51 @@ void drawMapSelectionOverlay(
     if (state.selectedMapLocationOrdinal &&
         *state.selectedMapLocationOrdinal < viewState.region.locations().size()) {
         const auto &location = viewState.region.location(*state.selectedMapLocationOrdinal);
-        drawMapSelectionCross(renderer, projectMapOverlayPoint(state, viewState.locationPoint(location)), 18.0f);
+        SDL_SetRenderDrawColor(renderer, 255, 205, 65, 255);
+
+        for (const auto& range : viewState.pickRanges) {
+            if (range.ordinal != *state.selectedMapLocationOrdinal)
+                continue;
+
+            const auto& object =
+                viewState.scene.objects[range.object];
+
+            if (!object.visible || !object.model)
+                continue;
+
+            const auto& mesh = object.model->meshes.at(range.mesh);
+
+            const auto transform =
+                eld::render::buildModelMatrix(object.transform);
+
+            const auto project = [&](std::uint32_t index) {
+                return projectMapOverlayPoint(
+                    state, transform.transformPoint(
+                        mesh.vertices[index].position));
+            };
+
+            const auto end = std::min(
+                mesh.indices.size(),
+                range.firstIndex + range.indexCount);
+
+            for (auto i = range.firstIndex; i + 2 < end; i += 3) {
+                const auto a = project(mesh.indices[i]);
+                const auto b = project(mesh.indices[i + 1]);
+                const auto c = project(mesh.indices[i + 2]);
+
+                if (!a.valid || !b.valid || !c.valid)
+                    continue;
+
+                SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+                SDL_RenderLine(renderer, b.x, b.y, c.x, c.y);
+                SDL_RenderLine(renderer, c.x, c.y, a.x, a.y);
+            }
+        }
+
+        drawMapSelectionCross(
+            renderer,
+            projectMapOverlayPoint(state, viewState.locationPoint(location)),
+            6.0f);
         return;
     }
 
