@@ -390,6 +390,8 @@ void CacheExplorer::loadStudioSettings() {
 
     studio_.inspector = showInspector;
     studio_.assetLibrary = showLibrary;
+
+
   }
 }
 
@@ -412,7 +414,8 @@ void CacheExplorer::saveStudioSettings() const {
            << inspectorRatio_ << ' '
            << libraryRatio_ << '\n'
            << studio_.inspector << ' '
-           << studio_.assetLibrary << '\n';
+           << studio_.assetLibrary << '\n'
+           << compactLayout_ << '\n';
 
     output.close();
 
@@ -426,6 +429,10 @@ void CacheExplorer::saveStudioSettings() const {
 }
 
 void CacheExplorer::renderUi() {
+  if (explorerMode_) {
+    renderCacheExplorerUi();
+    return;
+  }
   thumbnailBudget_ = 2;
 
   using eld::studio::Workspace;
@@ -444,9 +451,9 @@ void CacheExplorer::renderUi() {
       ImGuiWindowFlags_NoBringToFrontOnFocus;
 
 
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 10));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 6));
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(7, 7));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, compactLayout_ ? ImVec2(4, 4) : ImVec2(10, 10));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, compactLayout_ ? ImVec2(7, 4) : ImVec2(10, 6));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, compactLayout_ ? ImVec2(4, 4) : ImVec2(7, 7));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
 
@@ -460,13 +467,99 @@ void CacheExplorer::renderUi() {
 
   ImGui::Begin("ElForge Studio", nullptr, flags);
 
+  const auto previousWorkspace = studio_.workspace;
+
   const auto actions =
-      eld::studio::renderStudioToolbar(studio_);
+      eld::studio::renderStudioToolbar(studio_, compactLayout_);
+
+  if (previousWorkspace != studio_.workspace &&
+      studio_.workspace == Workspace::Assets) {
+
+    const auto found =
+        studioDefinitionDrafts_.find(state_.selection.key);
+
+    if (found != studioDefinitionDrafts_.end() &&
+        found->second) {
+      try {
+        previewStudioDefinition();
+      } catch (const std::exception& error) {
+        studioDefinitionStatus_ = error.what();
+      }
+    }
+  }
 
   studioPlayRequested_ |= actions.play;
 
-  if (studio_.workspace == Workspace::World)
-    renderStudioProjectMenu();
+  renderStudioProjectMenu();
+
+  if (ImGui::GetIO().KeyCtrl &&
+      ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+    try {
+      saveStudioAssetDrafts();
+      worldForgeStatus_ = studioDefinitionStatus_;
+    } catch (const std::exception& error) {
+      studioDefinitionStatus_ = error.what();
+      worldForgeStatus_ = error.what();
+    }
+  }
+
+  if (studio_.workspace == Workspace::World) {
+
+    const auto& io = ImGui::GetIO();
+
+    if (!io.WantTextInput &&
+        !ImGui::IsAnyItemActive()) {
+
+      if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+        immersiveLayout_ = !immersiveLayout_;
+
+      if (io.KeyCtrl) {
+        if (ImGui::IsKeyPressed(ImGuiKey_1, false))
+          compactHierarchy_ = !compactHierarchy_;
+
+        if (ImGui::IsKeyPressed(ImGuiKey_2, false))
+          compactInspector_ = !compactInspector_;
+
+        if (ImGui::IsKeyPressed(ImGuiKey_3, false))
+          compactLibrary_ = !compactLibrary_;
+      }
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton(
+            immersiveLayout_ ? "Restore" : "Maximize"))
+      immersiveLayout_ = !immersiveLayout_;
+
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Tab - maximize world viewport");
+
+    if (compactLayout_ && !immersiveLayout_) {
+      ImGui::SameLine();
+
+      if (ImGui::SmallButton("Hierarchy"))
+        compactHierarchy_ = !compactHierarchy_;
+
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Ctrl+1 - scene hierarchy");
+
+      ImGui::SameLine();
+
+      if (ImGui::SmallButton("Inspector"))
+        compactInspector_ = !compactInspector_;
+
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Ctrl+2 - inspector");
+
+      ImGui::SameLine();
+
+      if (ImGui::SmallButton("Library"))
+        compactLibrary_ = !compactLibrary_;
+
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Ctrl+3 - asset library");
+    }
+  }
 
   if (actions.undo)
     state_.worldEditor.undoRequested = true;
@@ -488,6 +581,14 @@ void CacheExplorer::renderUi() {
   }
 
   if (studio_.workspace == Workspace::World) {
+
+    if (ImGui::SmallButton("Open region")) {
+      studioRegionBrowser_ = true;
+      compactHierarchy_ = true;
+      immersiveLayout_ = false;
+    }
+
+    ImGui::SameLine();
 
     if (state_.activeMap) {
       studio_.activeRegion =
@@ -515,9 +616,11 @@ void CacheExplorer::renderUi() {
         state_.mapViewportDirty = true;
       }
 
-      ImGui::SameLine();
-      ImGui::TextDisabled(
-          "RMB orbit | MMB pan | Wheel zoom");
+      if (!compactLayout_ && !immersiveLayout_) {
+        ImGui::SameLine();
+        ImGui::TextDisabled(
+            "RMB orbit | MMB pan | Wheel zoom");
+      }
 
       ImGui::SetNextItemWidth(100.0f);
 
@@ -599,6 +702,14 @@ void CacheExplorer::renderUi() {
 
     state_.worldEditor.enabled = true;
     state_.worldEditor.brush.constrainHeight = true;
+    if (compactLayout_ &&
+        state_.studioTool != studio_.tool &&
+        (studio_.tool == Tool::Sculpt ||
+         studio_.tool == Tool::Paint)) {
+      compactInspector_ = true;
+      compactHierarchy_ = false;
+    }
+
     state_.studioTool = studio_.tool;
     state_.paintMaterial = worldEditValue_;
 
@@ -651,20 +762,7 @@ void CacheExplorer::renderUi() {
 
   } else if (studio_.workspace == Workspace::Assets) {
 
-    if (ImGui::Button("Models"))
-      modelForgeOpen_ = true;
-
-    ImGui::SameLine();
-    if (ImGui::Button("Images and textures"))
-      imageForgeOpen_ = true;
-
-    ImGui::SameLine();
-    if (ImGui::Button("Definitions"))
-      definitionForgeOpen_ = true;
-
-    ImGui::SameLine();
-    if (ImGui::Button("Animations"))
-      animationForgeOpen_ = true;
+    renderStudioAssetActions();
 
   } else if (studio_.workspace == Workspace::Gameplay) {
 
@@ -717,26 +815,64 @@ void CacheExplorer::renderUi() {
     ImGui::EndPopup();
   }
 
-  const float navigationWidth =
-      std::clamp(available.x * navigationRatio, 150.0f, 380.0f);
+
+  const bool showNavigation =
+      !world || !state_.activeMap ||
+      studioRegionBrowser_ ||
+      (!immersiveLayout_ &&
+       (!compactLayout_ || compactHierarchy_));
+
+  const float navigationWidth = showNavigation
+      ? std::clamp(
+          available.x * navigationRatio_,
+          145.0f,
+          compactLayout_ ? 220.0f : 380.0f)
+      : 0.0f;
+
+  const bool assetInspector =
+      studio_.workspace == Workspace::Assets &&
+      available.x > 620.0f;
 
   const bool showInspector =
-      world && studio_.inspector && available.x > 800.0f;
+      assetInspector ||
+      (world && !immersiveLayout_ &&
+      (compactLayout_
+          ? compactInspector_
+          : studio_.inspector) &&
+      available.x > 620.0f);
 
   const float inspectorWidth = showInspector
-      ? std::clamp(available.x * inspectorRatio, 200.0f, 420.0f)
+      ? std::clamp(
+          available.x * inspectorRatio_,
+          180.0f,
+          compactLayout_ ? 260.0f : 420.0f)
       : 0.0f;
+
+  const bool showToolRail =
+      world && compactLayout_ &&
+      !immersiveLayout_ && state_.activeMap;
+
+  const float railWidth = showToolRail ? 38.0f : 0.0f;
 
   const float canvasWidth = std::max(
       120.0f,
-      available.x - navigationWidth - spacing
+      available.x
+      - (showToolRail ? railWidth + spacing : 0.0f)
+      - (showNavigation ? navigationWidth + spacing : 0.0f)
       - (showInspector ? inspectorWidth + spacing : 0.0f));
 
   const bool showLibrary =
-      world && studio_.assetLibrary && available.y > 350.0f;
+      world && !immersiveLayout_ &&
+      (compactLayout_
+          ? compactLibrary_
+          : studio_.assetLibrary) &&
+      available.y > 250.0f;
 
   const float libraryHeight = showLibrary
-      ? std::clamp(available.y * libraryRatio, 180.0f, 440.0f)
+      ? std::clamp(
+          available.y * libraryRatio_,
+          compactLayout_ ? 125.0f : 180.0f,
+          compactLayout_ ? 190.0f : 440.0f)
       : 0.0f;
 
   const float height = std::max(
@@ -744,8 +880,8 @@ void CacheExplorer::renderUi() {
       available.y -
       (showLibrary ? libraryHeight + spacing : 0.0f));
 
-
-  if (world && state_.activeMap && !studioRegionBrowser_) {
+  if (showNavigation && world &&
+      state_.activeMap && !studioRegionBrowser_) {
     ImGui::BeginChild(
         "StudioSceneHierarchy",
         ImVec2(navigationWidth, height),
@@ -818,7 +954,7 @@ void CacheExplorer::renderUi() {
 
     ImGui::EndChild();
 
-  } else if (world) {
+  } else if (showNavigation && world) {
     ImGui::BeginChild(
         "StudioRegionBrowser",
         ImVec2(navigationWidth, height),
@@ -848,12 +984,70 @@ void CacheExplorer::renderUi() {
 
     ImGui::EndChild();
 
-  } else {
-    treePanel_.render(state_, navigationWidth, height);
+  } else if (showNavigation) {
+    if (studio_.workspace == Workspace::Assets)
+      assetBrowser_.render(
+          state_, assetCatalogPath(), navigationWidth, height);
+    else
+      treePanel_.render(state_, navigationWidth, height);
   }
 
 
-  ImGui::SameLine();
+  if (showNavigation)
+    ImGui::SameLine();
+
+  if (showToolRail) {
+    ImGui::BeginChild(
+        "CompactWorldTools",
+        ImVec2(railWidth, height), true);
+
+    const auto tool = [&](const char* label,
+                          Tool value,
+                          const char* hint) {
+      const bool active = studio_.tool == value;
+
+      if (active)
+        ImGui::PushStyleColor(
+            ImGuiCol_Button,
+            ImVec4(.25f,.45f,.34f,1));
+
+      if (ImGui::Button(label, ImVec2(-1, 30))) {
+        studio_.activate(value);
+        state_.studioTool = value;
+        state_.objectDrag.reset();
+        state_.paintStroke.reset();
+        state_.worldEditor.gesture.cancel();
+
+        if (value == Tool::Sculpt ||
+            value == Tool::Paint)
+          compactInspector_ = true;
+
+        if (value == Tool::Place &&
+            !studio_.placementAsset)
+          compactLibrary_ = true;
+      }
+
+      if (active)
+        ImGui::PopStyleColor();
+
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", hint);
+    };
+
+    tool("Q", Tool::Select, "Select [Q]");
+    tool("W", Tool::Move, "Move [W]");
+    tool("E", Tool::Rotate, "Rotate [E]");
+    tool("P", Tool::Place, "Place [P]");
+    tool("T", Tool::Sculpt, "Sculpt [T]");
+    tool("B", Tool::Paint, "Paint [B]");
+    tool("X", Tool::Erase, "Erase [X]");
+
+    ImGui::EndChild();
+    ImGui::SameLine();
+  }
+
+  state_.compactWorldCanvas =
+      world && compactLayout_;
 
   viewportPanel_.render(
       state_, canvasWidth, height, midiPlayer_,
@@ -870,7 +1064,9 @@ void CacheExplorer::renderUi() {
     ImGui::TextUnformatted("Inspector");
     ImGui::Separator();
 
-    if (!state_.activeMap) {
+    if (assetInspector) {
+      renderStudioAssetInspector();
+    } else if (!state_.activeMap) {
       ImGui::TextDisabled("No world region selected.");
     } else {
       ImGui::Text("Region %u",
@@ -1303,8 +1499,10 @@ void CacheExplorer::renderUi() {
 
     ImGui::BeginChild("AssetResults", ImVec2(0, 0));
 
-    const float cardWidth = 126.0f;
-    const float cardHeight = 150.0f;
+    const float cardWidth =
+        compactLayout_ ? 88.0f : 126.0f;
+    const float cardHeight =
+        compactLayout_ ? 100.0f : 150.0f;
     const int columns = std::max(
         1, int(ImGui::GetContentRegionAvail().x /
                (cardWidth + spacing)));
@@ -1373,7 +1571,7 @@ void CacheExplorer::renderUi() {
 
           const ImVec2 imageMax{
               position.x + cardWidth - 7.0f,
-              position.y + 119.0f
+              position.y + cardHeight - 31.0f
           };
 
           draw->AddRectFilled(
@@ -1400,7 +1598,7 @@ void CacheExplorer::renderUi() {
               true);
 
           draw->AddText(
-              ImVec2(position.x + 8, position.y + 124),
+              ImVec2(position.x + 8, position.y + cardHeight - 24),
               IM_COL32(225,230,235,255),
               asset.name.c_str());
 
@@ -1418,6 +1616,9 @@ void CacheExplorer::renderUi() {
           if (clicked) {
             studio_.placementAsset = asset.id;
             studio_.activate(Tool::Place);
+
+            if (compactLayout_)
+              compactLibrary_ = false;
 
             state_.worldClick.reset();
             state_.objectDrag.reset();
@@ -1448,8 +1649,7 @@ void CacheExplorer::renderUi() {
   ImGui::PopStyleColor(7);
   ImGui::PopStyleVar(5);
 
-  if (studio_.workspace == Workspace::Assets ||
-      studio_.diagnostics) {
+  if (studio_.workspace == Workspace::Assets) {
     renderImageForge();
     renderDefinitionForge();
     renderAnimationForge();
@@ -1459,10 +1659,7 @@ void CacheExplorer::renderUi() {
   if (studio_.workspace == Workspace::Gameplay)
     renderDefinitionForge();
 
-  if (studio_.diagnostics) {
-    worldForgeOpen_ = true;
-    renderWorldForge();
-  }
+
 }
 
 } // namespace eld::elforge

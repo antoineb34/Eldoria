@@ -143,7 +143,7 @@ void CacheExplorer::renderModelForge() {
             modelForgeStatus_ = validation.valid() ? "Draft is representable" : validation.errors.front().message;
         });
         ImGui::SameLine();
-        if (ImGui::Button("Commit to isolated cache copy")) perform([&] {
+        if (false /* Direct publication disabled during migration */) perform([&] {
             const auto result = session.commit(options);
             modelLibrary_.reload(result.id);
             state_.rootNode = treeBuilder_.build(assets_);

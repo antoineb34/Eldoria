@@ -216,6 +216,21 @@ int ElForgeApp::run() {
                 continue;
             }
 
+            if (!play.active() &&
+                event.type == SDL_EVENT_KEY_DOWN &&
+                !event.key.repeat &&
+                (event.key.key == SDLK_F1 ||
+                 event.key.key == SDLK_F2)) {
+
+                if (observation.isOpen())
+                    observation.toggle();
+
+                explorer_.setExplorerMode(
+                    event.key.key == SDLK_F2);
+
+                continue;
+            }
+
             if (play.active() && event.type != SDL_EVENT_QUIT) {
                 play.handleEvent(event);
                 continue;
@@ -294,10 +309,16 @@ int ElForgeApp::run() {
             explorer_.prepareViewport(renderer);
         }
 
-        observation.prepare(renderer);
+        if (observation.isOpen())
+            observation.prepare(renderer);
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
+
+        // Every frame starts on the complete window target.
+        SDL_SetRenderTarget(renderer, nullptr);
+        SDL_SetRenderViewport(renderer, nullptr);
+        SDL_SetRenderClipRect(renderer, nullptr);
 
         SDL_SetRenderDrawColor(
             renderer,
@@ -374,7 +395,9 @@ int ElForgeApp::run() {
             ImGui::TextUnformatted(
                 play.active()
                     ? (playSnapshot ? "DRAFT PLAYTEST" : "PLAY MODE")
-                    : "EDIT MODE");
+                     : explorer_.explorerMode()
+                         ? "CACHE EXPLORER"
+                         : "STUDIO");
 
             if (!playtestError.empty()) {
                 ImGui::SameLine();

@@ -3509,8 +3509,13 @@ void ViewportPanel::render(
 
   const float spacing = ImGui::GetStyle().ItemSpacing.y;
 
+  const bool showHeader =
+      workspaceActive &&
+      !(state.compactWorldCanvas &&
+        viewKind == ViewportViewKind::Map);
+
   const float headerHeight =
-      workspaceActive ? ui::workspace::HeaderHeight + spacing : 0.0f;
+      showHeader ? ui::workspace::HeaderHeight + spacing : 0.0f;
 
   const float bodyHeight = std::max(available.y - headerHeight, 1.0f);
 
@@ -3518,7 +3523,7 @@ void ViewportPanel::render(
   // SHARED IDENTITY HEADER
   // --------------------------------------------------------
 
-  if (workspaceActive) {
+  if (showHeader) {
     ImGui::BeginChild("##ViewportWorkspaceHeader",
                       ImVec2(0.0f, ui::workspace::HeaderHeight), false,
                       ImGuiWindowFlags_NoScrollbar |

@@ -136,6 +136,7 @@ struct CacheExplorerState {
   std::optional<MapViewState> activeMap;
   WorldEditorState worldEditor;
   bool studioWorldCanvas = false;
+  bool compactWorldCanvas = false;
   eld::studio::Tool studioTool = eld::studio::Tool::Select;
 
   struct WorldClick {

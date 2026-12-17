@@ -21,6 +21,7 @@ add_executable(elforge
     export/AnimationExporter.cpp
     inspection/AnimationInspector.cpp
     explorer/CacheExplorer.cpp
+    explorer/CacheExplorerInterface.cpp
     explorer/CacheExplorerDefinitions.cpp
     explorer/CacheExplorerImages.cpp
     explorer/CacheExplorerModels.cpp

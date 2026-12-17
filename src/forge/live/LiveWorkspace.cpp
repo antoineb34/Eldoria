@@ -520,12 +520,36 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         }
         const bool shared = request.value("shared", false);
 
-        if (shared && !world) {
+        auto item = makeDraft(cache(), agent, input, assets_);
+
+        if (shared && !world &&
+            !std::holds_alternative<DefinitionTarget>(
+                item->target)) {
             error(ErrorKind::Target,
-                  "Only world drafts support shared editing");
+                  "Shared editing supports world and definition drafts");
         }
 
-        auto item = makeDraft(cache(), agent, input, assets_);
+        // Prevent two active drafts from independently
+        // editing the same existing native definition.
+        if (const auto* target =
+                std::get_if<DefinitionTarget>(&item->target);
+            target && target->id) {
+
+            for (const auto& [existingName, existing] : drafts_) {
+                const auto* previous =
+                    std::get_if<DefinitionTarget>(
+                        &existing->target);
+
+                if (previous &&
+                    previous->family == target->family &&
+                    previous->id == target->id) {
+
+                    error(ErrorKind::Conflict,
+                          "Definition already has a draft: " +
+                          existingName);
+                }
+            }
+        }
         item->shared = shared;
         auto result = item->summary();
         diag::Operation::draft(item->journal.at("target"), item->revision, item->previewRevision);
@@ -535,12 +559,13 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     }
     auto& item = draft(request);
     diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
-    const bool sharedWorldEdit =
+    const bool sharedEdit =
         item.shared &&
-        std::holds_alternative<WorldTarget>(item.target) &&
+        (std::holds_alternative<WorldTarget>(item.target) ||
+         std::holds_alternative<DefinitionTarget>(item.target)) &&
         (op == "apply" || op == "undo" || op == "redo");
 
-    if (item.owner != agent && !sharedWorldEdit) {
+    if (item.owner != agent && !sharedEdit) {
         error(ErrorKind::Conflict,
               "Forge draft is owned by " + item.owner);
     }
@@ -638,9 +663,10 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
             error(ErrorKind::Conflict,
                   "Only the draft owner can change history permissions");
 
-        if (!std::holds_alternative<WorldTarget>(item.target))
+        if (!std::holds_alternative<WorldTarget>(item.target) &&
+            !std::holds_alternative<DefinitionTarget>(item.target))
             error(ErrorKind::Target,
-                  "History policy requires a world draft");
+                  "History policy requires a shared editable draft");
 
         const auto policy = request.at("policy").get<std::string>();
 
@@ -658,8 +684,10 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         item.requireRegionAccess(agent);
 
     if (op == "undo" || op == "redo") {
-        if (!std::holds_alternative<WorldTarget>(item.target))
-            error(ErrorKind::Target, "Shared history requires a world draft");
+        if (!std::holds_alternative<WorldTarget>(item.target) &&
+            !std::holds_alternative<DefinitionTarget>(item.target))
+            error(ErrorKind::Target,
+                  "History requires a world or definition draft");
 
         auto cursor = item.historyCursor;
 
@@ -899,6 +927,54 @@ Json Workspace::applyWorld(const std::string& session, const std::string& name,
         fastPath ? &sequence : nullptr);
 }
 
+
+Json Workspace::applyDefinition(
+    const std::string& session,
+    const std::string& name,
+    std::uint64_t revision,
+    const std::string& transaction,
+    const CommandSequence& sequence) {
+
+    const auto* supplied =
+        std::get_if<DefinitionTarget>(&sequence.target);
+
+    if (!supplied)
+        error(ErrorKind::Target,
+              "Expected native definition commands");
+
+    const auto& item = draft(Json{{"draft", name}});
+
+    const auto* expected =
+        std::get_if<DefinitionTarget>(&item.target);
+
+    if (!expected || *expected != *supplied)
+        error(ErrorKind::Target,
+              "Definition command target differs from draft");
+
+    if (sequence.commands.empty())
+        error(ErrorKind::Recipe,
+              "Empty definition transaction");
+
+    for (const auto& command : sequence.commands) {
+        if (!std::holds_alternative<DefinitionCommand>(
+                command))
+            error(ErrorKind::Recipe,
+                  "Expected definition command");
+    }
+
+    auto encoded =
+        Json::parse(CommandWriter{}.write(sequence));
+
+    return dispatch({
+        {"op", "apply"},
+        {"session", session},
+        {"draft", name},
+        {"revision", revision},
+        {"id", transaction},
+        {"commands", std::move(encoded.at("commands"))}
+    }, nullptr);
+}
+
 const WorldInspection& Workspace::worldInspection(const std::string& name) const {
     const auto& item = draft(Json{{"draft",name}});
     if (!std::holds_alternative<WorldTarget>(item.target))
@@ -1116,5 +1192,45 @@ std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& re
     } else error(ErrorKind::Target, "Live scene capture requires a world or model draft");
     return {std::move(scene), std::move(options)};
 }
+
+
+const DefinitionSession& Workspace::definitionInspection(
+    const std::string& name) const {
+
+    const auto found = drafts_.find(name);
+
+    if (found == drafts_.end() ||
+        !std::holds_alternative<DefinitionTarget>(
+            found->second->target)) {
+
+        throw ForgeError(
+            ErrorKind::Target,
+            "Definition draft is unavailable");
+    }
+
+    return found->second->get<DefinitionSession>();
+}
+
+std::optional<Workspace::WorldRevision>
+Workspace::definitionRevision(
+    const std::string& name) const {
+
+    const auto found = drafts_.find(name);
+
+    if (found == drafts_.end() ||
+        !std::holds_alternative<DefinitionTarget>(
+            found->second->target))
+        return std::nullopt;
+
+    const auto& item = *found->second;
+
+    return WorldRevision{
+        name,
+        item.revision,
+        item.previewRevision,
+        item.shared
+    };
+}
+
 
 }

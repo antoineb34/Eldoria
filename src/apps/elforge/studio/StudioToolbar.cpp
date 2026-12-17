@@ -22,7 +22,7 @@ bool tab(const char* label, bool active) {
 
 }
 
-ToolbarActions renderStudioToolbar(EditorSession& session) {
+ToolbarActions renderStudioToolbar(EditorSession& session, bool compact) {
     ToolbarActions actions;
 
     ImGui::AlignTextToFramePadding();
@@ -60,14 +60,16 @@ ToolbarActions renderStudioToolbar(EditorSession& session) {
                           Tool value,
                           ImGuiKey key,
                           const char* hint) {
-        if (tab(label, session.tool == value) ||
+        if ((!compact && tab(label, session.tool == value)) ||
             (shortcuts && ImGui::IsKeyPressed(key, false)))
             session.activate(value);
 
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", hint);
+        if (!compact) {
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", hint);
 
-        ImGui::SameLine();
+            ImGui::SameLine();
+        }
     };
 
     tool("Select", Tool::Select, ImGuiKey_Q,
@@ -88,18 +90,6 @@ ToolbarActions renderStudioToolbar(EditorSession& session) {
     actions.undo = ImGui::Button("Undo");
     ImGui::SameLine();
     actions.redo = ImGui::Button("Redo");
-
-    ImGui::SameLine();
-
-    if (ImGui::Button("View"))
-        ImGui::OpenPopup("StudioViewOptions");
-
-    if (ImGui::BeginPopup("StudioViewOptions")) {
-        ImGui::Checkbox("Inspector", &session.inspector);
-        ImGui::Checkbox("Asset library", &session.assetLibrary);
-        ImGui::Checkbox("Advanced tools", &session.diagnostics);
-        ImGui::EndPopup();
-    }
 
     return actions;
 }

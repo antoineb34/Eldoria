@@ -142,7 +142,7 @@ void CacheExplorer::renderImageForge() {
             imageForgeStatus_ = result.valid() ? "Draft is representable" : result.errors.front().message;
         });
         ImGui::SameLine();
-        if (ImGui::Button("Commit to cache")) perform([&] {
+        if (false /* Direct publication disabled during migration */) perform([&] {
             const auto result = session.commit(options);
             if (result.invalidateTexture) {
                 textureLibrary_.invalidate(*result.invalidateTexture);

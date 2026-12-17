@@ -47,13 +47,24 @@ void requireEnvironment(const std::optional<Environment>& value) {
 }
 
 void extendBounds(CaptureScene& scene, const RenderObject& object) {
+    if (!object.model)
+        return;
+
     const auto& bounds = object.pose ? object.pose->bounds() : object.model->bounds;
     if (!bounds) return;
+
+    if (!finite(bounds->minimum) ||
+        !finite(bounds->maximum))
+        return;
+
     const auto matrix = buildModelMatrix(object.transform);
     for (auto x : {bounds->minimum.x,bounds->maximum.x}) {
         for (auto y : {bounds->minimum.y,bounds->maximum.y}) {
             for (auto z : {bounds->minimum.z,bounds->maximum.z}) {
                 const auto p = matrix.transformPoint({x,y,z});
+                if (!finite(p))
+                    continue;
+
                 if (!scene.bounds) scene.bounds = ModelBounds{p,p};
                 auto& [lo,hi] = *scene.bounds;
                 lo = {std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
@@ -205,7 +216,7 @@ struct WorldCapture::Resources {
         const auto& world = inspection.world();
         const auto& region = *world.region(id);
         auto built = builder.build(region,origin,{.plane=std::size_t(plane)});
-        if (built.terrain) {
+        if (built.terrain && built.terrain->object.model) {
             result.objects.push_back({.region=id,.terrainSourcePlanes=std::move(built.terrain->sourcePlanes)});
             extendBounds(result,built.terrain->object);
             result.scene.objects.push_back(std::move(built.terrain->object));
@@ -213,6 +224,10 @@ struct WorldCapture::Resources {
         for (std::size_t i=0; i<built.scenery.objects.size(); ++i) {
             const auto& authored = built.scenery.placements.at(i);
             auto& object = built.scenery.objects[i];
+
+            if (!object.model)
+                continue;
+
             CaptureObject meaning{.region=id};
             const auto add = [&](std::size_t ordinal, std::uint32_t first, std::uint32_t count) {
                 const auto& location = region.location(ordinal);

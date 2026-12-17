@@ -1652,7 +1652,8 @@ void CacheExplorer::renderNpcAnimationControls() {
   }
 
   renderAnimationPlayerHud();
-  renderManualNpcActionComposer();
+  if (!explorerMode_ && studio_.diagnostics)
+    renderManualNpcActionComposer();
   ImGui::Separator();
 }
 

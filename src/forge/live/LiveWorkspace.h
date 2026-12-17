@@ -10,7 +10,10 @@
 #include "live/LiveSocket.h"
 #include "publication/PublicationPlan.h"
 
-namespace eld::forge { class WorldInspection; }
+namespace eld::forge {
+class WorldInspection;
+class DefinitionSession;
+}
 
 namespace eld::forge::live {
 
@@ -35,7 +38,20 @@ public:
     // journalled in the same format, but never decoded back into commands.
     nlohmann::json applyWorld(const std::string& session, const std::string& draft,
         std::uint64_t revision, const std::string& id, const CommandSequence& sequence);
+    nlohmann::json applyDefinition(
+        const std::string& session,
+        const std::string& draft,
+        std::uint64_t revision,
+        const std::string& transaction,
+        const CommandSequence& sequence);
+
     const WorldInspection& worldInspection(const std::string& draft) const;
+    const DefinitionSession& definitionInspection(
+        const std::string& draft) const;
+
+    std::optional<WorldRevision> definitionRevision(
+        const std::string& draft) const;
+
     nlohmann::json inspect(const nlohmann::json& request);
     std::pair<CaptureScene, CaptureRequest> prepareCapture(const nlohmann::json& request);
     void observeCapture(const nlohmann::json& request) const noexcept;

@@ -1,4 +1,14 @@
+#include <set>
+#include "publication/PublicationPlan.h"
+#include "live/LiveWorkspace.h"
+#include <nlohmann/json.hpp>
+#include <fstream>
 #include "explorer/CacheExplorer.h"
+#include "appearance/NpcAppearanceBuilder.h"
+#include "appearance/LocationAppearanceBuilder.h"
+#include <cstdio>
+#include <type_traits>
+
 
 #include <algorithm>
 #include <limits>
@@ -139,7 +149,7 @@ void CacheExplorer::renderDefinitionForge() {
             definitionForgeStatus_ += "\nChanged fields\n" + session.compare();
         });
         ImGui::SameLine();
-        if (ImGui::Button("Commit draft to cache")) perform([&] {
+        if (false /* Direct publication disabled during migration */) perform([&] {
             const auto published = session.commit();
             definitionForgeStatus_ = "Published definition " + std::to_string(*published.id);
             assets_.refreshDefinitions();
@@ -151,5 +161,1388 @@ void CacheExplorer::renderDefinitionForge() {
     if (!definitionForgeStatus_.empty()) ImGui::TextWrapped("%s", definitionForgeStatus_.c_str());
     ImGui::End();
 }
+
+
+void CacheExplorer::previewStudioDefinition() {
+    const auto found =
+        studioDefinitionDrafts_.find(state_.selection.key);
+
+    if (found == studioDefinitionDrafts_.end())
+        return;
+
+    const auto& draft = found->second->draft();
+
+    resetAnimationView();
+    state_.activeModel.reset();
+    state_.activePose.reset();
+
+    if (const auto* npc =
+            std::get_if<eld::npc::NpcDefinition>(&draft)) {
+
+        state_.activeNpc =
+            std::make_shared<eld::npc::NpcDefinition>(*npc);
+
+        const eld::graphics::NpcAppearanceBuilder builder;
+
+        auto model = builder.build(*npc, assets_.models);
+
+        if (model) {
+            state_.activeModel = *model;
+            state_.activeRenderModel =
+                modelLibrary_.create(*model);
+
+            animationSource_ = *model;
+            animationTargetKind_ = AnimationTargetKind::Npc;
+
+            startAnimationView(
+                npc->idleAnimationId
+                    ? npc->idleAnimationId
+                    : npc->walkAnimationId);
+        }
+
+    } else if (const auto* object =
+            std::get_if<eld::location::LocationDefinition>(
+                &draft)) {
+
+        state_.activeLocation =
+            std::make_shared<
+                eld::location::LocationDefinition>(*object);
+
+        auto model =
+            eld::graphics::LocationAppearanceBuilder::
+                buildPreview(*object, assets_.models);
+
+        if (model) {
+            state_.activeModel = *model;
+            state_.activeRenderModel =
+                modelLibrary_.create(*model);
+
+            animationSource_ =
+                eld::graphics::LocationAppearanceBuilder::
+                    buildAnimationSource(
+                        *object, assets_.models);
+
+            animationTargetKind_ =
+                AnimationTargetKind::Location;
+
+            startAnimationView(object->animationId);
+        }
+    }
+}
+
+void CacheExplorer::renderStudioAssetInspector() {
+    using namespace eld::forge;
+
+    const auto& selection = state_.selection;
+
+    const bool temporary =
+        selection.key.starts_with("studio/draft/");
+
+    if ((!temporary && selection.definitionId < 0) ||
+        selection.definitionId > 65535 ||
+        (selection.type != CacheTreeNodeType::Npc &&
+         selection.type != CacheTreeNodeType::Location)) {
+
+        ImGui::TextWrapped(
+            "Select an NPC or object to edit its properties.");
+        return;
+    }
+
+    ImGui::TextWrapped("%s", selection.label.c_str());
+
+    const auto perform = [&](auto&& action) {
+        try {
+            action();
+        } catch (const std::exception& error) {
+            studioDefinitionStatus_ = error.what();
+        }
+    };
+
+    const auto family =
+        selection.type == CacheTreeNodeType::Npc
+            ? DefinitionFamily::Npc
+            : DefinitionFamily::Location;
+
+    const auto id =
+        static_cast<std::uint16_t>(selection.definitionId);
+
+    auto& session = studioDefinitionDrafts_[selection.key];
+
+    if (!session && temporary) {
+        ImGui::TextDisabled("Draft unavailable");
+        return;
+    }
+
+    if (!session) {
+        ImGui::TextDisabled("Original asset");
+
+        if (ImGui::Button("Edit asset", ImVec2(-1, 0))) {
+            perform([&] {
+                session = std::make_unique<DefinitionSession>(
+                    assets_.cache(),
+                    DefinitionTarget{family, id, {}});
+
+                studioDefinitionStatus_ = "Draft opened";
+                previewStudioDefinition();
+            });
+        }
+
+        if (!session)
+            return;
+    }
+
+    ImGui::TextDisabled("Unpublished draft");
+    ImGui::Separator();
+
+    auto next = session->draft();
+    bool changed = false;
+
+    const auto textField = [&](const char* label,
+                               std::string& value) {
+        std::array<char, 4096> buffer{};
+
+        if (value.size() >= buffer.size()) {
+            ImGui::TextDisabled("%s: value too long", label);
+            return;
+        }
+
+        std::snprintf(buffer.data(), buffer.size(),
+                      "%s", value.c_str());
+
+        ImGui::TextUnformatted(label);
+        ImGui::SetNextItemWidth(-1);
+
+        ImGui::PushID(label);
+
+        if (ImGui::InputText("##Value", buffer.data(),
+                             buffer.size(),
+                             ImGuiInputTextFlags_EnterReturnsTrue)) {
+            value = buffer.data();
+            changed = true;
+        }
+
+        ImGui::PopID();
+    };
+
+    const auto integerField = [&](const char* label,
+                                  auto& value,
+                                  int minimum, int maximum) {
+        int number = static_cast<int>(value);
+
+        ImGui::TextUnformatted(label);
+        ImGui::SetNextItemWidth(-1);
+        ImGui::PushID(label);
+
+        if (ImGui::InputInt("##Value", &number, 0, 0,
+                            ImGuiInputTextFlags_EnterReturnsTrue)) {
+            value = static_cast<
+                std::remove_reference_t<decltype(value)>>(
+                    std::clamp(number, minimum, maximum));
+
+            changed = true;
+        }
+
+        ImGui::PopID();
+    };
+
+    const auto optionalField = [&](const char* label,
+                                   auto& value) {
+        int number = value
+            ? static_cast<int>(*value) : -1;
+
+        ImGui::TextUnformatted(label);
+        ImGui::SetNextItemWidth(-1);
+        ImGui::PushID(label);
+
+        if (ImGui::InputInt("##Value", &number, 0, 0,
+                            ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (number == -1) {
+                value.reset();
+                changed = true;
+            } else if (number >= 0 && number < 65535) {
+                value = static_cast<std::uint16_t>(number);
+                changed = true;
+            } else {
+                studioDefinitionStatus_ =
+                    "Enter -1 or a valid native ID";
+            }
+        }
+
+        ImGui::PopID();
+    };
+
+    if (auto* npc =
+            std::get_if<eld::npc::NpcDefinition>(&next)) {
+
+        ImGui::SeparatorText("Identity");
+
+        textField("Name", npc->name);
+        optionalField("Combat level", npc->combatLevel);
+        integerField("Size", npc->size, 1, 127);
+
+        changed |= ImGui::Checkbox(
+            "Clickable", &npc->clickable);
+
+        changed |= ImGui::Checkbox(
+            "Visible on minimap", &npc->visibleOnMinimap);
+
+        ImGui::SeparatorText("Appearance");
+
+
+        ImGui::SeparatorText("Model components");
+
+        for (std::size_t i = 0;
+             i < npc->modelIds.size(); ++i) {
+
+            ImGui::PushID(static_cast<int>(i));
+
+            ImGui::Text("Model #%u",
+                unsigned(npc->modelIds[i]));
+
+            if (const auto model =
+                    studioModelPicker("Replace model")) {
+                npc->modelIds[i] = *model;
+                changed = true;
+            }
+
+            const bool remove =
+                ImGui::SmallButton("Remove component");
+
+            ImGui::PopID();
+
+            if (remove) {
+                npc->modelIds.erase(
+                    npc->modelIds.begin() + i);
+
+                changed = true;
+                break;
+            }
+
+            ImGui::Separator();
+        }
+
+        if (const auto model =
+                studioModelPicker("Add model component")) {
+
+            npc->modelIds.push_back(*model);
+            changed = true;
+        }
+
+        integerField("Horizontal scale", npc->scaleX, 1, 65535);
+        integerField("Vertical scale", npc->scaleY, 1, 65535);
+
+        ImGui::SeparatorText("Animations");
+
+        changed |= studioAnimationPicker("Idle", npc->idleAnimationId);
+        changed |= studioAnimationPicker("Walk", npc->walkAnimationId);
+        changed |= studioAnimationPicker("Turn around", npc->turnAroundAnimationId);
+        changed |= studioAnimationPicker("Turn left", npc->turnLeftAnimationId);
+        changed |= studioAnimationPicker("Turn right", npc->turnRightAnimationId);
+
+    } else if (auto* object =
+            std::get_if<eld::location::LocationDefinition>(&next)) {
+
+        ImGui::SeparatorText("Identity");
+        textField("Name", object->name);
+
+        ImGui::SeparatorText("Footprint");
+
+        integerField("Width", object->width, 1, 255);
+        integerField("Length", object->length, 1, 255);
+
+        changed |= ImGui::Checkbox("Solid", &object->solid);
+        changed |= ImGui::Checkbox(
+            "Impenetrable", &object->impenetrable);
+
+        ImGui::SeparatorText("Appearance");
+
+
+        ImGui::SeparatorText("Model components");
+
+        for (std::size_t i = 0;
+             i < object->models.size(); ++i) {
+
+            ImGui::PushID(static_cast<int>(i));
+
+            auto& component = object->models[i];
+
+            ImGui::Text("Model #%u",
+                unsigned(component.id));
+
+            if (const auto model =
+                    studioModelPicker("Replace model")) {
+
+                component.id = *model;
+                changed = true;
+            }
+
+            const char* shapes[] = {
+                "Wall",
+                "Diagonal wall corner",
+                "Wall corner",
+                "Square wall corner",
+                "Wall decoration",
+                "Offset wall decoration",
+                "Diagonal decoration",
+                "Opposite decoration",
+                "Double decoration",
+                "Diagonal wall",
+                "Scenery",
+                "Diagonal scenery",
+                "Roof",
+                "Roof edge",
+                "Roof corner",
+                "Roof corner inverted",
+                "Roof flat",
+                "Roof edge 2",
+                "Roof edge 3",
+                "Roof edge 4",
+                "Roof edge 5",
+                "Roof edge 6",
+                "Ground decoration"
+            };
+
+            int shape = component.type
+                ? static_cast<int>(*component.type)
+                : 10;
+
+            const char* preview =
+                shape >= 0 && shape < 23
+                    ? shapes[shape]
+                    : "Other native shape";
+
+            ImGui::SetNextItemWidth(-1);
+
+            if (ImGui::BeginCombo(
+                    "##PlacementShape", preview)) {
+
+                for (int j = 0; j < 23; ++j) {
+                    if (ImGui::Selectable(
+                            shapes[j], shape == j)) {
+
+                        component.type = j;
+                        changed = true;
+                    }
+                }
+
+                ImGui::EndCombo();
+            }
+
+            const bool remove =
+                ImGui::SmallButton("Remove component");
+
+            ImGui::PopID();
+
+            if (remove) {
+                object->models.erase(
+                    object->models.begin() + i);
+
+                changed = true;
+                break;
+            }
+
+            ImGui::Separator();
+        }
+
+        if (const auto model =
+                studioModelPicker("Add model component")) {
+
+            using Component =
+                typename std::remove_reference_t<
+                    decltype(object->models)>::value_type;
+
+            Component component{};
+            component.id = *model;
+
+            if (!object->models.empty())
+                component.type =
+                    object->models.front().type;
+
+            object->models.push_back(component);
+            changed = true;
+        }
+
+        integerField("Scale X", object->scaleX, 1, 65535);
+        integerField("Scale Y", object->scaleY, 1, 65535);
+        integerField("Scale Z", object->scaleZ, 1, 65535);
+
+        integerField("Offset X", object->offsetX, -32768, 32767);
+        integerField("Offset Y", object->offsetY, -32768, 32767);
+        integerField("Offset Z", object->offsetZ, -32768, 32767);
+
+        ImGui::SeparatorText("Animation");
+        changed |= studioAnimationPicker("Animation", object->animationId);
+    }
+
+    if (changed) {
+        perform([&] {
+            session->replace(std::move(next));
+            previewStudioDefinition();
+            studioDefinitionStatus_ = "Draft updated";
+        });
+    }
+
+    if (!studioAnimationStatus_.empty())
+        ImGui::TextWrapped(
+            "%s", studioAnimationStatus_.c_str());
+
+    ImGui::TextDisabled("Enter to apply text and numbers");
+    ImGui::SeparatorText("Draft history");
+
+    if (ImGui::Button("Undo")) perform([&] {
+        if (session->undo())
+            previewStudioDefinition();
+    });
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Redo")) perform([&] {
+        if (session->redo())
+            previewStudioDefinition();
+    });
+
+    if (ImGui::Button("Preview draft", ImVec2(-1, 0)))
+        perform([&] { previewStudioDefinition(); });
+
+    if (ImGui::Button("Validate", ImVec2(-1, 0))) {
+        perform([&] {
+            const auto result = session->validate();
+
+            studioDefinitionStatus_ = result.valid()
+                ? "Validation passed"
+                : result.errors.front().message;
+        });
+    }
+
+    if (ImGui::Button("Discard changes", ImVec2(-1, 0)))
+        ImGui::OpenPopup("DiscardAssetDraft");
+
+    if (ImGui::BeginPopupModal(
+            "DiscardAssetDraft", nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize)) {
+
+        ImGui::TextUnformatted("Discard all changes to this asset?");
+
+        if (ImGui::Button("Discard")) {
+            session->rollback();
+            previewStudioDefinition();
+            studioDefinitionStatus_ = "Changes discarded";
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+
+        ImGui::EndPopup();
+    }
+
+
+    ImGui::SeparatorText("Project");
+
+    if (ImGui::Button("Save project", ImVec2(-1, 0))) {
+        perform([&] { saveStudioAssetDrafts(); });
+    }
+
+    ImGui::TextDisabled("Ctrl+S");
+
+    if (!studioDefinitionStatus_.empty())
+        ImGui::TextWrapped(
+            "%s", studioDefinitionStatus_.c_str());
+}
+
+
+bool CacheExplorer::studioAnimationPicker(
+    const char* label,
+    std::optional<std::uint16_t>& value) {
+
+    ImGui::PushID(label);
+
+    ImGui::TextUnformatted(label);
+
+    bool changed = false;
+
+    const auto findSequence =
+        [&](const auto& self,
+            const CacheTreeNode& node,
+            std::uint16_t id) -> const CacheTreeNode* {
+
+        if (node.type == CacheTreeNodeType::Sequence &&
+            node.definitionId == id)
+            return &node;
+
+        for (const auto& child : node.children) {
+            if (const auto* result =
+                    self(self, child, id))
+                return result;
+        }
+
+        return nullptr;
+    };
+
+    try {
+        studioAnimationCatalog_.open(assetCatalogPath());
+
+        const auto displayName =
+            [&](const CacheTreeNode& node) {
+
+            const auto alias =
+                studioAnimationCatalog_.alias(node.key);
+
+            return alias.empty()
+                ? node.label
+                : alias + " | " + node.label;
+        };
+
+        std::string current = "None";
+
+        if (value) {
+            const auto* node =
+                findSequence(
+                    findSequence,
+                    state_.rootNode, *value);
+
+            current = node
+                ? displayName(*node)
+                : "Sequence " + std::to_string(*value);
+        }
+
+        ImGui::SetNextItemWidth(-1);
+
+        if (ImGui::BeginCombo("##Animation", current.c_str())) {
+
+            ImGui::SetNextItemWidth(-1);
+
+            ImGui::InputTextWithHint(
+                "##Search",
+                "Search animations...",
+                studioAnimationSearch_.data(),
+                studioAnimationSearch_.size());
+
+            if (ImGui::Selectable("None", !value)) {
+                value.reset();
+                changed = true;
+            }
+
+            const auto query = AssetCatalog::normalize(
+                studioAnimationSearch_.data());
+
+            std::vector<const CacheTreeNode*> matches;
+
+            const auto collect =
+                [&](const auto& self,
+                    const CacheTreeNode& node) -> void {
+
+                if (node.type == CacheTreeNodeType::Sequence &&
+                    node.definitionId >= 0 &&
+                    node.definitionId < 65535) {
+
+                    const auto searchable =
+                        AssetCatalog::normalize(
+                            displayName(node));
+
+                    if (query.empty() ||
+                        searchable.find(query) !=
+                            std::string::npos)
+                        matches.push_back(&node);
+                }
+
+                for (const auto& child : node.children)
+                    self(self, child);
+            };
+
+            collect(collect, state_.rootNode);
+
+            ImGui::TextDisabled(
+                "%zu animations", matches.size());
+
+            ImGui::BeginChild(
+                "AnimationResults",
+                ImVec2(0, 220), true);
+
+            ImGuiListClipper clipper;
+            clipper.Begin(
+                static_cast<int>(matches.size()));
+
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart;
+                     i < clipper.DisplayEnd; ++i) {
+
+                    const auto& node = *matches[i];
+
+                    const auto id =
+                        static_cast<std::uint16_t>(
+                            node.definitionId);
+
+                    ImGui::PushID(int(id));
+
+                    if (ImGui::Selectable(
+                            displayName(node).c_str(),
+                            value == id)) {
+
+                        value = id;
+                        changed = true;
+                    }
+
+                    ImGui::PopID();
+                }
+            }
+
+            ImGui::EndChild();
+            ImGui::EndCombo();
+        }
+
+        ImGui::BeginDisabled(
+            !value || !animationSource_);
+
+        if (ImGui::SmallButton("Preview")) {
+            const auto sequence =
+                animationLibrary_.find(*value);
+
+            if (sequence && !sequence->frames.empty()) {
+                clearNpcActionView();
+                startAnimationView(value);
+                studioAnimationStatus_ = current;
+            } else {
+                studioAnimationStatus_ =
+                    "Animation unavailable or empty";
+            }
+        }
+
+        ImGui::EndDisabled();
+
+    } catch (const std::exception& error) {
+        studioAnimationStatus_ = error.what();
+    }
+
+    ImGui::PopID();
+    return changed;
+}
+
+
+std::optional<std::uint16_t>
+CacheExplorer::studioModelPicker(const char* label) {
+    std::optional<std::uint16_t> selected;
+
+    ImGui::PushID(label);
+
+    if (ImGui::Button(label, ImVec2(-1, 0)))
+        ImGui::OpenPopup("ModelLibrary");
+
+    if (ImGui::BeginPopup("ModelLibrary")) {
+        try {
+            studioModelCatalog_.open(assetCatalogPath());
+
+            ImGui::TextUnformatted("Choose a model");
+
+            ImGui::SetNextItemWidth(320);
+
+            ImGui::InputTextWithHint(
+                "##ModelSearch",
+                "Search model name or ID...",
+                studioModelSearch_.data(),
+                studioModelSearch_.size());
+
+            const auto query = AssetCatalog::normalize(
+                studioModelSearch_.data());
+
+            std::vector<const CacheTreeNode*> matches;
+
+            const auto collect =
+                [&](const auto& self,
+                    const CacheTreeNode& node) -> void {
+
+                if (node.type == CacheTreeNodeType::Model &&
+                    node.fileId >= 0 &&
+                    node.fileId <= 65535) {
+
+                    const auto name =
+                        AssetCatalog::normalize(
+                            node.label + " " +
+                            studioModelCatalog_.alias(node.key));
+
+                    if (query.empty() ||
+                        name.find(query) != std::string::npos)
+                        matches.push_back(&node);
+                }
+
+                for (const auto& child : node.children)
+                    self(self, child);
+            };
+
+            collect(collect, state_.rootNode);
+
+            ImGui::TextDisabled(
+                "%zu models", matches.size());
+
+            ImGui::BeginChild(
+                "ModelResults",
+                ImVec2(340, 300), true);
+
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(matches.size()));
+
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart;
+                     i < clipper.DisplayEnd; ++i) {
+
+                    const auto& node = *matches[i];
+
+                    const auto alias =
+                        studioModelCatalog_.alias(node.key);
+
+                    const auto name = alias.empty()
+                        ? node.label
+                        : alias + " | " + node.label;
+
+                    ImGui::PushID(node.fileId);
+
+                    if (ImGui::Selectable(name.c_str())) {
+                        selected =
+                            static_cast<std::uint16_t>(
+                                node.fileId);
+
+                        ImGui::CloseCurrentPopup();
+                    }
+
+                    ImGui::PopID();
+                }
+            }
+
+            ImGui::EndChild();
+
+        } catch (const std::exception& error) {
+            ImGui::TextWrapped("%s", error.what());
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopID();
+    return selected;
+}
+
+
+void CacheExplorer::createStudioAsset(
+    eld::forge::DefinitionFamily family,
+    std::optional<std::uint16_t> source) {
+
+    using namespace eld::forge;
+
+    const bool npc = family == DefinitionFamily::Npc;
+
+    auto session = std::make_unique<DefinitionSession>(
+        assets_.cache(),
+        DefinitionTarget{family, std::nullopt, source});
+
+    auto draft = session->draft();
+
+    if (auto* value =
+            std::get_if<eld::npc::NpcDefinition>(&draft)) {
+
+        value->name = source
+            ? value->name + " (copy)"
+            : "New NPC";
+
+    } else if (auto* value =
+            std::get_if<
+                eld::location::LocationDefinition>(&draft)) {
+
+        value->name = source
+            ? value->name + " (copy)"
+            : "New object";
+    }
+
+    session->replace(std::move(draft));
+
+    CacheSelection selection;
+
+    selection.type = npc
+        ? CacheTreeNodeType::Npc
+        : CacheTreeNodeType::Location;
+
+    selection.label = npc
+        ? "New NPC draft"
+        : "New object draft";
+
+    selection.key =
+        "studio/draft/" +
+        std::to_string(++studioDraftSerial_);
+
+    studioDefinitionDrafts_.emplace(
+        selection.key, std::move(session));
+
+    studioCreatedAssets_.push_back(selection);
+
+    state_.selection = selection;
+    lastSelectedKey_ = selection.key;
+
+    handleSelectionChanged();
+
+    studioDefinitionStatus_ =
+        "New draft created. Native ID assigned on publication.";
+}
+
+void CacheExplorer::renderStudioAssetActions() {
+    using namespace eld::forge;
+
+    const auto perform = [&](auto&& action) {
+        try {
+            action();
+        } catch (const std::exception& error) {
+            studioDefinitionStatus_ = error.what();
+        }
+    };
+
+    if (ImGui::Button("+ Create")) {
+        ImGui::OpenPopup("CreateStudioAsset");
+    }
+
+    if (ImGui::BeginPopup("CreateStudioAsset")) {
+
+        if (ImGui::MenuItem("NPC"))
+            perform([&] {
+                createStudioAsset(DefinitionFamily::Npc);
+            });
+
+        if (ImGui::MenuItem("World object"))
+            perform([&] {
+                createStudioAsset(DefinitionFamily::Location);
+            });
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+
+    const auto selection = state_.selection;
+
+    const bool duplicable =
+        selection.definitionId >= 0 &&
+        selection.definitionId <= 65535 &&
+        (selection.type == CacheTreeNodeType::Npc ||
+         selection.type == CacheTreeNodeType::Location);
+
+    ImGui::BeginDisabled(!duplicable);
+
+    if (ImGui::Button("Duplicate asset")) {
+        perform([&] {
+            createStudioAsset(
+                selection.type == CacheTreeNodeType::Npc
+                    ? DefinitionFamily::Npc
+                    : DefinitionFamily::Location,
+                static_cast<std::uint16_t>(
+                    selection.definitionId));
+        });
+    }
+
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Open drafts")) {
+        ImGui::OpenPopup("StudioOpenDrafts");
+    }
+
+    if (ImGui::BeginPopup("StudioOpenDrafts")) {
+
+        if (studioCreatedAssets_.empty())
+            ImGui::TextDisabled("No newly created assets");
+
+        for (const auto& asset : studioCreatedAssets_) {
+
+            const auto found =
+                studioDefinitionDrafts_.find(asset.key);
+
+            if (found == studioDefinitionDrafts_.end() ||
+                !found->second)
+                continue;
+
+            std::string name = asset.label;
+
+            const auto& draft = found->second->draft();
+
+            if (const auto* npc =
+                    std::get_if<
+                        eld::npc::NpcDefinition>(&draft))
+                name = npc->name;
+
+            if (const auto* object =
+                    std::get_if<
+                        eld::location::LocationDefinition>(
+                            &draft))
+                name = object->name;
+
+            ImGui::PushID(asset.key.c_str());
+
+            if (ImGui::Selectable(
+                    name.c_str(),
+                    state_.selection.key == asset.key)) {
+
+                state_.selection = asset;
+                lastSelectedKey_ = asset.key;
+
+                handleSelectionChanged();
+            }
+
+            ImGui::PopID();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Save drafts")) {
+        perform([&] { saveStudioAssetDrafts(); });
+    }
+
+    ImGui::SameLine();
+
+
+    if (ImGui::Button("Restore drafts"))
+        ImGui::OpenPopup("RestoreStudioDrafts");
+
+    if (ImGui::BeginPopupModal(
+            "RestoreStudioDrafts", nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize)) {
+
+        ImGui::TextWrapped(
+            "Open a saved draft checkpoint directory.");
+
+        ImGui::InputText(
+            "Directory",
+            studioRestorePath_.data(),
+            studioRestorePath_.size());
+
+        if (ImGui::Button("Restore")) {
+            perform([&] {
+                restoreStudioAssetDrafts(
+                    studioRestorePath_.data());
+
+                ImGui::CloseCurrentPopup();
+            });
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Publish"))
+        ImGui::OpenPopup("PublishStudioAssets");
+
+    if (ImGui::BeginPopupModal(
+            "PublishStudioAssets", nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize)) {
+
+        ImGui::TextWrapped(
+            "Publish all asset drafts into a new cache. "
+            "The original cache will not be modified.");
+
+        ImGui::InputText(
+            "Destination",
+            studioPublishPath_.data(),
+            studioPublishPath_.size());
+
+        if (ImGui::Button("Publish assets")) {
+            perform([&] {
+                publishStudioAssetDrafts(
+                    studioPublishPath_.data());
+
+                ImGui::CloseCurrentPopup();
+            });
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Advanced")) {
+        ImGui::OpenPopup("StudioAdvancedAssets");
+    }
+
+    if (ImGui::BeginPopup("StudioAdvancedAssets")) {
+
+        if (ImGui::MenuItem("Model authoring"))
+            modelForgeOpen_ = true;
+
+        if (ImGui::MenuItem("Image authoring"))
+            imageForgeOpen_ = true;
+
+        if (ImGui::MenuItem("Animation authoring"))
+            animationForgeOpen_ = true;
+
+        if (ImGui::MenuItem("Definition authoring"))
+            definitionForgeOpen_ = true;
+
+        ImGui::EndPopup();
+    }
+
+    if (!studioDefinitionStatus_.empty())
+        ImGui::TextWrapped(
+            "%s", studioDefinitionStatus_.c_str());
+}
+
+void CacheExplorer::saveStudioAssetDrafts() {
+    using namespace eld::forge;
+
+    const auto directory =
+        sourceCachePath_.parent_path() /
+        (sourceCachePath_.filename().string() +
+         ".studio-drafts");
+
+    std::filesystem::create_directories(directory);
+
+    // A separate save directory preserves earlier checkpoints.
+    std::size_t revision = 1;
+
+    while (std::filesystem::exists(
+        directory / std::to_string(revision)))
+        ++revision;
+
+    const auto destination =
+        directory / std::to_string(revision);
+
+    if (!std::filesystem::create_directory(destination))
+        throw std::runtime_error(
+            "Cannot create draft checkpoint");
+
+    std::size_t saved = 0;
+
+    try {
+        for (const auto& [key, session] :
+                studioDefinitionDrafts_) {
+
+            if (!session)
+                continue;
+
+            const auto path =
+                destination /
+                ("asset-" +
+                 std::to_string(saved + 1) + ".json");
+
+            CommandWriter{}.save(
+                path, session->recipe());
+
+            ++saved;
+        }
+
+    } catch (...) {
+        std::filesystem::remove_all(destination);
+        throw;
+    }
+
+    studioDefinitionStatus_ =
+        "Saved " + std::to_string(saved) +
+        " drafts to " + destination.string();
+}
+
+
+void CacheExplorer::restoreStudioAssetDrafts(
+    const std::filesystem::path& directory) {
+
+    using namespace eld::forge;
+    namespace fs = std::filesystem;
+
+    if (!fs::is_directory(directory))
+        throw std::runtime_error(
+            "Choose an existing checkpoint directory");
+
+    decltype(studioDefinitionDrafts_) restored;
+    std::vector<CacheSelection> selections;
+
+    auto serial = studioDraftSerial_;
+
+    for (const auto& entry :
+            fs::directory_iterator(directory)) {
+
+        if (!entry.is_regular_file() ||
+            entry.path().extension() != ".json")
+            continue;
+
+        const auto recipe =
+            CommandReader{}.load(entry.path());
+
+        const auto* target =
+            std::get_if<DefinitionTarget>(&recipe.target);
+
+        if (!target)
+            throw std::runtime_error(
+                "Checkpoint contains a non-definition recipe");
+
+        if (target->family != DefinitionFamily::Npc &&
+            target->family != DefinitionFamily::Location)
+            throw std::runtime_error(
+                "Unsupported draft definition family");
+
+        auto session =
+            std::make_unique<DefinitionSession>(
+                assets_.cache(), *target);
+
+        session->execute(recipe);
+
+        CacheSelection selection;
+
+        selection.type =
+            target->family == DefinitionFamily::Npc
+                ? CacheTreeNodeType::Npc
+                : CacheTreeNodeType::Location;
+
+        selection.key =
+            "studio/draft/" + std::to_string(++serial);
+
+        selection.label =
+            target->family == DefinitionFamily::Npc
+                ? "Restored NPC"
+                : "Restored object";
+
+        if (target->id)
+            selection.definitionId = *target->id;
+
+        restored.emplace(
+            selection.key, std::move(session));
+
+        selections.push_back(std::move(selection));
+    }
+
+    if (restored.empty())
+        throw std::runtime_error(
+            "No definition recipes found");
+
+    // Merge only after every recipe has been loaded.
+    studioDefinitionDrafts_.merge(restored);
+
+    studioCreatedAssets_.insert(
+        studioCreatedAssets_.end(),
+        selections.begin(), selections.end());
+
+    studioDraftSerial_ = serial;
+
+    state_.selection = selections.front();
+    lastSelectedKey_ = state_.selection.key;
+
+    handleSelectionChanged();
+
+    studioDefinitionStatus_ =
+        "Restored " +
+        std::to_string(selections.size()) +
+        " asset drafts";
+}
+
+
+void CacheExplorer::publishStudioAssetDrafts(
+    const std::filesystem::path& destination) {
+
+    using namespace eld::forge;
+    using nlohmann::json;
+    namespace fs = std::filesystem;
+
+    if (destination.empty())
+        throw std::runtime_error("Choose a destination");
+
+    const auto source =
+        fs::canonical(sourceCachePath_);
+
+    const auto output =
+        fs::weakly_canonical(destination);
+
+    const auto relative =
+        output.lexically_relative(source);
+
+    if (output == source ||
+        (!relative.empty() &&
+         *relative.begin() != ".."))
+        throw std::runtime_error(
+            "Destination must be outside the source cache");
+
+    if (fs::exists(output))
+        throw std::runtime_error(
+            "Destination already exists");
+
+    json document;
+    std::optional<std::string> expectedSource;
+
+    if (authoringHost_) {
+        if (!authoringHost_->tryAccess(
+                [&](auto& workspace) {
+
+            const auto result = workspace.run({
+                {"op", "export-plan"},
+                {"session", workspace.localEditorSession()}
+            });
+
+            if (!result.value("ok", false))
+                throw std::runtime_error(
+                    result.value("message",
+                        "Cannot export shared project"));
+
+            document = result.at("plan");
+            expectedSource =
+                result.at("source_snapshot")
+                    .template get<std::string>();
+
+        })) {
+            throw std::runtime_error(
+                "Forge is busy; retry publication");
+        }
+    } else {
+        throw std::runtime_error(
+            "Launch Studio with --host-authoring "
+            "to publish the shared project");
+    }
+
+    // Preserve the existing Forge publication plan,
+    // including delivered dependencies and world edits.
+    auto& steps = document.at("steps");
+
+    json definitions = json::array();
+
+    std::set<std::pair<DefinitionFamily, std::uint16_t>>
+        edited;
+
+    std::size_t serial = 0;
+
+    for (const auto& [key, session] :
+            studioDefinitionDrafts_) {
+
+        if (!session)
+            continue;
+
+        const auto target = session->target();
+
+        if (target.id &&
+            !edited.emplace(
+                target.family, *target.id).second)
+            throw std::runtime_error(
+                "Multiple Studio drafts edit the same asset");
+
+        const auto validation = session->validate();
+
+        if (!validation.valid())
+            throw std::runtime_error(
+                key + ": " +
+                validation.errors.front().message);
+
+        definitions.push_back({
+            {"name", "studio-definition-" +
+                std::to_string(++serial)},
+            {"recipe", json::parse(
+                CommandWriter{}.write(session->recipe()))}
+        });
+    }
+
+    // Insert definition changes before world construction.
+    // Existing delivered assets retain their original order.
+    json combined = json::array();
+    bool inserted = false;
+
+    for (const auto& step : steps) {
+        const auto& target =
+            step.at("recipe").at("target");
+
+        if (!inserted &&
+            target.at("type") == "world") {
+
+            for (const auto& definition : definitions)
+                combined.push_back(definition);
+
+            inserted = true;
+        }
+
+        combined.push_back(step);
+    }
+
+    if (!inserted) {
+        for (const auto& definition : definitions)
+            combined.push_back(definition);
+    }
+
+    if (combined.empty())
+        throw std::runtime_error(
+            "No project changes to publish");
+
+    steps = std::move(combined);
+
+    const auto plan =
+        PublicationPlan::readSelfContained(
+            document.dump());
+
+    auto staging = output;
+    staging += ".publishing";
+
+    if (!fs::create_directory(staging))
+        throw std::runtime_error(
+            "Cannot create publication staging directory");
+
+    try {
+        // Reject symlinks to avoid copying references back
+        // into the original cache.
+        for (const auto& entry :
+                fs::recursive_directory_iterator(source)) {
+            if (entry.is_symlink())
+                throw std::runtime_error(
+                    "Source cache contains symbolic links");
+        }
+
+        fs::copy(
+            source, staging,
+            fs::copy_options::recursive);
+
+        PublicationResult result;
+
+        {
+            const eld::cache::Cache candidate(staging);
+
+            result = plan.publish(
+                candidate,
+                expectedSource
+                    ? std::optional<std::string_view>(
+                        *expectedSource)
+                    : std::nullopt);
+        }
+
+        {
+            std::ofstream report(
+                staging / "studio-publication.json");
+
+            report << writePublicationResult(result);
+
+            report.close();
+
+            if (!report)
+                throw std::runtime_error(
+                    "Cannot save publication report");
+        }
+
+        if (fs::exists(output))
+            throw std::runtime_error(
+                "Destination appeared during publication");
+
+        fs::rename(staging, output);
+
+        studioDefinitionStatus_ =
+            "Project published: " + output.string();
+
+        worldForgeStatus_ = studioDefinitionStatus_;
+
+    } catch (...) {
+        fs::remove_all(staging);
+        throw;
+    }
+}
+
 
 }

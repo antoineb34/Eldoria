@@ -105,7 +105,7 @@ void CacheExplorer::renderAnimationForge() {
                 rebuildAnimationFrame();
             }
         }
-        if (ImGui::Button("Commit to isolated cache copy")) perform([&] {
+        if (false /* Direct publication disabled during migration */) perform([&] {
             const auto fileId = animationSession_->commit(assets_.cache());
             assets_.frames.refresh();
             animationLibrary_.invalidate();

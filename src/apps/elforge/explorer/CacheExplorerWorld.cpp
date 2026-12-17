@@ -107,7 +107,7 @@ void CacheExplorer::renderStudioProjectMenu() {
         ImGui::OpenPopup("StudioProject");
 
     if (ImGui::BeginPopup("StudioProject")) {
-        ImGui::TextUnformatted("WORLD PROJECT");
+        ImGui::TextUnformatted("ELDORIA PROJECT");
         ImGui::Separator();
 
         if (authoringHost_) {
@@ -119,6 +119,43 @@ void CacheExplorer::renderStudioProjectMenu() {
                     sharedRevision_));
         } else {
             ImGui::TextDisabled("Local draft");
+        }
+
+
+        if (ImGui::MenuItem("Save project", "Ctrl+S")) {
+            try {
+                saveStudioAssetDrafts();
+                worldForgeStatus_ = studioDefinitionStatus_;
+            } catch (const std::exception& error) {
+                worldForgeStatus_ = error.what();
+            }
+        }
+
+        if (ImGui::Button("Publish project..."))
+            ImGui::OpenPopup("PublishUnifiedProject");
+
+        if (ImGui::BeginPopup("PublishUnifiedProject")) {
+            ImGui::TextWrapped(
+                "Publish the shared world and asset changes "
+                "into a new native cache.");
+
+            ImGui::InputText(
+                "Destination",
+                studioPublishPath_.data(),
+                studioPublishPath_.size());
+
+            if (ImGui::Button("Publish")) {
+                try {
+                    publishStudioAssetDrafts(
+                        studioPublishPath_.data());
+
+                    ImGui::CloseCurrentPopup();
+                } catch (const std::exception& error) {
+                    worldForgeStatus_ = error.what();
+                }
+            }
+
+            ImGui::EndPopup();
         }
 
         ImGui::BeginDisabled(!hasWorldDraft());

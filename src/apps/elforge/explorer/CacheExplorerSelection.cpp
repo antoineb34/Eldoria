@@ -556,6 +556,24 @@ void CacheExplorer::handleSelectionChanged() {
     break;
   }
   }
+
+  if (!explorerMode_ &&
+      studio_.workspace == eld::studio::Workspace::Assets) {
+
+    const auto found =
+        studioDefinitionDrafts_.find(state_.selection.key);
+
+    if (found != studioDefinitionDrafts_.end() &&
+        found->second) {
+
+      try {
+        previewStudioDefinition();
+      } catch (const std::exception& error) {
+        studioDefinitionStatus_ = error.what();
+      }
+    }
+  }
+
 }
 
 } // namespace eld::elforge

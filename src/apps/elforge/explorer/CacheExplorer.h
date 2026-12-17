@@ -1,5 +1,7 @@
 #pragma once
 
+#include "explorer/catalog/AssetBrowser.h"
+
 #include "inspection/WorldInspection.h"
 #include "live/LiveService.h"
 #include "world/PlaytestSnapshot.h"
@@ -60,6 +62,26 @@ public:
 
   void update();
   void renderUi();
+  void renderCacheExplorerUi();
+
+  void setExplorerMode(bool enabled) {
+    if (explorerMode_ == enabled)
+      return;
+
+    cancelStudioTool();
+    explorerMode_ = enabled;
+    sharedRenderedRegion_.reset();
+    cacheReloadRequested_ = true;
+    state_.worldEditor.draftOpen = false;
+    state_.studioWorldCanvas = false;
+    state_.compactWorldCanvas = false;
+    state_.worldEditor.enabled = false;
+    state_.mapViewportDirty = true;
+  }
+
+  bool explorerMode() const {
+    return explorerMode_;
+  }
 
   bool consumePlayRequest() {
     return std::exchange(studioPlayRequested_, false);
@@ -99,6 +121,48 @@ private:
   void reloadCacheViews();
   void renderImageForge();
   void renderDefinitionForge();
+  void renderStudioAssetInspector();
+  void previewStudioDefinition();
+  void renderStudioAssetActions();
+  void createStudioAsset(
+      eld::forge::DefinitionFamily family,
+      std::optional<std::uint16_t> source = std::nullopt);
+
+  void saveStudioAssetDrafts();
+  void restoreStudioAssetDrafts(
+      const std::filesystem::path& directory);
+
+  void publishStudioAssetDrafts(
+      const std::filesystem::path& destination);
+
+  std::array<char, 1024> studioRestorePath_{};
+  std::array<char, 1024> studioPublishPath_{};
+
+  std::uint64_t studioDraftSerial_ = 0;
+  std::vector<CacheSelection> studioCreatedAssets_;
+
+  std::optional<std::uint16_t> studioModelPicker(
+      const char* label);
+
+  std::array<char, 256> studioModelSearch_{};
+  AssetCatalog studioModelCatalog_;
+
+
+  bool studioAnimationPicker(
+      const char* label,
+      std::optional<std::uint16_t>& value);
+
+  std::array<char, 256> studioAnimationSearch_{};
+  std::string studioAnimationStatus_;
+  AssetCatalog studioAnimationCatalog_;
+
+
+  std::map<std::string,
+      std::unique_ptr<eld::forge::DefinitionSession>>
+      studioDefinitionDrafts_;
+  std::string studioDefinitionStatus_;
+  std::array<char, 1024> studioDefinitionExport_{};
+
   void renderAnimationForge();
   void renderModelForge();
   void renderWorldForge();
@@ -155,6 +219,15 @@ private:
   void renderManualNpcActionComposer();
 
   std::filesystem::path sourceCachePath_;
+  AssetBrowser assetBrowser_;
+  bool explorerCatalogView_ = true;
+
+  std::filesystem::path assetCatalogPath() const {
+    return sourceCachePath_.parent_path() /
+        (sourceCachePath_.filename().string() +
+         ".asset-catalog.txt");
+  }
+
   eld::asset::Assets assets_;
   bool explorerPanelOpen_ = true;
   bool cacheReloadRequested_ = false;
@@ -247,6 +320,13 @@ private:
   eld::studio::EditorSession studio_;
   eld::studio::SceneHierarchy sceneHierarchy_;
   bool studioRegionBrowser_ = false;
+
+  bool explorerMode_ = false;
+  static constexpr bool compactLayout_ = true;
+  bool immersiveLayout_ = false;
+  bool compactHierarchy_ = false;
+  bool compactInspector_ = false;
+  bool compactLibrary_ = false;
 
   float navigationRatio_ = 0.17f;
   float inspectorRatio_ = 0.21f;
