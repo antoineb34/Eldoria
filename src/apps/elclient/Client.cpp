@@ -432,164 +432,161 @@ void Client::invalidateMinimapMap()
 }
 
 
-void Client::processEvents(
-    bool& running
-)
+void Client::processEvents(bool& running)
 {
     SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        handleEvent(event, running);
+    }
+}
+
+void Client::handleEvent(const SDL_Event& event, bool& running)
+{
+    if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        pointerClicks_.clear();
+        interface_.invalidateMinimap();
+        syncInterfaceSize();
+    }
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE) {
+        pointerClicks_.push_back({{}, PointerAction::Dismiss});
+        return;
+    }
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL) {
+        if (!interfaceTransform_.valid()) {
+            return;
+        }
+        const auto point = event.type == SDL_EVENT_MOUSE_WHEEL
+            ? InterfacePoint{event.wheel.mouse_x, event.wheel.mouse_y}
+            : InterfacePoint{event.button.x, event.button.y};
+        const auto drawable = interfaceTransform_.windowToDrawable(point);
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+            (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)) {
+            const auto action = event.button.button == SDL_BUTTON_LEFT
+                ? PointerAction::Primary : PointerAction::Secondary;
+            pointerClicks_.push_back({drawable, action});
+            return;
+        }
+        if (interface_.menuVisible() || !interfaceTransform_.viewportPixel(interface_.layout().world, drawable)) {
+            return;
+        }
+    }
+
+    const auto cameraEvent =
+        cameraController_.handleEvent(
+            event,
+            scene_.camera
+        );
 
 
-    while (
-        SDL_PollEvent(
-            &event
-        )
+    if (
+        cameraEvent.lockChanged
     ) {
-        if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-            pointerClicks_.clear();
-            interface_.invalidateMinimap();
-            syncInterfaceSize();
-        }
-        if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE) {
-            pointerClicks_.push_back({{}, PointerAction::Dismiss});
-            continue;
-        }
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL) {
-            if (!interfaceTransform_.valid()) {
-                continue;
-            }
-            const auto point = event.type == SDL_EVENT_MOUSE_WHEEL
-                ? InterfacePoint{event.wheel.mouse_x, event.wheel.mouse_y}
-                : InterfacePoint{event.button.x, event.button.y};
-            const auto drawable = interfaceTransform_.windowToDrawable(point);
-            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
-                (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT)) {
-                const auto action = event.button.button == SDL_BUTTON_LEFT
-                    ? PointerAction::Primary : PointerAction::Secondary;
-                pointerClicks_.push_back({drawable, action});
-                continue;
-            }
-            if (interface_.menuVisible() || !interfaceTransform_.viewportPixel(interface_.layout().world, drawable)) {
-                continue;
-            }
-        }
-
-        const auto cameraEvent =
-            cameraController_.handleEvent(
-                event,
-                scene_.camera
-            );
-
-
         if (
-            cameraEvent.lockChanged
+            cameraController_.locked()
         ) {
-            if (
-                cameraController_.locked()
-            ) {
-                syncCameraToPlayer();
+            syncCameraToPlayer();
 
-                std::cout
-                    << "camera = locked\n";
-            }
-            else {
-                std::cout
-                    << "camera = free\n";
-            }
+            std::cout
+                << "camera = locked\n";
+        }
+        else {
+            std::cout
+                << "camera = free\n";
+        }
+    }
+
+
+    if (
+        event.type ==
+        SDL_EVENT_QUIT
+    ) {
+        running =
+            false;
+    }
+
+
+    if (
+        event.type ==
+            SDL_EVENT_KEY_DOWN &&
+        !event.key.repeat &&
+        event.key.scancode ==
+            SDL_SCANCODE_F
+    ) {
+        wireframe_ = !wireframe_;
+    }
+
+
+    if (
+        event.type ==
+            SDL_EVENT_KEY_DOWN &&
+        !event.key.repeat
+    ) {
+        const auto key = event.key.scancode;
+        // Online players use the fixed avatar.
+        if (online_ && (key == SDL_SCANCODE_Y || key == SDL_SCANCODE_T)) {
+            return;
+        }
+        switch (
+            event.key.scancode
+        ) {
+        case SDL_SCANCODE_F6:
+        {
+            worldPreset_ = worldPreset_ == WorldPreset::Classic
+                ? WorldPreset::EnhancedClassic : WorldPreset::Classic;
+            showGraphicsPreset();
+            break;
         }
 
-
-        if (
-            event.type ==
-            SDL_EVENT_QUIT
-        ) {
-            running =
-                false;
-        }
-
-
-        if (
-            event.type ==
-                SDL_EVENT_KEY_DOWN &&
-            !event.key.repeat &&
-            event.key.scancode ==
-                SDL_SCANCODE_F
-        ) {
-            wireframe_ = !wireframe_;
-        }
-
-
-        if (
-            event.type ==
-                SDL_EVENT_KEY_DOWN &&
-            !event.key.repeat
-        ) {
-            const auto key = event.key.scancode;
-            // Online players use the fixed avatar.
-            if (online_ && (key == SDL_SCANCODE_Y || key == SDL_SCANCODE_T)) {
-                continue;
-            }
-            switch (
-                event.key.scancode
-            ) {
-            case SDL_SCANCODE_F6:
+        case SDL_SCANCODE_F7:
+        {
+            if (worldPreset_ == WorldPreset::EnhancedClassic)
             {
-                worldPreset_ = worldPreset_ == WorldPreset::Classic
-                    ? WorldPreset::EnhancedClassic : WorldPreset::Classic;
+                worldTextureFilter_ = worldTextureFilter_ == WorldTextureFilter::PixelMipmaps
+                    ? WorldTextureFilter::Material : WorldTextureFilter::PixelMipmaps;
                 showGraphicsPreset();
-                break;
             }
+            break;
+        }
 
-            case SDL_SCANCODE_F7:
+        case SDL_SCANCODE_F8:
+            if (worldPreset_ == WorldPreset::EnhancedClassic)
             {
-                if (worldPreset_ == WorldPreset::EnhancedClassic)
-                {
-                    worldTextureFilter_ = worldTextureFilter_ == WorldTextureFilter::PixelMipmaps
-                        ? WorldTextureFilter::Material : WorldTextureFilter::PixelMipmaps;
-                    showGraphicsPreset();
-                }
-                break;
+                worldShadows_ = !worldShadows_;
+                showGraphicsPreset();
             }
+            break;
 
-            case SDL_SCANCODE_F8:
-                if (worldPreset_ == WorldPreset::EnhancedClassic)
-                {
-                    worldShadows_ = !worldShadows_;
-                    showGraphicsPreset();
-                }
-                break;
+        case SDL_SCANCODE_I:
+            movePlayer(
+                0,
+                1
+            );
+            break;
 
-            case SDL_SCANCODE_I:
-                movePlayer(
-                    0,
-                    1
-                );
-                break;
+        case SDL_SCANCODE_K:
+            movePlayer(
+                0,
+                -1
+            );
+            break;
 
-            case SDL_SCANCODE_K:
-                movePlayer(
-                    0,
-                    -1
-                );
-                break;
+        case SDL_SCANCODE_J:
+            movePlayer(
+                -1,
+                0
+            );
+            break;
 
-            case SDL_SCANCODE_J:
-                movePlayer(
-                    -1,
-                    0
-                );
-                break;
-
-            case SDL_SCANCODE_L:
-                movePlayer(
-                    1,
-                    0
-                );
-                break;
+        case SDL_SCANCODE_L:
+            movePlayer(
+                1,
+                0
+            );
+            break;
 
 
-            default:
-                break;
-            }
+        default:
+            break;
         }
     }
 }

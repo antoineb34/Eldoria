@@ -58,6 +58,7 @@ public:
     ~Client();
 
     bool initialize();
+    void handleEvent(const SDL_Event& event, bool& running);
     int run();
     // The session adapter delivers complete server-tick views on the SDL thread.
     void applyGameplayUpdate(const ConfirmedGameplayUpdate& update);
