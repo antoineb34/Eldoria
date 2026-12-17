@@ -16,6 +16,7 @@ struct ForgeOptions {
     std::filesystem::path workspace;
     std::vector<ObservationSource> observationSources;
     std::filesystem::path liveSocket;
+    std::filesystem::path authoringState;
     std::string revision;
     std::filesystem::path output;
     std::filesystem::path font;

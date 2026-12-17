@@ -36,6 +36,8 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
                 throw std::invalid_argument("Observation sources require a name of 1–96 characters and a file path");
             result.observationSources.push_back({arg == "--watch-checkpoint" ? Kind::Checkpoint : Kind::Recipe,name,file});
         }
+        else if (arg == "--host-authoring")
+            result.authoringState = value();
         else if (arg == "--live") result.liveSocket = eld::forge::liveSocketPath();
         else if (arg == "--live-socket") result.liveSocket = value();
         else if (arg == "--revision") result.revision = value();
@@ -44,6 +46,15 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
         else if (arg == "--title") result.title = value();
         else throw std::invalid_argument("Unknown option " + std::string(arg));
     }
+    if (!result.authoringState.empty()) {
+        result.authoringState =
+            std::filesystem::absolute(result.authoringState);
+
+        if (result.liveSocket.empty())
+            result.liveSocket =
+                result.authoringState / "forge.sock";
+    }
+
     if (!result.revision.empty() && result.workspace.empty()) throw std::invalid_argument("--revision requires --workspace");
     if (!checkpoint.empty())
         result.observationSources.insert(result.observationSources.begin(),
@@ -61,7 +72,7 @@ int main(int argc, char** argv) {
         std::cerr << "ElForge: " << error.what() << '\n'
                   << "Usage: elforge [--cache DIR] [--project DIR] [--world NAME] [--profile NAME] "
                      "[--workspace DIR [--revision NAME]] [--observe FILE] [--watch-checkpoint NAME FILE] "
-                     "[--watch-recipe NAME FILE] [--live | --live-socket PATH] [--output DIR] [--font FILE] [--title TITLE]\n";
+                     "[--watch-recipe NAME FILE] [--host-authoring DIR] [--live | --live-socket PATH] [--output DIR] [--font FILE] [--title TITLE]\n";
         return 1;
     }
 }

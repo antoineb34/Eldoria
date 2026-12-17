@@ -1,5 +1,9 @@
 #include "app/ElForgeApp.h"
 #include "play/PlaySession.h"
+#include "live/LiveService.h"
+
+#include <thread>
+#include <iostream>
 
 #include <cstdlib>
 #include <algorithm>
@@ -92,6 +96,37 @@ int ElForgeApp::run() {
 
     if (!explorer_.initialize()) {
         return 1;
+    }
+
+    // The host outlives its worker thread.
+    std::unique_ptr<eld::forge::LiveServiceHost> authoringHost;
+    std::jthread authoringThread;
+
+    if (!options_.authoringState.empty()) {
+        std::filesystem::create_directories(
+            options_.authoringState.parent_path());
+        authoringHost =
+            std::make_unique<eld::forge::LiveServiceHost>(
+                eld::forge::LiveServiceOptions{
+                    cache_,
+                    options_.authoringState,
+                    options_.liveSocket,
+                    "editor",
+                    options_.project
+                });
+
+        authoringThread = std::jthread(
+            [host = authoringHost.get()](std::stop_token stop) {
+                try {
+                    host->run(stop);
+                } catch (const std::exception& error) {
+                    std::cerr << "[Authoring] "
+                              << error.what() << '\n';
+                }
+            });
+
+        std::cout << "[Authoring] Listening at "
+                  << options_.liveSocket << std::endl;
     }
 
     std::string workspace;
