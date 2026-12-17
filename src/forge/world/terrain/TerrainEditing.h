@@ -1,5 +1,7 @@
 #pragma once
 
+#include "world/region/RegionUpdate.h"
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -142,11 +144,7 @@ struct TerrainPreview {
     std::vector<TerrainGrade> steep;
 };
 
-struct AuthoringRegionUpdate {
-    std::vector<eld::world::Region> regions;
-    std::set<std::uint16_t> scenery;
-    std::set<std::uint16_t> terrain;
-};
+using AuthoringRegionUpdate = eld::world::RegionUpdate;
 
 class TerrainEditing {
 public:

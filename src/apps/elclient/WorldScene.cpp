@@ -331,7 +331,7 @@ namespace eld::client
         }
     }
 
-    void WorldScene::publishPlacementUpdate(eld::forge::PlacementUpdate update, eld::world::World& world,
+    void WorldScene::applyRegionUpdate(eld::world::RegionUpdate update, eld::world::World& world,
                                           const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
     {
         struct PreparedTerrain {

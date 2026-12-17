@@ -20,7 +20,7 @@
 #include "minimap/MinimapBuilder.h"
 #include "region/RegionBuilder.h"
 #include "region/picking/TerrainPicker.h"
-#include "world/WorldSession.h"
+#include "world/region/RegionUpdate.h"
 #include "world/WorldStreamer.h"
 #include "math/Vec2.h"
 #include "model/ModelStore.h"
@@ -225,7 +225,7 @@ namespace eld::client
         void setPlane(int plane, const eld::world::World& world, const eld::world::TerrainOrigin& origin,
                       eld::render::RenderScene& scene);
 
-        void publishPlacementUpdate(eld::forge::PlacementUpdate update, eld::world::World& world,
+        void applyRegionUpdate(eld::world::RegionUpdate update, eld::world::World& world,
                                     const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene);
 
         std::vector<eld::render::RenderObject> placementOverlay(

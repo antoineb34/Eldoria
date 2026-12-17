@@ -322,7 +322,7 @@ void SceneryEditor::eraseSelection()
 
 void SceneryEditor::publish(eld::forge::PlacementUpdate update)
 {
-    worldScene_.publishPlacementUpdate(std::move(update), world_, origin_, scene_);
+    worldScene_.applyRegionUpdate(std::move(update), world_, origin_, scene_);
 }
 
 void SceneryEditor::applyPlacementEdit(PlacementEdit edit)
