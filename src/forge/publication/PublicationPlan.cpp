@@ -248,10 +248,16 @@ graphics::ImageCompileOptions imageOptions(const Json& value) {
 }
 
 graphics::ModelCompileOptions modelOptions(const Json& value) {
-    keys(value, {"quantize_colour", "quantize_alpha", "drop_non_native_attributes"});
+    keys(value, {"quantize_colour", "quantize_alpha",
+                 "drop_non_native_attributes", "quantize_positions",
+                 "normalize_texture_sampling", "allocate_embedded_textures",
+                 "embedded_image_options", "max_uv_error"});
     return {.quantizeColor = value.value("quantize_colour", false),
             .quantizeAlpha = value.value("quantize_alpha", false),
-            .dropNonNativeAttributes = value.value("drop_non_native_attributes", false)};
+            .dropNonNativeAttributes = value.value("drop_non_native_attributes", false),
+            .quantizePositions = value.value("quantize_positions", false),
+            .normalizeTextureSampling = value.value("normalize_texture_sampling", false),
+            .maxUvError = value.value("max_uv_error", 0.00001)};
 }
 
 void validateSequence(const sequence::SequenceDefinition& draft, const sequence::SequenceDefinition& original) {
@@ -378,6 +384,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                 try {
                     resolve(step, result.assets);
                     const auto options = step.value("options", Json::object());
+                    std::optional<ModelPublicationReport> conversion;
                     const auto write = [&]() -> PublicationIdentity {
                         if (const auto it = step.find("native_model"); it != step.end()) {
                             keys(options, {});
@@ -441,7 +448,88 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                             } else if constexpr (std::is_same_v<T, ModelTarget>) {
                                 ModelSession session(staged, target);
                                 session.execute(recipe);
-                                auto model = session.compile(modelOptions(options));
+                                auto compile = modelOptions(options);
+                                conversion.emplace();
+
+                                if (options.value("allocate_embedded_textures", false)) {
+                                    TextureStore textures(staged);
+                                    const auto imageCompile = imageOptions(
+                                        options.value("embedded_image_options", Json::object()));
+
+                                    std::set<graphics::model::Id> referenced;
+
+                                    for (const auto& material : session.draft().document.materials) {
+                                        if (material.baseColorTexture) {
+                                            referenced.insert(*material.baseColorTexture);
+                                        }
+                                    }
+
+                                    for (const auto& texture : session.draft().document.textures) {
+                                        if (!referenced.contains(texture.id)) continue;
+
+                                        const auto* rgba =
+                                            std::get_if<graphics::RgbaImage>(&texture.source);
+
+                                        if (!rgba) continue;
+
+                                        verify(rgba->width == rgba->height &&
+                                               (rgba->width == 64 || rgba->width == 128),
+                                               "Embedded texture requires a native 64 or 128 pixel square");
+
+                                        auto compiledImage = graphics::ImageCompiler{}.compile(
+                                            *rgba, imageCompile);
+                                        auto image = std::move(compiledImage.image);
+
+                                        const auto pixels = graphics::ImageBuilder{}.build(
+                                            image, graphics::ImageBounds::Canvas);
+
+                                        const bool opaque = std::ranges::all_of(
+                                            pixels.pixels, [](const auto& pixel) {
+                                                return pixel.alpha == 255;
+                                            });
+
+                                        verify(pixels.width == rgba->width &&
+                                               pixels.height == rgba->height,
+                                               "Embedded texture conversion changed canvas dimensions");
+
+                                        const auto textureId = textures.create(image);
+
+                                        conversion->embeddedTextures.push_back({
+                                            texture.id,
+                                            textureId,
+                                            pixels.width,
+                                            pixels.height,
+                                            compiledImage.originalColours,
+                                            compiledImage.resultingColours,
+                                            compiledImage.quantized,
+                                            compiledImage.maxColourError,
+                                            compiledImage.meanColourError,
+                                            compiledImage.transparencyChanges,
+                                            std::move(compiledImage.warnings)
+                                        });
+
+                                        verify(destinations.emplace(
+                                            "texture", 0, textureId).second,
+                                            "Duplicate embedded texture destination");
+
+                                        compile.textures.emplace(
+                                            texture.id,
+                                            graphics::NativeTextureBinding{textureId, opaque});
+
+                                        checks.emplace_back(
+                                            [textureId, image = std::move(image)](const auto& cold) {
+                                                verify(*TextureStore(cold).read(textureId) == image,
+                                                       "Cold embedded texture verification failed");
+                                            });
+                                    }
+                                } else if (options.contains("embedded_image_options")) {
+                                    throw ForgeError(ErrorKind::Recipe,
+                                        "Embedded image options require embedded texture allocation");
+                                }
+
+                                auto compiled = session.compileWithReport(compile);
+                                conversion->geometry = compiled.report;
+                                auto model = std::move(compiled.model);
                                 const auto id = session.writeDraft(model).id;
                                 checks.emplace_back([id, model = std::move(model)](const auto& cold) {
                                     verify(*ModelStore(cold).read(id) == model, "Cold model verification failed");
@@ -528,7 +616,9 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                             throw ForgeError(ErrorKind::Conflict, "Plan writes to the same native asset twice");
                         }
                     }
-                    result.assets.push_back({name, std::move(saved)});
+                    result.assets.push_back({
+                        name, std::move(saved), std::move(conversion)
+                    });
                 } catch (const ForgeError& error) {
                     throw ForgeError(error.kind(), name + ": " + error.what());
                 } catch (const Json::exception& error) {
@@ -568,6 +658,38 @@ std::string writePublicationResult(const PublicationResult& result, bool publish
             entry["archive"] = sprite->archive == assets::image::SpriteArchive::Title ? "title" : "media";
             entry["frame"] = sprite->frame;
         }
+        if (asset.conversion) {
+            const auto& report = *asset.conversion;
+            const auto& geometry = report.geometry;
+            auto textures = Json::array();
+
+            for (const auto& texture : report.embeddedTextures) {
+                textures.push_back({
+                    {"source_id", texture.sourceId},
+                    {"native_id", texture.nativeId},
+                    {"width", texture.width},
+                    {"height", texture.height},
+                    {"original_colours", texture.originalColours},
+                    {"resulting_colours", texture.resultingColours},
+                    {"quantized", texture.quantized},
+                    {"max_colour_error", texture.maxColourError},
+                    {"mean_colour_error", texture.meanColourError},
+                    {"transparency_changes", texture.transparencyChanges},
+                    {"warnings", texture.warnings}
+                });
+            }
+
+            entry["conversion"] = {
+                {"vertices", geometry.vertices},
+                {"faces", geometry.faces},
+                {"texture_mappings", geometry.textureMappings},
+                {"normalized_sampler_faces", geometry.normalizedSamplerFaces},
+                {"max_position_error_native_units", geometry.maxPositionError},
+                {"max_uv_error_normalized", geometry.maxUvError},
+                {"embedded_textures", std::move(textures)}
+            };
+        }
+
         entries.push_back(std::move(entry));
     }
     return Json{{"source_snapshot", result.sourceSnapshot},

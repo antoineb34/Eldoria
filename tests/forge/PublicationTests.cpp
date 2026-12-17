@@ -357,3 +357,154 @@ TEST_CASE("A coordinated checkpoint renders the verified unpublished candidate",
     CHECK(native->tile(0,{30,55}).underlay == floor + 1);
     CHECK_THROWS_AS(prepareDraftCheckpoint(path,loaded), ForgeError);
 }
+
+TEST_CASE("Forge imports and publishes a textured external model atomically",
+          "[e2e][native-cache][model-import][private-fixtures]") {
+    const auto* fixture = std::getenv("ELDORIA_SCENERY_BASE");
+    const auto* glb = std::getenv("ELDORIA_MODEL_IMPORT_GLB");
+
+    if (!fixture || !glb) {
+        SKIP("Set ELDORIA_SCENERY_BASE and ELDORIA_MODEL_IMPORT_GLB");
+    }
+
+    PublicationCache disposable(fixture);
+    disposable.mark();
+
+    const cache::Cache cache(disposable.source);
+    const auto before = cacheFingerprint(disposable.source);
+    const auto fixtureBefore = cacheFingerprint(fixture);
+
+    auto imported = step("rock", recipe(
+        {{"type", "import_model"}, {"file", glb}},
+        {
+            {
+                {"type", "select_geometry"},
+                {"save_as", "geometry"},
+                {"mesh", "Closed fractured slate rib"},
+                {"element", "vertex"},
+                {"query", {{"type", "all"}}}
+            },
+            {
+                {"type", "scale"},
+                {"selection", "geometry"},
+                {"factors", {128, 128, 128}},
+                {"pivot", {0, 0, 0}}
+            }
+        }));
+
+    imported["options"] = {
+        {"quantize_colour", true},
+        {"quantize_positions", true},
+        {"drop_non_native_attributes", true},
+        {"normalize_texture_sampling", true},
+        {"allocate_embedded_textures", true},
+        {"max_uv_error", 1.5 / 64.0},
+        {"embedded_image_options", {{"quantize", false}}}
+    };
+
+    auto strict = imported;
+    strict["options"]["max_uv_error"] = 0.00001;
+
+    CHECK_THROWS_AS(plan(Json::array({strict})).publish(cache), ForgeError);
+    CHECK(cacheFingerprint(disposable.source) == before);
+
+    auto unbound = imported;
+    unbound["options"]["allocate_embedded_textures"] = false;
+    unbound["options"].erase("embedded_image_options");
+
+    CHECK_THROWS_AS(plan(Json::array({unbound})).publish(cache), ForgeError);
+    CHECK(cacheFingerprint(disposable.source) == before);
+
+    const auto publication = plan(Json::array({imported}));
+    const auto candidate = publication.inspect(cache, {});
+    const auto repeated = publication.inspect(cache, {});
+
+    CHECK(candidate.sourceSnapshot == before);
+    CHECK(candidate.publishedSnapshot == repeated.publishedSnapshot);
+    CHECK(cacheFingerprint(disposable.source) == before);
+
+    REQUIRE(candidate.assets.size() == 1);
+    const auto modelId =
+        std::get<StoredModel>(candidate.assets.front().identity).id;
+
+    CHECK_THROWS_AS(
+        publication.publish(cache, before, std::string(64, '0')),
+        ForgeError);
+
+    CHECK(cacheFingerprint(disposable.source) == before);
+
+    const auto published = publication.publish(
+        cache, before, candidate.publishedSnapshot);
+
+    CHECK(published.publishedSnapshot == candidate.publishedSnapshot);
+    CHECK(cacheFingerprint(disposable.source) == published.publishedSnapshot);
+
+    const cache::Cache cold(disposable.source);
+    const auto model = assets::model::ModelStore(cold).read(modelId);
+
+    REQUIRE_FALSE(model->faces.empty());
+    REQUIRE_FALSE(model->textureMappings.empty());
+
+    std::set<assets::image::TextureId> referenced;
+
+    for (const auto& face : model->faces) {
+        if (face.textureId) referenced.insert(*face.textureId);
+    }
+
+    REQUIRE(referenced.size() == 1);
+
+    REQUIRE(published.assets.front().conversion.has_value());
+
+    const auto& report = *published.assets.front().conversion;
+    const auto& geometry = report.geometry;
+
+    CHECK(geometry.vertices == model->vertices.size());
+    CHECK(geometry.faces == model->faces.size());
+    CHECK(geometry.faces == 116);
+    CHECK(geometry.textureMappings == model->textureMappings.size());
+    CHECK(geometry.textureMappings == 4);
+
+    CHECK(geometry.maxPositionError > 0);
+    CHECK(geometry.maxPositionError < 0.87);
+
+    CHECK(geometry.maxUvError > 0);
+    CHECK(geometry.maxUvError * 64.0 <= 1.5);
+
+    CHECK(geometry.normalizedSamplerFaces == 4);
+
+    REQUIRE(report.embeddedTextures.size() == 1);
+
+    const auto& embedded = report.embeddedTextures.front();
+
+    CHECK(embedded.nativeId == *referenced.begin());
+    CHECK(embedded.width == 64);
+    CHECK(embedded.height == 64);
+    CHECK(embedded.originalColours == 6);
+    CHECK(embedded.resultingColours == 6);
+    CHECK_FALSE(embedded.quantized);
+    CHECK(embedded.maxColourError == 0);
+    CHECK(embedded.meanColourError == 0);
+    CHECK(embedded.transparencyChanges == 0);
+
+    CHECK(writePublicationResult(candidate) ==
+          writePublicationResult(repeated));
+
+    CHECK(writePublicationResult(candidate) ==
+          writePublicationResult(published));
+
+    const auto receipt = Json::parse(
+        writePublicationResult(published));
+
+    CHECK(receipt["assets"][0]["conversion"]["faces"] == 116);
+    CHECK(receipt["assets"][0]["conversion"]["embedded_textures"][0]
+                 ["native_id"] == embedded.nativeId);
+
+    const assets::image::TextureStore textures(cold);
+
+    for (const auto id : referenced) {
+        REQUIRE(textures.contains(id));
+        REQUIRE(textures.read(id));
+    }
+
+    CHECK(cacheFingerprint(fixture) == fixtureBefore);
+}

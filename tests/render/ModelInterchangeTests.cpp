@@ -401,6 +401,51 @@ TEST_CASE("GLB compiler resolves native UV mappings, textures and mapping reuse"
         fixture = triangle(false);
         addTexture(fixture, {0.125f, 0, 1.125f, 0, 0.125f, 1});
         rejectedCompile(fixture, ModelCompileErrorKind::Texture, compiler);
+
+        const auto document = GlbReader{}.read(fixture.bytes());
+        auto options = bindings(document, compiler);
+
+        options.maxUvError = 0.01;
+        CHECK_THROWS_AS(
+            ModelCompiler{}.compile(document, options),
+            ModelCompileError);
+
+        options.maxUvError = 0.13;
+        const auto native = ModelCompiler{}.compile(document, options);
+
+        REQUIRE(native.faces.size() == 1);
+        REQUIRE(native.textureMappings.size() == 1);
+        CHECK(native.faces.front().textureId == 0);
+
+        CHECK(eld::assets::model::ModelDecoder{}.decode(
+            eld::assets::model::ModelEncoder{}.encode(native)) == native);
+
+        CHECK(ModelCompiler{}.compile(document, options) == native);
+
+        options.maxUvError = -1;
+        CHECK_THROWS_AS(
+            ModelCompiler{}.compile(document, options),
+            ModelCompileError);
+    }
+    SECTION("native sampler conversion requires explicit permission") {
+        auto document = GlbReader{}.read(fixture.bytes());
+        document.textures.front().sampling.mipmap =
+            eld::render::MipmapFilter::Linear;
+
+        auto options = bindings(document, compiler);
+
+        CHECK_THROWS_AS(
+            ModelCompiler{}.compile(document, options),
+            ModelCompileError);
+
+        options.normalizeTextureSampling = true;
+
+        const auto native = ModelCompiler{}.compile(document, options);
+        REQUIRE(native.faces.size() == 1);
+        CHECK(native.faces.front().textureId == 0);
+
+        CHECK(document.textures.front().sampling.mipmap ==
+            eld::render::MipmapFilter::Linear);
     }
     SECTION("missing native texture") {
         fixture = triangle(false);
@@ -602,6 +647,44 @@ TEST_CASE("GLB owns embedded texture pixels and animation data after import", "[
     const auto document = GlbReader{}.read(fixture.bytes());
     REQUIRE(document.textures.size() == 1);
     CHECK(std::get<eld::graphics::RgbaImage>(document.textures.front().source) == image);
+    using eld::render::TextureFilter;
+    using eld::render::MipmapFilter;
+
+    struct SamplingCase {
+        int value;
+        TextureFilter minification;
+        MipmapFilter mipmap;
+    };
+
+    const std::array cases{
+        SamplingCase{9728, TextureFilter::Nearest, MipmapFilter::None},
+        SamplingCase{9729, TextureFilter::Linear, MipmapFilter::None},
+        SamplingCase{9984, TextureFilter::Nearest, MipmapFilter::Nearest},
+        SamplingCase{9985, TextureFilter::Linear, MipmapFilter::Nearest},
+        SamplingCase{9986, TextureFilter::Nearest, MipmapFilter::Linear},
+        SamplingCase{9987, TextureFilter::Linear, MipmapFilter::Linear}
+    };
+
+    for (const auto& entry : cases) {
+        auto sampled = fixture;
+        const std::string original = R"("textures":[{"source":0}])";
+        const auto position = sampled.extras.find(original);
+        REQUIRE(position != std::string::npos);
+
+        sampled.extras.replace(position, original.size(),
+            R"("textures":[{"source":0,"sampler":0}],"samplers":[{"magFilter":9728,"minFilter":)" +
+            std::to_string(entry.value) + "}]");
+
+        const auto imported = GlbReader{}.read(sampled.bytes());
+        REQUIRE(imported.textures.size() == 1);
+        const auto& sampling = imported.textures.front().sampling;
+
+        CHECK_FALSE(sampling.linear);
+        CHECK(sampling.minification.value_or(TextureFilter::Nearest)
+            == entry.minification);
+        CHECK(sampling.mipmap == entry.mipmap);
+    }
+
     REQUIRE(document.animations.size() == 1);
     const auto& track = document.animations.front().tracks.at(0);
     CHECK(track.node == document.nodes.at(0).id);

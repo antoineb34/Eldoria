@@ -142,7 +142,17 @@ graphics::ModelCompileOptions ModelSession::compileOptions(const graphics::Model
 
 assets::model::Model ModelSession::compile(const graphics::ModelCompileOptions& requested) const {
     try {
-        return graphics::ModelCompiler{}.compile(draft_.document, compileOptions(requested));
+        return compileWithReport(requested).model;
+    } catch (const std::exception& error) {
+        throw ForgeError(ErrorKind::Compilation, error.what());
+    }
+}
+
+graphics::ModelCompilation ModelSession::compileWithReport(
+    const graphics::ModelCompileOptions& requested) const {
+    try {
+        return graphics::ModelCompiler{}.compileWithReport(
+            draft_.document, compileOptions(requested));
     } catch (const std::exception& error) {
         throw ForgeError(ErrorKind::Compilation, error.what());
     }

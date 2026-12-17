@@ -127,7 +127,8 @@ bool nondegenerate(const Vertex& a, const Vertex& b, const Vertex& c) {
 }
 
 Basis basisVertices(Native& model, const Basis& corners, const PendingMapping& pending,
-                    std::map<VertexKey, std::uint32_t>& vertices) {
+                    std::map<VertexKey, std::uint32_t>& vertices,
+                    double maxUvError) {
     const std::array positions{
         point(model.vertices[corners[0]]), point(model.vertices[corners[1]]), point(model.vertices[corners[2]])
     };
@@ -136,7 +137,8 @@ Basis basisVertices(Native& model, const Basis& corners, const PendingMapping& p
     const bool uniform = std::ranges::all_of(corners, [&](auto index) { return model.vertices[index].skin == skin; });
     Basis indices{};
     for (std::size_t axis = 0; axis < basis.size(); ++axis) {
-        const auto vertex = nativeVertex(basis[axis], skin, Kind::Texture, pending.context);
+        const auto vertex = nativeVertex(basis[axis], skin, Kind::Texture,
+                                         pending.context, maxUvError > UvTolerance);
         const auto corner = std::ranges::find_if(corners, [&](auto index) {
             return point(model.vertices[index]) == point(vertex);
         });
@@ -158,7 +160,10 @@ Basis basisVertices(Native& model, const Basis& corners, const PendingMapping& p
     return indices;
 }
 
-void resolveMappings(Native& model, const std::vector<PendingMapping>& pending) {
+void resolveMappings(Native& model,
+                     const std::vector<PendingMapping>& pending,
+                     double maxUvError,
+                     ModelConversionReport& report) {
     if (pending.empty()) {
         return;
     }
@@ -174,7 +179,7 @@ void resolveMappings(Native& model, const std::vector<PendingMapping>& pending) 
     for (const auto& entry : pending) {
         auto& face = model.faces[entry.face];
         const Basis corners{face.a, face.b, face.c};
-        const auto indices = basisVertices(model, corners, entry, vertices);
+        const auto indices = basisVertices(model, corners, entry, vertices, maxUvError);
         const auto origin = toGraphicsPosition(model.vertices[indices[0]]);
         const auto u = toGraphicsPosition(model.vertices[indices[1]]);
         const auto v = toGraphicsPosition(model.vertices[indices[2]]);
@@ -183,10 +188,19 @@ void resolveMappings(Native& model, const std::vector<PendingMapping>& pending) 
         }
         for (std::size_t corner = 0; corner < corners.size(); ++corner) {
             const auto projected = projectUv(toGraphicsPosition(model.vertices[corners[corner]]), origin, u, v);
-            if (!std::isfinite(projected.x) || !std::isfinite(projected.y) ||
-                std::abs(projected.x - entry.uv[corner][0]) > UvTolerance ||
-                std::abs(projected.y - entry.uv[corner][1]) > UvTolerance) {
-                fail(Kind::Texture, entry.context, "integer basis does not reproduce the requested UVs");
+            const double error = std::max(
+                std::abs(double(projected.x) - entry.uv[corner][0]),
+                std::abs(double(projected.y) - entry.uv[corner][1]));
+
+            report.maxUvError =
+                std::max(report.maxUvError, error);
+
+            if (!std::isfinite(projected.x) ||
+                !std::isfinite(projected.y) ||
+                error > maxUvError) {
+                fail(Kind::Texture, entry.context,
+                     "UV projection error " + std::to_string(error) +
+                     " exceeds tolerance " + std::to_string(maxUvError));
             }
         }
         const auto [found, inserted] = mappings.try_emplace(indices, static_cast<std::uint32_t>(model.textureMappings.size()));
@@ -289,6 +303,7 @@ struct Compilation {
     std::unordered_map<model::Id, const model::Texture*> textures;
     Native native;
     std::vector<PendingMapping> pending;
+    ModelConversionReport report;
 
     std::optional<assets::image::TextureId> texture(const model::Material& material, bool preserved,
                                                     const std::string& context) const {
@@ -300,7 +315,8 @@ struct Compilation {
         }
         const auto id = *material.baseColorTexture;
         const auto* source = textures.at(id);
-        if (source->sampling != model::TextureSampling{}) {
+        if (source->sampling != model::TextureSampling{} &&
+            !options.normalizeTextureSampling) {
             fail(Kind::Texture, context, "sampler differs from native nearest, clamp-U and repeat-V");
         }
         if (const auto binding = options.textures.find(id); binding != options.textures.end()) {
@@ -334,6 +350,12 @@ struct Compilation {
             fail(Kind::Material, context, "native compilation requires permission to drop metallic or roughness factors");
         }
         const auto nativeTexture = texture(material, preserved, context);
+
+        if (material.baseColorTexture &&
+            textures.at(*material.baseColorTexture)->sampling !=
+                model::TextureSampling{}) {
+            ++report.normalizedSamplerFaces;
+        }
         if (material.opacityMode == model::OpacityMode::Mask && (material.alphaCutoff != 0.5 || material.opacity != 1)) {
             fail(Kind::Material, context, "native texture masks require the default cutoff and full opacity");
         }
@@ -446,8 +468,19 @@ struct Compilation {
             vertices.emplace(vertex.id, native.vertices.size());
             const auto group = groups.find(vertex.id);
             const auto skin = group == groups.end() ? vertex.nativeGroup : std::optional{group->second};
-            native.vertices.push_back(nativeVertex(transformed(transform, vertex.position), skin,
-                Kind::Coordinate, mesh.name, options.quantizePositions));
+            const auto source = transformed(transform, vertex.position);
+            const auto stored = nativeVertex(source, skin,
+                Kind::Coordinate, mesh.name, options.quantizePositions);
+
+            const auto actual = point(stored);
+
+            report.maxPositionError = std::max(
+                report.maxPositionError,
+                std::hypot(source[0] - actual[0],
+                           source[1] - actual[1],
+                           source[2] - actual[2]));
+
+            native.vertices.push_back(stored);
         }
         std::unordered_map<model::Id, std::uint32_t> projections;
         for (const auto& projection : mesh.projections) {
@@ -468,7 +501,15 @@ struct Compilation {
 
 }
 
-assets::model::Model ModelCompiler::compile(const ModelDocument& document, const ModelCompileOptions& options) const {
+assets::model::Model ModelCompiler::compile(
+    const ModelDocument& document,
+    const ModelCompileOptions& options) const {
+    return compileWithReport(document, options).model;
+}
+
+ModelCompilation ModelCompiler::compileWithReport(
+    const ModelDocument& document,
+    const ModelCompileOptions& options) const {
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::ModelCompile);
     document.validate();
     if (!document.animations.empty()) {
@@ -498,7 +539,14 @@ assets::model::Model ModelCompiler::compile(const ModelDocument& document, const
         }
         compilation.addMesh(mesh, transform, groups);
     }
-    resolveMappings(compilation.native, compilation.pending);
+    if (!std::isfinite(options.maxUvError) ||
+        options.maxUvError < UvTolerance ||
+        options.maxUvError > 1.0) {
+        fail(Kind::Texture, "Model document", "Invalid UV error tolerance");
+    }
+
+    resolveMappings(compilation.native, compilation.pending,
+                    options.maxUvError, compilation.report);
     try {
         assets::model::ModelEncoder{}.encode(compilation.native);
     } catch (const std::invalid_argument& error) {
@@ -506,7 +554,12 @@ assets::model::Model ModelCompiler::compile(const ModelDocument& document, const
     } catch (const std::length_error& error) {
         fail(Kind::NativeLimit, "Model document", error.what());
     }
-    return std::move(compilation.native);
+    compilation.report.vertices = compilation.native.vertices.size();
+    compilation.report.faces = compilation.native.faces.size();
+    compilation.report.textureMappings =
+        compilation.native.textureMappings.size();
+
+    return {std::move(compilation.native), compilation.report};
 }
 
 }

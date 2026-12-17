@@ -47,6 +47,9 @@ public:
     bool redo();
     void rollback();
 
+    graphics::ModelCompilation compileWithReport(
+        const graphics::ModelCompileOptions& options = {}) const;
+
     Validation validate(const graphics::ModelCompileOptions& options = {}) const;
     std::shared_ptr<const render::RenderModel> preview(ModelPreviewKind kind,
         const graphics::ModelCompileOptions& options = {});

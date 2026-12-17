@@ -11,15 +11,36 @@
 
 #include "animation/FrameStore.h"
 #include "command/CommandSequence.h"
+#include "graphics/model/ModelCompiler.h"
 
 namespace eld::forge {
 
 using PublicationIdentity = std::variant<TextureTarget, SpriteTarget, StoredModel,
     assets::animation::CreatedFrameSet, DefinitionTarget, WorldTarget>;
 
+struct EmbeddedTextureReport {
+    graphics::model::Id sourceId;
+    assets::image::TextureId nativeId;
+    std::size_t width;
+    std::size_t height;
+    std::size_t originalColours;
+    std::size_t resultingColours;
+    bool quantized;
+    double maxColourError;
+    double meanColourError;
+    std::size_t transparencyChanges;
+    std::vector<std::string> warnings;
+};
+
+struct ModelPublicationReport {
+    graphics::ModelConversionReport geometry;
+    std::vector<EmbeddedTextureReport> embeddedTextures;
+};
+
 struct PublishedAsset {
     std::string name;
     PublicationIdentity identity;
+    std::optional<ModelPublicationReport> conversion;
 };
 
 struct PublicationResult {
