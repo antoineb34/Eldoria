@@ -87,7 +87,9 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
             material.texture = entry->second;
             material.sampler = {
                 texture.sampling.linear ? render::TextureFilter::Linear : render::TextureFilter::Nearest,
-                address(texture.sampling.u), address(texture.sampling.v)
+                address(texture.sampling.u), address(texture.sampling.v),
+                texture.sampling.minification,
+                texture.sampling.mipmap
             };
         }
         switch (source.opacityMode) {

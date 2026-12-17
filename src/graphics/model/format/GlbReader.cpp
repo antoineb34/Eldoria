@@ -522,20 +522,60 @@ TextureSampling sampling(const cgltf_sampler* sampler, bool native) {
         default: interpret(CompileKind::Texture, "GLB texture uses unsupported mirrored wrapping");
         }
     };
-    const auto linear = [native](auto value) {
+    using render::TextureFilter;
+    using render::MipmapFilter;
+
+    const auto baseFilter = [native](auto value) {
         switch (value) {
-        case cgltf_filter_type_undefined: return !native;
-        case cgltf_filter_type_nearest: return false;
-        case cgltf_filter_type_linear: return true;
-        default: interpret(CompileKind::Texture, "GLB texture uses unsupported mipmapped sampling");
+        case cgltf_filter_type_undefined:
+            return native ? TextureFilter::Nearest : TextureFilter::Linear;
+        case cgltf_filter_type_nearest:
+        case cgltf_filter_type_nearest_mipmap_nearest:
+        case cgltf_filter_type_nearest_mipmap_linear:
+            return TextureFilter::Nearest;
+        case cgltf_filter_type_linear:
+        case cgltf_filter_type_linear_mipmap_nearest:
+        case cgltf_filter_type_linear_mipmap_linear:
+            return TextureFilter::Linear;
+        default:
+            interpret(CompileKind::Texture, "Invalid GLB texture filter");
         }
     };
-    const bool min = linear(sampler->min_filter);
-    const bool mag = linear(sampler->mag_filter);
-    if (min != mag) {
-        interpret(CompileKind::Texture, "GLB texture minification and magnification filters differ");
+
+    const auto min = baseFilter(sampler->min_filter);
+    if (sampler->mag_filter != cgltf_filter_type_undefined &&
+        sampler->mag_filter != cgltf_filter_type_nearest &&
+        sampler->mag_filter != cgltf_filter_type_linear) {
+        interpret(CompileKind::Texture, "Invalid GLB magnification filter");
     }
-    return {wrap(sampler->wrap_s), wrap(sampler->wrap_t), min};
+
+    const auto mag = baseFilter(sampler->mag_filter);
+
+    auto mipmap = MipmapFilter::None;
+
+    switch (sampler->min_filter) {
+    case cgltf_filter_type_nearest_mipmap_nearest:
+    case cgltf_filter_type_linear_mipmap_nearest:
+        mipmap = MipmapFilter::Nearest;
+        break;
+    case cgltf_filter_type_nearest_mipmap_linear:
+    case cgltf_filter_type_linear_mipmap_linear:
+        mipmap = MipmapFilter::Linear;
+        break;
+    default:
+        break;
+    }
+
+    TextureSampling result{
+        wrap(sampler->wrap_s),
+        wrap(sampler->wrap_t),
+        mag == TextureFilter::Linear
+    };
+
+    if (min != mag) result.minification = min;
+    result.mipmap = mipmap;
+
+    return result;
 }
 
 struct Attributes {

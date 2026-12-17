@@ -15,7 +15,30 @@ namespace eld::render::opengl
         const GLint filter = sampler.filter == TextureFilter::Linear ? GL_LINEAR : GL_NEAREST;
         const GLint wrapU = sampler.addressU == TextureAddressMode::Clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
         const GLint wrapV = sampler.addressV == TextureAddressMode::Clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT;
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, pixelMipmaps ? GL_NEAREST_MIPMAP_LINEAR : filter);
+        const bool linearMin =
+            sampler.minificationFilter() == TextureFilter::Linear;
+
+        GLint minFilter = linearMin ? GL_LINEAR : GL_NEAREST;
+
+        switch (sampler.mipmap) {
+        case MipmapFilter::Nearest:
+            minFilter = linearMin
+                ? GL_LINEAR_MIPMAP_NEAREST
+                : GL_NEAREST_MIPMAP_NEAREST;
+            break;
+        case MipmapFilter::Linear:
+            minFilter = linearMin
+                ? GL_LINEAR_MIPMAP_LINEAR
+                : GL_NEAREST_MIPMAP_LINEAR;
+            break;
+        case MipmapFilter::None:
+            if (pixelMipmaps && !linearMin) {
+                minFilter = GL_NEAREST_MIPMAP_LINEAR;
+            }
+            break;
+        }
+
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapU);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapV);
@@ -372,8 +395,9 @@ namespace eld::render::opengl
                     ++stats_.samplerConfigurations;
 
                     const bool usePixelMipmaps = pixelMipmaps_ && material.alphaMode == AlphaMode::Opaque &&
-                        material.sampler.filter == TextureFilter::Nearest;
-                    if (usePixelMipmaps)
+                        material.sampler.filter == TextureFilter::Nearest &&
+                        material.sampler.minificationFilter() == TextureFilter::Nearest;
+                    if (usePixelMipmaps || material.sampler.mipmap != MipmapFilter::None)
                     {
                         ensureMipmaps(*gpuTexture);
                     }

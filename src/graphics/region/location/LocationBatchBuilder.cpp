@@ -67,14 +67,7 @@ bool sameMaterial(
         a.texture ==
             b.texture &&
 
-        a.sampler.filter ==
-            b.sampler.filter &&
-
-        a.sampler.addressU ==
-            b.sampler.addressU &&
-
-        a.sampler.addressV ==
-            b.sampler.addressV &&
+        a.sampler == b.sampler &&
 
         a.alphaMode ==
             b.alphaMode &&

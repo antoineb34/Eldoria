@@ -258,7 +258,11 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene, const eld::math::
                         const bool hasTexture = static_cast<bool>(material.texture);
                         glUniform1i(casterHasTextureLocation_, hasTexture);
                         if (hasTexture) {
-                            glBindTexture(GL_TEXTURE_2D, ensureTexture(material.texture).id);
+                            auto& texture = ensureTexture(material.texture);
+                            glBindTexture(GL_TEXTURE_2D, texture.id);
+                            if (material.sampler.mipmap != MipmapFilter::None) {
+                                ensureMipmaps(texture);
+                            }
                             configureTextureSampler(material.sampler, false);
                         }
                     }

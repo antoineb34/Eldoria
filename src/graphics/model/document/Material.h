@@ -8,6 +8,7 @@
 #include "image/texture/TextureStore.h"
 #include "math/Vec3.h"
 #include "model/document/Types.h"
+#include "render/texture/Sampler.h"
 
 namespace eld::graphics::model {
 
@@ -18,6 +19,9 @@ struct TextureSampling {
     AddressMode u = AddressMode::Clamp;
     AddressMode v = AddressMode::Repeat;
     bool linear = false;
+
+    std::optional<render::TextureFilter> minification;
+    render::MipmapFilter mipmap = render::MipmapFilter::None;
 
     bool operator==(const TextureSampling&) const = default;
 };
