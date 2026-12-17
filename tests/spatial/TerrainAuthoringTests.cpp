@@ -1004,3 +1004,136 @@ TEST_CASE("Every world command has a stable versioned recipe representation", "[
       "commands":[{"type":"raise","eval":"unsupported"}]
     })"), ForgeError);
 }
+
+TEST_CASE("Consecutive sculpt commands preserve exact undo and redo history",
+          "[world-forge][sculpt-history]")
+{
+    Session fixture;
+    WorldSession session(fixture.maps, fixture.locations);
+    const WorldTarget target{{NE}};
+
+    session.open(target);
+    auto world = session.preview();
+
+    const auto baseline = session.sourceRegion(NE);
+
+    TerrainBrush brush;
+    brush.operation = TerrainBrushOperation::Raise;
+    brush.radius = .25;
+    brush.strength = .125;
+
+    std::vector<Region> snapshots{baseline};
+
+    for (int i = 0; i < 3; ++i) {
+        const CommandSequence recipe{
+            target,
+            {WorldCommand{SculptTerrain{
+                0, brush, {{5196, 5196}}
+            }}}
+        };
+
+        const auto canonical = CommandWriter{}.write(recipe);
+        const auto parsed = CommandReader{}.read(canonical);
+
+        CHECK(CommandWriter{}.write(parsed) == canonical);
+
+        session.execute(parsed, world);
+        snapshots.push_back(session.sourceRegion(NE));
+
+        CHECK(snapshots.back() != snapshots[snapshots.size() - 2]);
+    }
+
+    const auto publish = [&](AuthoringRegionUpdate update) {
+        for (auto& region : update.regions) {
+            world.insertRegion(std::move(region));
+        }
+    };
+
+    for (int i = 2; i >= 0; --i) {
+        REQUIRE(session.canUndo());
+        session.undo(world, {}, publish);
+        CHECK(session.sourceRegion(NE) == snapshots[i]);
+        world = session.preview();
+    }
+
+    CHECK_FALSE(session.canUndo());
+
+    for (int i = 1; i <= 3; ++i) {
+        REQUIRE(session.canRedo());
+        session.redo(world, {}, publish);
+        CHECK(session.sourceRegion(NE) == snapshots[i]);
+        world = session.preview();
+    }
+
+    CHECK_FALSE(session.canRedo());
+}
+
+TEST_CASE("Constrained sculpting preserves occupied upper floors",
+          "[world-forge][sculpt-constraints]")
+{
+    Session fixture;
+
+    auto raise = stroke(
+        TerrainBrushOperation::Raise,
+        BridgeBed.x, BridgeBed.y, 100);
+
+    const auto strict = fixture.authoring->preview(
+        raise, fixture.world, {}, {});
+
+    REQUIRE(error(strict));
+
+    raise.brush.constrainHeight = true;
+
+    const auto constrained = fixture.authoring->preview(
+        raise, fixture.world, {}, {});
+
+    REQUIRE_FALSE(error(constrained));
+
+    fixture.apply(constrained.edit);
+
+    CHECK(height(*fixture.authoring->terrain(NE),
+                 BridgeBed.x, BridgeBed.y, 1) == 152);
+
+    CHECK(height(*fixture.authoring->terrain(NE),
+                 BridgeBed.x, BridgeBed.y, 0) <= 152);
+
+    CHECK_NOTHROW(fixture.nativePayloads());
+
+    fixture.apply(reversed(constrained.edit));
+
+    CHECK(fixture.nativePayloads().empty());
+}
+
+TEST_CASE("Constrained sculpting saturates at native ground limits",
+          "[world-forge][sculpt-constraints]")
+{
+    Session fixture;
+
+    auto raise = stroke(
+        TerrainBrushOperation::Raise, 5196, 5196, 100);
+
+    raise.brush.constrainHeight = true;
+
+    const auto upper = fixture.authoring->preview(
+        raise, fixture.world, {}, {});
+
+    REQUIRE_FALSE(error(upper));
+    fixture.apply(upper.edit);
+
+    CHECK(height(*fixture.authoring->terrain(NE),
+                 5196, 5196) == 255);
+
+    auto lower = raise;
+    lower.brush.operation = TerrainBrushOperation::Lower;
+
+    const auto bottom = fixture.authoring->preview(
+        lower, fixture.world, {}, {});
+
+    REQUIRE_FALSE(error(bottom));
+    fixture.apply(bottom.edit);
+
+    CHECK(height(*fixture.authoring->terrain(NE),
+                 5196, 5196) == 0);
+
+    CHECK_NOTHROW(fixture.nativePayloads());
+}

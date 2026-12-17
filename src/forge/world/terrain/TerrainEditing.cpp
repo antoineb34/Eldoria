@@ -209,7 +209,10 @@ public:
             result.edit = evaluate(stroke, spawns);
             const auto draft = prepare(result.edit, world);
             result.dependencies = draft.affected.dependencies;
-            buildUpdate(draft, world, spawns, protectedTiles, &result);
+            auto update = buildUpdate(
+                draft, world, spawns, protectedTiles, &result);
+
+            result.regions = std::move(update.regions);
         } catch (const InvalidEdit& error) {
             result.findings.push_back({TerrainFinding::Kind::Error, error.position, error.what()});
         } catch (const std::invalid_argument& error) {
@@ -287,6 +290,79 @@ private:
             }
             return false;
         };
+
+        const auto constrainedHeight =
+            [&](TerrainLayerPosition position, int old, double desired) {
+                const int lower = plane == 0 ? 0 :
+                    ticks(tile({position.x, position.y, plane - 1}));
+
+                int minimum = lower;
+                int maximum = lower + 255;
+
+                std::optional<int> fixedUpper;
+
+                for (int source = plane + 1;
+                     source < PlaneCount; ++source) {
+                    const TerrainLayerPosition upper{
+                        position.x, position.y, source};
+
+                    if (occupied(upper)) {
+                        fixedUpper = ticks(tile(upper));
+
+                        const int previous = ticks(tile({
+                            position.x, position.y, source - 1}));
+
+                        const int offset = previous - old;
+
+                        minimum = std::max(
+                            minimum, *fixedUpper - offset - 255);
+
+                        maximum = std::min(
+                            maximum, *fixedUpper - offset);
+
+                        fixedUpper = *fixedUpper - offset;
+                        break;
+                    }
+                }
+
+                if (minimum > maximum) return old;
+
+                const int requested = static_cast<int>(
+                    std::lround(std::clamp(
+                        desired,
+                        static_cast<double>(minimum),
+                        static_cast<double>(maximum))));
+
+                const auto valid = [&](int candidate) {
+                    if (candidate < minimum || candidate > maximum)
+                        return false;
+
+                    if (candidate - lower == 1)
+                        return false;
+
+                    if (fixedUpper && *fixedUpper - candidate == 1)
+                        return false;
+
+                    return true;
+                };
+
+                if (valid(requested)) return requested;
+
+                // At most two distinct forbidden offsets.
+                // Prefer the value closest to the requested height.
+                for (int distance = 1; distance <= 3; ++distance) {
+                    const int first = desired >= old
+                        ? requested + distance : requested - distance;
+
+                    const int second = desired >= old
+                        ? requested - distance : requested + distance;
+
+                    if (valid(first)) return first;
+                    if (valid(second)) return second;
+                }
+
+                return old;
+            };
 
         const auto appendHeight = [&](TerrainLayerPosition position, int old, int value) {
             const int delta = value - old;
@@ -380,6 +456,12 @@ private:
             }
             default: throw InvalidEdit(position, "Unknown terrain operation");
             }
+            if (brush.constrainHeight && std::isfinite(next)) {
+                appendHeight(position, old,
+                    constrainedHeight(position, old, next));
+                continue;
+            }
+
             constexpr int MaxTicks = PlaneCount * 255;
             if (!std::isfinite(next) || next <= -.5 || next >= MaxTicks + .5) {
                 throw InvalidEdit(position, "Elevation exceeds the native height range");

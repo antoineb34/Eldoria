@@ -234,6 +234,55 @@ WorldCommand readCommand(const Json& value)
         if (value.contains("definition")) result.definition = integer<std::uint16_t>(value.at("definition"));
         return result;
     }
+    if (type == "terrain_stroke") {
+        SculptTerrain result;
+        result.sourcePlane = integer<int>(value.at("plane"));
+
+        const auto operation = named<TerrainBrushOperation>(
+            BrushNames, value.at("operation").get<std::string>());
+
+        if (!operation ||
+            (*operation != TerrainBrushOperation::Raise &&
+             *operation != TerrainBrushOperation::Lower &&
+             *operation != TerrainBrushOperation::Flatten &&
+             *operation != TerrainBrushOperation::Smooth)) {
+            bad("Unsupported sculpting operation");
+        }
+
+        result.brush.operation = *operation;
+        result.brush.radius = real(value.at("radius"));
+        result.brush.strength = real(value.at("strength"));
+        result.brush.constrainHeight =
+            value.value("constrain_height", false);
+
+        const auto falloff = named<TerrainFalloff>(
+            FalloffNames, value.at("falloff").get<std::string>());
+
+        if (!falloff) bad("Unknown terrain brush falloff");
+        result.brush.falloff = *falloff;
+
+        if (value.contains("height_ticks")) {
+            result.brush.flattenTicks =
+                integer<int>(value.at("height_ticks"));
+        }
+
+        const auto& dabs = value.at("dabs");
+
+        if (!dabs.is_array() || dabs.empty() ||
+            dabs.size() > 4096) {
+            bad("Terrain stroke requires 1..4096 dabs");
+        }
+
+        result.dabs.reserve(dabs.size());
+
+        for (const auto& dab : dabs) {
+            const auto p = layoutPoint(dab);
+            result.dabs.push_back({p.x, p.y});
+        }
+
+        return result;
+    }
+
     if (const auto operation = named<TerrainBrushOperation>(BrushNames, type)) {
         EditElevation result{*operation, samples(value)};
         if (value.contains("strength")) result.strength = real(value.at("strength"));
@@ -379,6 +428,27 @@ Json writeCommand(const WorldCommand& command)
                 result["area"] = area(item.area);
             }
             if (item.definition) result["definition"] = *item.definition;
+            return result;
+        } else if constexpr (std::is_same_v<Type, SculptTerrain>) {
+            Json result{
+                {"type", "terrain_stroke"},
+                {"plane", item.sourcePlane},
+                {"operation", named(BrushNames, item.brush.operation)},
+                {"radius", item.brush.radius},
+                {"strength", item.brush.strength},
+                {"falloff", named(FalloffNames, item.brush.falloff)},
+                {"constrain_height", item.brush.constrainHeight},
+                {"dabs", Json::array()}
+            };
+
+            if (item.brush.flattenTicks) {
+                result["height_ticks"] = *item.brush.flattenTicks;
+            }
+
+            for (const auto& dab : item.dabs) {
+                result["dabs"].push_back({dab.x, dab.y});
+            }
+
             return result;
         } else if constexpr (std::is_same_v<Type, EditElevation>) {
             Json result{{"type", named(BrushNames, item.operation)}, {"strength", item.strength}};

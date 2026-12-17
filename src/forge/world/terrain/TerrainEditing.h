@@ -47,6 +47,7 @@ struct TerrainBrush {
     bool solid = true;
     std::uint32_t seed = 0;
     int talusTicks = 2;
+    bool constrainHeight = false;
 };
 
 struct TerrainHeightSample {
@@ -135,6 +136,7 @@ struct TerrainGrade {
 struct TerrainPreview {
     EditGeneration generation = 0;
     TerrainEdit edit;
+    std::vector<eld::world::Region> regions;
     TerrainDependencies dependencies;
     std::vector<TerrainFinding> findings;
     std::vector<TerrainSupportChange> support;

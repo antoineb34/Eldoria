@@ -455,6 +455,14 @@ void WorldSession::applyEdit(PlacementEdit edit, const World& world,
         }
     }
 
+    if (executingBatch_) {
+        transact(edit, world, protectedTiles, publish);
+        nextId_ = nextId;
+        nextGroupId_ = nextGroupId;
+        ++generation_;
+        return;
+    }
+
     history_.reserve(history_.size() + 1);
     transact(edit, world, protectedTiles, publish);
     nextId_ = nextId;
@@ -577,6 +585,14 @@ void WorldSession::applyTerrain(TerrainPreview candidate, const World& world,
     if (candidate.edit.empty()) {
         return;
     }
+    if (executingBatch_) {
+        terrainAuthoring_->apply(
+            candidate.edit, world, spawnSource(),
+            protectedTiles, publish);
+        ++generation_;
+        return;
+    }
+
     history_.reserve(history_.size() + 1);
     terrainAuthoring_->apply(candidate.edit, world, spawnSource(), protectedTiles, publish);
     history_.resize(cursor_);

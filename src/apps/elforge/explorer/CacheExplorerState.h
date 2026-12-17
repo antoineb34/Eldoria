@@ -76,6 +76,11 @@ struct WorldEditorState {
 
     forge::EditGeneration generation = 0;
 
+    bool livePreviewVisible = false;
+    std::size_t previewDabCount = 0;
+    double lastPreviewTime = 0;
+
+
     bool draftOpen = false;
     bool undoRequested = false;
     bool redoRequested = false;

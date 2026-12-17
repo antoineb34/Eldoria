@@ -205,6 +205,7 @@ struct Workspace::Draft {
     std::uint64_t revision = 0;
     std::uint64_t previewRevision = 0;
     bool delivered = false;
+    bool shared = false;
     Json focus = nullptr;
     std::vector<std::size_t> transactions;
 
@@ -224,7 +225,7 @@ struct Workspace::Draft {
 
     Json summary() const {
         return {{"owner", owner}, {"target", journal.at("target")}, {"revision", revision},
-                {"preview_revision", previewRevision}, {"delivered", delivered}, {"working_area", focus}};
+                {"preview_revision", previewRevision}, {"delivered", delivered}, {"shared", shared}, {"working_area", focus}};
     }
 };
 
@@ -422,6 +423,7 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
             // overlay would turn its original source and identity into a different draft.
             if (delivered) continue;
             auto current = makeDraft(preview->cache, previous->owner, previous->journal, result.assets, previous->transactions);
+            current->shared = previous->shared;
             current->revision = previous->revision;
             current->previewRevision = previous->previewRevision + 1;
             current->focus = previous->focus;
@@ -460,7 +462,15 @@ Json Workspace::change(const std::string& agent, const Json& request) {
         if (world && (world_ || agent != options_.worldBuilder)) {
             error(ErrorKind::Conflict, "Only the designated world builder can open the shared world draft");
         }
+        const bool shared = request.value("shared", false);
+
+        if (shared && !world) {
+            error(ErrorKind::Target,
+                  "Only world drafts support shared editing");
+        }
+
         auto item = makeDraft(cache(), agent, input, assets_);
+        item->shared = shared;
         auto result = item->summary();
         diag::Operation::draft(item->journal.at("target"), item->revision, item->previewRevision);
         drafts_.emplace(name, std::move(item));
@@ -469,7 +479,15 @@ Json Workspace::change(const std::string& agent, const Json& request) {
     }
     auto& item = draft(request);
     diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
-    if (item.owner != agent) error(ErrorKind::Conflict, "Forge draft is owned by " + item.owner);
+    const bool sharedWorldEdit =
+        item.shared &&
+        std::holds_alternative<WorldTarget>(item.target) &&
+        op == "apply";
+
+    if (item.owner != agent && !sharedWorldEdit) {
+        error(ErrorKind::Conflict,
+              "Forge draft is owned by " + item.owner);
+    }
     const auto expected = number(request.at("revision"), UINT64_MAX);
     if (expected != item.revision) {
         return {{"category","conflict"}, {"message","Forge draft revision changed"}, {"draft",name},

@@ -261,6 +261,15 @@ std::set<RegionId> WorldSession::executeInWorld(const CommandSequence& sequence,
     if (sequence.commands.empty()) return changed;
 
     const auto initial = checkpoint();
+    const auto initialGeneration = generation_;
+
+    if (executingBatch_) {
+        throw ForgeError(ErrorKind::Operation,
+            "Nested world command batch");
+    }
+
+    executingBatch_ = true;
+
     try {
         for (const auto& item : sequence.commands) {
             const auto* command = std::get_if<WorldCommand>(&item);
@@ -289,9 +298,12 @@ std::set<RegionId> WorldSession::executeInWorld(const CommandSequence& sequence,
         history_.resize(cursor_);
         history_.push_back(std::move(record));
         ++cursor_;
-        ++generation_;
+        generation_ = initialGeneration + 1;
+        executingBatch_ = false;
         return changed;
     } catch (...) {
+        executingBatch_ = false;
+        generation_ = initialGeneration;
         restore(*initial);
         if (extendPreview) world = preview();
         try {
@@ -635,6 +647,43 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             }
             if (item.kind != WorldSelectionKind::Locations) result.samples = samplesIn(area);
             selections_.insert_or_assign(item.name, std::move(result));
+        } else if constexpr (std::is_same_v<Type, SculptTerrain>) {
+            const auto operation = item.brush.operation;
+
+            if (operation != TerrainBrushOperation::Raise &&
+                operation != TerrainBrushOperation::Lower &&
+                operation != TerrainBrushOperation::Flatten &&
+                operation != TerrainBrushOperation::Smooth) {
+                throw ForgeError(ErrorKind::Operation,
+                    "Unsupported sculpting operation");
+            }
+
+            if (item.sourcePlane < 0 || item.sourcePlane >= 4 ||
+                item.dabs.empty() || item.dabs.size() > 4096 ||
+                !std::isfinite(item.brush.radius) ||
+                item.brush.radius <= 0 || item.brush.radius > 64 ||
+                !std::isfinite(item.brush.strength)) {
+                throw ForgeError(ErrorKind::Operation,
+                    "Invalid terrain stroke");
+            }
+
+            for (const auto& dab : item.dabs) {
+                if (!std::isfinite(dab.x) ||
+                    !std::isfinite(dab.y) ||
+                    dab.x < 0 || dab.x >= NativeSize ||
+                    dab.y < 0 || dab.y >= NativeSize) {
+                    throw ForgeError(ErrorKind::Operation,
+                        "Terrain dab outside native world");
+                }
+            }
+
+            TerrainStroke stroke;
+            stroke.sourcePlane = item.sourcePlane;
+            stroke.brush = item.brush;
+            stroke.dabs = item.dabs;
+
+            useStroke(std::move(stroke));
+
         } else if constexpr (std::is_same_v<Type, EditElevation>) {
             TerrainStroke stroke;
             stroke.brush.operation = item.operation;

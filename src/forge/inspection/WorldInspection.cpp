@@ -55,6 +55,34 @@ std::set<assets::region::RegionId> WorldInspection::execute(const CommandSequenc
     return session_.execute(recipe, world_, &floors_);
 }
 
+void WorldInspection::undo() {
+    session_.undo(world_, {}, [&](AuthoringRegionUpdate update) {
+        for (auto& region : update.regions) {
+            world_.insertRegion(std::move(region));
+        }
+    });
+
+    // History may change the set of available regions.
+    world_ = session_.preview();
+}
+
+void WorldInspection::redo() {
+    session_.redo(world_, {}, [&](AuthoringRegionUpdate update) {
+        for (auto& region : update.regions) {
+            world_.insertRegion(std::move(region));
+        }
+    });
+
+    world_ = session_.preview();
+}
+
+std::vector<assets::region::RegionId> WorldInspection::commit(
+    assets::region::RegionStore& destination) {
+    auto changed = session_.commit(destination);
+    world_ = session_.preview();
+    return changed;
+}
+
 json WorldInspection::tile(world::TerrainLayerPosition position, world::TileLocalPosition sample) const {
     requireTile({position.x,position.y,position.sourcePlane});
     if (!(sample.x >= 0 && sample.x <= 1 && sample.y >= 0 && sample.y <= 1)) {

@@ -189,6 +189,7 @@ private:
     TerrainEditing* terrainAuthoring_;
     EditGeneration generation_ = 0;
     std::size_t cursor_ = 0;
+    bool executingBatch_ = false;
     std::uint64_t nextId_;
     eld::world::RegionLoader loader_;
 };

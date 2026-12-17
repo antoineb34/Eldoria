@@ -1,6 +1,6 @@
 #pragma once
 
-#include "world/WorldSession.h"
+#include "inspection/WorldInspection.h"
 #include "world/PlaytestSnapshot.h"
 
 #include <array>
@@ -244,7 +244,7 @@ private:
   std::array<char, 512> modelRecipePath_{};
   bool worldForgeOpen_ = false;
   bool isolatedWorldCopy_ = false;
-  std::unique_ptr<eld::forge::WorldSession> worldSession_;
+  std::unique_ptr<eld::forge::WorldInspection> worldSession_;
   std::string worldForgeStatus_;
   std::array<char, 1024> worldRecipePath_{};
   std::array<int, 4> worldEditArea_{0, 0, 1, 1};

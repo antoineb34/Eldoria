@@ -40,18 +40,18 @@ CacheExplorer::createPlaytestSnapshot(
     if (!worldSession_) return nullptr;
 
     return std::make_unique<eld::forge::PlaytestSnapshot>(
-        source, *worldSession_);
+        source, worldSession_->session());
 }
 
 void CacheExplorer::refreshWorldDraft()
 {
     if (!worldSession_) return;
-    const auto world = worldSession_->preview();
+    const auto& world = worldSession_->world();
     std::optional<eld::assets::region::RegionId> id;
     if (state_.activeMap && world.region(state_.activeMap->indexEntry.regionId)) {
         id = state_.activeMap->indexEntry.regionId;
     } else {
-        for (const auto requested : worldSession_->target().regions) {
+        for (const auto requested : worldSession_->session().target().regions) {
             if (world.region(requested)) {
                 id = requested;
                 break;
@@ -70,7 +70,7 @@ void CacheExplorer::refreshWorldDraft()
         worldEditArea_ = {origin.x + 32, origin.y + 32, 1, 1};
     }
     const MapView view(assets_.regions, assets_.floors, assets_.locations, assets_.models, modelLibrary_, textureLibrary_);
-    state_.activeMap = view.build(entry, worldSession_->sourceRegion(*id), *world.region(*id));
+    state_.activeMap = view.build(entry, worldSession_->session().sourceRegion(*id), *world.region(*id));
     state_.mapViewError.clear();
     state_.selectedMapLocationOrdinal.reset();
     state_.mapViewportDirty = true;
@@ -83,11 +83,12 @@ void CacheExplorer::openSelectedWorldDraft()
     const auto id = state_.activeMap->indexEntry.regionId;
     const auto origin = state_.activeMap->region.origin();
 
-    auto session = std::make_unique<eld::forge::WorldSession>(
-        assets_.cache(), assets_.regions, assets_.locations);
-
-    session->open({{id}});
-    worldSession_ = std::move(session);
+    worldSession_ =
+        std::make_unique<eld::forge::WorldInspection>(
+            assets_.cache(),
+            forge::CommandSequence{
+                forge::WorldTarget{{id}}, {}
+            });
 
     worldEditArea_ = {origin.x + 32, origin.y + 32, 1, 1};
     worldForgeStatus_ = "Draft opened";
@@ -98,11 +99,20 @@ void CacheExplorer::updateWorldEditor()
 {
     auto& editor = state_.worldEditor;
 
-    const auto publish = [](const auto&) {};
 
 
     try {
+        if (editor.livePreviewVisible &&
+            !editor.gesture.stroke() &&
+            !editor.pendingStroke) {
+            refreshWorldDraft();
+            editor.livePreviewVisible = false;
+            editor.previewDabCount = 0;
+        }
+
         if (editor.pendingStroke) {
+            editor.livePreviewVisible = false;
+            editor.previewDabCount = 0;
             auto stroke = std::move(*editor.pendingStroke);
             editor.pendingStroke.reset();
 
@@ -110,13 +120,68 @@ void CacheExplorer::updateWorldEditor()
                 throw std::runtime_error("No active world draft");
             }
 
-            const auto world = worldSession_->preview();
+            if (stroke.generation != worldSession_->session().generation()) {
+                throw std::runtime_error(
+                    "World changed during terrain stroke");
+            }
 
-            auto candidate = worldSession_->previewTerrain(
-                stroke, world, {});
+            forge::SculptTerrain command{
+                stroke.sourcePlane,
+                stroke.brush,
+                std::move(stroke.dabs)
+            };
+
+            worldSession_->execute({
+                worldSession_->session().target(),
+                {forge::WorldCommand{std::move(command)}}
+            });
+
+            refreshWorldDraft();
+            editor.status = "Terrain updated";
+            std::cout << "[Terrain] Applied successfully" << std::endl;
+        }
+
+        if (std::exchange(editor.undoRequested, false)
+            && worldSession_ && worldSession_->session().canUndo()) {
+            worldSession_->undo();
+            refreshWorldDraft();
+            editor.status = "Undo";
+        }
+
+        if (std::exchange(editor.redoRequested, false)
+            && worldSession_ && worldSession_->session().canRedo()) {
+            worldSession_->redo();
+            refreshWorldDraft();
+            editor.status = "Redo";
+        }
+
+        const auto* stroke = editor.gesture.stroke()
+            ? &*editor.gesture.stroke() : nullptr;
+
+        if (stroke && worldSession_ && state_.activeMap &&
+            editor.enabled &&
+            stroke->generation == worldSession_->session().generation() &&
+            !editor.undoRequested && !editor.redoRequested &&
+            stroke->dabs.size() != editor.previewDabCount &&
+            ImGui::GetTime() - editor.lastPreviewTime >= 0.10) {
+
+            const auto started = ImGui::GetTime();
+            editor.lastPreviewTime = started;
+            editor.previewDabCount = stroke->dabs.size();
+
+            const auto& world = worldSession_->world();
+
+            auto candidate = worldSession_->session().previewTerrain(
+                *stroke, world, {});
+
+            for (const auto& finding : candidate.findings) {
+                if (finding.kind == forge::TerrainFinding::Kind::Error) {
+                    throw std::runtime_error(finding.message);
+                }
+            }
 
             for (const auto id : candidate.dependencies.nativeRegions) {
-                const auto& targets = worldSession_->target().regions;
+                const auto& targets = worldSession_->session().target().regions;
 
                 if (std::find(targets.begin(), targets.end(), id)
                     == targets.end()) {
@@ -125,37 +190,53 @@ void CacheExplorer::updateWorldEditor()
                 }
             }
 
-            worldSession_->applyTerrain(
-                std::move(candidate), world, {}, publish);
+            const auto entry = state_.activeMap->indexEntry;
 
-            refreshWorldDraft();
-            editor.status = "Terrain updated";
-            std::cout << "[Terrain] Applied successfully" << std::endl;
+            for (auto& region : candidate.regions) {
+                if (region.id != entry.regionId) continue;
+
+                const MapView view(
+                    assets_.regions, assets_.floors,
+                    assets_.locations, assets_.models,
+                    modelLibrary_, textureLibrary_);
+
+                auto preview = view.build(
+                    entry,
+                    worldSession_->session().sourceRegion(entry.regionId),
+                    std::move(region));
+
+                // Preserve the camera elevation during sculpting.
+                preview.averagePlaneHeights =
+                    state_.activeMap->averagePlaneHeights;
+
+                state_.activeMap = std::move(preview);
+                state_.mapViewportDirty = true;
+                editor.livePreviewVisible = true;
+                editor.status = "Sculpting...";
+
+                std::cout << "[Terrain] Live preview: "
+                          << stroke->dabs.size() << " dabs"
+                          << std::endl;
+                break;
+            }
         }
 
-        if (std::exchange(editor.undoRequested, false)
-            && worldSession_ && worldSession_->canUndo()) {
-            worldSession_->undo(worldSession_->preview(), {}, publish);
-            refreshWorldDraft();
-            editor.status = "Undo";
-        }
-
-        if (std::exchange(editor.redoRequested, false)
-            && worldSession_ && worldSession_->canRedo()) {
-            worldSession_->redo(worldSession_->preview(), {}, publish);
-            refreshWorldDraft();
-            editor.status = "Redo";
-        }
     } catch (const std::exception& error) {
         editor.status = error.what();
         std::cout << "[Terrain] Error: "
                   << error.what() << std::endl;
         editor.gesture.cancel();
+
+        editor.previewDabCount = 0;
+        editor.livePreviewVisible = false;
+
+        if (worldSession_) refreshWorldDraft();
+
     }
 
     editor.draftOpen = worldSession_ != nullptr;
     editor.generation = worldSession_
-        ? worldSession_->generation() : 0;
+        ? worldSession_->session().generation() : 0;
 }
 
 void CacheExplorer::renderWorldEditorToolbar()
@@ -163,6 +244,7 @@ void CacheExplorer::renderWorldEditorToolbar()
     if (!state_.activeMap) return;
 
     auto& editor = state_.worldEditor;
+    editor.brush.constrainHeight = true;
 
     if (ImGui::Button(editor.enabled
             ? "Exit terrain editor" : "Edit terrain")) {
@@ -235,8 +317,12 @@ void CacheExplorer::renderWorldEditorToolbar()
 
     int falloff = static_cast<int>(editor.brush.falloff);
 
+    constexpr const char* falloffOptions[]{
+        "Constant", "Linear", "Smooth"
+    };
+
     if (ImGui::Combo("Falloff", &falloff,
-                     "Constant\\0Linear\\0Smooth\\0")) {
+                     falloffOptions, 3)) {
         editor.brush.falloff =
             static_cast<forge::TerrainFalloff>(falloff);
     }
@@ -271,7 +357,8 @@ void CacheExplorer::renderWorldForge()
     };
     const auto preview = [&] { refreshWorldDraft(); };
     const auto apply = [&](std::vector<Command> edits) {
-        CommandExecutor{}.execute(*worldSession_, {worldSession_->target(), std::move(edits)}, &assets_.floors);
+        worldSession_->execute({
+            worldSession_->session().target(), std::move(edits)});
         preview();
         worldForgeStatus_ = "Draft updated";
     };
@@ -286,11 +373,10 @@ void CacheExplorer::renderWorldForge()
     if (ImGui::Button("Replay recipe")) perform([&] {
         const auto recipe = CommandReader{}.load(worldRecipePath_.data());
         if (worldSession_) {
-            CommandExecutor{}.execute(*worldSession_, recipe, &assets_.floors);
+            worldSession_->execute(recipe);
         } else {
-            auto session = std::make_unique<WorldSession>(assets_.cache(), assets_.regions, assets_.locations);
-            CommandExecutor{}.execute(*session, recipe, &assets_.floors);
-            worldSession_ = std::move(session);
+            worldSession_ = std::make_unique<WorldInspection>(
+                assets_.cache(), recipe);
         }
         preview();
         worldForgeStatus_ = "Recipe applied to draft";
@@ -343,7 +429,7 @@ void CacheExplorer::renderWorldForge()
         if (state_.activeMap && state_.selectedMapLocationOrdinal && ImGui::Button("Select picked location")) {
             perform([&] {
                 const auto id = state_.activeMap->indexEntry.regionId;
-                const auto placement = worldSession_->placementAt(id, *state_.selectedMapLocationOrdinal);
+                const auto placement = worldSession_->session().placementAt(id, *state_.selectedMapLocationOrdinal);
                 if (!placement) throw ForgeError(ErrorKind::Selection, "Picked location is unavailable in this draft");
                 SelectWorld select{WorldSelectionKind::Locations, "viewport"};
                 select.placementIds.push_back(static_cast<std::uint64_t>(placement->id));
@@ -368,19 +454,18 @@ void CacheExplorer::renderWorldForge()
         if (ImGui::Button("Group")) perform([&] { editLocations(PlacementOperation::Group); });
         ImGui::SameLine();
         if (ImGui::Button("Ungroup")) perform([&] { editLocations(PlacementOperation::Ungroup); });
-        if (ImGui::Button("Undo")) perform([&] { worldSession_->undo(worldSession_->preview(), {}, {}); preview(); });
+        if (ImGui::Button("Undo")) perform([&] { worldSession_->undo(); preview(); });
         ImGui::SameLine();
-        if (ImGui::Button("Redo")) perform([&] { worldSession_->redo(worldSession_->preview(), {}, {}); preview(); });
+        if (ImGui::Button("Redo")) perform([&] { worldSession_->redo(); preview(); });
         ImGui::SameLine();
         if (ImGui::Button("Preview")) perform(preview);
         ImGui::SameLine();
         if (ImGui::Button("Validate")) perform([&] {
-            const auto validation = worldSession_->validate();
+            const auto validation = worldSession_->session().validate();
             worldForgeStatus_ = validation.valid() ? "Draft is representable" : validation.errors.front().message;
         });
         ImGui::SameLine();
         if (ImGui::Button("Discard draft")) perform([&] {
-            worldSession_->revert();
             worldSession_.reset();
             handleSelectionChanged();
             worldForgeStatus_ = "Draft discarded";

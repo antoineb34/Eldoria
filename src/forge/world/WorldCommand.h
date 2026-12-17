@@ -37,6 +37,12 @@ struct EditElevation {
     int talusTicks = 2;
 };
 
+struct SculptTerrain {
+    int sourcePlane = 0;
+    TerrainBrush brush;
+    std::vector<TerrainDab> dabs;
+};
+
 enum class SurfaceOperation { PaintUnderlay, PaintOverlay, ClearSurface, SetShape, RotateSurface, SetFlags };
 struct EditSurface {
     SurfaceOperation operation;
@@ -87,6 +93,6 @@ struct ImportRegion {
 
 using WorldCommand = std::variant<SelectWorld, EditElevation, EditSurface, PlaceLocation, EditPlacements,
                                   ScatterLocations, CopyPlane, CreateRegion, CopyRegion, ImportRegion, TerrainProfile,
-                                  GradeCorridor, StampHeightmap, SelectLayoutMask, PlaceAssembly, ReplaceLocations>;
+                                  GradeCorridor, StampHeightmap, SelectLayoutMask, PlaceAssembly, ReplaceLocations, SculptTerrain>;
 
 }

@@ -13,6 +13,11 @@ public:
 
     std::set<assets::region::RegionId> execute(const CommandSequence& recipe);
     const world::World& world() const { return world_; }
+
+    void undo();
+    void redo();
+    std::vector<assets::region::RegionId> commit(
+        assets::region::RegionStore& destination);
     const WorldSession& session() const { return session_; }
     const floor::FloorStore& floors() const { return floors_; }
 
