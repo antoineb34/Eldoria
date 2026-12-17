@@ -115,6 +115,7 @@ int ElForgeApp::run() {
     int spawnY = 3232;
     int spawnPlane = 0;
     bool togglePlayRequested = false;
+    std::optional<world::TilePosition> requestedPlayTile;
 
     const auto togglePlay = [&]() {
         if (play.active()) {
@@ -122,10 +123,14 @@ int ElForgeApp::run() {
         } else {
             std::optional<world::TilePosition> spawn;
 
-            if (customSpawn) {
+            if (requestedPlayTile) {
+                spawn = requestedPlayTile;
+            } else if (customSpawn) {
                 spawn = world::TilePosition{
                     spawnX, spawnY, spawnPlane};
             }
+
+            requestedPlayTile.reset();
 
             play.start(renderer, cache_,
                 app::content::load(
@@ -249,6 +254,35 @@ int ElForgeApp::run() {
 
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Gameplay")) {
+                const auto selected = explorer_.selectedWorldTile();
+                const bool draftOpen = explorer_.hasWorldDraft();
+
+                ImGui::BeginDisabled(
+                    play.active() || !selected ||
+                    draftOpen || observation.isOpen());
+
+                if (ImGui::MenuItem("Play Here")) {
+                    requestedPlayTile = selected;
+                    togglePlayRequested = true;
+                }
+
+                ImGui::EndDisabled();
+
+                if (selected) {
+                    ImGui::TextDisabled(
+                        "Selected: %d, %d, plane %d",
+                        static_cast<int>(selected->x),
+                        static_cast<int>(selected->y),
+                        static_cast<int>(selected->plane));
+                }
+
+                if (draftOpen) {
+                    ImGui::TextDisabled(
+                        "Play Here requires a closed world draft");
+                }
+
+                ImGui::Separator();
+
                 ImGui::BeginDisabled(play.active());
 
                 ImGui::Checkbox("Custom spawn", &customSpawn);

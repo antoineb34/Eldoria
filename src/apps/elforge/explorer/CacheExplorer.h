@@ -57,6 +57,9 @@ public:
   void update();
   void renderUi();
 
+  std::optional<eld::world::TilePosition> selectedWorldTile() const;
+  bool hasWorldDraft() const { return bool(worldSession_); }
+
   void prepareViewport(SDL_Renderer *renderer);
 
   void renderViewport(SDL_Renderer *renderer);

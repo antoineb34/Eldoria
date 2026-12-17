@@ -8,6 +8,28 @@
 
 namespace eld::elforge {
 
+std::optional<eld::world::TilePosition>
+CacheExplorer::selectedWorldTile() const
+{
+    if (!state_.activeMap || !state_.selectedMapTile) {
+        return std::nullopt;
+    }
+
+    const auto& tile = *state_.selectedMapTile;
+    const auto origin = state_.activeMap->region.origin();
+
+    if (tile.plane >= eld::world::Region::PlaneCount ||
+        !eld::world::Terrain::contains({tile.x, tile.y})) {
+        return std::nullopt;
+    }
+
+    return eld::world::TilePosition{
+        origin.x + tile.x,
+        origin.y + tile.y,
+        static_cast<int>(tile.plane)
+    };
+}
+
 void CacheExplorer::renderWorldForge()
 {
     using namespace eld::forge;
