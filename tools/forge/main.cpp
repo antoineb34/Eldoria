@@ -22,6 +22,7 @@
 #include "command/CommandWriter.h"
 #include "image/ImageSession.h"
 #include "publication/PublicationPlan.h"
+#include "world/region/WorldRevisions.h"
 #include "image/PngWriter.h"
 
 namespace {
@@ -110,6 +111,36 @@ int run(int argc, char** argv) {
         throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");
     }
     const std::string_view action = argv[2];
+
+    if (action == "adopt-registration") {
+        if (argc != 6 && argc != 8) {
+            throw ForgeError(ErrorKind::Recipe,
+                "Usage: forge CACHE adopt-registration WORKSPACE REVISION STAGE [X Y]");
+        }
+
+        std::optional<eld::world::TilePosition> spawn;
+
+        if (argc == 8) {
+            const auto x = number(argv[6]);
+            const auto y = number(argv[7]);
+
+            if (x >= 16384 || y >= 16384) {
+                throw ForgeError(ErrorKind::Recipe,
+                    "Invalid spawn tile");
+            }
+
+            spawn = eld::world::TilePosition{
+                static_cast<int>(x),
+                static_cast<int>(y),
+                0
+            };
+        }
+
+        WorldRevisions workspace(argv[3], argv[1], argv[4]);
+        std::cout << workspace.adoptRegistration(argv[5], spawn) << '\n';
+        return 0;
+    }
+
     if (action == "validate-plan" || action == "inspect-plan" || action == "publish-plan") {
         const auto plan = PublicationPlan::load(argv[3]);
         const eld::cache::Cache cache(argv[1]);

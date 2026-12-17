@@ -1,4 +1,4 @@
-"""Static registry assertions and optional real-cache editor publication tests."""
+"""Static registry assertions and optional real-cache Forge publication tests."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -42,17 +42,17 @@ class RegistryTests(unittest.TestCase):
 
 
 NATIVE_ENV = ("ELDORIA_SCENERY_BASE", "ELDORIA_SCENERY_FIXTURE", "ELDORIA_SCENERY_BRIDGE",
-              "ELDORIA_SCENERY_EDITOR")
+              "ELDORIA_SCENERY_FORGE")
 
 
 @unittest.skipUnless(all(os.getenv(name) for name in NATIVE_ENV),
-                     "Supply the fixture, base cache, native bridge and editor to run publisher checks")
+                     "Supply the fixture, base cache, native bridge and Forge to run publisher checks")
 class RegistrationIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.baseline, self.fixture, self.bridge, self.editor = [Path(os.environ[name]).resolve() for name in NATIVE_ENV]
+        self.baseline, self.fixture, self.bridge, self.forge = [Path(os.environ[name]).resolve() for name in NATIVE_ENV]
         self.workspace = self.root / "workspace"
         self.registry = self.root / "registry.json"
         self.entries = {}
@@ -78,10 +78,10 @@ class RegistrationIntegrationTests(unittest.TestCase):
         self.registry.write_text(json.dumps({"schema": 1, "assets": self.entries}))
         return manifest
 
-    def invoke(self, manifest, *, editor=None, success=True):
+    def invoke(self, manifest, *, forge=None, success=True):
         command = [sys.executable, TOOLS / "pipeline.py", "register", "--manifest", manifest,
                    "--registry", self.registry, "--bridge", self.bridge, "--cache", self.baseline,
-                   "--workspace", self.workspace, "--editor", editor or self.editor,
+                   "--workspace", self.workspace, "--forge", forge or self.forge,
                    "--spawn", "5214", "5174"]
         result = subprocess.run(command, text=True, capture_output=True, timeout=90)
         if success:
@@ -155,15 +155,15 @@ class RegistrationIntegrationTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
         new = self.make_asset("new", key, "two", "Fixture second cut")
-        proxy = self.root / "damaged-editor"
+        proxy = self.root / "damaged-forge"
         proxy.write_text(f"#!{sys.executable}\n"
                          "from pathlib import Path\nimport os,sys\n"
-                         "stage = Path(sys.argv[sys.argv.index('--adopt-static-scenery') + 1])\n"
+                         "stage = Path(sys.argv[sys.argv.index('adopt-registration') + 3])\n"
                          "with (stage/'cache'/'main_file_cache.dat').open('ab') as out:\n"
                          "    out.write(bytes(520))\n"
-                         f"os.execv({str(self.editor)!r}, [{str(self.editor)!r}, *sys.argv[1:]])\n")
+                         f"os.execv({str(self.forge)!r}, [{str(self.forge)!r}, *sys.argv[1:]])\n")
         proxy.chmod(0o700)
-        reject = self.invoke(new, editor=proxy, success=False)
+        reject = self.invoke(new, forge=proxy, success=False)
         self.assertNotEqual(reject.returncode, 0)
         self.assertIn("registration cache fingerprint differs", reject.stderr)
         self.assertEqual(self.snapshot(), before)
@@ -184,7 +184,7 @@ class RegistrationIntegrationTests(unittest.TestCase):
     def test_concurrent_plans_cannot_publish_conflicting_ids(self):
         first = self.make_asset("first", "alderfall.scenery.east", "one", "Fixture east")
         second = self.make_asset("second", "alderfall.scenery.west", "one", "Fixture west")
-        proxy = self.root / "racing-editor"
+        proxy = self.root / "racing-forge"
         proxy.write_text(f"#!{sys.executable}\n"
                          "from pathlib import Path\nimport os,sys,time\n"
                          f"root = Path({str(self.root)!r})\n"
@@ -193,10 +193,10 @@ class RegistrationIntegrationTests(unittest.TestCase):
                          "while len(list(root.glob('arrived-*'))) < 2:\n"
                          "    if time.monotonic() > deadline: sys.exit('registration race rendezvous timed out')\n"
                          "    time.sleep(.025)\n"
-                         f"os.execv({str(self.editor)!r}, [{str(self.editor)!r}, *sys.argv[1:]])\n")
+                         f"os.execv({str(self.forge)!r}, [{str(self.forge)!r}, *sys.argv[1:]])\n")
         proxy.chmod(0o700)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            tasks = [pool.submit(self.invoke, manifest, editor=proxy, success=False) for manifest in (first, second)]
+            tasks = [pool.submit(self.invoke, manifest, forge=proxy, success=False) for manifest in (first, second)]
             outcomes = [task.result() for task in tasks]
         self.assertEqual(sorted(result.returncode for result in outcomes), [0, 1],
                          [result.stderr for result in outcomes])

@@ -1,4 +1,4 @@
-"""Resolve approved static asset revisions and publish through the offline editor."""
+"""Resolve approved static asset revisions and publish through Forge."""
 
 import hashlib
 import json
@@ -233,19 +233,19 @@ def register(args):
         receipt = ["eldoria-static-registration-1", head, before, after, model_id, location_id, len(texture_ids)]
         receipt.extend(metadata["id"] for metadata in texture_ids.values())
         (scratch / "adoption.txt").write_text(" ".join(map(str, receipt)) + "\n")
-        command = [args.editor, "--offline", "--cache", args.cache, "--editor-workspace", args.workspace,
-                   "--revision", head, "--adopt-static-scenery", scratch]
+        command = [args.forge, args.cache, "adopt-registration",
+                   args.workspace, head, scratch]
         if args.spawn:
-            command.extend(["--spawn", *map(str, args.spawn)])
+            command.extend(map(str, args.spawn))
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("Editor publisher timed out; reopen the workspace to check its head") from exc
+            raise ValueError("Forge publisher timed out; reopen the workspace to check its head") from exc
         if result.returncode:
-            raise ValueError(result.stderr.strip() or "Editor rejected the static registration")
+            raise ValueError(result.stderr.strip() or "Forge rejected the static registration")
         published = result.stdout.strip()
         if not HEAD.fullmatch(published):
-            raise ValueError("Editor publisher returned an invalid revision name")
+            raise ValueError("Forge publisher returned an invalid revision name")
         print(json.dumps({"status": "registered", "workspace_revision": published, "binding": binding,
                           "geometry": statistics}, indent=2))
 
@@ -256,7 +256,7 @@ def print_package_digest(args):
 
 def add_commands(commands):
     register_parser = commands.add_parser("register", help="Register approved static scenery without placing it")
-    for name in ("manifest", "registry", "bridge", "cache", "workspace", "editor"):
+    for name in ("manifest", "registry", "bridge", "cache", "workspace", "forge"):
         register_parser.add_argument(f"--{name}", required=True, type=lambda path: Path(path).resolve())
     register_parser.add_argument("--spawn", type=int, nargs=2, metavar=("X", "Y"))
     register_parser.add_argument("--plan", action="store_true")

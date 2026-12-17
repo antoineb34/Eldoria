@@ -211,7 +211,7 @@ def qualify(evidence, build, mode):
     fixture_paths.update(
         ELDORIA_SCENERY_BASE=str(world / "base-cache"),
         ELDORIA_SCENERY_FIXTURE=str(world / "registered-rock/source"),
-        ELDORIA_SCENERY_EDITOR=str(build / "bin/elclient"),
+        ELDORIA_SCENERY_FORGE=str(build / "bin/forge"),
         ELDORIA_SCENERY_BRIDGE=str(build / "bin/eldoria_review_cache_bridge"),
     )
     evidence.report["fixture_sources"] = {**fixture_paths, "historical_logs": [str(p) for p in historical]}
@@ -228,7 +228,7 @@ def qualify(evidence, build, mode):
     python = options.get("Python3_EXECUTABLE") or options.get("_Python3_EXECUTABLE") or sys.executable
     evidence.run("python-dependencies", [python, "-B", "-c", "import PIL; print(PIL.__version__)"], env)
     evidence.run("build", ["cmake", "--build", build, "--parallel", "2"], env)
-    for key in ("ELDORIA_SCENERY_EDITOR", "ELDORIA_SCENERY_BRIDGE"):
+    for key in ("ELDORIA_SCENERY_FORGE", "ELDORIA_SCENERY_BRIDGE"):
         require(os.access(fixture_paths[key], os.X_OK), f"Missing qualification executable {fixture_paths[key]}")
 
     ctest = ["ctest", "--test-dir", build, "--parallel", "2", "--output-on-failure"]
