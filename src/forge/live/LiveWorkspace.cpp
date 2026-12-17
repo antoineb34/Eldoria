@@ -208,6 +208,9 @@ struct Workspace::Draft {
     bool shared = false;
     Json focus = nullptr;
     std::vector<std::size_t> transactions;
+    std::size_t historyCursor = 0;
+    std::vector<std::string> transactionAuthors;
+    std::string historyPolicy = "personal";
 
     template<class T>
     T& get() { return *std::get<std::unique_ptr<T>>(session); }
@@ -223,9 +226,31 @@ struct Workspace::Draft {
         return {};
     }
 
+    std::size_t activeCommandCount() const {
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < historyCursor; ++i)
+            count += transactions.at(i);
+        return count;
+    }
+
+    Json activeRecipe() const {
+        auto result = journal;
+        auto& commands = result.at("commands");
+        const auto count = activeCommandCount();
+        while (commands.size() > count)
+            commands.erase(commands.size() - 1);
+        return result;
+    }
+
     Json summary() const {
         return {{"owner", owner}, {"target", journal.at("target")}, {"revision", revision},
-                {"preview_revision", previewRevision}, {"delivered", delivered}, {"shared", shared}, {"working_area", focus}};
+                {"preview_revision", previewRevision}, {"delivered", delivered}, {"shared", shared},
+                {"history_policy", historyPolicy},
+                {"history_cursor", historyCursor},
+                {"transaction_authors", transactionAuthors},
+                {"can_undo", historyCursor > 0},
+                {"can_redo", historyCursor < transactions.size()},
+                {"working_area", focus}};
     }
 };
 
@@ -400,6 +425,7 @@ std::unique_ptr<Workspace::Draft> Workspace::makeDraft(const cache::Cache& cache
     }
     if (first != commands.size()) throw std::logic_error("Live Forge transaction boundaries are incomplete");
     draft->transactions = transactions;
+    draft->historyCursor = transactions.size();
     return draft;
 }
 
@@ -422,7 +448,20 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
             // Delivered sessions remain as authored. Replaying a create/update against the new
             // overlay would turn its original source and identity into a different draft.
             if (delivered) continue;
-            auto current = makeDraft(preview->cache, previous->owner, previous->journal, result.assets, previous->transactions);
+            const std::vector<std::size_t> activeTransactions(
+                previous->transactions.begin(),
+                previous->transactions.begin() + previous->historyCursor);
+
+            auto current = makeDraft(
+                preview->cache, previous->owner,
+                previous->activeRecipe(), result.assets,
+                activeTransactions);
+
+            current->journal = previous->journal;
+            current->transactions = previous->transactions;
+            current->historyCursor = previous->historyCursor;
+            current->transactionAuthors = previous->transactionAuthors;
+            current->historyPolicy = previous->historyPolicy;
             current->shared = previous->shared;
             current->revision = previous->revision;
             current->previewRevision = previous->previewRevision + 1;
@@ -447,7 +486,7 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
 
 Json Workspace::exportPlan() const {
     auto steps = steps_;
-    if (world_) steps.push_back({{"name", *world_}, {"recipe", drafts_.at(*world_)->journal}});
+    if (world_) steps.push_back({{"name", *world_}, {"recipe", drafts_.at(*world_)->activeRecipe()}});
     return plan(std::move(steps));
 }
 
@@ -482,7 +521,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     const bool sharedWorldEdit =
         item.shared &&
         std::holds_alternative<WorldTarget>(item.target) &&
-        op == "apply";
+        (op == "apply" || op == "undo" || op == "redo");
 
     if (item.owner != agent && !sharedWorldEdit) {
         error(ErrorKind::Conflict,
@@ -499,10 +538,90 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         result["revision"] = ++item.revision;
         return result;
     }
+    if (op == "history_policy") {
+        if (agent != item.owner)
+            error(ErrorKind::Conflict,
+                  "Only the draft owner can change history permissions");
+
+        if (!std::holds_alternative<WorldTarget>(item.target))
+            error(ErrorKind::Target,
+                  "History policy requires a world draft");
+
+        const auto policy = request.at("policy").get<std::string>();
+
+        if (policy != "personal" &&
+            policy != "collaborative" &&
+            policy != "owner_only")
+            error(ErrorKind::Recipe, "Invalid history policy");
+
+        item.historyPolicy = policy;
+        ++item.revision;
+        return item.summary();
+    }
+
+    if (op == "undo" || op == "redo") {
+        if (!std::holds_alternative<WorldTarget>(item.target))
+            error(ErrorKind::Target, "Shared history requires a world draft");
+
+        auto cursor = item.historyCursor;
+
+        if (op == "undo") {
+            if (cursor == 0)
+                error(ErrorKind::Operation, "Nothing to undo");
+            --cursor;
+        } else {
+            if (cursor == item.transactions.size())
+                error(ErrorKind::Operation, "Nothing to redo");
+            ++cursor;
+        }
+
+        if (item.historyPolicy == "owner_only" &&
+            agent != item.owner)
+            error(ErrorKind::Conflict,
+                  "History is restricted to the draft owner");
+
+        const auto transactionIndex =
+            op == "undo" ? cursor : cursor - 1;
+
+        if (item.historyPolicy == "personal" &&
+            item.transactionAuthors.at(transactionIndex) != agent)
+            error(ErrorKind::Conflict,
+                  "Transaction belongs to another participant");
+
+        auto active = item.journal;
+        std::vector<std::size_t> batches(
+            item.transactions.begin(),
+            item.transactions.begin() + cursor);
+
+        std::size_t count = 0;
+        for (const auto size : batches) count += size;
+
+        auto& commands = active.at("commands");
+        while (commands.size() > count)
+            commands.erase(commands.size() - 1);
+
+        auto replacement = makeDraft(
+            cache(), item.owner, active, assets_, batches);
+
+        replacement->journal = item.journal;
+        replacement->transactions = item.transactions;
+        replacement->historyCursor = cursor;
+        replacement->transactionAuthors = item.transactionAuthors;
+        replacement->historyPolicy = item.historyPolicy;
+        replacement->shared = item.shared;
+        replacement->revision = item.revision + 1;
+        replacement->previewRevision = item.previewRevision + 1;
+        replacement->focus = nullptr;
+
+        auto result = replacement->summary();
+        drafts_.at(name).swap(replacement);
+        return result;
+    }
+
     if (op != "apply") error(ErrorKind::Recipe, "Unknown Forge draft operation");
     const auto& commands = request.at("commands");
     if (!commands.is_array() || commands.empty() || commands.size() > 128 ||
-        item.journal.at("commands").size() + commands.size() > MaxCommands) {
+        item.activeCommandCount() + commands.size() > MaxCommands) {
         error(ErrorKind::Recipe, "Expected 1–128 commands and at most 4096 commands in a draft");
     }
     auto next = recipe(item.journal.at("target"), commands);
@@ -519,7 +638,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     }
     const auto& sequence = native ? *native : *decoded;
     const auto parsed = Clock::now();
-    auto journal = item.journal;
+    auto journal = item.activeRecipe();
     for (const auto& command : commands) journal["commands"].push_back(command);
     auto focus = item.focus;
     for (const auto& command : commands) {
@@ -535,9 +654,16 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         if (focus.is_object() && command.contains("plane")) focus["plane"] = command["plane"];
     }
     item.transactions.reserve(item.transactions.size() + 1);
+    auto authors = item.transactionAuthors;
+    authors.resize(item.historyCursor);
+    authors.push_back(agent);
+
     const auto changed = item.execute(sequence);
+    item.transactionAuthors.swap(authors);
     const auto executed = Clock::now();
+    item.transactions.resize(item.historyCursor);
     item.transactions.push_back(commands.size());
+    item.historyCursor = item.transactions.size();
     item.journal.swap(journal);
     item.focus.swap(focus);
     ++item.revision;
@@ -651,8 +777,9 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
         const auto& item = draft(input);
         diag::Operation::draft(item.journal.at("target"), item.revision, item.previewRevision);
         const bool symbolic = input.value("symbolic", false);
-        const auto output = symbolic ? item.journal :
-            Json::parse(CommandWriter{}.write(parseRecipe(item.journal, assets_)));
+        const auto active = item.activeRecipe();
+        const auto output = symbolic ? active :
+            Json::parse(CommandWriter{}.write(parseRecipe(active, assets_)));
         return {{"ok",true},{"recipe",output},{"revision",item.revision}};
     }
     if (op == "export-plan") {
@@ -660,7 +787,7 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
         return {{"ok",true},{"plan",exportPlan()},{"source_snapshot",sourceSnapshot_}};
     }
     if (op == "inspect") return inspect(input);
-    if (op != "open" && op != "apply" && op != "deliver") error(ErrorKind::Recipe, "Unknown live Forge operation");
+    if (op != "open" && op != "apply" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy") error(ErrorKind::Recipe, "Unknown live Forge operation");
     auto request = input;
     request.erase("session");
     request.erase("client");

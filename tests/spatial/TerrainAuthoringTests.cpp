@@ -1236,3 +1236,151 @@ TEST_CASE("Embedded Forge shares native edits with persistent socket clients", "
     worker.join();
     CHECK(height(*fixture.maps.read(NE),5196,5196) == 32);
 }
+
+
+TEST_CASE("Shared history enforces transaction ownership",
+          "[world-forge][shared-permissions]") {
+    Session fixture;
+    using Json = nlohmann::json;
+
+    const eld::forge::LiveServiceOptions options{
+        fixture.fixture.directory / "base",
+        fixture.fixture.directory / "permissions-live",
+        fixture.fixture.directory / "permissions-socket",
+        "editor", {}};
+
+    const WorldTarget target{{NE}};
+    TerrainBrush brush;
+    brush.radius = .25;
+    brush.strength = .125;
+    brush.constrainHeight = true;
+
+    const CommandSequence sequence{
+        target,
+        {WorldCommand{SculptTerrain{
+            0, brush, {{5196,5196}}
+        }}}
+    };
+
+    std::string editor, agent;
+
+    {
+        eld::forge::live::Workspace workspace(options);
+
+        editor = workspace.run({
+            {"op","join"},{"agent","editor"}
+        }).at("session").get<std::string>();
+
+        agent = workspace.run({
+            {"op","join"},{"agent","agent"}
+        }).at("session").get<std::string>();
+
+        REQUIRE(workspace.run({
+            {"op","open"},
+            {"session",editor},
+            {"id","open"},
+            {"draft","world"},
+            {"shared",true},
+            {"target",{
+                {"type","world"},
+                {"regions",Json::array({NE})}
+            }}
+        }).at("ok") == true);
+
+        REQUIRE(workspace.applyWorld(
+            editor,"world",0,"human-edit",sequence
+        ).at("ok") == true);
+
+        REQUIRE(workspace.applyWorld(
+            agent,"world",1,"agent-edit",sequence
+        ).at("ok") == true);
+
+        auto request = [&](const std::string& session,
+                           const std::string& op,
+                           std::uint64_t revision,
+                           const std::string& id,
+                           const std::string& policy = "") {
+            Json input{
+                {"op",op},
+                {"session",session},
+                {"draft","world"},
+                {"revision",revision},
+                {"id",id}
+            };
+            if (!policy.empty()) input["policy"] = policy;
+            return workspace.run(input);
+        };
+
+        // Personal mode protects the agent's transaction.
+        CHECK(request(editor,"undo",2,"denied-human")
+            .at("ok") == false);
+
+        // Agent cannot change permissions.
+        CHECK(request(agent,"history_policy",2,
+            "denied-policy","collaborative")
+            .at("ok") == false);
+
+        // Agent can undo its own transaction.
+        REQUIRE(request(agent,"undo",2,"agent-undo")
+            .at("ok") == true);
+
+        CHECK(height(workspace.worldInspection("world")
+            .session().sourceRegion(NE),5196,5196) == 34);
+
+        // Agent cannot undo the preceding human edit.
+        CHECK(request(agent,"undo",3,"denied-agent")
+            .at("ok") == false);
+
+        REQUIRE(request(agent,"redo",3,"agent-redo")
+            .at("ok") == true);
+
+        CHECK(height(workspace.worldInspection("world")
+            .session().sourceRegion(NE),5196,5196) == 36);
+
+        // Owner enables collaborative history.
+        REQUIRE(request(editor,"history_policy",4,
+            "enable-collaboration","collaborative")
+            .at("ok") == true);
+
+        REQUIRE(request(editor,"undo",5,"global-undo")
+            .at("ok") == true);
+
+        // Owner restricts history access.
+        REQUIRE(request(editor,"history_policy",6,
+            "restrict-history","owner_only")
+            .at("ok") == true);
+
+        CHECK(request(agent,"redo",7,"denied-redo")
+            .at("ok") == false);
+
+        REQUIRE(request(editor,"redo",7,"owner-redo")
+            .at("ok") == true);
+
+        const auto status =
+            workspace.status().at("drafts").at("world");
+
+        CHECK(status.at("revision") == 8);
+        CHECK(status.at("history_policy") == "owner_only");
+        CHECK(status.at("transaction_authors") ==
+            Json::array({"editor","agent"}));
+    }
+
+    // Recover ownership, permissions and geometry from journal.
+    {
+        eld::forge::live::Workspace recovered(options);
+
+        const auto status =
+            recovered.status().at("drafts").at("world");
+
+        CHECK(status.at("revision") == 8);
+        CHECK(status.at("history_policy") == "owner_only");
+        CHECK(status.at("history_cursor") == 2);
+        CHECK(status.at("transaction_authors") ==
+            Json::array({"editor","agent"}));
+
+        CHECK(height(recovered.worldInspection("world")
+            .session().sourceRegion(NE),5196,5196) == 36);
+
+        CHECK(height(*fixture.maps.read(NE),5196,5196) == 32);
+    }
+}

@@ -148,7 +148,14 @@ void CacheExplorer::updateSharedWorld()
             sharedDraftOpen_ = revision.has_value();
             editor.draftOpen = false;
 
-            if (!revision || !state_.activeMap) return;
+            if (!revision || !state_.activeMap) {
+                sharedRenderedRegion_.reset();
+                editor.gesture.cancel();
+                editor.pendingStroke.reset();
+                editor.livePreviewVisible = false;
+                editor.previewDabCount = 0;
+                return;
+            }
 
             if (sharedSession_.empty())
                 sharedSession_ = workspace.localEditorSession();
@@ -220,9 +227,42 @@ void CacheExplorer::updateSharedWorld()
                 return;
             }
 
-            if (std::exchange(editor.undoRequested, false) ||
-                std::exchange(editor.redoRequested, false)) {
-                editor.status = "Shared history is not implemented yet";
+            const bool undo =
+                std::exchange(editor.undoRequested, false);
+            const bool redo =
+                std::exchange(editor.redoRequested, false);
+
+            if (undo || redo) {
+                editor.gesture.cancel();
+                editor.pendingStroke.reset();
+                editor.livePreviewVisible = false;
+                editor.previewDabCount = 0;
+
+                const std::string operation =
+                    undo ? "undo" : "redo";
+
+                const auto result = workspace.run({
+                    {"op", operation},
+                    {"session", sharedSession_},
+                    {"draft", sharedDraft_},
+                    {"revision", sharedRevision_},
+                    {"id", "editor-" + operation + "-" +
+                        std::to_string(sharedRevision_)}
+                });
+
+                if (!result.value("ok", false))
+                    throw std::runtime_error(
+                        result.value("message",
+                                     "History operation rejected"));
+
+                // Undo/redo replaces the WorldInspection.
+                // Do not use references to the previous session.
+                sharedRenderedRegion_.reset();
+                editor.draftOpen = false;
+                editor.status = undo
+                    ? "Shared undo applied"
+                    : "Shared redo applied";
+                return;
             }
 
             if (editor.pendingStroke) {
@@ -602,6 +642,84 @@ void CacheExplorer::renderWorldForge()
     if (!worldForgeOpen_) return;
 
     if (authoringHost_) {
+
+        authoringHost_->tryAccess([&](auto& workspace) {
+            const auto revision = workspace.worldRevision();
+            if (!revision) return;
+
+            const auto status = workspace.status();
+            const auto& draft =
+                status.at("drafts").at(revision->name);
+
+            const auto policy =
+                draft.value("history_policy", "personal");
+
+            const char* policies[] = {
+                "Personal history",
+                "Collaborative history",
+                "Owner only"
+            };
+
+            int selected = policy == "personal" ? 0 :
+                           policy == "collaborative" ? 1 : 2;
+
+            ImGui::SeparatorText("Collaboration");
+
+            if (ImGui::Combo("History permissions",
+                             &selected, policies, 3)) {
+                const char* values[] = {
+                    "personal", "collaborative", "owner_only"
+                };
+
+                const auto result = workspace.run({
+                    {"op", "history_policy"},
+                    {"session", workspace.localEditorSession()},
+                    {"draft", revision->name},
+                    {"revision", revision->revision},
+                    {"policy", values[selected]},
+                    {"id", "editor-policy-" +
+                        std::to_string(revision->revision)}
+                });
+
+                if (!result.value("ok", false)) {
+                    ImGui::OpenPopup("History policy rejected");
+                }
+            }
+
+            if (ImGui::BeginPopupModal(
+                    "History policy rejected", nullptr,
+                    ImGuiWindowFlags_AlwaysAutoResize)) {
+                ImGui::TextUnformatted(
+                    "Forge rejected the permission change.");
+                if (ImGui::Button("Close"))
+                    ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+
+            const auto cursor =
+                draft.value("history_cursor", std::size_t{0});
+
+            const auto& authors =
+                draft.at("transaction_authors");
+
+            ImGui::Text("Applied transactions: %zu", cursor);
+            ImGui::Text("Total transactions: %zu", authors.size());
+
+            if (cursor > 0 && cursor <= authors.size()) {
+                const auto author =
+                    authors.at(cursor - 1).template get<std::string>();
+                ImGui::Text("Latest edit: %s", author.c_str());
+            }
+
+            if (cursor < authors.size()) {
+                const auto author =
+                    authors.at(cursor).template get<std::string>();
+                ImGui::Text("Next redo: %s", author.c_str());
+            }
+
+            ImGui::Separator();
+        });
+
         if (ImGui::Begin("World Forge", &worldForgeOpen_)) {
             if (ImGui::Button("Open shared world")) {
                 try {
