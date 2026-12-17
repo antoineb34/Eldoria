@@ -58,7 +58,7 @@ if ! "$dry"; then
     case "$mode" in
         pair) required=(elserver elclient) ;;
         server) required=(elserver) ;;
-        elforge) required=(elforge) ;;
+        edit|elforge) required=(elforge) ;;
         *) required=(elclient) ;;
     esac
     for binary in "${required[@]}"; do
@@ -111,12 +111,11 @@ case "$mode" in
             check_alderfall
             printf 'Disposable workspace %s\n' "$workspace"
         fi
-        if [[ "$mode" == edit ]]; then
-            args=("$programs/elclient" --offline --cache "$workspace/$revision/cache" --editor-workspace "$workspace" --revision "$revision")
-        else
-            workdir="$workspace/$revision"
-            args=("$programs/elforge")
-        fi
+        workdir="$workspace/$revision"
+        args=("$programs/elforge"
+              --cache "$workspace/$revision/cache"
+              --workspace "$workspace"
+              --revision "$revision")
         ;;
     server|client|pair)
         [[ $# -le 3 && ( "$mode" == client || $# -le 2 ) ]] || exit 2
