@@ -211,6 +211,17 @@ struct Workspace::Draft {
     std::size_t historyCursor = 0;
     std::vector<std::string> transactionAuthors;
     std::string historyPolicy = "personal";
+    bool reservationsEnabled = false;
+    Json reservations = Json::object();
+
+    void requireRegionAccess(const std::string& agent) const {
+        if (!reservationsEnabled || agent == owner) return;
+        // Conservative whole-target guard until command write sets are authoritative.
+        for (const auto& [region, assignee] : reservations.items()) {
+            if (assignee != agent)
+                error(ErrorKind::Conflict, "Region " + region + " is reserved by " + assignee.get<std::string>());
+        }
+    }
 
     template<class T>
     T& get() { return *std::get<std::unique_ptr<T>>(session); }
@@ -246,6 +257,8 @@ struct Workspace::Draft {
         return {{"owner", owner}, {"target", journal.at("target")}, {"revision", revision},
                 {"preview_revision", previewRevision}, {"delivered", delivered}, {"shared", shared},
                 {"history_policy", historyPolicy},
+                {"reservations_enabled", reservationsEnabled},
+                {"reservations", reservations},
                 {"history_cursor", historyCursor},
                 {"transaction_authors", transactionAuthors},
                 {"can_undo", historyCursor > 0},
@@ -464,6 +477,8 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
             current->historyCursor = previous->historyCursor;
             current->transactionAuthors = previous->transactionAuthors;
             current->historyPolicy = previous->historyPolicy;
+            current->reservationsEnabled = previous->reservationsEnabled;
+            current->reservations = previous->reservations;
             current->shared = previous->shared;
             current->revision = previous->revision;
             current->previewRevision = previous->previewRevision + 1;
@@ -540,6 +555,28 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         result["revision"] = ++item.revision;
         return result;
     }
+    if (op == "reservations" || op == "reserve_region") {
+        if (agent != item.owner) error(ErrorKind::Conflict, "Only the owner manages reservations");
+        const auto* target = std::get_if<WorldTarget>(&item.target);
+        if (!target) error(ErrorKind::Target, "Reservations require a world draft");
+        if (op == "reservations") {
+            item.reservationsEnabled = request.at("enabled").get<bool>();
+        } else {
+            const auto id = number<std::uint16_t>(request.at("region"), 65535);
+            if (std::find(target->regions.begin(), target->regions.end(), id) == target->regions.end())
+                error(ErrorKind::Target, "Region is outside the draft");
+            const auto key = std::to_string(id);
+            const auto& value = request.at("assignee");
+            if (value.is_null()) item.reservations.erase(key);
+            else {
+                const auto assignee = identifier(value);
+                if (!agents_.contains(assignee)) error(ErrorKind::Target, "Unknown participant");
+                item.reservations[key] = assignee;
+            }
+        }
+        ++item.revision;
+        return item.summary();
+    }
     if (op == "expand_world") {
         if (agent != item.owner)
             error(ErrorKind::Conflict,
@@ -584,6 +621,8 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         replacement->historyCursor = item.historyCursor;
         replacement->transactionAuthors = item.transactionAuthors;
         replacement->historyPolicy = item.historyPolicy;
+        replacement->reservationsEnabled = item.reservationsEnabled;
+        replacement->reservations = item.reservations;
         replacement->shared = item.shared;
         replacement->focus = item.focus;
         replacement->revision = item.revision + 1;
@@ -614,6 +653,9 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         ++item.revision;
         return item.summary();
     }
+
+    if (!recovering_ && (op == "undo" || op == "redo"))
+        item.requireRegionAccess(agent);
 
     if (op == "undo" || op == "redo") {
         if (!std::holds_alternative<WorldTarget>(item.target))
@@ -666,6 +708,8 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         replacement->historyCursor = cursor;
         replacement->transactionAuthors = item.transactionAuthors;
         replacement->historyPolicy = item.historyPolicy;
+        replacement->reservationsEnabled = item.reservationsEnabled;
+        replacement->reservations = item.reservations;
         replacement->shared = item.shared;
         replacement->revision = item.revision + 1;
         replacement->previewRevision = item.previewRevision + 1;
@@ -695,6 +739,71 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         decoded.emplace(parseRecipe(next, assets_));
     }
     const auto& sequence = native ? *native : *decoded;
+
+    // Authorize a single sculpt operation against its actual
+    // native-region dependencies before mutating the draft.
+    if (!recovering_ && item.reservationsEnabled &&
+        agent != item.owner && !item.reservations.empty()) {
+
+        const SculptTerrain* sculpt = nullptr;
+
+        if (sequence.commands.size() == 1) {
+            if (const auto* command =
+                    std::get_if<WorldCommand>(
+                        &sequence.commands.front())) {
+                sculpt = std::get_if<SculptTerrain>(command);
+            }
+        }
+
+        if (sculpt &&
+            std::holds_alternative<WorldTarget>(item.target)) {
+
+            const auto& inspection =
+                item.get<WorldInspection>();
+
+            const auto& session = inspection.session();
+
+            TerrainStroke stroke;
+            stroke.generation = session.generation();
+            stroke.sourcePlane = sculpt->sourcePlane;
+            stroke.brush = sculpt->brush;
+            stroke.dabs = sculpt->dabs;
+
+            const auto preview = session.previewTerrain(
+                stroke, inspection.world(), {});
+
+            const auto authorize = [&](std::uint16_t region) {
+                const auto key = std::to_string(region);
+                const auto found = item.reservations.find(key);
+
+                if (found != item.reservations.end() &&
+                    *found != agent) {
+                    error(ErrorKind::Conflict,
+                          "Region " + key +
+                          " is reserved by " +
+                          found->get<std::string>());
+                }
+            };
+
+            for (const auto& finding : preview.findings) {
+                if (finding.kind == TerrainFinding::Kind::Error)
+                    error(ErrorKind::Operation, finding.message);
+            }
+
+            for (const auto region :
+                 preview.dependencies.nativeRegions)
+                authorize(region);
+
+            for (const auto& region : preview.regions)
+                authorize(region.id);
+
+        } else {
+            // Commands without verified write sets retain
+            // conservative protection.
+            item.requireRegionAccess(agent);
+        }
+    }
+
     const auto parsed = Clock::now();
     auto journal = item.activeRecipe();
     for (const auto& command : commands) journal["commands"].push_back(command);
@@ -845,7 +954,7 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
         return {{"ok",true},{"plan",exportPlan()},{"source_snapshot",sourceSnapshot_}};
     }
     if (op == "inspect") return inspect(input);
-    if (op != "open" && op != "apply" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world") error(ErrorKind::Recipe, "Unknown live Forge operation");
+    if (op != "open" && op != "apply" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world" && op != "reservations" && op != "reserve_region") error(ErrorKind::Recipe, "Unknown live Forge operation");
     auto request = input;
     request.erase("session");
     request.erase("client");

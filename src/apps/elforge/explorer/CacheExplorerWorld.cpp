@@ -696,6 +696,42 @@ void CacheExplorer::renderWorldForge()
                            policy == "collaborative" ? 1 : 2;
 
             ImGui::SeparatorText("Collaboration");
+            bool enabled = draft.value("reservations_enabled", false);
+            if (ImGui::Checkbox("Enforce reservations", &enabled)) {
+                const auto result = workspace.run({
+                    {"op","reservations"},{"session",workspace.localEditorSession()},
+                    {"draft",revision->name},{"revision",revision->revision},
+                    {"id","editor-reservations-" + std::to_string(revision->revision)},
+                    {"enabled",enabled}});
+                worldForgeStatus_ = result.value("message", "Reservations updated");
+                return;
+            }
+            const auto& reservations = draft.at("reservations");
+            for (const auto& [region, assignee] : reservations.items()) {
+                const auto name = assignee.template get<std::string>();
+                ImGui::Text("Region %s: %s", region.c_str(), name.c_str());
+            }
+            if (state_.activeMap) {
+                const auto id = state_.activeMap->indexEntry.regionId;
+                if (ImGui::Button("Reserve selected region for me")) {
+                    const auto result = workspace.run({
+                        {"op","reserve_region"},{"session",workspace.localEditorSession()},
+                        {"draft",revision->name},{"revision",revision->revision},
+                        {"id","editor-reserve-" + std::to_string(revision->revision)},
+                        {"region",id},{"assignee",draft.at("owner")}});
+                    worldForgeStatus_ = result.value("message", "Region reserved");
+                    return;
+                }
+                if (ImGui::Button("Release selected reservation")) {
+                    const auto result = workspace.run({
+                        {"op","reserve_region"},{"session",workspace.localEditorSession()},
+                        {"draft",revision->name},{"revision",revision->revision},
+                        {"id","editor-release-" + std::to_string(revision->revision)},
+                        {"region",id},{"assignee",nullptr}});
+                    worldForgeStatus_ = result.value("message", "Reservation released");
+                    return;
+                }
+            }
 
             if (ImGui::Combo("History permissions",
                              &selected, policies, 3)) {

@@ -1375,6 +1375,14 @@ TEST_CASE("Shared history enforces transaction ownership",
         CHECK(status.at("revision") == 8);
         CHECK(status.at("history_policy") == "owner_only");
         CHECK(status.at("history_cursor") == 2);
+        REQUIRE(recovered.run({{"op","reserve_region"},{"session",editor},
+            {"draft","world"},{"id","reserve-test"},{"revision",std::uint64_t{8}},
+            {"region",NE},{"assignee","editor"}}).at("ok") == true);
+        REQUIRE(recovered.run({{"op","reservations"},{"session",editor},
+            {"draft","world"},{"id","enable-test"},{"revision",std::uint64_t{9}},
+            {"enabled",true}}).at("ok") == true);
+        CHECK(recovered.applyWorld(agent,"world",10,"blocked-edit",sequence).at("ok") == false);
+        CHECK(recovered.status().at("drafts").at("world").at("revision") == 10);
         CHECK(status.at("transaction_authors") ==
             Json::array({"editor","agent"}));
 
@@ -1383,4 +1391,114 @@ TEST_CASE("Shared history enforces transaction ownership",
 
         CHECK(height(*fixture.maps.read(NE),5196,5196) == 32);
     }
+}
+
+
+TEST_CASE("Reserved regions permit independent sculpting",
+          "[world-forge][region-reservations]") {
+    Session fixture;
+    using Json = nlohmann::json;
+
+    const eld::forge::LiveServiceOptions options{
+        fixture.fixture.directory / "base",
+        fixture.fixture.directory / "reservation-live",
+        fixture.fixture.directory / "reservation-socket",
+        "editor", {}};
+
+    eld::forge::live::Workspace workspace(options);
+
+    const auto join = [&](const char* name) {
+        return workspace.run({
+            {"op","join"},{"agent",name}
+        }).at("session").get<std::string>();
+    };
+
+    const auto editor = join("editor");
+    const auto first = join("agent-one");
+    const auto second = join("agent-two");
+
+    const auto west = static_cast<std::uint16_t>(NE - 256);
+
+    REQUIRE(workspace.run({
+        {"op","open"},
+        {"session",editor},
+        {"id","open"},
+        {"draft","world"},
+        {"shared",true},
+        {"target",{
+            {"type","world"},
+            {"regions",Json::array({NE,west})}
+        }}
+    }).at("ok") == true);
+
+    const auto request = [&](Json input) {
+        input["session"] = editor;
+        input["draft"] = "world";
+        input["revision"] =
+            workspace.worldRevision()->revision;
+        return workspace.run(input);
+    };
+
+    REQUIRE(request({
+        {"op","reserve_region"},
+        {"id","reserve-east"},
+        {"region",NE},
+        {"assignee","agent-one"}
+    }).at("ok") == true);
+
+    REQUIRE(request({
+        {"op","reserve_region"},
+        {"id","reserve-west"},
+        {"region",west},
+        {"assignee","agent-two"}
+    }).at("ok") == true);
+
+    REQUIRE(request({
+        {"op","reservations"},
+        {"id","enable"},
+        {"enabled",true}
+    }).at("ok") == true);
+
+    TerrainBrush brush;
+    brush.radius = .25;
+    brush.strength = .125;
+    brush.constrainHeight = true;
+
+    const auto sculpt = [&](const std::string& actor,
+                            const char* id,
+                            double x, double y) {
+        const CommandSequence sequence{
+            workspace.worldInspection("world")
+                .session().target(),
+            {WorldCommand{SculptTerrain{
+                0,brush,{{x,y}}
+            }}}
+        };
+
+        return workspace.applyWorld(
+            actor,"world",
+            workspace.worldRevision()->revision,
+            id,sequence);
+    };
+
+    const auto before = workspace.worldRevision()->revision;
+
+    CHECK(sculpt(second,"denied-east",5196,5196)
+        .at("ok") == false);
+
+    CHECK(workspace.worldRevision()->revision == before);
+
+    REQUIRE(sculpt(first,"allowed-east",5196,5196)
+        .at("ok") == true);
+
+    const double westX = (west >> 8) * 64 + 32;
+    const double westY = (west & 255) * 64 + 32;
+
+    REQUIRE(sculpt(second,"allowed-west",westX,westY)
+        .at("ok") == true);
+
+    CHECK(sculpt(first,"denied-west",westX,westY)
+        .at("ok") == false);
+
+    CHECK(workspace.worldRevision()->revision == before + 2);
 }
