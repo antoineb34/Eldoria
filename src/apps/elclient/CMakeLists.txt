@@ -1,5 +1,4 @@
-add_executable(elclient
-    main.cpp
+add_library(eldoria_client_runtime STATIC
     app/ClientOptions.cpp
     AuthoringStdio.cpp
     interface/CanvasRenderer.cpp
@@ -24,11 +23,11 @@ add_executable(elclient
     WorldSceneNpc.cpp
 )
 
-target_include_directories(elclient PRIVATE
+target_include_directories(eldoria_client_runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(elclient PRIVATE
+target_link_libraries(eldoria_client_runtime PUBLIC
     eldoria_project_content
     Eldoria::Host
     Eldoria::HostImGui
@@ -37,6 +36,12 @@ target_link_libraries(elclient PRIVATE
     Eldoria::Graphics
     Eldoria::Forge
     Eldoria::Network
+)
+
+add_executable(elclient main.cpp)
+
+target_link_libraries(elclient PRIVATE
+    eldoria_client_runtime
 )
 
 set_target_properties(elclient PROPERTIES
