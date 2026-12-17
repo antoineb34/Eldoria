@@ -374,7 +374,15 @@ TEST_CASE("ModelEncoder round trips every native model in the cache fixture", "[
     const ModelEncoder encoder;
     for (const auto& entry : entries) {
         CAPTURE(entry.fileId);
-        const auto source = decoder.decode(files.get(entry.fileId).decodedBytes());
+        const auto original = files.get(entry.fileId).decodedBytes();
+        eld::binary::BinaryLayout layout;
+        const auto source = decoder.decode(original, &layout);
+
+        REQUIRE(layout.covers(original.size()));
+        REQUIRE_FALSE(layout.sections().empty());
+        CHECK(layout.sections().back().name == "Footer");
+        CHECK(layout.sections().back().size == FooterSize);
+        CHECK(source == decoder.decode(original));
         const auto payload = encoder.encode(source);
         checkModel(source, decoder.decode(payload));
         REQUIRE(encoder.encode(source) == payload);

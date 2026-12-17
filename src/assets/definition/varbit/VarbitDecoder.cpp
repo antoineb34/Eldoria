@@ -8,12 +8,27 @@
 
 namespace eld::varbit {
 
-VarbitDefinition VarbitDecoder::decode(std::span<const std::uint8_t> payload) const {
+VarbitDefinition VarbitDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout) const {
   eld::binary::ByteReader reader(payload);
+    if (layout) layout->clear();
+
+    const auto opcodeName = [](std::uint8_t code) -> std::string_view {
+        switch (code) {
+            case 0: return "Terminator";
+            case 1: return "Variable and bit range";
+            case 2: return "Tracked flag";
+            case 3: return "Native opcode 3";
+            case 4: return "Native opcode 4";
+            case 10: return "Name";
+            default: return "Native property";
+        }
+    };
+
 
   VarbitDefinition varbit;
 
   while (!reader.atEnd()) {
+    const auto opcodeOffset = reader.position();
     const auto opcode = reader.readU8();
 
     switch (opcode) {
@@ -22,6 +37,9 @@ VarbitDefinition VarbitDecoder::decode(std::span<const std::uint8_t> payload) co
         throw std::runtime_error("Varbit payload contains trailing data");
       }
 
+      if (layout)
+        layout->opcode(opcode, opcodeName(opcode),
+                       opcodeOffset, reader.position());
       return varbit;
 
     case 1:
@@ -51,6 +69,9 @@ VarbitDefinition VarbitDecoder::decode(std::span<const std::uint8_t> payload) co
     default:
       throw std::runtime_error("Unknown varbit opcode");
     }
+    if (layout)
+        layout->opcode(opcode, opcodeName(opcode),
+                       opcodeOffset, reader.position());
   }
 
   throw std::runtime_error("Varbit payload is missing terminator");

@@ -9,12 +9,26 @@
 namespace eld::parameter {
 
 ParameterDefinition
-ParameterDecoder::decode(std::span<const std::uint8_t> payload) const {
+ParameterDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout) const {
   eld::binary::ByteReader reader(payload);
+    if (layout) layout->clear();
+
+    const auto opcodeName = [](std::uint8_t code) -> std::string_view {
+        switch (code) {
+            case 0: return "Terminator";
+            case 1: return "Type";
+            case 2: return "Default integer";
+            case 4: return "Auto-disable flag";
+            case 5: return "Default string";
+            default: return "Native property";
+        }
+    };
+
 
   ParameterDefinition parameter;
 
   while (!reader.atEnd()) {
+    const auto opcodeOffset = reader.position();
     const auto opcode = reader.readU8();
 
     switch (opcode) {
@@ -23,6 +37,9 @@ ParameterDecoder::decode(std::span<const std::uint8_t> payload) const {
         throw std::runtime_error("Parameter payload contains trailing data");
       }
 
+      if (layout)
+        layout->opcode(opcode, opcodeName(opcode),
+                       opcodeOffset, reader.position());
       return parameter;
 
     case 1:
@@ -44,6 +61,9 @@ ParameterDecoder::decode(std::span<const std::uint8_t> payload) const {
     default:
       throw std::runtime_error("Unknown parameter opcode");
     }
+    if (layout)
+        layout->opcode(opcode, opcodeName(opcode),
+                       opcodeOffset, reader.position());
   }
 
   throw std::runtime_error("Parameter payload is missing terminator");

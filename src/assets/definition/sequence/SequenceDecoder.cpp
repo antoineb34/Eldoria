@@ -25,14 +25,36 @@ std::optional<std::uint16_t> readOptionalId(
 
 
 SequenceDefinition SequenceDecoder::decode(
-    std::span<const std::uint8_t> payload
+    std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout
 ) const {
     eld::binary::ByteReader reader(payload);
+    if (layout) layout->clear();
+
+    const auto opcodeName = [](std::uint8_t code) -> std::string_view {
+        switch (code) {
+            case 0: return "Terminator";
+            case 1: return "Frames";
+            case 2: return "Frame step";
+            case 3: return "Interleave order";
+            case 4: return "Stretches";
+            case 5: return "Priority";
+            case 6: return "Shield item";
+            case 7: return "Weapon item";
+            case 8: return "Maximum loops";
+            case 9: return "Animating precedence";
+            case 10: return "Walking precedence";
+            case 11: return "Replay mode";
+            case 12: return "Packed data";
+            default: return "Native property";
+        }
+    };
+
 
     SequenceDefinition sequence;
 
     while (!reader.atEnd()) {
-        const auto opcode = reader.readU8();
+        const auto opcodeOffset = reader.position();
+    const auto opcode = reader.readU8();
 
         switch (opcode) {
             case 0:
@@ -42,7 +64,10 @@ SequenceDefinition SequenceDecoder::decode(
                     );
                 }
 
-                return sequence;
+                if (layout)
+        layout->opcode(opcode, opcodeName(opcode),
+                       opcodeOffset, reader.position());
+      return sequence;
 
             case 1: {
                 const auto count = reader.readU8();
@@ -136,6 +161,9 @@ SequenceDefinition SequenceDecoder::decode(
                     "Unknown sequence opcode"
                 );
         }
+        if (layout)
+        layout->opcode(opcode, opcodeName(opcode),
+                       opcodeOffset, reader.position());
     }
 
     throw std::runtime_error(

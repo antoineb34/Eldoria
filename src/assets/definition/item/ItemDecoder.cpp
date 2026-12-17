@@ -49,6 +49,7 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload, eld::b
       case 6: return "Rotation Y";
       case 7: return "Offset X";
       case 8: return "Offset Y";
+      case 10: return "Native opcode 10";
       case 11: return "Stackable";
       case 12: return "Value";
       case 13: return "Wear position";

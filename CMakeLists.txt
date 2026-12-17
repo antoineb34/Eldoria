@@ -70,3 +70,30 @@ if(BUILD_TESTING)
         add_subdirectory(tools/review/gameplay EXCLUDE_FROM_ALL)
     endif()
 endif()
+
+
+# Native binary inspector operations, independent of ImGui.
+if(BUILD_TESTING)
+    add_executable(eldoria_binary_inspector_tests
+        tests/elforge/BinaryInspectorTests.cpp
+    )
+
+    target_compile_features(
+        eldoria_binary_inspector_tests PRIVATE cxx_std_20
+    )
+
+    target_include_directories(
+        eldoria_binary_inspector_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/apps/elforge
+    )
+
+    add_test(
+        NAME eldoria_binary_inspector
+        COMMAND eldoria_binary_inspector_tests
+    )
+
+    set_tests_properties(
+        eldoria_binary_inspector PROPERTIES
+        LABELS "unit;binary-inspection"
+    )
+endif()

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "explorer/CacheSelection.h"
+#include "explorer/raw/BinarySelection.h"
+#include "explorer/raw/BinaryExport.h"
+#include <limits>
 #include "cache/Cache.h"
 #include "archive/ArchiveReader.h"
 #include "assets/definition/DefinitionIndex.h"
@@ -8,6 +11,15 @@
 #include "definition/npc/NpcDecoder.h"
 #include "definition/location/LocationDecoder.h"
 #include "definition/item/ItemDecoder.h"
+#include "definition/floor/FloorDecoder.h"
+#include "definition/identity_kit/IdentityKitDecoder.h"
+#include "definition/parameter/ParameterDecoder.h"
+#include "definition/sequence/SequenceDecoder.h"
+#include "definition/spot_animation/SpotAnimationDecoder.h"
+#include "definition/varbit/VarbitDecoder.h"
+#include "definition/varp/VarpDecoder.h"
+#include "definition/message/MessageDecoder.h"
+#include "definition/message_animation/MessageAnimationDecoder.h"
 #include "model/ModelDecoder.h"
 #include "animation/FrameDecoder.h"
 
@@ -44,6 +56,8 @@ class HexInspector {
     int first_ = 0;
     int last_ = 0;
     int jumpTo_ = -1;
+    BinarySelection byteSelection_;
+    bool invalidated_ = true;
 
 
     std::array<char, 1024> exportPath_{};
@@ -85,6 +99,13 @@ class HexInspector {
                 if (selection.type == CacheTreeNodeType::Animation)
                     eld::assets::animation::FrameDecoder{}.decode(
                         decoded.bytes, &decoded.layout);
+
+                if ((selection.type == CacheTreeNodeType::Model ||
+                     selection.type == CacheTreeNodeType::Animation) &&
+                    !decoded.layout.covers(decoded.bytes.size())) {
+                    throw std::runtime_error(
+                        "Native binary layout does not cover the payload");
+                }
 
             } catch (const std::exception& error) {
                 decoded.layout.clear();
@@ -141,6 +162,24 @@ class HexInspector {
                 family = "loc"; break;
             case CacheTreeNodeType::Item:
                 family = "obj"; break;
+            case CacheTreeNodeType::Floor:
+                family = "flo"; break;
+            case CacheTreeNodeType::IdentityKit:
+                family = "idk"; break;
+            case CacheTreeNodeType::Parameter:
+                family = "param"; break;
+            case CacheTreeNodeType::Sequence:
+                family = "seq"; break;
+            case CacheTreeNodeType::SpotAnimation:
+                family = "spotanim"; break;
+            case CacheTreeNodeType::Varbit:
+                family = "varbit"; break;
+            case CacheTreeNodeType::Varp:
+                family = "varp"; break;
+            case CacheTreeNodeType::Message:
+                family = "mes"; break;
+            case CacheTreeNodeType::MessageAnimation:
+                family = "mesanim"; break;
             default:
                 break;
         }
@@ -189,8 +228,67 @@ class HexInspector {
                             &definition.layout);
                         break;
 
+                    case CacheTreeNodeType::Floor:
+                        eld::floor::FloorDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::IdentityKit:
+                        eld::identity_kit::IdentityKitDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::Parameter:
+                        eld::parameter::ParameterDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::Sequence:
+                        eld::sequence::SequenceDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::SpotAnimation:
+                        eld::spot_animation::SpotAnimationDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::Varbit:
+                        eld::varbit::VarbitDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::Varp:
+                        eld::varp::VarpDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::Message:
+                        eld::message::MessageDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
+                    case CacheTreeNodeType::MessageAnimation:
+                        eld::message_animation::MessageAnimationDecoder{}.decode(
+                            definition.bytes,
+                            &definition.layout);
+                        break;
+
                     default:
                         break;
+                }
+                if (!definition.layout.covers(
+                        definition.bytes.size())) {
+                    throw std::runtime_error(
+                        "Native definition layout does not cover the record");
                 }
             } catch (const std::exception& error) {
                 definition.layout.clear();
@@ -208,6 +306,10 @@ class HexInspector {
         payloads_.clear();
         status_.clear();
         active_ = first_ = last_ = 0;
+        byteSelection_.reset();
+        invalidated_ = false;
+        exportPath_.fill(0);
+        jumpTo_ = 0;
 
         try {
             if (selection.type == CacheTreeNodeType::MapRegion) {
@@ -255,14 +357,16 @@ class HexInspector {
 
 public:
     void invalidate() {
-        key_.clear();
+        invalidated_ = true;
+        payloads_.clear();
+        byteSelection_.reset();
     }
 
     void render(
         const eld::cache::Cache& cache,
         const CacheSelection& selection) {
 
-        if (key_ != selection.key)
+        if (invalidated_ || key_ != selection.key)
             load(cache, selection);
 
         if (ImGui::Button("Refresh bytes"))
@@ -293,6 +397,8 @@ public:
 
                     active_ = i;
                     first_ = last_ = 0;
+                    byteSelection_.reset();
+                    jumpTo_ = 0;
                 }
             }
 
@@ -300,6 +406,14 @@ public:
         }
 
         const auto& bytes = payloads_[active_].bytes;
+        if (bytes.size() >
+                static_cast<std::size_t>(
+                    std::numeric_limits<int>::max() - 16)) {
+            ImGui::TextWrapped(
+                "Payload exceeds the current inspector size limit.");
+            return;
+        }
+
         const int size = static_cast<int>(bytes.size());
 
         const auto& sections =
@@ -337,6 +451,9 @@ public:
                     last_ = first_ +
                         static_cast<int>(section.size);
 
+                    byteSelection_.set(
+                        first_, last_, bytes.size());
+
                     jumpTo_ = first_;
                 }
 
@@ -356,19 +473,23 @@ public:
         ImGui::Text("%zu bytes", bytes.size());
 
         ImGui::SetNextItemWidth(110);
-        ImGui::InputInt("Start", &first_, 0);
+        bool edited = ImGui::InputInt("Start", &first_, 0);
 
         ImGui::SameLine();
 
         ImGui::SetNextItemWidth(110);
-        ImGui::InputInt("End", &last_, 0);
+        edited |= ImGui::InputInt("End", &last_, 0);
 
         first_ = std::clamp(first_, 0, size);
         last_ = std::clamp(last_, first_, size);
 
+        if (edited)
+            byteSelection_.set(first_, last_, bytes.size());
+
         if (ImGui::Button("Select all")) {
             first_ = 0;
             last_ = size;
+            byteSelection_.set(0, bytes.size(), bytes.size());
         }
 
         ImGui::SameLine();
@@ -379,6 +500,9 @@ public:
         }
 
         ImGui::SameLine();
+
+        ImGui::PushID(key_.c_str());
+        ImGui::PushID(active_);
 
         if (ImGui::Button("Export..."))
             ImGui::OpenPopup("ExportNativeBytes");
@@ -396,24 +520,10 @@ public:
                     const std::filesystem::path path(
                         exportPath_.data());
 
-                    if (path.empty() ||
-                        std::filesystem::exists(path))
-                        throw std::runtime_error(
-                            "Choose a new output file");
-
-                    std::ofstream out(path, std::ios::binary);
-
-                    if (last_ > first_)
-                        out.write(
-                            reinterpret_cast<const char*>(
-                                bytes.data() + first_),
-                            last_ - first_);
-
-                    out.close();
-
-                    if (!out)
-                        throw std::runtime_error(
-                            "Binary export failed");
+                    writeNewBinaryFile(
+                        path,
+                        std::span<const std::uint8_t>(bytes)
+                            .subspan(first_, last_ - first_));
 
                     status_ = "Exported " + path.string();
                     ImGui::CloseCurrentPopup();
@@ -429,12 +539,9 @@ public:
                     const std::filesystem::path path(
                         exportPath_.data());
 
-                    if (path.empty() ||
-                        std::filesystem::exists(path))
-                        throw std::runtime_error(
-                            "Choose a new output file");
+                    std::ostringstream out;
 
-                    std::ofstream out(path);
+                    out << "Asset: " << key_ << '\n';
 
                     out << payloads_[active_].name << '\n';
                     out << "Selection: "
@@ -482,11 +589,14 @@ public:
                         out << '\n';
                     }
 
-                    out.close();
+                    const auto dump = out.str();
 
-                    if (!out)
-                        throw std::runtime_error(
-                            "Hex export failed");
+                    writeNewBinaryFile(
+                        path,
+                        std::span<const std::uint8_t>(
+                            reinterpret_cast<const std::uint8_t*>(
+                                dump.data()),
+                            dump.size()));
 
                     status_ = "Exported " + path.string();
                     ImGui::CloseCurrentPopup();
@@ -498,6 +608,9 @@ public:
 
             ImGui::EndPopup();
         }
+
+        ImGui::PopID();
+        ImGui::PopID();
 
         ImGui::TextDisabled(
             "Offsets are decimal above, hexadecimal below. End is exclusive.");
@@ -559,15 +672,15 @@ public:
                                 ImGui::CalcTextSize("FF").x,
                                 ImGui::GetTextLineHeight()))) {
 
-                        if (ImGui::GetIO().KeyShift) {
-                            if (position < first_)
-                                first_ = position;
-                            else
-                                last_ = position + 1;
-                        } else {
-                            first_ = position;
-                            last_ = position + 1;
-                        }
+                        byteSelection_.click(
+                            static_cast<std::size_t>(position),
+                            ImGui::GetIO().KeyShift,
+                            bytes.size());
+
+                        first_ = static_cast<int>(
+                            byteSelection_.first);
+                        last_ = static_cast<int>(
+                            byteSelection_.last);
                     }
 
                     ImGui::PopID();

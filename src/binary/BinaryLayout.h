@@ -48,6 +48,22 @@ public:
             end - begin);
     }
 
+    bool covers(std::size_t payloadSize) const noexcept {
+        std::size_t cursor = 0;
+
+        for (const auto& section : sections_) {
+            if (section.offset != cursor ||
+                cursor > payloadSize ||
+                section.size > payloadSize - cursor) {
+                return false;
+            }
+
+            cursor += section.size;
+        }
+
+        return cursor == payloadSize;
+    }
+
     const std::vector<BinarySection>& sections() const {
         return sections_;
     }

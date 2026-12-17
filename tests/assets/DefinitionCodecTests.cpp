@@ -33,7 +33,22 @@ std::size_t checkTable(const Store& store, Decoder decoder, Encoder encoder,
     for (std::size_t id = 0; id < ids.size(); ++id) {
         CAPTURE(sourceName, id);
         REQUIRE(ids[id] == id);
-        const auto native = decoder.decode(index.record(ids[id], data));
+        const auto bytes = index.record(ids[id], data);
+        eld::binary::BinaryLayout layout;
+        const auto native = decoder.decode(bytes, &layout);
+
+        REQUIRE(layout.covers(bytes.size()));
+        REQUIRE_FALSE(layout.sections().empty());
+
+        for (const auto& section : layout.sections()) {
+            CHECK_FALSE(section.name.empty());
+            CHECK(section.name.starts_with(
+                std::to_string(bytes[section.offset]) + " - "));
+        }
+
+        CHECK(layout.sections().back().size == 1);
+        CHECK(bytes[layout.sections().back().offset] == 0);
+        CHECK(decoder.decode(bytes) == native);
         const auto authored = encoder.encode(native);
         CHECK(decoder.decode(authored) == native);
         CHECK(encoder.encode(decoder.decode(authored)) == authored);
@@ -136,4 +151,67 @@ TEST_CASE("Native widget records retain their fields and wire group context",
         identical += std::ranges::equal(body, std::span(data).subspan(record.bodyOffset, record.bodySize));
     }
     std::cout << "Widget records " << ids.size() << ", byte-identical bodies " << identical << '\n';
+}
+
+
+TEST_CASE("Binary layouts reject gaps overlaps and out-of-range sections",
+          "[binary-layout]") {
+    eld::binary::BinaryLayout layout;
+
+    CHECK(layout.covers(0));
+    CHECK_FALSE(layout.covers(1));
+
+    layout.add("First", 0, 2);
+    layout.add("Second", 2, 3);
+
+    CHECK(layout.covers(5));
+    CHECK_FALSE(layout.covers(4));
+    CHECK_FALSE(layout.covers(6));
+
+    layout.clear();
+    layout.add("Gap", 1, 2);
+    CHECK_FALSE(layout.covers(3));
+
+    layout.clear();
+    layout.add("First", 0, 2);
+    layout.add("Overlap", 1, 2);
+    CHECK_FALSE(layout.covers(3));
+
+    CHECK_THROWS(layout.opcode(1, "Invalid", 5, 2));
+}
+
+TEST_CASE("Definition binary inspection retains exact opcode boundaries",
+          "[binary-layout]") {
+    const std::vector<std::uint8_t> bytes{
+        2, 'G', 'a', 't', 'e', 10,
+        14, 2,
+        24, 0, 42,
+        17,
+        0
+    };
+
+    eld::binary::BinaryLayout layout;
+    const auto decoded =
+        eld::location::LocationDecoder{}.decode(bytes, &layout);
+
+    CHECK(decoded.name == "Gate");
+    CHECK(decoded.width == 2);
+    CHECK(decoded.animationId == 42);
+
+    REQUIRE(layout.covers(bytes.size()));
+    REQUIRE(layout.sections().size() == 5);
+
+    const std::vector<std::size_t> offsets{0, 6, 8, 11, 12};
+    const std::vector<std::size_t> sizes{6, 2, 3, 1, 1};
+
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+        CHECK(layout.sections()[i].offset == offsets[i]);
+        CHECK(layout.sections()[i].size == sizes[i]);
+    }
+
+    const std::vector<std::uint8_t> empty{0};
+    eld::location::LocationDecoder{}.decode(empty, &layout);
+
+    REQUIRE(layout.sections().size() == 1);
+    CHECK(layout.covers(1));
 }

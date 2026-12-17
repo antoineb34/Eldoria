@@ -34,7 +34,11 @@ using Bytes = std::vector<std::uint8_t>;
 
 Bytes checkRoundTrip(const FrameSet& source, FrameEncoder encoder, FrameDecoder decoder) {
     const auto bytes = encoder.encode(source);
-    const auto decoded = decoder.decode(bytes);
+    eld::binary::BinaryLayout layout;
+    const auto decoded = decoder.decode(bytes, &layout);
+    REQUIRE(layout.covers(bytes.size()));
+    REQUIRE_FALSE(layout.sections().empty());
+    CHECK(layout.sections().back().size == 8);
     CHECK(source == decoded);
     CHECK(encoder.encode(decoded) == bytes);
     return bytes;
@@ -101,7 +105,19 @@ TEST_CASE("FrameEncoder canonicalizes omitted slots and keeps explicit default t
         3, 0, 3, 5, 1, 255, 0, 0,
         0, 3, 0, 3, 0, 6, 0, 1
     };
-    const auto source = FrameDecoder{}.decode(native);
+    eld::binary::BinaryLayout layout;
+    const auto source = FrameDecoder{}.decode(native, &layout);
+
+    REQUIRE(layout.covers(native.size()));
+    REQUIRE(layout.sections().size() == 7);
+
+    const std::vector<std::size_t> offsets{0, 2, 5, 8, 14, 15, 23};
+    const std::vector<std::size_t> sizes{2, 3, 3, 6, 1, 8, 8};
+
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+        CHECK(layout.sections()[i].offset == offsets[i]);
+        CHECK(layout.sections()[i].size == sizes[i]);
+    }
     const Bytes canonical{
         0, 1, 0x12, 0x34, 2,
         1, 1, 64, 0xc0, 0x80,
