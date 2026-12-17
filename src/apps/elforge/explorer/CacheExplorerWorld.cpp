@@ -828,6 +828,29 @@ void CacheExplorer::renderWorldForge()
                     applyBatch({std::move(command)});
                 };
 
+                static int constructionTool = 0;
+                static std::optional<eld::world::TilePosition>
+                    lastConstructionTile;
+
+                const char* tools[]{
+                    "Select",
+                    "Place object",
+                    "Paint surface"
+                };
+
+                ImGui::SeparatorText("Construction tool");
+
+                if (ImGui::Combo("Tool", &constructionTool,
+                                 tools, 3)) {
+                    lastConstructionTile = selectedWorldTile();
+                }
+
+                if (constructionTool != 0) {
+                    ImGui::TextWrapped(
+                        "Click a terrain tile to apply the tool. "
+                        "Return to Select to stop construction.");
+                }
+
                 constexpr const char* surfaceOps[]{
                     "Paint underlay",
                     "Paint overlay",
@@ -859,8 +882,68 @@ void CacheExplorer::renderWorldForge()
                 ImGui::InputInt("Location definition",
                     &worldEditDefinition_);
 
+                if (state_.selection.type ==
+                        CacheTreeNodeType::Location &&
+                    state_.selection.definitionId >= 0 &&
+                    state_.selection.definitionId <= 65535) {
+
+                    if (ImGui::Button("Use explorer asset")) {
+                        worldEditDefinition_ =
+                            state_.selection.definitionId;
+                    }
+                }
+
+
                 ImGui::SliderInt("Rotation",
                     &worldEditTurn_, 0, 3);
+
+                const auto clickedTile = selectedWorldTile();
+
+                if (constructionTool != 0 &&
+                    clickedTile &&
+                    (!lastConstructionTile ||
+                     clickedTile->x != lastConstructionTile->x ||
+                     clickedTile->y != lastConstructionTile->y ||
+                     clickedTile->plane !=
+                         lastConstructionTile->plane)) {
+
+                    lastConstructionTile = clickedTile;
+
+                    if (constructionTool == 1 &&
+                        worldEditDefinition_ >= 0 &&
+                        worldEditDefinition_ <= 65535) {
+
+                        apply(PlaceLocation{
+                            static_cast<std::uint16_t>(
+                                worldEditDefinition_),
+                            {
+                                clickedTile->x,
+                                clickedTile->y,
+                                clickedTile->plane
+                            },
+                            10,
+                            static_cast<std::uint8_t>(
+                                worldEditTurn_)
+                        });
+
+                    } else if (constructionTool == 2) {
+
+                        apply(EditSurface{
+                            static_cast<SurfaceOperation>(
+                                surfaceOperation),
+                            WorldArea{
+                                clickedTile->x,
+                                clickedTile->y,
+                                1, 1,
+                                clickedTile->plane
+                            },
+                            worldEditValue_
+                        });
+                    }
+                }
+
+                if (constructionTool == 0)
+                    lastConstructionTile = clickedTile;
 
                 if (ImGui::Button("Place location")) {
                     if (worldEditDefinition_ < 0 ||
