@@ -1,4 +1,5 @@
 #include <iostream>
+#include <filesystem>
 #include "explorer/CacheExplorer.h"
 
 #include <imgui.h>
@@ -96,6 +97,141 @@ void CacheExplorer::refreshWorldDraft()
     state_.mapViewError.clear();
     state_.selectedMapLocationOrdinal.reset();
     state_.mapViewportDirty = true;
+}
+
+
+void CacheExplorer::renderStudioProjectMenu() {
+    ImGui::SameLine();
+
+    if (ImGui::Button("Project"))
+        ImGui::OpenPopup("StudioProject");
+
+    if (ImGui::BeginPopup("StudioProject")) {
+        ImGui::TextUnformatted("WORLD PROJECT");
+        ImGui::Separator();
+
+        if (authoringHost_) {
+            ImGui::TextDisabled(
+                "Shared draft - automatic journal saving");
+
+            ImGui::Text("Revision %llu",
+                static_cast<unsigned long long>(
+                    sharedRevision_));
+        } else {
+            ImGui::TextDisabled("Local draft");
+        }
+
+        ImGui::BeginDisabled(!hasWorldDraft());
+
+        if (ImGui::MenuItem("Validate world")) {
+            try {
+                if (authoringHost_) {
+                    if (!authoringHost_->tryAccess(
+                        [&](auto& workspace) {
+                            const auto revision =
+                                workspace.worldRevision();
+
+                            if (!revision)
+                                return;
+
+                            const auto validation =
+                                workspace.worldInspection(
+                                    revision->name)
+                                .session().validate();
+
+                            worldForgeStatus_ =
+                                validation.valid()
+                                ? "World validation passed"
+                                : validation.errors.front().message;
+                        })) {
+                        worldForgeStatus_ =
+                            "Forge busy; retry validation";
+                    }
+                } else if (worldSession_) {
+                    const auto validation =
+                        worldSession_->session().validate();
+
+                    worldForgeStatus_ =
+                        validation.valid()
+                        ? "World validation passed"
+                        : validation.errors.front().message;
+                }
+            } catch (const std::exception& error) {
+                worldForgeStatus_ = error.what();
+            }
+        }
+
+        if (ImGui::MenuItem("Playtest draft"))
+            studioPlayRequested_ = true;
+
+        if (ImGui::Button("Export playable cache..."))
+            ImGui::OpenPopup("ExportStudioCache");
+
+        if (ImGui::BeginPopup("ExportStudioCache")) {
+            static std::array<char, 1024> destination{};
+
+            ImGui::TextWrapped(
+                "Export to a new directory. "
+                "The source cache will not be modified.");
+
+            ImGui::InputText(
+                "Destination", destination.data(),
+                destination.size());
+
+            if (ImGui::Button("Export")) {
+                try {
+                    const std::filesystem::path target(
+                        destination.data());
+
+                    if (target.empty() ||
+                        std::filesystem::exists(target))
+                        throw std::runtime_error(
+                            "Choose a new, unused directory");
+
+                    auto snapshot = createPlaytestSnapshot(sourceCachePath_);
+
+                    if (!snapshot)
+                        throw std::runtime_error(
+                            "No draft available");
+
+                    std::filesystem::copy(
+                        snapshot->cache(), target,
+                        std::filesystem::copy_options::recursive);
+
+                    worldForgeStatus_ =
+                        "Exported playable cache: " +
+                        target.string();
+
+                    ImGui::CloseCurrentPopup();
+
+                } catch (const std::exception& error) {
+                    worldForgeStatus_ = error.what();
+                }
+            }
+
+            ImGui::EndPopup();
+        }
+
+        ImGui::EndDisabled();
+
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("Save workspace layout")) {
+            saveStudioSettings();
+            worldForgeStatus_ = "Workspace layout saved";
+        }
+
+        if (ImGui::MenuItem("Reset workspace layout")) {
+            navigationRatio_ = 0.17f;
+            inspectorRatio_ = 0.21f;
+            libraryRatio_ = 0.32f;
+            studio_.inspector = true;
+            studio_.assetLibrary = true;
+            saveStudioSettings();
+        }
+
+        ImGui::EndPopup();
+    }
 }
 
 void CacheExplorer::openSharedWorld()
@@ -458,7 +594,7 @@ void CacheExplorer::updateSharedWorld()
                             *asset,
                             {x, y, plane},
                             10,
-                            static_cast<std::uint8_t>(studio_.rotation)
+                            static_cast<std::uint8_t>(click.rotation)
                         });
 
                     } else if (click.tool == Tool::Paint) {

@@ -154,6 +154,7 @@ private:
 
   void renderManualNpcActionComposer();
 
+  std::filesystem::path sourceCachePath_;
   eld::asset::Assets assets_;
   bool explorerPanelOpen_ = true;
   bool cacheReloadRequested_ = false;
@@ -246,6 +247,15 @@ private:
   eld::studio::EditorSession studio_;
   eld::studio::SceneHierarchy sceneHierarchy_;
   bool studioRegionBrowser_ = false;
+
+  float navigationRatio_ = 0.17f;
+  float inspectorRatio_ = 0.21f;
+  float libraryRatio_ = 0.32f;
+
+  std::filesystem::path studioSettingsPath() const;
+  void loadStudioSettings();
+  void saveStudioSettings() const;
+  void renderStudioProjectMenu();
   bool studioPlayRequested_ = false;
 
   CacheExplorerState state_;

@@ -2375,6 +2375,8 @@ void renderMapInteraction(CacheExplorerState &state,
               std::nullopt,
               asset
           };
+          state.worldClick->rotation =
+              state.placementRotation;
         }
       }
     }
@@ -2475,6 +2477,84 @@ void renderMapInteraction(CacheExplorerState &state,
           IM_COL32(130,245,180,255),
           ImDrawFlags_Closed, 2.0f);
     }
+  }
+
+  if (state.studioWorldCanvas &&
+      state.activeMap && editor.hoveredTile &&
+      state.placementPreview &&
+      (assetDragging ||
+       state.studioTool == StudioTool::Place)) {
+
+    const auto tile = *editor.hoveredTile;
+    const auto projection = makeMapProjectionContext(state);
+    const auto center = state.activeMap->tilePoint(
+        tile.plane, {tile.x, tile.y});
+
+    eld::render::Transform transform;
+    transform.position = center;
+    transform.rotation.y =
+        state.placementRotation * 1.57079632679f;
+    transform.scale = {
+        1.0f / 128.0f,
+        1.0f / 128.0f,
+        -1.0f / 128.0f
+    };
+
+    const auto matrix =
+        eld::render::buildModelMatrix(transform);
+
+    auto* draw = ImGui::GetWindowDrawList();
+
+    std::size_t triangles = 0;
+
+    for (const auto& mesh :
+         state.placementPreview->meshes) {
+
+      std::vector<MapProjectedPoint> projected;
+      projected.reserve(mesh.vertices.size());
+
+      for (const auto& vertex : mesh.vertices)
+        projected.push_back(projectMapLocalPoint(
+            projection,
+            matrix.transformPoint(vertex.position)));
+
+      for (std::size_t i = 0;
+           i + 2 < mesh.indices.size() &&
+           triangles < 12000; i += 3) {
+
+        const auto a = mesh.indices[i];
+        const auto b = mesh.indices[i + 1];
+        const auto c = mesh.indices[i + 2];
+
+        if (a >= projected.size() ||
+            b >= projected.size() ||
+            c >= projected.size())
+          continue;
+
+        const auto& pa = projected[a];
+        const auto& pb = projected[b];
+        const auto& pc = projected[c];
+
+        if (!pa.valid || !pb.valid || !pc.valid)
+          continue;
+
+        draw->AddTriangle(
+            pa.screen, pb.screen, pc.screen,
+            IM_COL32(110,240,175,175), 1.0f);
+
+        ++triangles;
+      }
+    }
+
+    const auto point =
+        projectMapLocalPoint(projection, center);
+
+    if (point.valid)
+      draw->AddText(
+          ImVec2(point.screen.x + 12,
+                 point.screen.y + 12),
+          IM_COL32(220,255,235,255),
+          "Place | R: rotate");
   }
 
   if (assetDragging) {
@@ -2893,6 +2973,129 @@ void renderMapInteraction(CacheExplorerState &state,
     state.mapViewportDirty = true;
   }
 
+  if (state.studioWorldCanvas &&
+      state.activeMap && editor.draftOpen &&
+      state.selectedMapLocationOrdinal &&
+      !state.objectDrag &&
+      (state.studioTool == StudioTool::Move ||
+       state.studioTool == StudioTool::Rotate)) {
+
+    auto& map = *state.activeMap;
+    const auto ordinal = *state.selectedMapLocationOrdinal;
+
+    if (ordinal < map.region.locations().size()) {
+      const auto location = map.region.location(ordinal);
+      const auto center = map.locationPoint(location);
+      const auto projection = makeMapProjectionContext(state);
+      const auto pivot =
+          projectMapLocalPoint(projection, center);
+
+      auto* draw = ImGui::GetWindowDrawList();
+
+      if (pivot.valid) {
+        const float length = std::clamp(
+            state.mapDistance * 0.065f, 0.8f, 12.0f);
+
+        if (state.studioTool == StudioTool::Move) {
+          constexpr int directions[4][2] = {
+              {1,0}, {-1,0}, {0,1}, {0,-1}
+          };
+
+          for (const auto& direction : directions) {
+            auto endpoint = center;
+            endpoint.x += direction[0] * length;
+            endpoint.z += direction[1] * length;
+
+            const auto point =
+                projectMapLocalPoint(projection, endpoint);
+
+            if (!point.valid)
+              continue;
+
+            const bool hot =
+                mapScreenDistanceSquared(
+                    io.MousePos, point.screen) < 100.0f;
+
+            const auto color = hot
+                ? IM_COL32(255,230,100,255)
+                : direction[0]
+                  ? IM_COL32(235,95,95,255)
+                  : IM_COL32(95,165,245,255);
+
+            draw->AddLine(
+                pivot.screen, point.screen, color, 3.0f);
+
+            draw->AddCircleFilled(
+                point.screen, hot ? 7.0f : 5.0f, color);
+
+            if (hot && ImGui::IsMouseClicked(
+                           ImGuiMouseButton_Left)) {
+
+              const auto origin = map.region.origin();
+
+              const int x = int(location.tile.x) -
+                  origin.x + direction[0];
+
+              const int y = int(location.tile.y) -
+                  origin.y + direction[1];
+
+              if (x >= 0 && x < 64 &&
+                  y >= 0 && y < 64) {
+
+                state.worldClick =
+                    CacheExplorerState::WorldClick{
+                        map.indexEntry.regionId,
+                        editor.generation,
+                        StudioTool::Move,
+                        MapTileSelection{state.mapPlane,x,y},
+                        ordinal
+                    };
+              }
+
+              return;
+            }
+          }
+        } else {
+          constexpr float radius = 42.0f;
+
+          const float distance = std::sqrt(
+              mapScreenDistanceSquared(
+                  io.MousePos, pivot.screen));
+
+          const bool hot =
+              std::abs(distance - radius) < 9.0f;
+
+          draw->AddCircle(
+              pivot.screen, radius,
+              hot ? IM_COL32(255,230,100,255)
+                  : IM_COL32(110,220,145,255),
+              48, 3.0f);
+
+          draw->AddText(
+              ImVec2(pivot.screen.x + radius + 5,
+                     pivot.screen.y),
+              IM_COL32(220,240,225,255),
+              "90 deg");
+
+          if (hot && ImGui::IsMouseClicked(
+                         ImGuiMouseButton_Left)) {
+
+            state.worldClick =
+                CacheExplorerState::WorldClick{
+                    map.indexEntry.regionId,
+                    editor.generation,
+                    StudioTool::Rotate,
+                    std::nullopt,
+                    ordinal
+                };
+
+            return;
+          }
+        }
+      }
+    }
+  }
+
   if (!sculpting && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     using eld::studio::Tool;
 
@@ -2911,6 +3114,9 @@ void renderMapInteraction(CacheExplorerState &state,
           state.selectedMapTile,
           state.selectedMapLocationOrdinal
       };
+
+      state.worldClick->rotation =
+          state.placementRotation;
 
       if (moving && state.selectedMapLocationOrdinal) {
         state.objectDrag = state.worldClick;

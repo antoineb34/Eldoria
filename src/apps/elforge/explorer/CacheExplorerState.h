@@ -148,6 +148,7 @@ struct CacheExplorerState {
     bool duplicate = false;
     std::vector<MapTileSelection> paintedTiles;
     int material = 0;
+    int rotation = 0;
   };
 
   std::optional<WorldClick> worldClick;
@@ -155,6 +156,10 @@ struct CacheExplorerState {
   std::optional<WorldClick> paintStroke;
   int paintRadius = 2;
   int paintMaterial = 0;
+
+  std::optional<std::uint16_t> previewAsset;
+  std::shared_ptr<const eld::render::RenderModel> placementPreview;
+  int placementRotation = 0;
   std::string mapViewError;
 
   std::size_t mapPlane = 0;

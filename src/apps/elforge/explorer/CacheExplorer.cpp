@@ -10,8 +10,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <cstdlib>
 #include <string>
 
 #include <imgui.h>
@@ -20,7 +23,8 @@ namespace eld::elforge {
 
 CacheExplorer::CacheExplorer(const std::filesystem::path& cache, const std::filesystem::path& animationBindings,
                              std::filesystem::path output)
-    : assets_(cache),
+    : sourceCachePath_(std::filesystem::absolute(cache)),
+      assets_(cache),
       animationPresentationCatalog_(animationBindings),
       animationLibrary_(assets_.sequences, assets_.frames),
       textureLibrary_(assets_.textures),
@@ -29,6 +33,7 @@ CacheExplorer::CacheExplorer(const std::filesystem::path& cache, const std::file
 }
 
 void CacheExplorer::shutdown() {
+  saveStudioSettings();
   clearAssetThumbnails();
   thumbnailRenderer_ = nullptr;
   midiPlayer_.shutdown();
@@ -36,6 +41,7 @@ void CacheExplorer::shutdown() {
 }
 
 bool CacheExplorer::initialize() {
+  loadStudioSettings();
   state_.viewportCameraPivot = {0.0f, 0.0f, 0.0f};
 
   state_.viewportCameraDistance = 650.0f;
@@ -108,6 +114,8 @@ void CacheExplorer::handleEvent(const SDL_Event &event) {
 
 void CacheExplorer::reloadCacheViews() {
   clearAssetThumbnails();
+  state_.previewAsset.reset();
+  state_.placementPreview.reset();
   assets_.refreshDefinitions();
   assets_.models.refresh();
   assets_.frames.refresh();
@@ -339,6 +347,84 @@ SDL_Texture* CacheExplorer::assetThumbnail(std::uint16_t id) {
   return texture;
 }
 
+
+std::filesystem::path CacheExplorer::studioSettingsPath() const {
+  if (const auto* config = std::getenv("XDG_CONFIG_HOME");
+      config && *config)
+    return std::filesystem::path(config) /
+        "elforge/studio-layout.conf";
+
+  if (const auto* home = std::getenv("HOME");
+      home && *home)
+    return std::filesystem::path(home) /
+        ".config/elforge/studio-layout.conf";
+
+  return {};
+}
+
+void CacheExplorer::loadStudioSettings() {
+  const auto path = studioSettingsPath();
+
+  if (path.empty())
+    return;
+
+  std::ifstream input(path);
+
+  float navigation, inspector, library;
+  bool showInspector, showLibrary;
+
+  if (input >> navigation >> inspector >> library
+            >> showInspector >> showLibrary) {
+
+    if (!std::isfinite(navigation) ||
+        !std::isfinite(inspector) ||
+        !std::isfinite(library))
+      return;
+
+    navigationRatio_ =
+        std::clamp(navigation, 0.12f, 0.28f);
+    inspectorRatio_ =
+        std::clamp(inspector, 0.15f, 0.30f);
+    libraryRatio_ =
+        std::clamp(library, 0.20f, 0.45f);
+
+    studio_.inspector = showInspector;
+    studio_.assetLibrary = showLibrary;
+  }
+}
+
+void CacheExplorer::saveStudioSettings() const {
+  try {
+    const auto path = studioSettingsPath();
+
+    if (path.empty())
+      return;
+
+    std::filesystem::create_directories(
+        path.parent_path());
+
+    auto temporary = path;
+    temporary += ".tmp";
+
+    std::ofstream output(temporary);
+
+    output << navigationRatio_ << ' '
+           << inspectorRatio_ << ' '
+           << libraryRatio_ << '\n'
+           << studio_.inspector << ' '
+           << studio_.assetLibrary << '\n';
+
+    output.close();
+
+    if (output)
+      std::filesystem::rename(temporary, path);
+
+  } catch (const std::exception& error) {
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+        "Studio settings: %s", error.what());
+  }
+}
+
 void CacheExplorer::renderUi() {
   thumbnailBudget_ = 2;
 
@@ -379,6 +465,9 @@ void CacheExplorer::renderUi() {
 
   studioPlayRequested_ |= actions.play;
 
+  if (studio_.workspace == Workspace::World)
+    renderStudioProjectMenu();
+
   if (actions.undo)
     state_.worldEditor.undoRequested = true;
 
@@ -403,6 +492,32 @@ void CacheExplorer::renderUi() {
     if (state_.activeMap) {
       studio_.activeRegion =
           state_.activeMap->indexEntry.regionId;
+
+      if (ImGui::Button("Perspective")) {
+        state_.mapYaw = 0.75f;
+        state_.mapPitch = 0.62f;
+        state_.mapViewportDirty = true;
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Top")) {
+        state_.mapYaw = 0.0f;
+        state_.mapPitch = 1.56f;
+        state_.mapViewportDirty = true;
+      }
+
+      ImGui::SameLine();
+
+      if (ImGui::Button("Frame region")) {
+        state_.activeMap->cameraOffset = {};
+        state_.mapDistance = 82.0f;
+        state_.mapViewportDirty = true;
+      }
+
+      ImGui::SameLine();
+      ImGui::TextDisabled(
+          "RMB orbit | MMB pan | Wheel zoom");
 
       ImGui::SetNextItemWidth(100.0f);
 
@@ -487,6 +602,48 @@ void CacheExplorer::renderUi() {
     state_.studioTool = studio_.tool;
     state_.paintMaterial = worldEditValue_;
 
+    if (studio_.tool == Tool::Place &&
+        !ImGui::GetIO().WantTextInput &&
+        !ImGui::IsAnyItemActive() &&
+        ImGui::IsKeyPressed(ImGuiKey_R, false)) {
+      studio_.rotation = (studio_.rotation + 1) % 4;
+    }
+
+    state_.placementRotation = studio_.rotation;
+
+    auto previewAsset = studio_.placementAsset;
+
+    if (const auto* payload = ImGui::GetDragDropPayload()) {
+      if (payload->IsDataType("ELFORGE_LOCATION") &&
+          payload->DataSize == sizeof(std::uint16_t)) {
+        std::uint16_t id;
+        std::memcpy(&id, payload->Data, sizeof(id));
+        previewAsset = id;
+      }
+    }
+
+    if (state_.previewAsset != previewAsset) {
+      state_.previewAsset = previewAsset;
+      state_.placementPreview.reset();
+
+      if (previewAsset) {
+        try {
+          const auto definition =
+              assets_.locations.find(*previewAsset);
+
+          if (definition) {
+            eld::graphics::LocationAppearanceBuilder builder(
+                assets_.models, modelLibrary_);
+
+            state_.placementPreview = builder.build(
+                *previewAsset, *definition, 10, 0);
+          }
+        } catch (const std::exception& error) {
+          state_.worldEditor.status = error.what();
+        }
+      }
+    }
+
     if (studio_.tool != Tool::Paint)
       state_.paintStroke.reset();
 
@@ -538,9 +695,9 @@ void CacheExplorer::renderUi() {
   const bool world =
       studio_.workspace == Workspace::World;
 
-  static float navigationRatio = 0.17f;
-  static float inspectorRatio = 0.21f;
-  static float libraryRatio = 0.32f;
+  auto& navigationRatio = navigationRatio_;
+  auto& inspectorRatio = inspectorRatio_;
+  auto& libraryRatio = libraryRatio_;
 
   if (ImGui::BeginPopupContextWindow("StudioLayout")) {
     ImGui::TextUnformatted("Workspace layout");
