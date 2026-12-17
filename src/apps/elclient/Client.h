@@ -59,6 +59,10 @@ public:
 
     bool initialize();
 
+    void resizeViewport(int width, int height,
+                        int drawableWidth, int drawableHeight);
+    void setPointerPosition(float x, float y);
+
     void beginFrame(float frameTime);
     std::optional<eld::render::opengl::OpenGLRenderer::FrameStats>
         advanceFrame(float frameTime, const bool* keys);
@@ -284,6 +288,7 @@ private:
 
     void showGraphicsPreset() const;
     eld::render::opengl::OpenGLRenderer renderer_;
+    InterfacePoint pointerPosition_{};
     CanvasTransform interfaceTransform_;
     CanvasRenderer interfaceRenderer_;
     ClassicInterface interface_;

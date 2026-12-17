@@ -423,7 +423,18 @@ void Client::syncInterfaceSize()
     int drawableHeight = 0;
     SDL_GetWindowSize(sdl_.window(), &width, &height);
     SDL_GetWindowSizeInPixels(sdl_.window(), &drawableWidth, &drawableHeight);
+    resizeViewport(width, height, drawableWidth, drawableHeight);
+}
+
+void Client::resizeViewport(int width, int height,
+                            int drawableWidth, int drawableHeight)
+{
     interfaceTransform_.resize(width, height, drawableWidth, drawableHeight);
+}
+
+void Client::setPointerPosition(float x, float y)
+{
+    pointerPosition_ = {x, y};
 }
 
 void Client::invalidateMinimapMap()
@@ -637,10 +648,8 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
         }
     );
 
-    float mouseX = 0.0f;
-    float mouseY = 0.0f;
-    SDL_GetMouseState(&mouseX, &mouseY);
-    const auto pointer = interfaceTransform_.windowToDrawable({mouseX, mouseY});
+    const auto pointer =
+        interfaceTransform_.windowToDrawable(pointerPosition_);
     std::optional<ClassicMinimapProjection> minimap;
     if (playerObjectIndex_ && !disconnected_ &&
         !pendingCorrection_ && scene_.objects[*playerObjectIndex_].visible) {
@@ -2089,6 +2098,11 @@ int Client::run()
         if (!running) {
             break;
         }
+
+        float mouseX = 0.0f;
+        float mouseY = 0.0f;
+        SDL_GetMouseState(&mouseX, &mouseY);
+        setPointerPosition(mouseX, mouseY);
 
         const auto frame = advanceFrame(
             frameTime, SDL_GetKeyboardState(nullptr));
