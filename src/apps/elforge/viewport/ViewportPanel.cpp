@@ -2289,7 +2289,6 @@ void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
                                          mouse.x - state.viewportX, mouse.y - state.viewportY);
     if (ordinal) {
       state.selectedMapLocationOrdinal = ordinal;
-      state.selectedMapTile.reset();
       return;
     }
   }

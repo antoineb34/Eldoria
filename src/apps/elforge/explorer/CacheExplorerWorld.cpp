@@ -236,6 +236,7 @@ void CacheExplorer::updateSharedWorld()
                 editor.pendingStroke.reset();
                 editor.livePreviewVisible = false;
                 editor.previewDabCount = 0;
+                state_.selectedMapLocationOrdinal.reset();
                 rebuild(*region);
                 sharedRenderedRegion_ = id;
             }
@@ -769,6 +770,274 @@ void CacheExplorer::renderWorldForge()
 
             const auto& authors =
                 draft.at("transaction_authors");
+
+
+            ImGui::SeparatorText("World construction");
+
+            if (state_.activeMap) {
+                if (const auto tile = selectedWorldTile()) {
+                    ImGui::Text("Selected tile: %d, %d, plane %d",
+                        tile->x, tile->y, tile->plane);
+
+                    if (ImGui::Button("Use selected tile")) {
+                        worldEditArea_[0] = tile->x;
+                        worldEditArea_[1] = tile->y;
+                    }
+                }
+
+                ImGui::InputInt4(
+                    "X, Y, width, height",
+                    worldEditArea_.data());
+
+                const int plane =
+                    static_cast<int>(state_.mapPlane);
+
+                const WorldArea area{
+                    worldEditArea_[0],
+                    worldEditArea_[1],
+                    worldEditArea_[2],
+                    worldEditArea_[3],
+                    plane
+                };
+
+                const auto applyBatch = [&](std::vector<Command> commands) {
+                    const auto current = workspace.worldRevision();
+
+                    const CommandSequence sequence{
+                        workspace.worldInspection(current->name)
+                            .session().target(),
+                        std::move(commands)
+                    };
+
+                    const auto result = workspace.applyWorld(
+                        workspace.localEditorSession(),
+                        current->name,
+                        current->revision,
+                        "editor-construction-" +
+                            std::to_string(current->revision),
+                        sequence);
+
+                    worldForgeStatus_ =
+                        result.value("ok", false)
+                        ? "Construction updated"
+                        : result.value("message",
+                                       "Construction rejected");
+                };
+
+                const auto apply = [&](WorldCommand command) {
+                    applyBatch({std::move(command)});
+                };
+
+                constexpr const char* surfaceOps[]{
+                    "Paint underlay",
+                    "Paint overlay",
+                    "Clear surface",
+                    "Set shape",
+                    "Rotate surface",
+                    "Set flags"
+                };
+
+                static int surfaceOperation = 0;
+
+                ImGui::Combo("Surface operation",
+                    &surfaceOperation, surfaceOps, 6);
+
+                ImGui::InputInt("Surface value",
+                    &worldEditValue_);
+
+                if (ImGui::Button("Apply surface")) {
+                    apply(EditSurface{
+                        static_cast<SurfaceOperation>(
+                            surfaceOperation),
+                        area,
+                        worldEditValue_
+                    });
+                }
+
+                ImGui::SeparatorText("Location placement");
+
+                ImGui::InputInt("Location definition",
+                    &worldEditDefinition_);
+
+                ImGui::SliderInt("Rotation",
+                    &worldEditTurn_, 0, 3);
+
+                if (ImGui::Button("Place location")) {
+                    if (worldEditDefinition_ < 0 ||
+                        worldEditDefinition_ > 65535) {
+                        worldForgeStatus_ =
+                            "Invalid location definition";
+                    } else {
+                        apply(PlaceLocation{
+                            static_cast<std::uint16_t>(
+                                worldEditDefinition_),
+                            {area.x, area.y, area.plane},
+                            10,
+                            static_cast<std::uint8_t>(
+                                worldEditTurn_)
+                        });
+                    }
+                }
+            }
+
+
+            ImGui::SeparatorText("Object manipulation");
+
+            if (state_.activeMap) {
+                const auto current = workspace.worldRevision();
+                const auto& session =
+                    workspace.worldInspection(current->name).session();
+
+                const auto tile = selectedWorldTile();
+
+                ImGui::InputInt2("Translation X/Y",
+                    worldTranslation_.data());
+
+                std::optional<std::uint64_t> picked;
+
+                if (state_.selectedMapLocationOrdinal) {
+                    const auto placement = session.placementAt(
+                        state_.activeMap->indexEntry.regionId,
+                        *state_.selectedMapLocationOrdinal);
+
+                    if (placement)
+                        picked = static_cast<std::uint64_t>(
+                            placement->id);
+                }
+
+                if (picked)
+                    ImGui::Text("Selected object: %llu",
+                        static_cast<unsigned long long>(*picked));
+                else
+                    ImGui::TextUnformatted(
+                        "Select an object in the viewport.");
+
+                const auto manipulate =
+                    [&](PlacementOperation operation) {
+                    const auto x = worldEditArea_[0];
+                    const auto y = worldEditArea_[1];
+
+                    const auto dx = worldTranslation_[0];
+                    const auto dy = worldTranslation_[1];
+
+                    if (x < 0 || x > 16383 ||
+                        y < 0 || y > 16383 ||
+                        dx < -16383 || dx > 16383 ||
+                        dy < -16383 || dy > 16383 ||
+                        x + dx < 0 || x + dx > 16383 ||
+                        y + dy < 0 || y + dy > 16383) {
+                        worldForgeStatus_ =
+                            "Invalid object coordinates";
+                        return;
+                    }
+
+                    const int plane =
+                        static_cast<int>(state_.mapPlane);
+
+                    SelectWorld selection{
+                        WorldSelectionKind::Locations,
+                        "editor-selection"
+                    };
+
+                    if (picked) {
+                        selection.placementIds.push_back(*picked);
+                    } else {
+                        selection = SelectWorld{
+                            WorldSelectionKind::Locations,
+                            "editor-selection",
+                            WorldArea{
+                                x,y,
+                                worldEditArea_[2],
+                                worldEditArea_[3],
+                                plane
+                            }
+                        };
+                    }
+
+                    const CommandSequence sequence{
+                        session.target(),
+                        {
+                            WorldCommand{std::move(selection)},
+                            WorldCommand{EditPlacements{
+                                operation,
+                                "editor-selection",
+                                {x,y,plane},
+                                {x+dx,y+dy,plane},
+                                worldEditTurn_,
+                                "Editor group"
+                            }}
+                        }
+                    };
+
+                    const auto result = workspace.applyWorld(
+                        workspace.localEditorSession(),
+                        current->name,
+                        current->revision,
+                        "editor-object-" +
+                            std::to_string(current->revision),
+                        sequence);
+
+                    worldForgeStatus_ =
+                        result.value("ok",false)
+                        ? "Object operation applied"
+                        : result.value("message",
+                                       "Object operation rejected");
+                };
+
+                if (tile && ImGui::Button("Use tile as pivot")) {
+                    worldEditArea_[0] = tile->x;
+                    worldEditArea_[1] = tile->y;
+                }
+
+                if (ImGui::Button("Move"))
+                    manipulate(PlacementOperation::Move);
+
+                ImGui::SameLine();
+
+                if (ImGui::Button("Rotate"))
+                    manipulate(PlacementOperation::Rotate);
+
+                ImGui::SameLine();
+
+                if (ImGui::Button("Duplicate"))
+                    manipulate(PlacementOperation::Duplicate);
+
+                if (ImGui::Button("Group"))
+                    manipulate(PlacementOperation::Group);
+
+                ImGui::SameLine();
+
+                if (ImGui::Button("Ungroup"))
+                    manipulate(PlacementOperation::Ungroup);
+
+                ImGui::BeginDisabled(!picked.has_value());
+
+                if (ImGui::Button("Delete selected object"))
+                    ImGui::OpenPopup("Confirm object deletion");
+
+                ImGui::EndDisabled();
+
+                if (ImGui::BeginPopupModal(
+                        "Confirm object deletion", nullptr,
+                        ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGui::TextUnformatted(
+                        "Remove the selected object from the draft?");
+
+                    if (ImGui::Button("Delete") && picked) {
+                        manipulate(PlacementOperation::Remove);
+                        ImGui::CloseCurrentPopup();
+                    }
+
+                    ImGui::SameLine();
+
+                    if (ImGui::Button("Cancel"))
+                        ImGui::CloseCurrentPopup();
+
+                    ImGui::EndPopup();
+                }
+            }
+
+            ImGui::SeparatorText("Transaction history");
 
             ImGui::Text("Applied transactions: %zu", cursor);
             ImGui::Text("Total transactions: %zu", authors.size());

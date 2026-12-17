@@ -131,7 +131,7 @@ void drawMapSelectionOverlay(
     if (state.selectedMapLocationOrdinal &&
         *state.selectedMapLocationOrdinal < viewState.region.locations().size()) {
         const auto &location = viewState.region.location(*state.selectedMapLocationOrdinal);
-        drawMapSelectionCross(renderer, projectMapOverlayPoint(state, viewState.locationPoint(location)), 9.0f);
+        drawMapSelectionCross(renderer, projectMapOverlayPoint(state, viewState.locationPoint(location)), 18.0f);
         return;
     }
 
