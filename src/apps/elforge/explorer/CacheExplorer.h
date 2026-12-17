@@ -1,4 +1,6 @@
 #pragma once
+#include "explorer/raw/HexInspector.h"
+
 
 #include "explorer/catalog/AssetBrowser.h"
 
@@ -63,6 +65,9 @@ public:
   void update();
   void renderUi();
   void renderCacheExplorerUi();
+  HexInspector hexInspector_;
+  bool explorerHexView_ = false;
+
 
   void setExplorerMode(bool enabled) {
     if (explorerMode_ == enabled)

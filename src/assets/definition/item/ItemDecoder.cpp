@@ -32,14 +32,81 @@ readWearPosition(eld::binary::ByteReader &reader) {
 
 } // namespace
 
-ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload) const {
+ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout) const {
   eld::binary::ByteReader reader(payload);
+  if (layout)
+    layout->clear();
+
+  auto opcodeName = [](std::uint8_t opcode)
+      -> std::string_view {
+    switch (opcode) {
+      case 0: return "Terminator";
+      case 1: return "Inventory model";
+      case 2: return "Name";
+      case 3: return "Description";
+      case 4: return "Inventory zoom";
+      case 5: return "Rotation X";
+      case 6: return "Rotation Y";
+      case 7: return "Offset X";
+      case 8: return "Offset Y";
+      case 11: return "Stackable";
+      case 12: return "Value";
+      case 13: return "Wear position";
+      case 14: return "Secondary wear position";
+      case 16: return "Members only";
+      case 23: return "Male model and offset";
+      case 24: return "Secondary male model";
+      case 25: return "Female model and offset";
+      case 26: return "Secondary female model";
+      case 27: return "Additional wear position";
+      case 30: return "Ground action 1";
+      case 31: return "Ground action 2";
+      case 32: return "Ground action 3";
+      case 33: return "Ground action 4";
+      case 34: return "Ground action 5";
+      case 35: return "Inventory action 1";
+      case 36: return "Inventory action 2";
+      case 37: return "Inventory action 3";
+      case 38: return "Inventory action 4";
+      case 39: return "Inventory action 5";
+      case 40: return "Recolors";
+      case 78: return "Additional male model";
+      case 79: return "Additional female model";
+      case 90: return "Male head model";
+      case 91: return "Female head model";
+      case 92: return "Secondary male head model";
+      case 93: return "Secondary female head model";
+      case 95: return "Rotation Z";
+      case 97: return "Note item";
+      case 98: return "Note template";
+      case 100: return "Stack variant 1";
+      case 101: return "Stack variant 2";
+      case 102: return "Stack variant 3";
+      case 103: return "Stack variant 4";
+      case 104: return "Stack variant 5";
+      case 105: return "Stack variant 6";
+      case 106: return "Stack variant 7";
+      case 107: return "Stack variant 8";
+      case 108: return "Stack variant 9";
+      case 109: return "Stack variant 10";
+      case 110: return "Scale X";
+      case 111: return "Scale Y";
+      case 112: return "Scale Z";
+      case 113: return "Ambient lighting";
+      case 114: return "Contrast";
+      case 115: return "Team";
+      default: return "Native property";
+    }
+  };
+
 
   ItemDefinition item;
 
   // Opcodes
 
   while (!reader.atEnd()) {
+    const auto opcodeOffset = reader.position();
+
     const auto opcode = reader.readU8();
 
     switch (opcode) {
@@ -47,6 +114,12 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload) const 
       if (!reader.atEnd()) {
         throw std::runtime_error("Invalid item payload");
       }
+
+
+      if (layout)
+        layout->opcode(
+            opcode, opcodeName(opcode),
+            opcodeOffset, reader.position());
 
       return item;
 
@@ -230,7 +303,13 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload) const 
       }
 
       throw std::runtime_error("Unknown item opcode " + std::to_string(opcode));
+
     }
+
+    if (layout)
+      layout->opcode(
+          opcode, opcodeName(opcode),
+          opcodeOffset, reader.position());
   }
 
   throw std::runtime_error("Item payload is missing terminator");

@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <stdexcept>
+
+namespace eld::binary {
+
+struct BinarySection {
+    std::string name;
+    std::size_t offset;
+    std::size_t size;
+};
+
+class BinaryLayout {
+public:
+    void clear() {
+        sections_.clear();
+    }
+
+    void add(
+        std::string_view name,
+        std::size_t offset,
+        std::size_t size) {
+
+        if (size != 0)
+            sections_.push_back({
+                std::string(name), offset, size
+            });
+    }
+
+    void opcode(
+        std::uint8_t code,
+        std::string_view name,
+        std::size_t begin,
+        std::size_t end) {
+
+        if (end < begin)
+            throw std::logic_error("Invalid opcode range");
+
+        add(
+            std::to_string(code) + " - " +
+                std::string(name),
+            begin,
+            end - begin);
+    }
+
+    const std::vector<BinarySection>& sections() const {
+        return sections_;
+    }
+
+private:
+    std::vector<BinarySection> sections_;
+};
+
+}

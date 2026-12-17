@@ -45,12 +45,54 @@ void readMorphs(eld::binary::ByteReader &reader, NpcDefinition &npc,
 
 } // namespace
 
-NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload) const {
+NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout) const {
   eld::binary::ByteReader reader(payload);
+  if (layout)
+    layout->clear();
+
+  auto opcodeName = [](std::uint8_t opcode)
+      -> std::string_view {
+    switch (opcode) {
+      case 0: return "Terminator";
+      case 1: return "Body models";
+      case 2: return "Name";
+      case 3: return "Description";
+      case 12: return "Size";
+      case 13: return "Idle animation";
+      case 14: return "Walk animation";
+      case 17: return "Movement animations";
+      case 30: return "Interaction 1";
+      case 31: return "Interaction 2";
+      case 32: return "Interaction 3";
+      case 33: return "Interaction 4";
+      case 34: return "Interaction 5";
+      case 40: return "Recolors";
+      case 60: return "Head models";
+      case 90: return "Additional model";
+      case 91: return "Additional model";
+      case 92: return "Additional model";
+      case 93: return "Minimap visibility";
+      case 95: return "Combat level";
+      case 97: return "Horizontal scale";
+      case 98: return "Vertical scale";
+      case 99: return "Render priority";
+      case 100: return "Ambient lighting";
+      case 101: return "Contrast";
+      case 102: return "Head icon";
+      case 103: return "Rotation speed";
+      case 106: return "Morph definitions";
+      case 107: return "Clickability";
+      case 118: return "Morphs with fallback";
+      default: return "Native property";
+    }
+  };
+
 
   NpcDefinition npc;
 
   while (!reader.atEnd()) {
+    const auto opcodeOffset = reader.position();
+
     const std::uint8_t opcode = reader.readU8();
 
     switch (opcode) {
@@ -58,6 +100,12 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload) const {
       if (!reader.atEnd()) {
         throw std::runtime_error("NPC payload contains trailing data");
       }
+
+
+      if (layout)
+        layout->opcode(
+            opcode, opcodeName(opcode),
+            opcodeOffset, reader.position());
 
       return npc;
 
@@ -193,7 +241,13 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload) const {
       }
 
       throw std::runtime_error("Unknown NPC opcode");
+
     }
+
+    if (layout)
+      layout->opcode(
+          opcode, opcodeName(opcode),
+          opcodeOffset, reader.position());
   }
 
   throw std::runtime_error("NPC payload is missing terminator");

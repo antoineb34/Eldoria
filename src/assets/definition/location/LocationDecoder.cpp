@@ -41,14 +41,65 @@ void readMorphs(eld::binary::ByteReader &reader, LocationDefinition &location,
 } // namespace
 
 LocationDefinition
-LocationDecoder::decode(std::span<const std::uint8_t> payload) const {
+LocationDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout) const {
   eld::binary::ByteReader reader(payload);
+  if (layout)
+    layout->clear();
+
+  auto opcodeName = [](std::uint8_t opcode)
+      -> std::string_view {
+    switch (opcode) {
+      case 0: return "Terminator";
+      case 1: return "Typed models";
+      case 2: return "Name";
+      case 3: return "Description";
+      case 5: return "Models";
+      case 14: return "Width";
+      case 15: return "Length";
+      case 17: return "Solidity";
+      case 18: return "Projectile collision";
+      case 19: return "Interaction type";
+      case 21: return "Ground contour";
+      case 22: return "Shading";
+      case 23: return "Model clipping";
+      case 24: return "Animation";
+      case 28: return "Decoration displacement";
+      case 29: return "Ambient lighting";
+      case 30: return "Interaction 1";
+      case 31: return "Interaction 2";
+      case 32: return "Interaction 3";
+      case 33: return "Interaction 4";
+      case 34: return "Interaction 5";
+      case 39: return "Contrast";
+      case 40: return "Recolors";
+      case 60: return "Map function";
+      case 62: return "Rotation flag";
+      case 64: return "Shadow flag";
+      case 65: return "Scale X";
+      case 66: return "Scale Y";
+      case 67: return "Scale Z";
+      case 68: return "Map scene";
+      case 69: return "Surroundings";
+      case 70: return "Offset X";
+      case 71: return "Offset Y";
+      case 72: return "Offset Z";
+      case 73: return "Ground obstruction";
+      case 74: return "Hollow flag";
+      case 75: return "Item support";
+      case 77: return "Morph definitions";
+      case 92: return "Morphs with fallback";
+      default: return "Native property";
+    }
+  };
+
 
   LocationDefinition location;
 
   // Opcodes
 
   while (!reader.atEnd()) {
+    const auto opcodeOffset = reader.position();
+
     const auto opcode = reader.readU8();
 
     switch (opcode) {
@@ -56,6 +107,12 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload) const {
       if (!reader.atEnd()) {
         throw std::runtime_error("Invalid location payload");
       }
+
+
+      if (layout)
+        layout->opcode(
+            opcode, opcodeName(opcode),
+            opcodeOffset, reader.position());
 
       return location;
 
@@ -230,7 +287,13 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload) const {
 
       throw std::runtime_error("Unknown location opcode " +
                                std::to_string(opcode));
+
     }
+
+    if (layout)
+      layout->opcode(
+          opcode, opcodeName(opcode),
+          opcodeOffset, reader.position());
   }
 
   throw std::runtime_error("Location payload is missing terminator");

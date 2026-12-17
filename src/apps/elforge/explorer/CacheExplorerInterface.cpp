@@ -24,8 +24,10 @@ void CacheExplorer::renderCacheExplorerUi() {
     ImGui::SameLine();
     ImGui::TextDisabled("F1 - Return to Studio");
 
-    if (ImGui::Button("Reload cache"))
+    if (ImGui::Button("Reload cache")) {
         cacheReloadRequested_ = true;
+        hexInspector_.invalidate();
+    }
 
     ImGui::SameLine();
 
@@ -54,7 +56,17 @@ void CacheExplorer::renderCacheExplorerUi() {
         return;
     }
 
+
+    if (ImGui::RadioButton("Preview", !explorerHexView_))
+        explorerHexView_ = false;
+
+    ImGui::SameLine();
+
+    if (ImGui::RadioButton("Hex / Binary", explorerHexView_))
+        explorerHexView_ = true;
+
     ImGui::Separator();
+
 
     state_.studioWorldCanvas = false;
     state_.compactWorldCanvas = false;
@@ -85,10 +97,21 @@ void CacheExplorer::renderCacheExplorerUi() {
 
     ImGui::SameLine();
 
+    if (explorerHexView_) {
+        ImGui::BeginChild(
+            "NativeBinaryInspector",
+            ImVec2(canvasWidth, available.y));
+
+        hexInspector_.render(
+            assets_.cache(), state_.selection);
+
+        ImGui::EndChild();
+    } else {
     viewportPanel_.render(
         state_, canvasWidth, available.y,
         midiPlayer_,
         [this]() { renderAnimationControls(); });
+    }
 
     if (detailsWidth > 0) {
         ImGui::SameLine();

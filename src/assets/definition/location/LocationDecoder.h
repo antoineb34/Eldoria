@@ -1,4 +1,5 @@
 #pragma once
+#include "binary/BinaryLayout.h"
 
 #include <cstdint>
 #include <span>
@@ -9,7 +10,7 @@ namespace eld::location {
 
 class LocationDecoder {
 public:
-  LocationDefinition decode(std::span<const std::uint8_t> payload) const;
+  LocationDefinition decode(std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout = nullptr) const;
 };
 
 } // namespace eld::location

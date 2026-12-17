@@ -1,4 +1,5 @@
 #pragma once
+#include "binary/BinaryLayout.h"
 
 #include <cstdint>
 #include <span>
@@ -25,7 +26,7 @@ private:
 class ModelDecoder {
 public:
     Model decode(
-        std::span<const std::uint8_t> payload
+        std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout = nullptr
     ) const;
 };
 

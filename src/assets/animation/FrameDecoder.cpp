@@ -12,7 +12,7 @@
 namespace eld::assets::animation {
 
 FrameSet FrameDecoder::decode(
-    std::span<const std::uint8_t> payload
+    std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout
 ) const {
     constexpr std::size_t FooterSize = 8;
     constexpr std::size_t FrameCountSize = 2;
@@ -83,7 +83,16 @@ FrameSet FrameDecoder::decode(
     std::size_t offset =
         FrameCountSize;
 
-    auto section = [&](std::size_t size) {
+
+    if (layout) {
+        layout->clear();
+        layout->add("Frame count", 0, FrameCountSize);
+
+    }
+
+    auto section = [&](std::string_view name,
+                       std::size_t size) {
+
         if (
             offset > body.size() ||
             size > body.size() - offset
@@ -100,21 +109,21 @@ FrameSet FrameDecoder::decode(
             )
         );
 
+
+        if (layout)
+            layout->add(name, offset, size);
+
         offset += size;
         return reader;
     };
 
-    auto frameHeaders =
-        section(frameHeaderBytes);
+    auto frameHeaders = section("frame headers", frameHeaderBytes);
 
-    auto flags =
-        section(flagBytes);
+    auto flags = section("flags", flagBytes);
 
-    auto values =
-        section(valueBytes);
+    auto values = section("values", valueBytes);
 
-    auto delays =
-        section(delayBytes);
+    auto delays = section("delays", delayBytes);
 
     if (
         offset >=
@@ -125,8 +134,7 @@ FrameSet FrameDecoder::decode(
         );
     }
 
-    auto skeletonData =
-        section(
+    auto skeletonData = section("skeleton data",
             body.size() -
             offset
         );
@@ -291,6 +299,13 @@ FrameSet FrameDecoder::decode(
             "FrameSet streams were not consumed exactly"
         );
     }
+
+
+    if (layout)
+        layout->add(
+            "Footer",
+            payload.size() - FooterSize,
+            FooterSize);
 
     return animation;
 }

@@ -11,7 +11,7 @@
 namespace eld::assets::model {
 
 Model ModelDecoder::decode(
-    std::span<const std::uint8_t> payload
+    std::span<const std::uint8_t> payload, eld::binary::BinaryLayout* layout
 ) const try {
     constexpr std::size_t FooterSize = 18;
 
@@ -50,7 +50,15 @@ Model ModelDecoder::decode(
 
     std::size_t offset = 0;
 
-    auto section = [&](std::size_t size) {
+
+    if (layout) {
+        layout->clear();
+
+    }
+
+    auto section = [&](std::string_view name,
+                       std::size_t size) {
+
         if (
             offset > body.size() ||
             size > body.size() - offset
@@ -62,35 +70,34 @@ Model ModelDecoder::decode(
             body.subspan(offset, size)
         );
 
+
+        if (layout)
+            layout->add(name, offset, size);
+
         offset += size;
         return reader;
     };
 
-    auto vertexFlags = section(vertexCount);
-    auto faceTypes = section(faceCount);
+    auto vertexFlags = section("vertex flags", vertexCount);
+    auto faceTypes = section("face types", faceCount);
 
-    auto facePriorities =
-        section(priority == 255 ? faceCount : 0);
+    auto facePriorities = section("face priorities", priority == 255 ? faceCount : 0);
 
-    auto faceSkins =
-        section(faceSkin == 1 ? faceCount : 0);
+    auto faceSkins = section("face skins", faceSkin == 1 ? faceCount : 0);
 
-    auto faceTextures =
-        section(texture == 1 ? faceCount : 0);
+    auto faceTextures = section("face textures", texture == 1 ? faceCount : 0);
 
-    auto vertexSkins =
-        section(vertexSkin == 1 ? vertexCount : 0);
+    auto vertexSkins = section("vertex skins", vertexSkin == 1 ? vertexCount : 0);
 
-    auto faceAlphas =
-        section(alpha == 1 ? faceCount : 0);
+    auto faceAlphas = section("face alphas", alpha == 1 ? faceCount : 0);
 
-    auto faceData = section(faceDataLength);
-    auto faceColors = section(faceCount * 2);
-    auto textureTriangles = section(textureMappingCount * 6);
+    auto faceData = section("face data", faceDataLength);
+    auto faceColors = section("face colors", faceCount * 2);
+    auto textureTriangles = section("texture triangles", textureMappingCount * 6);
 
-    auto xData = section(xLength);
-    auto yData = section(yLength);
-    auto zData = section(zLength);
+    auto xData = section("x data", xLength);
+    auto yData = section("y data", yLength);
+    auto zData = section("z data", zLength);
 
     if (offset != body.size()) {
         throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model body contains unclaimed bytes");
@@ -241,6 +248,13 @@ Model ModelDecoder::decode(
     if (!faceData.atEnd() || !xData.atEnd() || !yData.atEnd() || !zData.atEnd()) {
         throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model delta stream has trailing bytes");
     }
+
+    if (layout)
+        layout->add(
+            "Footer",
+            payload.size() - FooterSize,
+            FooterSize);
+
     return model;
 } catch (const std::out_of_range&) {
     throw ModelDecodeError(ModelDecodeErrorKind::Layout, "Native model delta stream is truncated");
