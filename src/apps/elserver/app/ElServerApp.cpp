@@ -2,7 +2,7 @@
 
 #include "InteractionPackets.h"
 #include "app/GameplayContentLoader.h"
-#include "../../GameplayTiming.h"
+#include "protocol/GameplayTiming.h"
 
 #include <csignal>
 #include <iostream>

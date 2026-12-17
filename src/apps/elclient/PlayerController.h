@@ -3,7 +3,7 @@
 #include <deque>
 #include <optional>
 
-#include "../GameplayTiming.h"
+#include "protocol/GameplayTiming.h"
 #include "Player.h"
 #include "world/collision/Pathfinder.h"
 #include "world/World.h"

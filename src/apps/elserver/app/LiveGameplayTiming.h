@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../GameplayTiming.h"
+#include "protocol/GameplayTiming.h"
 #include <limits>
 #include <stdexcept>
 #include <type_traits>

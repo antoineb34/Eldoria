@@ -25,6 +25,22 @@ DIRECT = {
     "app-content": {"world", "assets"},
     "protocol": {"binary"},
     "network": {"protocol", "binary"},
+    "elclient": {
+        "app-content", "host", "render", "assets",
+        "graphics", "world", "network", "protocol",
+        "math", "diagnostics", "binary", "storage", "audio",
+    },
+    "elforge": {
+        "elclient", "app-content", "forge", "host",
+        "render", "assets", "graphics", "world",
+        "audio", "math", "diagnostics", "binary", "storage",
+        "network", "protocol",
+    },
+    "elserver": {
+        "app-content", "network", "game", "assets",
+        "world", "protocol", "binary", "math", "storage",
+        "diagnostics",
+    },
 }
 ALIASES = {"Eldoria::HostImGui": "eldoria_host_imgui"}
 TOKEN = re.compile(r"[\w]+(?:::[\w]+)*")
@@ -56,6 +72,10 @@ def layer(file, root):
     parts = file.relative_to(root).parts
     if parts[:3] == ("src", "apps", "content"):
         return "app-content"
+
+    if len(parts) >= 4 and parts[:2] == ("src", "apps"):
+        if parts[2] in {"elclient", "elforge", "elserver"}:
+            return parts[2]
     return parts[1] if len(parts) >= 3 and parts[0] == "src" else None
 
 

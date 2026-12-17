@@ -1,5 +1,5 @@
 #include "Client.h"
-#include "../GameplayTiming.h"
+#include "protocol/GameplayTiming.h"
 
 #include "GameplayInterfaceAdapter.h"
 #include "PlayerWorkPose.h"
