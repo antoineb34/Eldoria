@@ -9,7 +9,8 @@ SdlOpenGLContext::SdlOpenGLContext(
     int width,
     int height,
     int majorVersion,
-    int minorVersion
+    int minorVersion,
+    bool hidden
 ) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         std::cerr
@@ -56,7 +57,9 @@ SdlOpenGLContext::SdlOpenGLContext(
         title,
         width,
         height,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+        SDL_WINDOW_OPENGL |
+            (hidden ? SDL_WINDOW_HIDDEN :
+                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY)
     );
 
     if (!window_) {
@@ -123,6 +126,10 @@ SDL_GLContext SdlOpenGLContext::context() const {
 
 bool SdlOpenGLContext::valid() const {
     return window_ != nullptr && context_ != nullptr;
+}
+
+bool SdlOpenGLContext::makeCurrent() const {
+    return valid() && SDL_GL_MakeCurrent(window_, context_);
 }
 
 bool SdlOpenGLContext::setSwapInterval(

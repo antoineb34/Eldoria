@@ -11,7 +11,8 @@ public:
         int width,
         int height,
         int majorVersion = 3,
-        int minorVersion = 3
+        int minorVersion = 3,
+        bool hidden = false
     );
 
     ~SdlOpenGLContext();
@@ -26,6 +27,7 @@ public:
     SDL_GLContext context() const;
 
     bool valid() const;
+    bool makeCurrent() const;
     bool setSwapInterval(int interval) const;
 
 private:

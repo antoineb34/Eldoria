@@ -677,10 +677,6 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
     interfaceRenderer_.endFrame();
 
 
-    SDL_GL_SwapWindow(
-        host_.window()
-    );
-
     return stats;
 }
 
@@ -2102,6 +2098,10 @@ int Client::run()
 
         const auto frame = advanceFrame(
             frameTime, SDL_GetKeyboardState(nullptr));
+
+        if (interfaceTransform_.valid()) {
+            SDL_GL_SwapWindow(host_.window());
+        }
 
         if (!frame) {
             SDL_Delay(16);
