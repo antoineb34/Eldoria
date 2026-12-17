@@ -2263,7 +2263,9 @@ float mapScreenDistanceSquared(const ImVec2 &a, const ImVec2 &b) {
   return dx * dx + dy * dy;
 }
 
-void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
+void pickMapElement(CacheExplorerState &state,
+                    const ImVec2 &mouse,
+                    bool pickObjects = true) {
   if (!state.activeMap.has_value()) {
     return;
   }
@@ -2284,11 +2286,12 @@ void pickMapElement(CacheExplorerState &state, const ImVec2 &mouse) {
 
   constexpr float TileRadius = 24.0f;
 
-  if (state.mapShowLocs) {
+  if (state.mapShowLocs && pickObjects) {
     const auto ordinal = pickMapLocation(viewState, state.mapPlane,
                                          mouse.x - state.viewportX, mouse.y - state.viewportY);
     if (ordinal) {
       state.selectedMapLocationOrdinal = ordinal;
+      state.selectedMapTile.reset();
       return;
     }
   }
@@ -2336,16 +2339,6 @@ void renderMapInteraction(CacheExplorerState &state,
       state.activeMap && state.mapShowTerrain;
 
 
-  if (editor.enabled &&
-      ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-    std::cout << "[Terrain] Click"
-              << " hovered=" << hovered
-              << " sculpting=" << sculpting
-              << " draft=" << editor.draftOpen
-              << " tool=" << static_cast<int>(editor.tool)
-              << std::endl;
-  }
-
   editor.hoveredTile.reset();
 
   if (!sculpting) {
@@ -2368,12 +2361,8 @@ void renderMapInteraction(CacheExplorerState &state,
       // Terrain tools ignore object picking.
       const auto previousTile = state.selectedMapTile;
       const auto previousObject = state.selectedMapLocationOrdinal;
-      const bool showObjects = state.mapShowLocs;
-
-      state.mapShowLocs = false;
-      pickMapElement(state, io.MousePos);
+      pickMapElement(state, io.MousePos, false);
       editor.hoveredTile = state.selectedMapTile;
-      state.mapShowLocs = showObjects;
 
       state.selectedMapTile = previousTile;
       state.selectedMapLocationOrdinal = previousObject;
@@ -2503,7 +2492,24 @@ void renderMapInteraction(CacheExplorerState &state,
   }
 
   if (!sculpting && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-    pickMapElement(state, io.MousePos);
+    using eld::studio::Tool;
+
+    const bool terrainOnly = state.studioWorldCanvas &&
+        (state.studioTool == Tool::Place ||
+         state.studioTool == Tool::Paint);
+
+    pickMapElement(state, io.MousePos, !terrainOnly);
+
+    if (state.studioWorldCanvas &&
+        state.activeMap && editor.draftOpen) {
+      state.worldClick = CacheExplorerState::WorldClick{
+          state.activeMap->indexEntry.regionId,
+          editor.generation,
+          state.studioTool,
+          state.selectedMapTile,
+          state.selectedMapLocationOrdinal
+      };
+    }
   }
 
   if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
@@ -2986,7 +2992,7 @@ void ViewportPanel::render(
   // The soft light/vignette is presentation for 3D scenes.
   // Never tint a texture, sprite, image, interface, or MIDI
   // visualization while somebody is inspecting its pixels.
-  if (immersiveWorkspace) {
+  if (immersiveWorkspace && !state.studioWorldCanvas) {
     ui::workspace::drawViewportAtmosphere(ImGui::GetWindowDrawList(),
                                           viewportPosition, viewportSize);
   }
@@ -3025,7 +3031,8 @@ void ViewportPanel::render(
     break;
 
   case ViewportViewKind::Map:
-    mapViewPanel_.render(state);
+    if (!state.studioWorldCanvas)
+      mapViewPanel_.render(state);
     break;
 
   case ViewportViewKind::Npc:

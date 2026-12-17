@@ -2,6 +2,7 @@ add_executable(elforge
     main.cpp
 
     app/ElForgeApp.cpp
+    studio/StudioToolbar.cpp
     play/PlaySession.cpp
     authoring/terrain/TerrainStrokeGesture.cpp
     diagnostics/DiagnosticsPanel.cpp

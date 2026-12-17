@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "explorer/CacheSelection.h"
+#include "editor/EditorSession.h"
 #include "explorer/tree/CacheTreeNode.h"
 #include "export/AnimationExporter.h"
 #include "inspection/AnimationInspector.h"
@@ -134,6 +135,18 @@ struct CacheExplorerState {
 
   std::optional<MapViewState> activeMap;
   WorldEditorState worldEditor;
+  bool studioWorldCanvas = false;
+  eld::studio::Tool studioTool = eld::studio::Tool::Select;
+
+  struct WorldClick {
+    std::uint16_t region;
+    forge::EditGeneration generation;
+    eld::studio::Tool tool;
+    std::optional<MapTileSelection> tile;
+    std::optional<std::size_t> object;
+  };
+
+  std::optional<WorldClick> worldClick;
   std::string mapViewError;
 
   std::size_t mapPlane = 0;

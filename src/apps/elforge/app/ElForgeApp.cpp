@@ -263,7 +263,8 @@ int ElForgeApp::run() {
                 event.type == SDL_EVENT_KEY_DOWN &&
                 event.key.key == SDLK_ESCAPE
             ) {
-                running = false;
+                explorer_.cancelStudioTool();
+                continue;
             }
 
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F8 && !event.key.repeat) {
@@ -396,6 +397,9 @@ int ElForgeApp::run() {
         } else {
             explorer_.update();
             explorer_.renderUi();
+
+            if (explorer_.consumePlayRequest())
+                togglePlayRequested = true;
         }
         if (diagnostics) diagnostics->renderUi();
 

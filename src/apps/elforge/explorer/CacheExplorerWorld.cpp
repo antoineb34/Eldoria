@@ -232,6 +232,8 @@ void CacheExplorer::updateSharedWorld()
                 sharedPreviewRevision_ != revision->previewRevision;
 
             if (stale) {
+                studio_.selection.clear();
+                state_.worldClick.reset();
                 editor.gesture.cancel();
                 editor.pendingStroke.reset();
                 editor.livePreviewVisible = false;
@@ -289,6 +291,150 @@ void CacheExplorer::updateSharedWorld()
                     ? "Shared undo applied"
                     : "Shared redo applied";
                 return;
+            }
+
+            if (state_.worldClick) {
+                using namespace eld::forge;
+                using eld::studio::Tool;
+
+                const auto click = *state_.worldClick;
+                state_.worldClick.reset();
+
+                if (click.region != id ||
+                    click.generation != sharedRevision_) {
+                    studio_.selection.clear();
+                    editor.status = "World changed; selection cleared";
+                    return;
+                }
+
+                std::vector<WorldCommand> commands;
+
+                if (click.object) {
+                    const auto placement =
+                        session.placementAt(id, *click.object);
+
+                    if (placement) {
+                        studio_.select({
+                            id,
+                            static_cast<std::uint64_t>(placement->id)
+                        });
+
+                        if (click.tool == Tool::Erase ||
+                            click.tool == Tool::Rotate) {
+
+                            const auto& locations =
+                                state_.activeMap->region.locations();
+
+                            const auto location = std::find_if(
+                                locations.begin(), locations.end(),
+                                [&](const auto& item) {
+                                    return item.ordinal == *click.object;
+                                });
+
+                            if (location == locations.end()) {
+                                editor.status = "Object no longer available";
+                                return;
+                            }
+
+                            const int pivotX =
+                                static_cast<int>((*location).tile.x);
+                            const int pivotY =
+                                static_cast<int>((*location).tile.y);
+                            const int pivotPlane =
+                                static_cast<int>((*location).tile.plane);
+
+                            SelectWorld selection{
+                                WorldSelectionKind::Locations,
+                                "studio-selection"
+                            };
+
+                            selection.placementIds.push_back(
+                                static_cast<std::uint64_t>(
+                                    placement->id));
+
+                            commands.emplace_back(
+                                std::move(selection));
+
+                            const auto operation =
+                                click.tool == Tool::Erase
+                                ? PlacementOperation::Remove
+                                : PlacementOperation::Rotate;
+
+                            commands.emplace_back(EditPlacements{
+                                operation,
+                                "studio-selection",
+                                {pivotX, pivotY, pivotPlane},
+                                {pivotX, pivotY, pivotPlane},
+                                1,
+                                "Studio selection"
+                            });
+                        }
+                    }
+                } else {
+                    studio_.selection.clear();
+                }
+
+                if (click.tile) {
+                    const auto origin =
+                        state_.activeMap->region.origin();
+
+                    const int x =
+                        static_cast<int>(origin.x) + click.tile->x;
+                    const int y =
+                        static_cast<int>(origin.y) + click.tile->y;
+                    const int plane =
+                        static_cast<int>(click.tile->plane);
+
+                    if (click.tool == Tool::Place &&
+                        studio_.placementAsset) {
+
+                        commands.emplace_back(PlaceLocation{
+                            *studio_.placementAsset,
+                            {x, y, plane},
+                            10,
+                            static_cast<std::uint8_t>(studio_.rotation)
+                        });
+
+                    } else if (click.tool == Tool::Paint) {
+
+                        commands.emplace_back(EditSurface{
+                            SurfaceOperation::PaintUnderlay,
+                            WorldArea{x, y, 1, 1, plane},
+                            worldEditValue_
+                        });
+                    }
+                }
+
+                if (!commands.empty()) {
+                    std::vector<Command> batch;
+                    batch.reserve(commands.size());
+
+                    for (auto& command : commands)
+                        batch.emplace_back(std::move(command));
+
+                    const CommandSequence sequence{
+                        session.target(),
+                        std::move(batch)
+                    };
+
+                    const auto result = workspace.applyWorld(
+                        sharedSession_,
+                        sharedDraft_,
+                        sharedRevision_,
+                        "studio-click-" +
+                            std::to_string(sharedRevision_),
+                        sequence);
+
+                    if (!result.value("ok", false))
+                        throw std::runtime_error(
+                            result.value("message",
+                                         "World edit rejected"));
+
+                    studio_.selection.clear();
+                    sharedRenderedRegion_.reset();
+                    editor.status = "World edit applied";
+                    return;
+                }
             }
 
             if (editor.pendingStroke) {

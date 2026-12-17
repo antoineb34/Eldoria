@@ -1,4 +1,5 @@
 #include "explorer/CacheExplorer.h"
+#include "studio/StudioToolbar.h"
 
 #include "dump/AssetDumper.h"
 #include "ui/ElForgeTheme.h"
@@ -213,201 +214,530 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
       assets_.sprites);
 }
 
+
 void CacheExplorer::renderUi() {
-  ImGuiViewport *viewport = ImGui::GetMainViewport();
+  using eld::studio::Workspace;
+  using eld::studio::Tool;
+
+  auto* viewport = ImGui::GetMainViewport();
 
   ImGui::SetNextWindowPos(viewport->WorkPos);
-
   ImGui::SetNextWindowSize(viewport->WorkSize);
 
-  const ImGuiWindowFlags shellFlags =
-      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+  constexpr auto flags =
+      ImGuiWindowFlags_NoTitleBar |
+      ImGuiWindowFlags_NoResize |
+      ImGuiWindowFlags_NoMove |
+      ImGuiWindowFlags_NoCollapse |
       ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-  ImGui::Begin("CacheExplorer", nullptr, shellFlags);
 
-  const bool animationWorkspace = state_.activeAnimation.has_value();
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 10));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 6));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(7, 7));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
 
-  // --------------------------------------------------------
-  // Application bar
-  // --------------------------------------------------------
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.08f,.09f,.11f,1));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.12f,.14f,.17f,1));
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.18f,.21f,.25f,1));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.25f,.30f,.35f,1));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.27f,.42f,.34f,1));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(.27f,.42f,.34f,1));
+  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(.24f,.27f,.31f,1));
 
-  ImGui::AlignTextToFramePadding();
+  ImGui::Begin("ElForge Studio", nullptr, flags);
 
-  ImGui::PushStyleColor(ImGuiCol_Text, ui::themePalette().primary);
+  const auto actions =
+      eld::studio::renderStudioToolbar(studio_);
 
-  ImGui::TextUnformatted("ELFORGE");
+  studioPlayRequested_ |= actions.play;
 
-  ImGui::PopStyleColor();
+  if (actions.undo)
+    state_.worldEditor.undoRequested = true;
 
-  if (!state_.selection.label.empty()) {
-    ImGui::SameLine();
+  if (actions.redo)
+    state_.worldEditor.redoRequested = true;
 
-    ImGui::TextDisabled("/  %s", state_.selection.label.c_str());
-  }
-
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Image Forge")) imageForgeOpen_ = true;
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Model Forge")) modelForgeOpen_ = true;
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Definition Forge")) definitionForgeOpen_ = true;
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Animation Forge")) animationForgeOpen_ = true;
-  ImGui::SameLine();
-  if (ImGui::SmallButton("World Forge")) worldForgeOpen_ = true;
-
-  const char *explorerButton = explorerPanelOpen_ ? "Explorer -" : "Explorer +";
-
-  const bool hasSelection = !state_.selection.key.empty();
-
-  constexpr float ActionButtonSize = 28.0f;
-
-  constexpr float ActionButtonGap = 5.0f;
-
-  float rightControlsWidth = ImGui::CalcTextSize(explorerButton).x + 20.0f;
-
-  if (hasSelection) {
-    rightControlsWidth += ActionButtonSize * 2.0f + ActionButtonGap + 10.0f;
-  }
-
-  const float rightX =
-      ImGui::GetWindowContentRegionMax().x - rightControlsWidth;
-
-  if (rightX > ImGui::GetCursorPosX()) {
-    ImGui::SameLine(rightX);
-  } else {
-    ImGui::SameLine();
-  }
-
-  if (hasSelection) {
-    if (ui::iconButton("##AssetDetails", ui::Icon::Info, "Asset details",
-                       ImVec2(ActionButtonSize, ActionButtonSize))) {
-      ImGui::OpenPopup("##AssetDetailsPopup");
-    }
-
-    ImGui::SameLine(0.0f, ActionButtonGap);
-
-    if (ui::iconButton("##AssetDump", ui::Icon::Download, "Dump full asset",
-                       ImVec2(ActionButtonSize, ActionButtonSize))) {
-      const std::filesystem::path path = state_.exportPath(defaultAssetDumpPath(state_));
-
-      std::string error;
-
-      if (dumpActiveAsset(state_, path, error)) {
-        state_.assetDumpStatus = "Dumped: " + path.string();
-      } else {
-        state_.assetDumpStatus = "Dump failed: " + error;
-      }
-
-      ImGui::OpenPopup("##AssetDetailsPopup");
-    }
-
-    ImGui::SameLine(0.0f, 10.0f);
-  }
-
-  if (ImGui::SmallButton(explorerButton)) {
-    explorerPanelOpen_ = !explorerPanelOpen_;
-  }
-
-  // Details belongs to the asset workspace, never to the
-  // Explorer/navigation column. Keep the popup dynamically
-  // clamped to the current workspace even if Explorer is
-  // opened or closed while Details is visible.
-  constexpr float DetailsExplorerWidth = 252.0f;
-
-  constexpr float DetailsInset = 8.0f;
-
-  const ImVec2 shellPosition = ImGui::GetWindowPos();
-
-  const ImVec2 contentMinimum = ImGui::GetWindowContentRegionMin();
-
-  const ImVec2 contentMaximum = ImGui::GetWindowContentRegionMax();
-
-  const float detailsWorkspaceLeft = shellPosition.x + contentMinimum.x;
-
-  float detailsWorkspaceRight = shellPosition.x + contentMaximum.x;
-
-  if (explorerPanelOpen_) {
-    detailsWorkspaceRight -=
-        DetailsExplorerWidth + ImGui::GetStyle().ItemSpacing.x;
-  }
-
-  const float detailsWorkspaceWidth =
-      std::max(detailsWorkspaceRight - detailsWorkspaceLeft, 1.0f);
-
-  const float detailsWidth = std::max(
-      std::min(560.0f, detailsWorkspaceWidth - DetailsInset * 2.0f), 100.0f);
-
-  const float detailsHeight =
-      std::max(std::min(viewport->WorkSize.y - 90.0f, 640.0f), 120.0f);
-
-  const float detailsX =
-      std::max(detailsWorkspaceLeft + DetailsInset,
-               detailsWorkspaceRight - detailsWidth - DetailsInset);
-
-  const float detailsY =
-      ImGui::GetCursorScreenPos().y + ImGui::GetFrameHeightWithSpacing();
-
-  ImGui::SetNextWindowPos(ImVec2(detailsX, detailsY), ImGuiCond_Always);
-
-  ImGui::SetNextWindowSize(ImVec2(detailsWidth, detailsHeight),
-                           ImGuiCond_Always);
-
-  if (ImGui::BeginPopup("##AssetDetailsPopup",
-                        ImGuiWindowFlags_NoSavedSettings |
-                            ImGuiWindowFlags_NoMove)) {
-    const ImVec2 detailsSize = ImGui::GetContentRegionAvail();
-
-    detailsPanel_.render(state_, detailsSize.x, detailsSize.y);
-
-    ImGui::EndPopup();
-  }
-
-  if (!cacheReloadStatus_.empty()) ImGui::TextWrapped("%s", cacheReloadStatus_.c_str());
   ImGui::Separator();
 
-  // --------------------------------------------------------
-  // Workspace allocation
-  // --------------------------------------------------------
+  state_.studioWorldCanvas =
+      studio_.workspace == Workspace::World;
 
-  constexpr float ExplorerWidth = 252.0f;
+  if (studio_.workspace == Workspace::World) {
 
-  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    if (state_.activeMap) {
+      studio_.activeRegion =
+          state_.activeMap->indexEntry.regionId;
 
-  const ImVec2 available = ImGui::GetContentRegionAvail();
+      ImGui::SetNextItemWidth(100.0f);
 
-  renderWorldEditorToolbar();
-  updateWorldEditor();
+      int plane = static_cast<int>(state_.mapPlane);
+      if (ImGui::SliderInt("Plane", &plane, 0, 3)) {
+        state_.mapPlane = static_cast<std::size_t>(plane);
+        state_.mapViewportDirty = true;
+        state_.selectedMapLocationOrdinal.reset();
+        state_.selectedMapTile.reset();
+        studio_.selection.clear();
+      }
 
-  const float height = ImGui::GetContentRegionAvail().y;
+      ImGui::SameLine();
+      ImGui::Checkbox("Objects", &state_.mapShowLocs);
 
-  float workspaceWidth = available.x;
+      ImGui::SameLine();
+      ImGui::Checkbox("Terrain", &state_.mapShowTerrain);
 
-  if (explorerPanelOpen_) {
-    workspaceWidth -= ExplorerWidth + spacing;
+      if (studio_.tool == Tool::Sculpt) {
+        if (state_.worldEditor.tool ==
+                WorldEditorTool::Select)
+          state_.worldEditor.tool =
+              WorldEditorTool::Raise;
+
+        const char* brushes[] = {
+            "Raise", "Lower", "Flatten", "Smooth"
+        };
+
+        int brush =
+            static_cast<int>(state_.worldEditor.tool) - 1;
+
+        if (ImGui::Combo("Brush", &brush, brushes, 4))
+          state_.worldEditor.tool =
+              static_cast<WorldEditorTool>(brush + 1);
+
+        float radius =
+            static_cast<float>(state_.worldEditor.brush.radius);
+        float strength =
+            static_cast<float>(state_.worldEditor.brush.strength);
+
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::SliderFloat("Radius", &radius, 1.0f, 12.0f))
+          state_.worldEditor.brush.radius = radius;
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::SliderFloat("Strength", &strength, 0.0625f, 1.0f))
+          state_.worldEditor.brush.strength = strength;
+
+      } else {
+        state_.worldEditor.tool =
+            WorldEditorTool::Select;
+      }
+
+      if (!hasWorldDraft()) {
+        if (ImGui::Button("Edit this region"))
+          openSelectedWorldDraft();
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("Read-only preview");
+      } else {
+        ImGui::TextDisabled("Shared world draft");
+      }
+    } else {
+      ImGui::TextUnformatted(
+          "Choose a map region to start building.");
+    }
+
+    state_.worldEditor.enabled = true;
+    state_.studioTool = studio_.tool;
+
+    updateWorldEditor();
+
+  } else if (studio_.workspace == Workspace::Assets) {
+
+    if (ImGui::Button("Models"))
+      modelForgeOpen_ = true;
+
+    ImGui::SameLine();
+    if (ImGui::Button("Images and textures"))
+      imageForgeOpen_ = true;
+
+    ImGui::SameLine();
+    if (ImGui::Button("Definitions"))
+      definitionForgeOpen_ = true;
+
+    ImGui::SameLine();
+    if (ImGui::Button("Animations"))
+      animationForgeOpen_ = true;
+
+  } else if (studio_.workspace == Workspace::Gameplay) {
+
+    ImGui::TextDisabled(
+        "Gameplay assets and definitions");
+
+    if (ImGui::Button("Edit definitions"))
+      definitionForgeOpen_ = true;
+
+  } else {
+    ImGui::TextUnformatted("Agent collaboration");
+    ImGui::TextDisabled(
+        "F8 opens the live observation workspace.");
   }
 
-  workspaceWidth = std::max(workspaceWidth, 120.0f);
 
-  // Main asset workspace always starts at the left.
-  viewportPanel_.render(state_, workspaceWidth, height, midiPlayer_,
-                        [this]() { renderAnimationControls(); });
 
-  // Navigation always lives on the far-right.
-  if (explorerPanelOpen_) {
+  if (!worldForgeStatus_.empty() &&
+      studio_.workspace == Workspace::World)
+    ImGui::TextWrapped("%s", worldForgeStatus_.c_str());
+
+  ImGui::Separator();
+
+  const auto available = ImGui::GetContentRegionAvail();
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+
+
+  const bool world =
+      studio_.workspace == Workspace::World;
+
+  const float navigationWidth =
+      std::clamp(available.x * 0.17f, 160.0f, 240.0f);
+
+  const bool showInspector =
+      world && studio_.inspector && available.x > 800.0f;
+
+  const float inspectorWidth = showInspector
+      ? std::clamp(available.x * 0.21f, 220.0f, 300.0f)
+      : 0.0f;
+
+  const float canvasWidth = std::max(
+      120.0f,
+      available.x - navigationWidth - spacing
+      - (showInspector ? inspectorWidth + spacing : 0.0f));
+
+  const bool showLibrary =
+      world && studio_.assetLibrary && available.y > 350.0f;
+
+  const float libraryHeight = showLibrary
+      ? std::clamp(available.y * 0.25f, 140.0f, 240.0f)
+      : 0.0f;
+
+  const float height = std::max(
+      100.0f,
+      available.y -
+      (showLibrary ? libraryHeight + spacing : 0.0f));
+
+  treePanel_.render(state_, navigationWidth, height);
+
+  ImGui::SameLine();
+
+  viewportPanel_.render(
+      state_, canvasWidth, height, midiPlayer_,
+      [this]() { renderAnimationControls(); });
+
+  if (showInspector) {
     ImGui::SameLine();
 
-    treePanel_.render(state_, ExplorerWidth, height);
+    ImGui::BeginChild(
+        "StudioInspector",
+        ImVec2(inspectorWidth, height),
+        true);
+
+    ImGui::TextUnformatted("Inspector");
+    ImGui::Separator();
+
+    if (!state_.activeMap) {
+      ImGui::TextDisabled("No world region selected.");
+    } else {
+      ImGui::Text("Region %u",
+          unsigned(state_.activeMap->indexEntry.regionId));
+
+      ImGui::Text("Plane %zu", state_.mapPlane);
+
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Selection");
+      ImGui::Separator();
+
+      if (state_.selectedMapLocationOrdinal) {
+        const auto ordinal =
+            *state_.selectedMapLocationOrdinal;
+
+        for (const auto location :
+             state_.activeMap->region.locations()) {
+          if (location.ordinal != ordinal)
+            continue;
+
+          ImGui::TextUnformatted("World object");
+          ImGui::Text("X: %d", int(location.tile.x));
+          ImGui::Text("Y: %d", int(location.tile.y));
+          ImGui::Text("Plane: %d", int(location.tile.plane));
+
+          if (!studio_.selection.empty()) {
+            ImGui::Text("Placement: %llu",
+                static_cast<unsigned long long>(
+                    studio_.selection.front().placement));
+          }
+
+          break;
+        }
+      } else if (state_.selectedMapTile) {
+        const auto tile = selectedWorldTile();
+
+        if (tile) {
+          ImGui::TextUnformatted("Terrain tile");
+          ImGui::Text("X: %d", int(tile->x));
+          ImGui::Text("Y: %d", int(tile->y));
+          ImGui::Text("Plane: %d", int(tile->plane));
+        }
+      } else {
+        ImGui::TextDisabled("Click an object or terrain.");
+      }
+
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Active tool");
+      ImGui::Separator();
+
+      switch (studio_.tool) {
+        case Tool::Select:
+          ImGui::TextWrapped("Click to select.");
+          break;
+        case Tool::Move:
+          ImGui::TextDisabled("Move tool under development.");
+          break;
+        case Tool::Rotate:
+          ImGui::TextWrapped("Click an object to rotate it.");
+          break;
+        case Tool::Place:
+          if (studio_.placementAsset) {
+            const auto asset =
+                assets_.locations.find(*studio_.placementAsset);
+
+            if (asset)
+              ImGui::TextWrapped("%s", asset->name.c_str());
+
+            ImGui::Text("Asset #%u",
+                unsigned(*studio_.placementAsset));
+          } else {
+            ImGui::TextDisabled("Choose an asset below.");
+          }
+
+          ImGui::SetNextItemWidth(-1);
+          ImGui::SliderInt("Rotation", &studio_.rotation, 0, 3);
+          ImGui::TextWrapped("Click terrain to place the object.");
+          break;
+        case Tool::Sculpt:
+          ImGui::TextWrapped("Click and drag to sculpt terrain.");
+          break;
+        case Tool::Paint:
+          ImGui::SetNextItemWidth(-1);
+          ImGui::InputInt("Material", &worldEditValue_);
+          worldEditValue_ = std::clamp(worldEditValue_, 0, 255);
+          ImGui::TextWrapped("Click terrain to apply material.");
+          break;
+        case Tool::Erase:
+          ImGui::TextWrapped("Click an object to remove it.");
+          break;
+      }
+
+      ImGui::Spacing();
+      ImGui::TextUnformatted("World status");
+      ImGui::Separator();
+
+      ImGui::TextUnformatted(
+          state_.worldEditor.draftOpen
+              ? "Editable draft"
+              : "Read-only");
+
+      ImGui::TextWrapped("%s",
+          state_.worldEditor.status.c_str());
+    }
+
+    ImGui::EndChild();
+  }
+
+
+  if (showLibrary) {
+    ImGui::BeginChild(
+        "StudioAssetLibrary",
+        ImVec2(0, libraryHeight),
+        true);
+
+    ImGui::TextUnformatted("Asset library");
+    ImGui::SameLine();
+
+    static ImGuiTextFilter filter;
+
+    filter.Draw("##AssetSearch", 240.0f);
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Trees"))
+      filter = ImGuiTextFilter("tree");
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Rocks"))
+      filter = ImGuiTextFilter("rock");
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Furniture"))
+      filter = ImGuiTextFilter("chair,table,bench");
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("All"))
+      filter.Clear();
+
+    ImGui::Separator();
+
+    struct AssetEntry {
+      std::uint16_t id;
+      std::string name;
+      int width;
+      int length;
+    };
+
+    static std::vector<AssetEntry> catalog;
+    static std::vector<std::size_t> matches;
+    static std::string previousFilter = "\x01";
+    static bool initialized = false;
+
+    const bool refresh =
+        ImGui::Button("Refresh catalog");
+
+    if (!initialized || refresh) {
+      catalog.clear();
+
+      for (const auto id : assets_.locations.listIds()) {
+        try {
+          const auto definition = assets_.locations.find(id);
+
+          if (!definition ||
+              definition->models.empty() ||
+              definition->name.empty() ||
+              definition->name == "null")
+            continue;
+
+          const bool placeable = std::any_of(
+              definition->models.begin(),
+              definition->models.end(),
+              [](const auto& model) {
+                return !model.type || *model.type == 10;
+              });
+
+          if (!placeable)
+            continue;
+
+          catalog.push_back({
+              id,
+              definition->name,
+              int(definition->width),
+              int(definition->length)
+          });
+        } catch (const std::exception&) {
+          // Invalid definitions cannot be placed.
+        }
+      }
+
+      initialized = true;
+    }
+
+    if (refresh || previousFilter != filter.InputBuf) {
+
+      previousFilter = filter.InputBuf;
+      matches.clear();
+
+      for (std::size_t i = 0; i < catalog.size(); ++i) {
+        const auto& asset = catalog[i];
+
+        const auto searchable =
+            asset.name + " #" + std::to_string(asset.id);
+
+        if (filter.PassFilter(searchable.c_str()))
+          matches.push_back(i);
+      }
+    }
+
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu objects", matches.size());
+
+    ImGui::BeginChild("AssetResults", ImVec2(0, 0));
+
+    const float cardWidth = 150.0f;
+    const int columns = std::max(
+        1, int(ImGui::GetContentRegionAvail().x /
+               (cardWidth + spacing)));
+
+    ImGuiListClipper clipper;
+    clipper.Begin(
+        int((matches.size() + columns - 1) / columns),
+        64.0f + ImGui::GetStyle().ItemSpacing.y);
+
+    while (clipper.Step()) {
+      for (int row = clipper.DisplayStart;
+           row < clipper.DisplayEnd; ++row) {
+
+        for (int col = 0; col < columns; ++col) {
+          const auto index =
+              std::size_t(row * columns + col);
+
+          if (index >= matches.size())
+            break;
+
+          const auto& asset = catalog[matches[index]];
+
+          if (col != 0)
+            ImGui::SameLine();
+
+          ImGui::PushID(int(asset.id));
+
+          const bool selected =
+              studio_.placementAsset == asset.id;
+
+          if (selected)
+            ImGui::PushStyleColor(
+                ImGuiCol_Button,
+                ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+
+          const auto label =
+              asset.name + "\n#" +
+              std::to_string(asset.id) + " | " +
+              std::to_string(asset.width) + "x" +
+              std::to_string(asset.length);
+
+          if (ImGui::Button(
+                  label.c_str(), ImVec2(cardWidth, 64.0f))) {
+            studio_.placementAsset = asset.id;
+            studio_.activate(Tool::Place);
+            state_.worldClick.reset();
+            state_.worldEditor.gesture.cancel();
+          }
+
+          if (selected)
+            ImGui::PopStyleColor();
+
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "%s\nClick to equip placement tool",
+                asset.name.c_str());
+
+          ImGui::PopID();
+        }
+      }
+    }
+
+    ImGui::EndChild();
+    ImGui::EndChild();
   }
 
   ImGui::End();
-  renderImageForge();
-  renderDefinitionForge();
-  renderAnimationForge();
-  renderModelForge();
-  renderWorldForge();
+  ImGui::PopStyleColor(7);
+  ImGui::PopStyleVar(5);
+
+  if (studio_.workspace == Workspace::Assets ||
+      studio_.diagnostics) {
+    renderImageForge();
+    renderDefinitionForge();
+    renderAnimationForge();
+    renderModelForge();
+  }
+
+  if (studio_.workspace == Workspace::Gameplay)
+    renderDefinitionForge();
+
+  if (studio_.diagnostics) {
+    worldForgeOpen_ = true;
+    renderWorldForge();
+  }
 }
 
 } // namespace eld::elforge

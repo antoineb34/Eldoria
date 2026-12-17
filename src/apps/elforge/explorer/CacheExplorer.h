@@ -28,6 +28,7 @@
 #include "assets/model/Model.h"
 
 #include "explorer/CacheExplorerState.h"
+#include "editor/EditorSession.h"
 #include "explorer/tree/CacheTreeBuilder.h"
 #include "appearance/ItemAppearanceBuilder.h"
 
@@ -58,6 +59,20 @@ public:
 
   void update();
   void renderUi();
+
+  bool consumePlayRequest() {
+    return std::exchange(studioPlayRequested_, false);
+  }
+
+  void cancelStudioTool() {
+    studio_.cancel();
+    state_.worldClick.reset();
+    state_.worldEditor.tool = WorldEditorTool::Select;
+    state_.worldEditor.gesture.cancel();
+    state_.worldEditor.pendingStroke.reset();
+    state_.selectedMapLocationOrdinal.reset();
+    state_.selectedMapTile.reset();
+  }
 
   std::optional<eld::world::TilePosition> selectedWorldTile() const;
   bool hasWorldDraft() const {
@@ -217,6 +232,9 @@ private:
   eld::graphics::TextureLibrary textureLibrary_;
 
   eld::graphics::ModelLibrary modelLibrary_;
+
+  eld::studio::EditorSession studio_;
+  bool studioPlayRequested_ = false;
 
   CacheExplorerState state_;
   CacheTreeBuilder treeBuilder_;
