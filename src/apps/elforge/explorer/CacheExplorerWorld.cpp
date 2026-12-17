@@ -36,33 +36,55 @@ CacheExplorer::selectedWorldTile() const
 }
 
 std::unique_ptr<eld::forge::PlaytestSnapshot>
+
 CacheExplorer::createPlaytestSnapshot(
-    const std::filesystem::path& source) const
+    const std::filesystem::path& source)
 {
+    using namespace eld::forge;
+
     if (authoringHost_) {
-        std::unique_ptr<eld::forge::PlaytestSnapshot> snapshot;
+        bool changes = false;
 
         if (!authoringHost_->tryAccess([&](auto& workspace) {
-            const auto revision = workspace.worldRevision();
-            if (!revision) return;
+            const auto status = workspace.status();
 
-            const auto& inspection =
-                workspace.worldInspection(revision->name);
+            for (const auto& [name, draft] :
+                    status.at("drafts").items()) {
 
-            snapshot =
-                std::make_unique<eld::forge::PlaytestSnapshot>(
-                    source, inspection.session());
+                if (draft.value("delivered", false) ||
+                    draft.value("history_cursor",
+                                std::size_t{0}) > 0) {
+                    changes = true;
+                    break;
+                }
+            }
         })) {
             throw std::runtime_error(
-                "Forge is busy; retry playtest");
+                "Forge busy; retry project playtest");
         }
 
-        return snapshot;
+        for (const auto& [key, session] :
+                studioDefinitionDrafts_) {
+            if (session && !sharedDefinitions_.contains(key))
+                changes = true;
+        }
+
+        if (!changes)
+            return nullptr;
+
+        return std::make_unique<PlaytestSnapshot>(
+            source,
+            PlaytestSnapshot::Publisher{
+                [this](const auto& destination) {
+                    publishStudioAssetDrafts(destination);
+                }
+            });
     }
 
-    if (!worldSession_) return nullptr;
+    if (!worldSession_)
+        return nullptr;
 
-    return std::make_unique<eld::forge::PlaytestSnapshot>(
+    return std::make_unique<PlaytestSnapshot>(
         source, worldSession_->session());
 }
 
@@ -158,6 +180,10 @@ void CacheExplorer::renderStudioProjectMenu() {
             ImGui::EndPopup();
         }
 
+
+        if (ImGui::MenuItem("Playtest project", "F5"))
+            studioPlayRequested_ = true;
+
         ImGui::BeginDisabled(!hasWorldDraft());
 
         if (ImGui::MenuItem("Validate world")) {
@@ -196,57 +222,6 @@ void CacheExplorer::renderStudioProjectMenu() {
             } catch (const std::exception& error) {
                 worldForgeStatus_ = error.what();
             }
-        }
-
-        if (ImGui::MenuItem("Playtest draft"))
-            studioPlayRequested_ = true;
-
-        if (ImGui::Button("Export playable cache..."))
-            ImGui::OpenPopup("ExportStudioCache");
-
-        if (ImGui::BeginPopup("ExportStudioCache")) {
-            static std::array<char, 1024> destination{};
-
-            ImGui::TextWrapped(
-                "Export to a new directory. "
-                "The source cache will not be modified.");
-
-            ImGui::InputText(
-                "Destination", destination.data(),
-                destination.size());
-
-            if (ImGui::Button("Export")) {
-                try {
-                    const std::filesystem::path target(
-                        destination.data());
-
-                    if (target.empty() ||
-                        std::filesystem::exists(target))
-                        throw std::runtime_error(
-                            "Choose a new, unused directory");
-
-                    auto snapshot = createPlaytestSnapshot(sourceCachePath_);
-
-                    if (!snapshot)
-                        throw std::runtime_error(
-                            "No draft available");
-
-                    std::filesystem::copy(
-                        snapshot->cache(), target,
-                        std::filesystem::copy_options::recursive);
-
-                    worldForgeStatus_ =
-                        "Exported playable cache: " +
-                        target.string();
-
-                    ImGui::CloseCurrentPopup();
-
-                } catch (const std::exception& error) {
-                    worldForgeStatus_ = error.what();
-                }
-            }
-
-            ImGui::EndPopup();
         }
 
         ImGui::EndDisabled();

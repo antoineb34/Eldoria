@@ -6,6 +6,7 @@
 
 #include "render/camera/Camera.h"
 #include "render/camera/CameraView.h"
+#include "render/camera/Projection.h"
 #include "render/model/RenderModel.h"
 
 namespace eld::render {
@@ -55,6 +56,47 @@ inline std::optional<SceneRay> makeSceneRay(const Camera& camera, float x, float
     return SceneRay{camera.position, view.forward
         + view.right * (ndcX / view.horizontalProjectionScale)
         + view.up * (ndcY / view.verticalProjectionScale)};
+}
+
+
+// Invert the positive-Z model-preview projection.
+// Preserve forward camera depth rather than ray length.
+inline std::optional<SceneRay> makePreviewSceneRay(
+    const Camera& camera, float x, float y) {
+
+    const float width = camera.viewportWidth;
+    const float height = camera.viewportHeight;
+
+    if (!(x >= 0 && x < width &&
+          y >= 0 && y < height))
+        return std::nullopt;
+
+    const auto inverse =
+        eld::math::inverseAffine(buildViewMatrix(camera));
+
+    if (!inverse)
+        return std::nullopt;
+
+    const auto projection = buildProjectionMatrix(camera);
+
+    const float sx = projection.m[0][0];
+    const float sy = projection.m[1][1];
+
+    if (!std::isfinite(sx) || !std::isfinite(sy) ||
+        sx == 0 || sy == 0)
+        return std::nullopt;
+
+    const auto direction = inverse->transform({
+        (2.0f * x / width - 1.0f) / sx,
+        (1.0f - 2.0f * y / height) / sy,
+        1.0f,
+        0.0f
+    });
+
+    return SceneRay{
+        inverse->transformPoint({0, 0, 0}),
+        {direction.x, direction.y, direction.z}
+    };
 }
 
 inline std::optional<TriangleIntersection> intersectTriangle(

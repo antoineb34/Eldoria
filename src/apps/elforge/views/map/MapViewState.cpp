@@ -5,6 +5,7 @@
 #include <numbers>
 
 #include "render/camera/Projection.h"
+#include "render/picking/ScenePicker.h"
 
 namespace eld::elforge {
 
@@ -72,87 +73,51 @@ void updateMapViewScene(MapViewState &viewState, std::size_t plane, bool showTer
 }
 
 
+
 std::optional<std::size_t> pickMapLocation(
-    const MapViewState& state, std::size_t plane,
+    const MapViewState& state,
+    std::size_t plane,
     float x, float y) {
 
-    const auto& camera = state.scene.camera;
-    const auto view = eld::render::buildViewMatrix(camera);
-    const auto projection =
-        eld::render::buildProjectionMatrix(camera);
+    if (plane >= eld::world::Region::PlaneCount)
+        return std::nullopt;
 
-    float nearest = camera.farPlane;
-    std::optional<std::size_t> selected;
+    const auto hit =
+        eld::render::ScenePicker{}.pick(
+            state.scene, x, y,
+            eld::render::PickingProjection::ModelPreview);
+
+    if (!hit)
+        return std::nullopt;
 
     for (const auto& range : state.pickRanges) {
-        const auto& object = state.scene.objects[range.object];
 
-        if (!object.visible || !object.model)
+        if (range.object != hit->objectIndex ||
+            range.mesh != hit->meshIndex)
             continue;
 
-        if (range.ordinal >= state.region.locations().size())
+        if (hit->firstIndex < range.firstIndex ||
+            hit->firstIndex - range.firstIndex >=
+                range.indexCount)
             continue;
 
-        const auto& location = state.region.location(range.ordinal);
-
-        if (location.tile.plane != static_cast<int>(plane))
+        if (range.ordinal >=
+                state.region.locations().size())
             continue;
 
-        const auto& mesh = object.model->meshes.at(range.mesh);
-        const auto transform =
-            eld::render::buildModelMatrix(object.transform);
+        const auto& location =
+            state.region.location(range.ordinal);
 
-        const auto project = [&](std::uint32_t index) {
-            return eld::render::projectPoint(
-                transform.transformPoint(mesh.vertices[index].position),
-                view, projection, camera);
-        };
+        if (location.tile.plane !=
+                static_cast<int>(plane))
+            continue;
 
-        const auto end = std::min(
-            mesh.indices.size(),
-            range.firstIndex + range.indexCount);
-
-        for (auto i = range.firstIndex; i + 2 < end; i += 3) {
-            const auto a = project(mesh.indices[i]);
-            const auto b = project(mesh.indices[i + 1]);
-            const auto c = project(mesh.indices[i + 2]);
-
-            if (a.depth < camera.nearPlane ||
-                b.depth < camera.nearPlane ||
-                c.depth < camera.nearPlane)
-                continue;
-
-            const float determinant =
-                (b.y - c.y) * (a.x - c.x) +
-                (c.x - b.x) * (a.y - c.y);
-
-            if (std::abs(determinant) < 0.00001f)
-                continue;
-
-            const float u =
-                ((b.y - c.y) * (x - c.x) +
-                 (c.x - b.x) * (y - c.y)) / determinant;
-
-            const float v =
-                ((c.y - a.y) * (x - c.x) +
-                 (a.x - c.x) * (y - c.y)) / determinant;
-
-            const float w = 1.0f - u - v;
-
-            if (u < 0 || v < 0 || w < 0)
-                continue;
-
-            const float depth =
-                1.0f / (u/a.depth + v/b.depth + w/c.depth);
-
-            if (depth < nearest) {
-                nearest = depth;
-                selected = range.ordinal;
-            }
-        }
+        return range.ordinal;
     }
 
-    return selected;
+    // Terrain and other non-placement geometry may
+    // occlude an object, but cannot select it.
+    return std::nullopt;
 }
 
 } // namespace eld::elforge

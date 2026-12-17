@@ -110,7 +110,7 @@ public:
 
   std::unique_ptr<eld::forge::PlaytestSnapshot>
       createPlaytestSnapshot(
-          const std::filesystem::path& source) const;
+          const std::filesystem::path& source);
 
   void prepareViewport(SDL_Renderer *renderer);
 
@@ -123,6 +123,29 @@ private:
   void renderDefinitionForge();
   void renderStudioAssetInspector();
   void previewStudioDefinition();
+
+  struct SharedDefinitionView {
+      std::string name;
+      std::uint64_t revision = 0;
+      std::uint64_t previewRevision = 0;
+  };
+
+  std::map<std::string, SharedDefinitionView>
+      sharedDefinitions_;
+
+  bool syncStudioDefinition(
+      const eld::forge::DefinitionTarget& target,
+      bool open);
+
+  void submitStudioDefinition(
+      const eld::forge::DefinitionDraft& value);
+
+  void studioDefinitionHistory(const char* operation);
+  void discoverSharedStudioAssets();
+  void createSharedStudioAsset(
+      const eld::forge::DefinitionTarget& target);
+
+
   void renderStudioAssetActions();
   void createStudioAsset(
       eld::forge::DefinitionFamily family,

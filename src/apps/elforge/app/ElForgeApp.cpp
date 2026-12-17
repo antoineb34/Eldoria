@@ -358,7 +358,7 @@ int ElForgeApp::run() {
 
                 if (draftOpen) {
                     ImGui::TextDisabled(
-                        "Gameplay will include unpublished world changes");
+                        "Playtest includes publishable project changes");
                 }
 
                 ImGui::Separator();
@@ -394,7 +394,7 @@ int ElForgeApp::run() {
             ImGui::Separator();
             ImGui::TextUnformatted(
                 play.active()
-                    ? (playSnapshot ? "DRAFT PLAYTEST" : "PLAY MODE")
+                    ? (playSnapshot ? "PROJECT PLAYTEST" : "PLAY MODE")
                      : explorer_.explorerMode()
                          ? "CACHE EXPLORER"
                          : "STUDIO");

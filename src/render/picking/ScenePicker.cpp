@@ -86,9 +86,14 @@ bool visibleAt(
 
 std::optional<ScenePickHit> ScenePicker::pick(
     const RenderScene& scene,
-    float viewportX, float viewportY
+    float viewportX, float viewportY, PickingProjection projection
 ) const {
-    const auto ray = makeSceneRay(scene.camera, viewportX, viewportY);
+    const auto ray =
+        projection == PickingProjection::ModelPreview
+            ? makePreviewSceneRay(
+                scene.camera, viewportX, viewportY)
+            : makeSceneRay(
+                scene.camera, viewportX, viewportY);
     if (!ray) {
         return std::nullopt;
     }

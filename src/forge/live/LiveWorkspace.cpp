@@ -449,7 +449,7 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
         error(ErrorKind::Target, "Export the world draft with the delivered assets");
     }
     auto steps = steps_;
-    steps.push_back({{"name", name}, {"recipe", item.journal}, {"options", options}});
+    steps.push_back({{"name", name}, {"recipe", item.activeRecipe()}, {"options", options}});
     const auto start = Clock::now();
     auto preview = diag::measure(diag::Stage::CacheCopy, [&] { return std::make_unique<Overlay>(options_.state, source_); });
     const auto copied = Clock::now();
@@ -503,6 +503,20 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
 
 Json Workspace::exportPlan() const {
     auto steps = steps_;
+
+    for (const auto& [name, item] : drafts_) {
+        if (!item->delivered &&
+            item->historyCursor > 0 &&
+            std::holds_alternative<DefinitionTarget>(
+                item->target)) {
+
+            steps.push_back({
+                {"name", name},
+                {"recipe", item->activeRecipe()}
+            });
+        }
+    }
+
     if (world_) steps.push_back({{"name", *world_}, {"recipe", drafts_.at(*world_)->activeRecipe()}});
     return plan(std::move(steps));
 }
@@ -1208,7 +1222,7 @@ const DefinitionSession& Workspace::definitionInspection(
             "Definition draft is unavailable");
     }
 
-    return found->second->get<DefinitionSession>();
+    return *std::get<std::unique_ptr<DefinitionSession>>(found->second->session);
 }
 
 std::optional<Workspace::WorldRevision>

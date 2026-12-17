@@ -15,12 +15,18 @@ struct ScenePickHit {
     float depth;
 };
 
+
+enum class PickingProjection {
+    LitWorld,
+    ModelPreview
+};
+
 class ScenePicker {
 public:
     std::optional<ScenePickHit> pick(
         const RenderScene& scene,
         float viewportX,
-        float viewportY
+        float viewportY, PickingProjection projection = PickingProjection::LitWorld
     ) const;
 };
 

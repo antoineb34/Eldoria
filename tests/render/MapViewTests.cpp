@@ -7,6 +7,8 @@
 #include "Assets.h"
 #include "region/RegionBuilder.h"
 #include "render/camera/Projection.h"
+#include "render/picking/ScenePicker.h"
+#include "render/picking/SceneRay.h"
 #include "views/map/MapView.h"
 #include "world/region/RegionLoader.h"
 
@@ -138,19 +140,116 @@ TEST_CASE("ElForge map preview keeps plane visibility, decoration switching and 
     const auto &camera = view.scene.camera;
     const auto transform = eld::render::buildViewMatrix(camera);
     const auto projection = eld::render::buildProjectionMatrix(camera);
-    const auto locations = view.region.locations();
-    const auto unique = std::ranges::find_if(locations, [&](const auto &candidate) {
-        if (!candidate.definition || candidate.tile.plane != static_cast<int>(plane)) {
-            return false;
+
+    std::size_t verified = 0;
+
+    std::size_t projected = 0;
+
+
+
+    for (const auto& range : view.pickRanges) {
+
+        const auto& object =
+            view.scene.objects.at(range.object);
+
+        if (!object.visible || !object.model)
+            continue;
+
+        const auto& location =
+            view.region.location(range.ordinal);
+
+        if (location.tile.plane !=
+                static_cast<int>(plane))
+            continue;
+
+        const auto& mesh =
+            object.model->meshes.at(range.mesh);
+
+        const auto matrix =
+            eld::render::buildModelMatrix(
+                object.transform);
+
+        const auto endIndex = std::min(
+            mesh.indices.size(),
+            range.firstIndex + range.indexCount);
+
+        for (std::size_t i = range.firstIndex;
+             i + 2 < endIndex; i += 3) {
+
+            const auto a =
+                mesh.vertices[mesh.indices[i]].position;
+            const auto b =
+                mesh.vertices[mesh.indices[i + 1]].position;
+            const auto c =
+                mesh.vertices[mesh.indices[i + 2]].position;
+
+            const auto center =
+                matrix.transformPoint(
+                    (a + b + c) * (1.0f / 3.0f));
+
+            const auto point =
+                eld::render::projectPoint(
+                    center, transform, projection, camera);
+
+            if (point.depth < camera.nearPlane ||
+                point.depth >= camera.farPlane ||
+                point.x < 0 || point.x >= 512 ||
+                point.y < 0 || point.y >= 384)
+                continue;
+
+            ++projected;
+
+            if (projected == 1) {
+                const auto ray =
+                    eld::render::makePreviewSceneRay(
+                        camera, point.x, point.y);
+
+                REQUIRE(ray);
+
+                const auto reconstructed =
+                    ray->origin +
+                    ray->direction * point.depth;
+
+                const auto error =
+                    (reconstructed - center).length();
+
+                INFO("Projection/ray error: " << error);
+                REQUIRE(error < 0.001f);
+            }
+
+            const auto hit =
+                eld::render::ScenePicker{}.pick(
+                    view.scene, point.x, point.y,
+                    eld::render::PickingProjection::ModelPreview);
+
+            if (!hit ||
+                hit->objectIndex != range.object ||
+                hit->meshIndex != range.mesh ||
+                hit->firstIndex < range.firstIndex ||
+                hit->firstIndex - range.firstIndex >=
+                    range.indexCount)
+                continue;
+
+            CHECK(eld::elforge::pickMapLocation(
+                view, plane, point.x, point.y)
+                    == range.ordinal);
+
+            ++verified;
+            break;
         }
-        if (std::ranges::count(locations, candidate.position, &eld::world::Location::position) != 1) {
-            return false;
-        }
-        const auto point = eld::render::projectPoint(view.locationPoint(candidate), transform, projection, camera);
-        return point.depth >= camera.nearPlane && point.depth <= camera.farPlane &&
-            point.x >= 0 && point.x < 512 && point.y >= 0 && point.y < 384;
-    });
-    REQUIRE(unique != locations.end());
-    const auto point = eld::render::projectPoint(view.locationPoint(*unique), transform, projection, camera);
-    CHECK(eld::elforge::pickMapLocation(view, plane, point.x, point.y) == (*unique).ordinal);
+
+        if (verified >= 16)
+            break;
+    }
+
+
+    REQUIRE(verified >= 16);
+
+    eld::elforge::updateMapViewScene(
+        view, plane, false, false,
+        0.75f, 0.62f, 82.0f, 512, 384);
+
+    CHECK_FALSE(eld::elforge::pickMapLocation(
+        view, plane, 256, 192));
+
 }

@@ -266,6 +266,23 @@ void CacheExplorer::renderStudioAssetInspector() {
     const auto id =
         static_cast<std::uint16_t>(selection.definitionId);
 
+    if (authoringHost_ &&
+        (!temporary ||
+         sharedDefinitions_.contains(selection.key))) {
+        try {
+            syncStudioDefinition(
+                DefinitionTarget{
+                    family,
+                    temporary
+                        ? std::optional<std::uint16_t>{}
+                        : std::optional<std::uint16_t>{id},
+                    {}
+                }, false);
+        } catch (const std::exception& error) {
+            studioDefinitionStatus_ = error.what();
+        }
+    }
+
     auto& session = studioDefinitionDrafts_[selection.key];
 
     if (!session && temporary) {
@@ -278,9 +295,16 @@ void CacheExplorer::renderStudioAssetInspector() {
 
         if (ImGui::Button("Edit asset", ImVec2(-1, 0))) {
             perform([&] {
-                session = std::make_unique<DefinitionSession>(
-                    assets_.cache(),
-                    DefinitionTarget{family, id, {}});
+                if (authoringHost_) {
+                    if (!syncStudioDefinition(
+                            DefinitionTarget{family, id, {}},
+                            true))
+                        return;
+                } else {
+                    session = std::make_unique<DefinitionSession>(
+                        assets_.cache(),
+                        DefinitionTarget{family, id, {}});
+                }
 
                 studioDefinitionStatus_ = "Draft opened";
                 previewStudioDefinition();
@@ -291,7 +315,17 @@ void CacheExplorer::renderStudioAssetInspector() {
             return;
     }
 
-    ImGui::TextDisabled("Unpublished draft");
+    const bool shared =
+        sharedDefinitions_.contains(selection.key);
+
+    if (shared) {
+        ImGui::TextDisabled(
+            "Shared draft | revision %llu",
+            static_cast<unsigned long long>(
+                sharedDefinitions_.at(selection.key).revision));
+    } else {
+        ImGui::TextDisabled("Local unpublished draft");
+    }
     ImGui::Separator();
 
     auto next = session->draft();
@@ -576,9 +610,13 @@ void CacheExplorer::renderStudioAssetInspector() {
 
     if (changed) {
         perform([&] {
-            session->replace(std::move(next));
-            previewStudioDefinition();
-            studioDefinitionStatus_ = "Draft updated";
+            if (shared) {
+                submitStudioDefinition(next);
+            } else {
+                session->replace(std::move(next));
+                previewStudioDefinition();
+                studioDefinitionStatus_ = "Draft updated";
+            }
         });
     }
 
@@ -590,14 +628,18 @@ void CacheExplorer::renderStudioAssetInspector() {
     ImGui::SeparatorText("Draft history");
 
     if (ImGui::Button("Undo")) perform([&] {
-        if (session->undo())
+        if (shared)
+            studioDefinitionHistory("undo");
+        else if (session->undo())
             previewStudioDefinition();
     });
 
     ImGui::SameLine();
 
     if (ImGui::Button("Redo")) perform([&] {
-        if (session->redo())
+        if (shared)
+            studioDefinitionHistory("redo");
+        else if (session->redo())
             previewStudioDefinition();
     });
 
@@ -614,8 +656,10 @@ void CacheExplorer::renderStudioAssetInspector() {
         });
     }
 
+    ImGui::BeginDisabled(shared);
     if (ImGui::Button("Discard changes", ImVec2(-1, 0)))
         ImGui::OpenPopup("DiscardAssetDraft");
+    ImGui::EndDisabled();
 
     if (ImGui::BeginPopupModal(
             "DiscardAssetDraft", nullptr,
@@ -930,6 +974,12 @@ void CacheExplorer::createStudioAsset(
 
     using namespace eld::forge;
 
+    if (authoringHost_) {
+        createSharedStudioAsset(
+            DefinitionTarget{family, std::nullopt, source});
+        return;
+    }
+
     const bool npc = family == DefinitionFamily::Npc;
 
     auto session = std::make_unique<DefinitionSession>(
@@ -1047,8 +1097,12 @@ void CacheExplorer::renderStudioAssetActions() {
 
     if (ImGui::BeginPopup("StudioOpenDrafts")) {
 
+        if (authoringHost_)
+            perform([&] { discoverSharedStudioAssets(); });
+
+
         if (studioCreatedAssets_.empty())
-            ImGui::TextDisabled("No newly created assets");
+            ImGui::TextDisabled("No open asset drafts");
 
         for (const auto& asset : studioCreatedAssets_) {
 
@@ -1199,6 +1253,24 @@ void CacheExplorer::renderStudioAssetActions() {
 void CacheExplorer::saveStudioAssetDrafts() {
     using namespace eld::forge;
 
+    if (authoringHost_) {
+        bool localChanges = false;
+
+        for (const auto& [key, session] :
+                studioDefinitionDrafts_) {
+            if (session && !sharedDefinitions_.contains(key)) {
+                localChanges = true;
+                break;
+            }
+        }
+
+        if (!localChanges) {
+            studioDefinitionStatus_ =
+                "Shared project transactions are already saved";
+            return;
+        }
+    }
+
     const auto directory =
         sourceCachePath_.parent_path() /
         (sourceCachePath_.filename().string() +
@@ -1226,7 +1298,7 @@ void CacheExplorer::saveStudioAssetDrafts() {
         for (const auto& [key, session] :
                 studioDefinitionDrafts_) {
 
-            if (!session)
+            if (!session || sharedDefinitions_.contains(key))
                 continue;
 
             const auto path =
@@ -1418,7 +1490,7 @@ void CacheExplorer::publishStudioAssetDrafts(
     for (const auto& [key, session] :
             studioDefinitionDrafts_) {
 
-        if (!session)
+        if (!session || sharedDefinitions_.contains(key))
             continue;
 
         const auto target = session->target();
@@ -1542,6 +1614,391 @@ void CacheExplorer::publishStudioAssetDrafts(
         fs::remove_all(staging);
         throw;
     }
+}
+
+
+bool CacheExplorer::syncStudioDefinition(
+    const eld::forge::DefinitionTarget& target,
+    bool open) {
+
+    using namespace eld::forge;
+    using nlohmann::json;
+
+    if (!authoringHost_)
+        return false;
+
+    const auto key = state_.selection.key;
+    bool refreshed = false;
+
+    const bool accessed = authoringHost_->tryAccess(
+        [&](auto& workspace) {
+
+        auto binding = sharedDefinitions_.find(key);
+
+        if (binding == sharedDefinitions_.end()) {
+
+            if (!target.id)
+                throw std::runtime_error(
+                    "New shared asset creation is not connected yet");
+
+            const auto name =
+                std::string("definition-") +
+                std::string(definitionFamilyName(target.family)) +
+                "-" + std::to_string(*target.id);
+
+            const auto status = workspace.status();
+
+            std::string resolved = name;
+
+            const auto encoded = json::parse(
+                CommandWriter{}.write(
+                    CommandSequence{target, {}}));
+
+            // Discover existing drafts created by AI agents,
+            // even when they use a different draft name.
+            for (const auto& [candidate, summary] :
+                    status.at("drafts").items()) {
+
+                if (summary.at("target") ==
+                        encoded.at("target")) {
+                    resolved = candidate;
+                    break;
+                }
+            }
+
+            if (!workspace.definitionRevision(resolved)) {
+
+                if (!open)
+                    return;
+
+                const auto result = workspace.run({
+                    {"op", "open"},
+                    {"session", workspace.localEditorSession()},
+                    {"draft", resolved},
+                    {"id", "open-" + resolved},
+                    {"target", encoded.at("target")},
+                    {"shared", true}
+                });
+
+                if (!result.value("ok", false))
+                    throw std::runtime_error(
+                        result.value("message",
+                            "Cannot open shared definition"));
+            }
+
+            binding = sharedDefinitions_.emplace(
+                key,
+                SharedDefinitionView{
+                    resolved, UINT64_MAX, UINT64_MAX
+                }).first;
+        }
+
+        auto& view = binding->second;
+
+        const auto revision =
+            workspace.definitionRevision(view.name);
+
+        if (!revision)
+            throw std::runtime_error(
+                "Shared definition no longer exists");
+
+        if (view.previewRevision != revision->previewRevision ||
+            !studioDefinitionDrafts_[key]) {
+
+            const auto& authoritative =
+                workspace.definitionInspection(view.name);
+
+            // The UI owns only a copy for rendering.
+            auto snapshot =
+                std::make_unique<DefinitionSession>(
+                    authoritative);
+
+            studioDefinitionDrafts_[key] =
+                std::move(snapshot);
+
+            refreshed = true;
+        }
+
+        view.revision = revision->revision;
+        view.previewRevision = revision->previewRevision;
+    });
+
+    if (!accessed) {
+        studioDefinitionStatus_ =
+            "Forge busy; waiting for shared draft";
+        return false;
+    }
+
+    if (refreshed)
+        previewStudioDefinition();
+
+    return sharedDefinitions_.contains(key);
+}
+
+void CacheExplorer::submitStudioDefinition(
+    const eld::forge::DefinitionDraft& value) {
+
+    using namespace eld::forge;
+
+    const auto key = state_.selection.key;
+    auto& view = sharedDefinitions_.at(key);
+
+    const auto target =
+        studioDefinitionDrafts_.at(key)->target();
+
+    const auto expected = view.revision;
+
+    CommandSequence sequence{
+        target,
+        {DefinitionCommand{value, std::nullopt}}
+    };
+
+    const bool accessed = authoringHost_->tryAccess(
+        [&](auto& workspace) {
+
+        const auto result = workspace.applyDefinition(
+            workspace.localEditorSession(),
+            view.name,
+            expected,
+            "edit-" + view.name + "-" +
+                std::to_string(expected),
+            sequence);
+
+        if (!result.value("ok", false))
+            throw std::runtime_error(
+                result.value("message",
+                    "Definition transaction rejected"));
+    });
+
+    if (!accessed)
+        throw std::runtime_error(
+            "Forge busy; retry the edit");
+
+    syncStudioDefinition(target, false);
+
+    studioDefinitionStatus_ =
+        "Shared definition transaction saved";
+}
+
+void CacheExplorer::studioDefinitionHistory(
+    const char* operation) {
+
+    const auto key = state_.selection.key;
+    auto& view = sharedDefinitions_.at(key);
+
+    const auto target =
+        studioDefinitionDrafts_.at(key)->target();
+
+    const bool accessed = authoringHost_->tryAccess(
+        [&](auto& workspace) {
+
+        const auto result = workspace.run({
+            {"op", operation},
+            {"session", workspace.localEditorSession()},
+            {"draft", view.name},
+            {"revision", view.revision},
+            {"id", std::string(operation) + "-" +
+                view.name + "-" +
+                std::to_string(view.revision)}
+        });
+
+        if (!result.value("ok", false))
+            throw std::runtime_error(
+                result.value("message",
+                    "History transaction rejected"));
+    });
+
+    if (!accessed)
+        throw std::runtime_error(
+            "Forge busy; retry history operation");
+
+    syncStudioDefinition(target, false);
+
+    studioDefinitionStatus_ =
+        std::string(operation) + " saved";
+}
+
+
+void CacheExplorer::discoverSharedStudioAssets() {
+    using namespace eld::forge;
+    using nlohmann::json;
+
+    if (!authoringHost_)
+        return;
+
+    const bool accessed = authoringHost_->tryAccess(
+        [&](auto& workspace) {
+
+        const auto status = workspace.status();
+
+        for (const auto& [name, summary] :
+                status.at("drafts").items()) {
+
+            if (summary.value("delivered", false))
+                continue;
+
+            if (!workspace.definitionRevision(name))
+                continue;
+
+            const auto& authoritative =
+                workspace.definitionInspection(name);
+
+            const auto target = authoritative.target();
+
+            if (target.family != DefinitionFamily::Npc &&
+                target.family != DefinitionFamily::Location)
+                continue;
+
+            std::string key = "studio/draft/" + name;
+
+            // Reuse an existing presentation binding.
+            for (const auto& [candidate, binding] :
+                    sharedDefinitions_) {
+
+                if (binding.name == name) {
+                    key = candidate;
+                    break;
+                }
+            }
+
+            const auto revision =
+                workspace.definitionRevision(name);
+
+            auto& binding = sharedDefinitions_[key];
+
+            if (!studioDefinitionDrafts_[key] ||
+                binding.previewRevision !=
+                    revision->previewRevision) {
+
+                studioDefinitionDrafts_[key] =
+                    std::make_unique<DefinitionSession>(
+                        authoritative);
+            }
+
+            binding = SharedDefinitionView{
+                name,
+                revision->revision,
+                revision->previewRevision
+            };
+
+            const auto found = std::find_if(
+                studioCreatedAssets_.begin(),
+                studioCreatedAssets_.end(),
+                [&](const auto& asset) {
+                    return asset.key == key;
+                });
+
+            if (found != studioCreatedAssets_.end())
+                continue;
+
+            CacheSelection selection;
+
+            selection.type =
+                target.family == DefinitionFamily::Npc
+                    ? CacheTreeNodeType::Npc
+                    : CacheTreeNodeType::Location;
+
+            selection.key = key;
+            selection.label = name;
+
+            if (target.id)
+                selection.definitionId = *target.id;
+
+            studioCreatedAssets_.push_back(
+                std::move(selection));
+        }
+    });
+
+    if (!accessed)
+        throw std::runtime_error(
+            "Forge busy; retry opening drafts");
+}
+
+void CacheExplorer::createSharedStudioAsset(
+    const eld::forge::DefinitionTarget& target) {
+
+    using namespace eld::forge;
+    using nlohmann::json;
+
+    std::string name;
+
+    const bool accessed = authoringHost_->tryAccess(
+        [&](auto& workspace) {
+
+        const auto status = workspace.status();
+
+        // Names remain unique across service restarts.
+        do {
+            name = "studio-asset-" +
+                std::to_string(++studioDraftSerial_);
+        } while (status.at("drafts").contains(name));
+
+        const auto encoded = json::parse(
+            CommandWriter{}.write(
+                CommandSequence{target, {}}));
+
+        const auto result = workspace.run({
+            {"op", "open"},
+            {"session", workspace.localEditorSession()},
+            {"draft", name},
+            {"id", "open-" + name},
+            {"target", encoded.at("target")},
+            {"shared", true}
+        });
+
+        if (!result.value("ok", false))
+            throw std::runtime_error(
+                result.value("message",
+                    "Cannot create shared asset"));
+    });
+
+    if (!accessed)
+        throw std::runtime_error(
+            "Forge busy; retry creating asset");
+
+    discoverSharedStudioAssets();
+
+    const auto key = "studio/draft/" + name;
+
+    const auto found = std::find_if(
+        studioCreatedAssets_.begin(),
+        studioCreatedAssets_.end(),
+        [&](const auto& asset) {
+            return asset.key == key;
+        });
+
+    if (found == studioCreatedAssets_.end())
+        throw std::runtime_error(
+            "Asset created; reopen the shared draft browser");
+
+    state_.selection = *found;
+    lastSelectedKey_ = key;
+
+    handleSelectionChanged();
+
+    auto next =
+        studioDefinitionDrafts_.at(key)->draft();
+
+    if (auto* npc =
+            std::get_if<eld::npc::NpcDefinition>(&next)) {
+
+        npc->name = target.copyFrom
+            ? npc->name + " (copy)"
+            : "New NPC";
+
+    } else if (auto* object =
+            std::get_if<
+                eld::location::LocationDefinition>(&next)) {
+
+        object->name = target.copyFrom
+            ? object->name + " (copy)"
+            : "New object";
+    }
+
+    submitStudioDefinition(next);
+
+    studioDefinitionStatus_ =
+        "Shared asset created and saved";
 }
 
 
