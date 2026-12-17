@@ -1,4 +1,5 @@
 #include "live/LiveWorkspace.h"
+#include <thread>
 #include "inspection/WorldInspection.h"
 #include <nlohmann/json.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1191,4 +1192,47 @@ TEST_CASE("Native and remote sculpt commands share a durable world draft", "[wor
         CHECK(recovered.worldInspection("world").session().sourceRegion(NE) == expected);
         CHECK(recovered.applyWorld(editor,"world",0,"native-1",sequence).at("revision") == 1);
     }
+}
+
+
+TEST_CASE("Embedded Forge shares native edits with persistent socket clients", "[world-forge][embedded-authoring]") {
+    Session fixture;
+    using Json = nlohmann::json;
+    const LiveServiceOptions options{fixture.fixture.directory / "base",
+        fixture.fixture.directory / "live", fixture.fixture.directory / "socket", "editor", {}};
+    LiveServiceHost host(options);
+    std::jthread worker([&](std::stop_token token) { host.run(token); });
+    LiveConnection connection(options.socket, std::chrono::seconds(5));
+    std::string editor;
+    host.access([&](live::Workspace& workspace) {
+        editor = workspace.run({{"op","join"},{"agent","editor"}}).at("session").get<std::string>();
+        const auto opened = workspace.run({{"op","open"},{"session",editor},{"id","open-1"},
+            {"draft","world"},{"shared",true},{"target",{{"type","world"},{"regions",Json::array({NE})}}}});
+        INFO(opened.dump());
+        REQUIRE(opened.at("ok") == true);
+    });
+    const auto agent = connection.request({{"op","join"},{"agent","agent"}}).document.at("session").get<std::string>();
+    TerrainBrush brush;
+    brush.radius = .25;
+    brush.strength = .125;
+    brush.constrainHeight = true;
+    const CommandSequence sequence{WorldTarget{{NE}}, {WorldCommand{SculptTerrain{0,brush,{{5196,5196}}}}}};
+    host.access([&](live::Workspace& workspace) {
+        const auto first = workspace.applyWorld(editor,"world",0,"native-1",sequence);
+        INFO(first.dump());
+        REQUIRE(first.at("ok") == true);
+    });
+    const auto commands = Json::parse(CommandWriter{}.write(sequence)).at("commands");
+    const auto remote = connection.request({{"op","apply"},{"session",agent},{"id","remote-1"},
+        {"draft","world"},{"revision",1},{"commands",commands}}).document;
+    INFO(remote.dump());
+    REQUIRE(remote.at("ok") == true);
+    CHECK(remote.at("revision") == 2);
+    host.access([&](live::Workspace& workspace) {
+        CHECK(height(workspace.worldInspection("world").session().sourceRegion(NE),5196,5196) == 36);
+    });
+    CHECK(connection.request({{"op","status"}}).document.at("drafts").at("world").at("revision") == 2);
+    worker.request_stop();
+    worker.join();
+    CHECK(height(*fixture.maps.read(NE),5196,5196) == 32);
 }

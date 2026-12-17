@@ -102,11 +102,13 @@ LiveReply replyTo(Function&& action) {
 
 class Service {
 public:
-    explicit Service(const LiveServiceOptions& options)
+    explicit Service(const LiveServiceOptions& options, bool signals = false)
         : listener_(options.socket), telemetry_(options.state / "diagnostics"),
-          workspace_(openWorkspace(options, telemetry_)), status_(workspace_->status()) {}
+          workspace_(openWorkspace(options, telemetry_)), status_(workspace_->status()), signals_(signals) {}
 
-    void serve() {
+    void serve(std::stop_token token = {}) {
+        if (started_.exchange(true)) throw std::logic_error("Forge host is single-use");
+        const std::stop_callback shutdown(token, [this] { stop(); });
         {
             std::jthread receiver([this] { receive(); });
             std::jthread validator([this] { work(false); });
@@ -121,6 +123,25 @@ public:
         diag::Operation diagnostic(telemetry_, telemetry_.identify(), diag::Source::Service, {{"op","stop"}});
         if (const auto* store = telemetry_.store()) diagnostic.result("dropped", store->dropped());
         diagnostic.finish({{"ok",true}});
+    }
+
+    void requestStop() noexcept { stop(); }
+
+    bool access(const std::function<void(live::Workspace&)>& action, bool nonblocking) {
+        std::unique_lock lock(workspaceLock_, std::defer_lock);
+        if (nonblocking) {
+            if (!lock.try_lock()) return false;
+        } else lock.lock();
+        if (closing_) throw std::runtime_error("Forge host is stopping");
+        try {
+            action(*workspace_);
+        } catch (...) {
+            // A callback may have accepted a mutation before throwing.
+            try { updateStatus(true); } catch (...) {}
+            throw;
+        }
+        updateStatus(true);
+        return true;
     }
 
 private:
@@ -139,7 +160,7 @@ private:
         std::jthread thread;
     };
 
-    void stop() {
+    void stop() noexcept {
         closing_ = true;
         changed_.notify_all();
     }
@@ -147,7 +168,7 @@ private:
     void receive() {
         std::vector<Client> clients;
         try {
-            while (!closing_ && !interrupted) {
+            while (!closing_ && !(signals_ && interrupted)) {
                 std::erase_if(clients, [](const auto& client) { return client.done->load(); });
                 auto socket = listenerReady();
                 if (socket.get() == -1) continue;
@@ -316,7 +337,7 @@ private:
 
     void work(bool render) {
         std::optional<CaptureRenderer> renderer;
-        while (!closing_ && !interrupted) {
+        while (!closing_ && !(signals_ && interrupted)) {
             std::shared_ptr<Operation> operation;
             std::size_t depth = 0;
             {
@@ -423,6 +444,8 @@ private:
     std::condition_variable changed_;
     std::atomic_bool closing_ = false;
     Json status_;
+    bool signals_ = false;
+    std::atomic_bool started_ = false;
     std::uint64_t event_ = 0;
     std::uint64_t operation_ = 0;
     std::deque<Json> events_;
@@ -431,8 +454,8 @@ private:
 
 }
 
-void serveLiveForge(const LiveServiceOptions& options) {
-    const SignalHandlers handlers;
+namespace {
+LiveServiceOptions validatedOptions(const LiveServiceOptions& options) {
     const auto source = std::filesystem::canonical(options.cache);
     for (const auto& path : {options.state, options.socket}) {
         const auto location = std::filesystem::weakly_canonical(path);
@@ -442,7 +465,29 @@ void serveLiveForge(const LiveServiceOptions& options) {
         }
     }
     live::requirePrivateDirectory(options.state);
-    Service service(options);
+    return options;
+}
+}
+
+struct LiveServiceHost::Impl {
+    explicit Impl(const LiveServiceOptions& options) : service(validatedOptions(options)) {}
+    Service service;
+};
+LiveServiceHost::LiveServiceHost(const LiveServiceOptions& options)
+    : impl_(std::make_unique<Impl>(options)) {}
+LiveServiceHost::~LiveServiceHost() = default;
+void LiveServiceHost::run(std::stop_token token) { impl_->service.serve(token); }
+void LiveServiceHost::stop() noexcept { impl_->service.requestStop(); }
+void LiveServiceHost::access(const std::function<void(live::Workspace&)>& action) {
+    impl_->service.access(action, false);
+}
+bool LiveServiceHost::tryAccess(const std::function<void(live::Workspace&)>& action) {
+    return impl_->service.access(action, true);
+}
+
+void serveLiveForge(const LiveServiceOptions& options) {
+    const SignalHandlers handlers;
+    Service service(validatedOptions(options), true);
     std::cout << "Forge listening at " << options.socket.string() << std::endl;
     service.serve();
 }
