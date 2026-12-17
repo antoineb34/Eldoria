@@ -29,6 +29,7 @@
 
 #include "explorer/CacheExplorerState.h"
 #include "editor/EditorSession.h"
+#include "workspaces/world/SceneHierarchy.h"
 #include "explorer/tree/CacheTreeBuilder.h"
 #include "appearance/ItemAppearanceBuilder.h"
 
@@ -66,6 +67,7 @@ public:
 
   void cancelStudioTool() {
     studio_.cancel();
+    state_.paintStroke.reset();
     state_.worldClick.reset();
     state_.objectDrag.reset();
     state_.worldEditor.tool = WorldEditorTool::Select;
@@ -234,7 +236,16 @@ private:
 
   eld::graphics::ModelLibrary modelLibrary_;
 
+  SDL_Renderer* thumbnailRenderer_ = nullptr;
+  std::map<std::uint16_t, SDL_Texture*> thumbnails_;
+  int thumbnailBudget_ = 0;
+
+  SDL_Texture* assetThumbnail(std::uint16_t id);
+  void clearAssetThumbnails();
+
   eld::studio::EditorSession studio_;
+  eld::studio::SceneHierarchy sceneHierarchy_;
+  bool studioRegionBrowser_ = false;
   bool studioPlayRequested_ = false;
 
   CacheExplorerState state_;

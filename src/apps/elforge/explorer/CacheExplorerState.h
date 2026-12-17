@@ -144,10 +144,17 @@ struct CacheExplorerState {
     eld::studio::Tool tool;
     std::optional<MapTileSelection> tile;
     std::optional<std::size_t> object;
+    std::optional<std::uint16_t> asset = std::nullopt;
+    bool duplicate = false;
+    std::vector<MapTileSelection> paintedTiles;
+    int material = 0;
   };
 
   std::optional<WorldClick> worldClick;
   std::optional<WorldClick> objectDrag;
+  std::optional<WorldClick> paintStroke;
+  int paintRadius = 2;
+  int paintMaterial = 0;
   std::string mapViewError;
 
   std::size_t mapPlane = 0;

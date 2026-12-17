@@ -1,5 +1,7 @@
 #include "explorer/CacheExplorer.h"
 #include "studio/StudioToolbar.h"
+#include "graphics/appearance/LocationAppearanceBuilder.h"
+#include "render/backend/software/SoftwareRenderer.h"
 
 #include "dump/AssetDumper.h"
 #include "ui/ElForgeTheme.h"
@@ -7,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <string>
@@ -26,6 +29,8 @@ CacheExplorer::CacheExplorer(const std::filesystem::path& cache, const std::file
 }
 
 void CacheExplorer::shutdown() {
+  clearAssetThumbnails();
+  thumbnailRenderer_ = nullptr;
   midiPlayer_.shutdown();
   viewportPanel_.shutdown();
 }
@@ -102,6 +107,7 @@ void CacheExplorer::handleEvent(const SDL_Event &event) {
 }
 
 void CacheExplorer::reloadCacheViews() {
+  clearAssetThumbnails();
   assets_.refreshDefinitions();
   assets_.models.refresh();
   assets_.frames.refresh();
@@ -200,6 +206,10 @@ void CacheExplorer::update() {
 }
 
 void CacheExplorer::prepareViewport(SDL_Renderer *renderer) {
+  if (thumbnailRenderer_ != renderer) {
+    clearAssetThumbnails();
+    thumbnailRenderer_ = renderer;
+  }
   viewportPanel_.prepareViewport(
       renderer,
       state_);
@@ -215,7 +225,123 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
 }
 
 
+
+void CacheExplorer::clearAssetThumbnails() {
+  for (const auto& [id, texture] : thumbnails_) {
+    if (texture)
+      SDL_DestroyTexture(texture);
+  }
+  thumbnails_.clear();
+}
+
+SDL_Texture* CacheExplorer::assetThumbnail(std::uint16_t id) {
+  if (const auto found = thumbnails_.find(id);
+      found != thumbnails_.end())
+    return found->second;
+
+  if (!thumbnailRenderer_ || thumbnailBudget_ <= 0)
+    return nullptr;
+
+  --thumbnailBudget_;
+
+  SDL_Texture* texture = nullptr;
+
+  try {
+    const auto definition = assets_.locations.find(id);
+
+    if (!definition) {
+      thumbnails_[id] = nullptr;
+      return nullptr;
+    }
+
+    eld::graphics::LocationAppearanceBuilder builder(
+        assets_.models, modelLibrary_);
+
+    const auto model = builder.build(
+        id, *definition, 10, 0);
+
+    if (!model || !model->bounds) {
+      thumbnails_[id] = nullptr;
+      return nullptr;
+    }
+
+    const auto& bounds = *model->bounds;
+    const auto center =
+        (bounds.minimum + bounds.maximum) * 0.5f;
+
+    const auto extent =
+        bounds.maximum - bounds.minimum;
+
+    const float radius = std::max(
+        0.01f,
+        std::sqrt(
+            extent.x * extent.x +
+            extent.y * extent.y +
+            extent.z * extent.z) * 0.5f);
+
+    eld::render::RenderScene scene;
+
+    constexpr int size = 128;
+
+    scene.camera.viewportWidth = size;
+    scene.camera.viewportHeight = size;
+    scene.camera.verticalFov = 0.78f;
+    scene.camera.rotation = {0.40f, -0.65f, 0.0f};
+
+    const float pitch = scene.camera.rotation.x;
+    const float yaw = scene.camera.rotation.y;
+
+    const eld::math::Vec3 forward{
+        std::cos(pitch) * std::sin(yaw),
+        -std::sin(pitch),
+        std::cos(pitch) * std::cos(yaw)
+    };
+
+    const float distance = radius * 3.2f;
+
+    scene.camera.position = center - forward * distance;
+    scene.camera.nearPlane = radius * 0.01f;
+    scene.camera.farPlane = radius * 12.0f;
+
+    eld::render::RenderObject object;
+    object.model = model;
+    scene.objects.push_back(std::move(object));
+
+    const eld::render::SoftwareRenderer renderer;
+
+    const auto frame = renderer.render(
+        scene, {30, 35, 42, 255});
+
+    static_assert(
+        sizeof(eld::render::ColorPixel) == 4);
+
+    texture = SDL_CreateTexture(
+        thumbnailRenderer_,
+        SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_STATIC,
+        size, size);
+
+    if (texture &&
+        !SDL_UpdateTexture(
+            texture, nullptr,
+            frame.color().data(), size * 4)) {
+      SDL_DestroyTexture(texture);
+      texture = nullptr;
+    }
+
+  } catch (const std::exception&) {
+    if (texture)
+      SDL_DestroyTexture(texture);
+    texture = nullptr;
+  }
+
+  thumbnails_[id] = texture;
+  return texture;
+}
+
 void CacheExplorer::renderUi() {
+  thumbnailBudget_ = 2;
+
   using eld::studio::Workspace;
   using eld::studio::Tool;
 
@@ -264,6 +390,14 @@ void CacheExplorer::renderUi() {
   state_.studioWorldCanvas =
       studio_.workspace == Workspace::World;
 
+  if (!state_.studioWorldCanvas) {
+    state_.paintStroke.reset();
+    state_.objectDrag.reset();
+    state_.worldClick.reset();
+    state_.worldEditor.gesture.cancel();
+    state_.worldEditor.pendingStroke.reset();
+  }
+
   if (studio_.workspace == Workspace::World) {
 
     if (state_.activeMap) {
@@ -274,24 +408,17 @@ void CacheExplorer::renderUi() {
 
       int plane = static_cast<int>(state_.mapPlane);
       if (ImGui::SliderInt("Plane", &plane, 0, 3)) {
+        state_.paintStroke.reset();
+        state_.objectDrag.reset();
+        state_.worldClick.reset();
+        state_.worldEditor.gesture.cancel();
+        state_.worldEditor.pendingStroke.reset();
+
         state_.mapPlane = static_cast<std::size_t>(plane);
         state_.mapViewportDirty = true;
         state_.selectedMapLocationOrdinal.reset();
         state_.selectedMapTile.reset();
         studio_.selection.clear();
-      }
-
-      ImGui::SameLine();
-      if (ImGui::Checkbox("Objects", &state_.mapShowLocs)) {
-        state_.mapViewportDirty = true;
-        state_.selectedMapLocationOrdinal.reset();
-        studio_.selection.clear();
-      }
-
-      ImGui::SameLine();
-      if (ImGui::Checkbox("Terrain", &state_.mapShowTerrain)) {
-        state_.mapViewportDirty = true;
-        state_.selectedMapTile.reset();
       }
 
       if (studio_.tool == Tool::Sculpt) {
@@ -330,15 +457,26 @@ void CacheExplorer::renderUi() {
             WorldEditorTool::Select;
       }
 
-      if (!hasWorldDraft()) {
-        if (ImGui::Button("Edit this region"))
-          openSelectedWorldDraft();
 
-        ImGui::SameLine();
-        ImGui::TextDisabled("Read-only preview");
-      } else {
-        ImGui::TextDisabled("Shared world draft");
+      if (!state_.worldEditor.draftOpen) {
+        static std::optional<std::uint16_t> attemptedRegion;
+
+        const auto region =
+            state_.activeMap->indexEntry.regionId;
+
+        if (attemptedRegion != region ||
+            ImGui::Button("Enable editing")) {
+
+          attemptedRegion = region;
+
+          try {
+            openSelectedWorldDraft();
+          } catch (const std::exception& error) {
+            state_.worldEditor.status = error.what();
+          }
+        }
       }
+
     } else {
       ImGui::TextUnformatted(
           "Choose a map region to start building.");
@@ -347,6 +485,10 @@ void CacheExplorer::renderUi() {
     state_.worldEditor.enabled = true;
     state_.worldEditor.brush.constrainHeight = true;
     state_.studioTool = studio_.tool;
+    state_.paintMaterial = worldEditValue_;
+
+    if (studio_.tool != Tool::Paint)
+      state_.paintStroke.reset();
 
     updateWorldEditor();
 
@@ -396,14 +538,36 @@ void CacheExplorer::renderUi() {
   const bool world =
       studio_.workspace == Workspace::World;
 
+  static float navigationRatio = 0.17f;
+  static float inspectorRatio = 0.21f;
+  static float libraryRatio = 0.32f;
+
+  if (ImGui::BeginPopupContextWindow("StudioLayout")) {
+    ImGui::TextUnformatted("Workspace layout");
+    ImGui::SliderFloat("Hierarchy", &navigationRatio,
+                       0.12f, 0.28f);
+    ImGui::SliderFloat("Inspector", &inspectorRatio,
+                       0.15f, 0.30f);
+    ImGui::SliderFloat("Asset library", &libraryRatio,
+                       0.20f, 0.45f);
+
+    if (ImGui::Button("Reset layout")) {
+      navigationRatio = 0.17f;
+      inspectorRatio = 0.21f;
+      libraryRatio = 0.32f;
+    }
+
+    ImGui::EndPopup();
+  }
+
   const float navigationWidth =
-      std::clamp(available.x * 0.17f, 160.0f, 240.0f);
+      std::clamp(available.x * navigationRatio, 150.0f, 380.0f);
 
   const bool showInspector =
       world && studio_.inspector && available.x > 800.0f;
 
   const float inspectorWidth = showInspector
-      ? std::clamp(available.x * 0.21f, 220.0f, 300.0f)
+      ? std::clamp(available.x * inspectorRatio, 200.0f, 420.0f)
       : 0.0f;
 
   const float canvasWidth = std::max(
@@ -415,7 +579,7 @@ void CacheExplorer::renderUi() {
       world && studio_.assetLibrary && available.y > 350.0f;
 
   const float libraryHeight = showLibrary
-      ? std::clamp(available.y * 0.25f, 140.0f, 240.0f)
+      ? std::clamp(available.y * libraryRatio, 180.0f, 440.0f)
       : 0.0f;
 
   const float height = std::max(
@@ -423,7 +587,114 @@ void CacheExplorer::renderUi() {
       available.y -
       (showLibrary ? libraryHeight + spacing : 0.0f));
 
-  treePanel_.render(state_, navigationWidth, height);
+
+  if (world && state_.activeMap && !studioRegionBrowser_) {
+    ImGui::BeginChild(
+        "StudioSceneHierarchy",
+        ImVec2(navigationWidth, height),
+        true);
+
+    if (ImGui::Button("Open region...", ImVec2(-1, 0)))
+      studioRegionBrowser_ = true;
+
+    ImGui::Spacing();
+
+    std::vector<eld::studio::SceneObject> objects;
+
+    for (const auto location :
+         state_.activeMap->region.locations()) {
+
+      std::string name =
+          "Object #" + std::to_string(location.ordinal);
+
+      if (location.definition &&
+          !location.definition->name.empty() &&
+          location.definition->name != "null")
+        name = location.definition->name;
+
+      objects.push_back({
+          location.ordinal,
+          std::move(name),
+          int(location.tile.plane)
+      });
+    }
+
+    sceneHierarchy_.terrainVisible = state_.mapShowTerrain;
+    sceneHierarchy_.objectsVisible = state_.mapShowLocs;
+
+    const auto selected = sceneHierarchy_.render(
+        state_.activeMap->indexEntry.regionId,
+        int(state_.mapPlane),
+        objects,
+        state_.selectedMapLocationOrdinal);
+
+    if (selected) {
+      state_.selectedMapLocationOrdinal = selected;
+      state_.selectedMapTile.reset();
+      studio_.selection.clear();
+      studio_.activate(Tool::Select);
+
+      if (state_.worldEditor.draftOpen) {
+        state_.worldClick = CacheExplorerState::WorldClick{
+            state_.activeMap->indexEntry.regionId,
+            state_.worldEditor.generation,
+            Tool::Select,
+            std::nullopt,
+            selected
+        };
+      }
+    }
+
+    if (state_.mapShowTerrain !=
+            sceneHierarchy_.terrainVisible ||
+        state_.mapShowLocs !=
+            sceneHierarchy_.objectsVisible) {
+
+      state_.mapShowTerrain =
+          sceneHierarchy_.terrainVisible;
+
+      state_.mapShowLocs =
+          sceneHierarchy_.objectsVisible;
+
+      state_.mapViewportDirty = true;
+    }
+
+    ImGui::EndChild();
+
+  } else if (world) {
+    ImGui::BeginChild(
+        "StudioRegionBrowser",
+        ImVec2(navigationWidth, height),
+        true);
+
+    ImGui::TextUnformatted("OPEN WORLD REGION");
+
+    if (state_.activeMap &&
+        ImGui::Button("Return to scene", ImVec2(-1, 0)))
+      studioRegionBrowser_ = false;
+
+    ImGui::Separator();
+
+    const auto previousRegion = state_.activeMap
+        ? std::optional<std::uint16_t>(
+            state_.activeMap->indexEntry.regionId)
+        : std::nullopt;
+
+    const auto remaining = ImGui::GetContentRegionAvail();
+
+    treePanel_.render(
+        state_, remaining.x, remaining.y);
+
+    if (state_.activeMap &&
+        previousRegion != state_.activeMap->indexEntry.regionId)
+      studioRegionBrowser_ = false;
+
+    ImGui::EndChild();
+
+  } else {
+    treePanel_.render(state_, navigationWidth, height);
+  }
+
 
   ImGui::SameLine();
 
@@ -463,12 +734,118 @@ void CacheExplorer::renderUi() {
           if (location.ordinal != ordinal)
             continue;
 
-          ImGui::TextUnformatted("World object");
+          if (location.definition &&
+              !location.definition->name.empty() &&
+              location.definition->name != "null")
+            ImGui::TextWrapped(
+                "%s", location.definition->name.c_str());
+          else
+            ImGui::TextUnformatted("World object");
+
+          ImGui::Spacing();
+          ImGui::TextDisabled("TRANSFORM");
+          ImGui::Separator();
           ImGui::Text("X: %d", int(location.tile.x));
           ImGui::Text("Y: %d", int(location.tile.y));
           ImGui::Text("Plane: %d", int(location.tile.plane));
 
-          if (!studio_.selection.empty()) {
+          if (state_.worldEditor.draftOpen) {
+            const auto action = [&](Tool tool) {
+              state_.objectDrag.reset();
+              state_.worldClick =
+                  CacheExplorerState::WorldClick{
+                      state_.activeMap->indexEntry.regionId,
+                      state_.worldEditor.generation,
+                      tool,
+                      std::nullopt,
+                      location.ordinal
+                  };
+            };
+
+            ImGui::Spacing();
+
+            int destination[2] = {
+                int(location.tile.x),
+                int(location.tile.y)
+            };
+
+            ImGui::PushID(int(location.ordinal));
+
+            const auto origin =
+                state_.activeMap->region.origin();
+
+            ImGui::SetNextItemWidth(-1);
+
+            ImGui::InputInt2(
+                "##ObjectPosition", destination);
+
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+              const int x = destination[0] - origin.x;
+              const int y = destination[1] - origin.y;
+
+              if (eld::world::Terrain::contains({x, y})) {
+                action(Tool::Move);
+                state_.worldClick->tile = MapTileSelection{
+                    state_.mapPlane, x, y
+                };
+              } else {
+                state_.worldEditor.status =
+                    "Position must be inside the current region";
+              }
+            }
+
+            ImGui::PopID();
+
+            if (ImGui::Button("Duplicate", ImVec2(-1, 0))) {
+              const int x = int(location.tile.x) - origin.x;
+              const int y = int(location.tile.y) - origin.y;
+
+              if (x >= 0 && x < 64 && y >= 0 && y < 64) {
+                action(Tool::Move);
+
+                state_.worldClick->duplicate = true;
+                state_.worldClick->tile = MapTileSelection{
+                    state_.mapPlane,
+                    x < 63 ? x + 1 : x - 1,
+                    y
+                };
+              }
+            }
+
+            if (ImGui::Button(
+                    "Rotate 90 degrees", ImVec2(-1, 0)))
+              action(Tool::Rotate);
+
+            if (ImGui::Button(
+                    "Move object", ImVec2(-1, 0)))
+              studio_.activate(Tool::Move);
+
+            if (ImGui::Button(
+                    "Delete object", ImVec2(-1, 0)))
+              ImGui::OpenPopup("DeleteStudioObject");
+
+            if (ImGui::BeginPopupModal(
+                    "DeleteStudioObject", nullptr,
+                    ImGuiWindowFlags_AlwaysAutoResize)) {
+
+              ImGui::TextUnformatted(
+                  "Remove the selected object?");
+
+              if (ImGui::Button("Delete")) {
+                action(Tool::Erase);
+                ImGui::CloseCurrentPopup();
+              }
+
+              ImGui::SameLine();
+
+              if (ImGui::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
+
+              ImGui::EndPopup();
+            }
+          }
+
+          if (studio_.diagnostics && !studio_.selection.empty()) {
             ImGui::Text("Placement: %llu",
                 static_cast<unsigned long long>(
                     studio_.selection.front().placement));
@@ -521,15 +898,108 @@ void CacheExplorer::renderUi() {
           ImGui::SliderInt("Rotation", &studio_.rotation, 0, 3);
           ImGui::TextWrapped("Click terrain to place the object.");
           break;
-        case Tool::Sculpt:
-          ImGui::TextWrapped("Click and drag to sculpt terrain.");
+        case Tool::Sculpt: {
+          auto& brush = state_.worldEditor.brush;
+
+          const char* falloffs[] = {
+              "Constant", "Linear", "Smooth"
+          };
+
+          int falloff = int(brush.falloff);
+
+          if (ImGui::Combo("Falloff", &falloff, falloffs, 3))
+            brush.falloff =
+                static_cast<forge::TerrainFalloff>(falloff);
+
+          if (state_.worldEditor.tool ==
+                  WorldEditorTool::Flatten) {
+            int height = brush.flattenTicks.value_or(16);
+
+            if (ImGui::InputInt("Target height", &height))
+              brush.flattenTicks = height;
+          }
+
+          ImGui::TextWrapped(
+              "Click and drag to sculpt terrain.");
+
           break;
-        case Tool::Paint:
+        }
+        case Tool::Paint: {
           ImGui::SetNextItemWidth(-1);
-          ImGui::InputInt("Material", &worldEditValue_);
-          worldEditValue_ = std::clamp(worldEditValue_, 0, 255);
-          ImGui::TextWrapped("Click terrain to apply material.");
+          ImGui::SliderInt(
+              "Brush radius", &state_.paintRadius, 1, 8);
+
+          ImGui::TextUnformatted("Ground materials");
+
+          ImGui::BeginChild(
+              "StudioMaterials", ImVec2(0, 200), true);
+
+          const int columns = std::max(
+              1, int(ImGui::GetContentRegionAvail().x / 34));
+
+          int index = 0;
+
+          for (const auto id : assets_.floors.listIds()) {
+            if (id >= 255)
+              continue;
+
+            try {
+              const auto floor = assets_.floors.find(id);
+
+              if (!floor || floor->overlay || !floor->rgb)
+                continue;
+
+              if (index++ % columns != 0)
+                ImGui::SameLine();
+
+              const auto rgb = *floor->rgb;
+
+              const ImVec4 color{
+                  float((rgb >> 16) & 255) / 255,
+                  float((rgb >> 8) & 255) / 255,
+                  float(rgb & 255) / 255,
+                  1.0f
+              };
+
+              ImGui::PushID(int(id));
+
+              if (ImGui::ColorButton(
+                      "##Material", color,
+                      ImGuiColorEditFlags_NoTooltip,
+                      ImVec2(26, 26))) {
+                worldEditValue_ = int(id) + 1;
+              }
+
+              if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(
+                    "%s (material %u)",
+                    floor->name.empty()
+                        ? "Ground" : floor->name.c_str(),
+                    unsigned(id + 1));
+
+              if (worldEditValue_ == int(id) + 1)
+                ImGui::GetWindowDrawList()->AddRect(
+                    ImGui::GetItemRectMin(),
+                    ImGui::GetItemRectMax(),
+                    IM_COL32(255,255,255,255),
+                    2.0f, 0, 2.0f);
+
+              ImGui::PopID();
+
+            } catch (const std::exception&) {
+              continue;
+            }
+          }
+
+          ImGui::EndChild();
+
+          if (ImGui::Button("Clear material", ImVec2(-1, 0)))
+            worldEditValue_ = 0;
+
+          ImGui::TextWrapped(
+              "Choose a material, then drag across the ground.");
           break;
+        }
         case Tool::Erase:
           ImGui::TextWrapped("Click an object to remove it.");
           break;
@@ -568,17 +1038,32 @@ void CacheExplorer::renderUi() {
     ImGui::SameLine();
 
     if (ImGui::Button("Trees"))
-      filter = ImGuiTextFilter("tree");
+      {
+        std::snprintf(filter.InputBuf,
+                      sizeof(filter.InputBuf),
+                      "%s", "tree");
+        filter.Build();
+      }
 
     ImGui::SameLine();
 
     if (ImGui::Button("Rocks"))
-      filter = ImGuiTextFilter("rock");
+      {
+        std::snprintf(filter.InputBuf,
+                      sizeof(filter.InputBuf),
+                      "%s", "rock");
+        filter.Build();
+      }
 
     ImGui::SameLine();
 
     if (ImGui::Button("Furniture"))
-      filter = ImGuiTextFilter("chair,table,bench");
+      {
+        std::snprintf(filter.InputBuf,
+                      sizeof(filter.InputBuf),
+                      "%s", "chair,table,bench");
+        filter.Build();
+      }
 
     ImGui::SameLine();
 
@@ -603,6 +1088,7 @@ void CacheExplorer::renderUi() {
         ImGui::Button("Refresh catalog");
 
     if (!initialized || refresh) {
+      clearAssetThumbnails();
       catalog.clear();
 
       for (const auto id : assets_.locations.listIds()) {
@@ -660,7 +1146,8 @@ void CacheExplorer::renderUi() {
 
     ImGui::BeginChild("AssetResults", ImVec2(0, 0));
 
-    const float cardWidth = 150.0f;
+    const float cardWidth = 126.0f;
+    const float cardHeight = 150.0f;
     const int columns = std::max(
         1, int(ImGui::GetContentRegionAvail().x /
                (cardWidth + spacing)));
@@ -668,7 +1155,7 @@ void CacheExplorer::renderUi() {
     ImGuiListClipper clipper;
     clipper.Begin(
         int((matches.size() + columns - 1) / columns),
-        64.0f + ImGui::GetStyle().ItemSpacing.y);
+        cardHeight + ImGui::GetStyle().ItemSpacing.y);
 
     while (clipper.Step()) {
       for (int row = clipper.DisplayStart;
@@ -696,27 +1183,100 @@ void CacheExplorer::renderUi() {
                 ImGuiCol_Button,
                 ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 
-          const auto label =
-              asset.name + "\n#" +
-              std::to_string(asset.id) + " | " +
-              std::to_string(asset.width) + "x" +
-              std::to_string(asset.length);
 
-          if (ImGui::Button(
-                  label.c_str(), ImVec2(cardWidth, 64.0f))) {
+          const auto position = ImGui::GetCursorScreenPos();
+
+          const bool clicked = ImGui::Button(
+              "##AssetCard",
+              ImVec2(cardWidth, cardHeight));
+
+          const bool hovered = ImGui::IsItemHovered();
+
+          if (ImGui::BeginDragDropSource()) {
+            ImGui::SetDragDropPayload(
+                "ELFORGE_LOCATION",
+                &asset.id, sizeof(asset.id));
+
+            ImGui::TextUnformatted(asset.name.c_str());
+
+            if (auto* preview = assetThumbnail(asset.id))
+              ImGui::Image(
+                  (ImTextureID)(std::intptr_t)preview,
+                  ImVec2(96, 96));
+
+            ImGui::EndDragDropSource();
+          }
+
+          auto* draw = ImGui::GetWindowDrawList();
+
+          const ImVec2 imageMin{
+              position.x + 7.0f,
+              position.y + 7.0f
+          };
+
+          const ImVec2 imageMax{
+              position.x + cardWidth - 7.0f,
+              position.y + 119.0f
+          };
+
+          draw->AddRectFilled(
+              imageMin, imageMax,
+              IM_COL32(30,35,42,255), 4.0f);
+
+          if (auto* texture = assetThumbnail(asset.id)) {
+            draw->AddImage(
+                (ImTextureID)(std::intptr_t)texture,
+                imageMin, imageMax);
+          } else {
+            draw->AddText(
+                ImVec2(position.x + 12, position.y + 50),
+                IM_COL32(140,150,160,255),
+                thumbnails_.contains(asset.id)
+                    ? "No preview"
+                    : "Loading...");
+          }
+
+          draw->PushClipRect(
+              position,
+              ImVec2(position.x + cardWidth,
+                     position.y + cardHeight),
+              true);
+
+          draw->AddText(
+              ImVec2(position.x + 8, position.y + 124),
+              IM_COL32(225,230,235,255),
+              asset.name.c_str());
+
+          draw->PopClipRect();
+
+          if (selected) {
+            draw->AddRect(
+                position,
+                ImVec2(position.x + cardWidth,
+                       position.y + cardHeight),
+                IM_COL32(105,190,145,255),
+                4.0f);
+          }
+
+          if (clicked) {
             studio_.placementAsset = asset.id;
             studio_.activate(Tool::Place);
+
             state_.worldClick.reset();
+            state_.objectDrag.reset();
             state_.worldEditor.gesture.cancel();
+            state_.worldEditor.pendingStroke.reset();
           }
 
           if (selected)
             ImGui::PopStyleColor();
 
-          if (ImGui::IsItemHovered())
+          if (hovered)
             ImGui::SetTooltip(
-                "%s\nClick to equip placement tool",
-                asset.name.c_str());
+                "%s\nAsset #%u\nFootprint: %d x %d\nClick to place",
+                asset.name.c_str(),
+                unsigned(asset.id),
+                asset.width, asset.length);
 
           ImGui::PopID();
         }

@@ -51,6 +51,7 @@ void updateMapViewScene(MapViewState &viewState, std::size_t plane, bool showTer
         viewState.averagePlaneHeights[plane] + std::sin(pitch) * distance,
         std::cos(yaw) * horizontalDistance,
     };
+    camera.position = camera.position + viewState.cameraOffset;
     camera.rotation = {pitch, yaw + std::numbers::pi_v<float>, 0.0f};
 
     auto &objects = viewState.scene.objects;

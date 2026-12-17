@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <memory>
@@ -2341,6 +2342,46 @@ void renderMapInteraction(CacheExplorerState &state,
 
   editor.hoveredTile.reset();
 
+  bool assetDragging = false;
+
+  if (state.studioWorldCanvas && state.activeMap &&
+      editor.draftOpen && ImGui::BeginDragDropTarget()) {
+
+    if (const auto* payload = ImGui::AcceptDragDropPayload(
+            "ELFORGE_LOCATION",
+            ImGuiDragDropFlags_AcceptBeforeDelivery)) {
+
+      if (payload->DataSize == sizeof(std::uint16_t)) {
+        assetDragging = true;
+
+        std::uint16_t asset;
+        std::memcpy(&asset, payload->Data, sizeof(asset));
+
+        const auto oldTile = state.selectedMapTile;
+        const auto oldObject = state.selectedMapLocationOrdinal;
+
+        pickMapElement(state, io.MousePos, false);
+        editor.hoveredTile = state.selectedMapTile;
+
+        state.selectedMapTile = oldTile;
+        state.selectedMapLocationOrdinal = oldObject;
+
+        if (payload->IsDelivery() && editor.hoveredTile) {
+          state.worldClick = CacheExplorerState::WorldClick{
+              state.activeMap->indexEntry.regionId,
+              editor.generation,
+              eld::studio::Tool::Place,
+              editor.hoveredTile,
+              std::nullopt,
+              asset
+          };
+        }
+      }
+    }
+
+    ImGui::EndDragDropTarget();
+  }
+
   using StudioTool = eld::studio::Tool;
 
   const bool moving = state.studioWorldCanvas &&
@@ -2389,6 +2430,230 @@ void renderMapInteraction(CacheExplorerState &state,
 
   if (state.objectDrag && editor.hoveredTile)
     state.selectedMapTile = editor.hoveredTile;
+
+  if (state.activeMap && editor.hoveredTile &&
+      (assetDragging ||
+       state.studioTool == StudioTool::Place ||
+       state.studioTool == StudioTool::Paint ||
+       state.objectDrag)) {
+
+    const auto tile = *editor.hoveredTile;
+    const auto projection = makeMapProjectionContext(state);
+
+    const auto center = state.activeMap->tilePoint(
+        tile.plane, {tile.x, tile.y});
+
+    std::array<ImVec2, 4> points;
+    bool valid = true;
+
+    constexpr float offsets[4][2] = {
+        {-0.5f,-0.5f}, {0.5f,-0.5f},
+        {0.5f,0.5f}, {-0.5f,0.5f}
+    };
+
+    for (int i = 0; i < 4; ++i) {
+      auto corner = center;
+      corner.x += offsets[i][0];
+      corner.z += offsets[i][1];
+
+      const auto point =
+          projectMapLocalPoint(projection, corner);
+
+      points[i] = point.screen;
+      valid &= point.valid;
+    }
+
+    if (valid) {
+      auto* draw = ImGui::GetWindowDrawList();
+
+      draw->AddConvexPolyFilled(
+          points.data(), 4,
+          IM_COL32(105,220,160,65));
+
+      draw->AddPolyline(
+          points.data(), 4,
+          IM_COL32(130,245,180,255),
+          ImDrawFlags_Closed, 2.0f);
+    }
+  }
+
+  if (assetDragging) {
+    state.paintStroke.reset();
+    return;
+  }
+
+  const bool painting =
+      state.studioWorldCanvas &&
+      state.studioTool == StudioTool::Paint &&
+      state.activeMap && editor.draftOpen &&
+      state.mapShowTerrain;
+
+  if (!painting ||
+      (state.paintStroke &&
+       (state.paintStroke->generation != editor.generation ||
+        state.paintStroke->region !=
+            state.activeMap->indexEntry.regionId))) {
+    state.paintStroke.reset();
+  }
+
+  if (painting) {
+    const auto projection = makeMapProjectionContext(state);
+    auto* draw = ImGui::GetWindowDrawList();
+
+    const auto drawTile = [&](const auto& tile,
+                              ImU32 fill, ImU32 outline) {
+      const auto center = state.activeMap->tilePoint(
+          tile.plane, {tile.x, tile.y});
+
+      constexpr float corners[4][2] = {
+          {-0.5f,-0.5f}, {0.5f,-0.5f},
+          {0.5f,0.5f}, {-0.5f,0.5f}
+      };
+
+      std::array<ImVec2, 4> points;
+
+      for (int i = 0; i < 4; ++i) {
+        auto point = center;
+        point.x += corners[i][0];
+        point.z += corners[i][1];
+
+        const auto projected =
+            projectMapLocalPoint(projection, point);
+
+        if (!projected.valid)
+          return;
+
+        points[i] = projected.screen;
+      }
+
+      draw->AddConvexPolyFilled(points.data(), 4, fill);
+
+      if (outline)
+        draw->AddPolyline(
+            points.data(), 4, outline,
+            ImDrawFlags_Closed, 1.0f);
+    };
+
+    if (state.paintStroke) {
+      for (const auto& tile :
+           state.paintStroke->paintedTiles) {
+        drawTile(tile, IM_COL32(75,190,145,100), 0);
+      }
+    }
+
+    if (hovered && editor.hoveredTile) {
+      const auto center = *editor.hoveredTile;
+      const int radius = state.paintRadius - 1;
+
+      for (int x = -radius; x <= radius; ++x) {
+        for (int y = -radius; y <= radius; ++y) {
+          if (x*x + y*y > radius*radius)
+            continue;
+
+          auto tile = center;
+          tile.x += x;
+          tile.y += y;
+
+          if (tile.x < 0 || tile.x >= 64 ||
+              tile.y < 0 || tile.y >= 64)
+            continue;
+
+          drawTile(
+              tile,
+              IM_COL32(110,220,175,55),
+              IM_COL32(130,240,190,180));
+        }
+      }
+    }
+
+    if (hovered && editor.hoveredTile &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+
+      state.paintStroke = CacheExplorerState::WorldClick{
+          state.activeMap->indexEntry.regionId,
+          editor.generation,
+          StudioTool::Paint,
+          std::nullopt,
+          std::nullopt
+      };
+
+      state.paintStroke->material = state.paintMaterial;
+    }
+
+    if (state.paintStroke) {
+      auto& stroke = *state.paintStroke;
+
+      if (!hovered || !editor.hoveredTile)
+        stroke.tile.reset();
+
+      if (hovered && editor.hoveredTile &&
+          ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+
+        const auto current = *editor.hoveredTile;
+        const auto previous = stroke.tile.value_or(current);
+
+        if (previous.plane != current.plane) {
+          state.paintStroke.reset();
+          return;
+        }
+
+        const int dx = current.x - previous.x;
+        const int dy = current.y - previous.y;
+
+        const int steps = std::max(
+            1, std::max(std::abs(dx), std::abs(dy)));
+
+        for (int i = 0; i <= steps; ++i) {
+          const int cx = previous.x +
+              int(std::lround(float(dx) * i / steps));
+          const int cy = previous.y +
+              int(std::lround(float(dy) * i / steps));
+
+          const int radius = state.paintRadius - 1;
+
+          for (int x = -radius; x <= radius; ++x) {
+            for (int y = -radius; y <= radius; ++y) {
+              if (x*x + y*y > radius*radius)
+                continue;
+
+              const int tx = cx + x;
+              const int ty = cy + y;
+
+              if (tx < 0 || tx >= 64 ||
+                  ty < 0 || ty >= 64)
+                continue;
+
+              const auto found = std::find_if(
+                  stroke.paintedTiles.begin(),
+                  stroke.paintedTiles.end(),
+                  [&](const auto& tile) {
+                    return tile.x == tx &&
+                           tile.y == ty &&
+                           tile.plane == current.plane;
+                  });
+
+              if (found == stroke.paintedTiles.end())
+                stroke.paintedTiles.push_back(
+                    {current.plane, tx, ty});
+            }
+          }
+        }
+
+        stroke.tile = current;
+      }
+
+      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        if (!stroke.paintedTiles.empty()) {
+          stroke.tile.reset();
+          state.worldClick = std::move(stroke);
+        }
+
+        state.paintStroke.reset();
+      }
+
+      return;
+    }
+  }
 
   if (!sculpting) {
     editor.gesture.cancel();
@@ -2533,6 +2798,93 @@ void renderMapInteraction(CacheExplorerState &state,
 
   if (editor.gesture.stroke()) return;
 
+  if (state.studioWorldCanvas && state.activeMap) {
+    auto& map = *state.activeMap;
+
+    if (!state.objectDrag &&
+        ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+
+      const float units =
+          2.0f * state.mapDistance *
+          std::tan(map.scene.camera.verticalFov * 0.5f) /
+          std::max(1, state.viewportHeight);
+
+      const float yaw = state.mapYaw + 3.14159265f;
+
+      const eld::math::Vec3 right{
+          std::cos(yaw), 0.0f, -std::sin(yaw)
+      };
+
+      const eld::math::Vec3 forward{
+          std::sin(yaw), 0.0f, std::cos(yaw)
+      };
+
+      map.cameraOffset =
+          map.cameraOffset +
+          right * (-io.MouseDelta.x * units) +
+          forward * (io.MouseDelta.y * units /
+                     std::max(0.25f, std::sin(state.mapPitch)));
+
+      state.mapViewportDirty = true;
+    }
+
+    if (!io.WantTextInput && !ImGui::IsAnyItemActive()) {
+      if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) {
+        map.cameraOffset = {};
+        state.mapYaw = 0.75f;
+        state.mapPitch = 0.62f;
+        state.mapDistance = 82.0f;
+        state.mapViewportDirty = true;
+      }
+
+      if (ImGui::IsKeyPressed(ImGuiKey_Keypad7, false)) {
+        state.mapYaw = 0.0f;
+        state.mapPitch = 1.56f;
+        state.mapViewportDirty = true;
+      }
+
+      if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
+        std::optional<eld::math::Vec3> focus;
+
+        if (state.selectedMapLocationOrdinal &&
+            *state.selectedMapLocationOrdinal <
+                map.region.locations().size()) {
+
+          focus = map.locationPoint(map.region.location(
+              *state.selectedMapLocationOrdinal));
+
+        } else if (state.selectedMapTile) {
+          const auto tile = *state.selectedMapTile;
+
+          focus = map.tilePoint(
+              tile.plane, {tile.x, tile.y});
+        }
+
+        if (focus) {
+          map.cameraOffset = *focus;
+          map.cameraOffset.y -=
+              map.averagePlaneHeights[state.mapPlane];
+
+          state.mapDistance = 12.0f;
+          state.mapViewportDirty = true;
+        }
+      }
+
+      if (editor.draftOpen &&
+          state.selectedMapLocationOrdinal &&
+          ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+
+        state.worldClick = CacheExplorerState::WorldClick{
+            map.indexEntry.regionId,
+            editor.generation,
+            StudioTool::Erase,
+            std::nullopt,
+            state.selectedMapLocationOrdinal
+        };
+      }
+    }
+  }
+
   if (io.MouseWheel != 0.0f) {
     state.mapDistance =
         std::clamp(state.mapDistance *
@@ -2571,7 +2923,7 @@ void renderMapInteraction(CacheExplorerState &state,
     state.mapYaw += io.MouseDelta.x * 0.010f;
     state.mapPitch =
         std::clamp(state.mapPitch - io.MouseDelta.y * 0.010f,
-                   0.12f, 1.35f);
+                   0.12f, 1.56f);
     state.mapViewportDirty = true;
   }
 }

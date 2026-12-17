@@ -48,6 +48,7 @@ struct MapPickRange {
 
 struct MapViewState {
   std::vector<MapPickRange> pickRanges;
+  eld::math::Vec3 cameraOffset{};
   eld::assets::metadata::RegionIndexEntry indexEntry;
   eld::assets::region::Region centerTerrain; // Native inspection and dumps.
   eld::world::Region region;

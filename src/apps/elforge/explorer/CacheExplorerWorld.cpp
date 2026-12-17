@@ -221,6 +221,9 @@ void CacheExplorer::updateSharedWorld()
                 next.averagePlaneHeights =
                     state_.activeMap->averagePlaneHeights;
 
+                next.cameraOffset =
+                    state_.activeMap->cameraOffset;
+
                 state_.activeMap = std::move(next);
                 state_.mapViewportDirty = true;
             };
@@ -232,6 +235,7 @@ void CacheExplorer::updateSharedWorld()
                 sharedPreviewRevision_ != revision->previewRevision;
 
             if (stale) {
+                state_.paintStroke.reset();
                 state_.objectDrag.reset();
                 studio_.selection.clear();
                 state_.worldClick.reset();
@@ -360,6 +364,8 @@ void CacheExplorer::updateSharedWorld()
                             const auto operation =
                                 click.tool == Tool::Erase
                                 ? PlacementOperation::Remove
+                                : click.duplicate
+                                  ? PlacementOperation::Duplicate
                                 : click.tool == Tool::Move
                                   ? PlacementOperation::Move
                                   : PlacementOperation::Rotate;
@@ -393,6 +399,45 @@ void CacheExplorer::updateSharedWorld()
                     studio_.selection.clear();
                 }
 
+                if (!click.paintedTiles.empty()) {
+                    const auto origin =
+                        state_.activeMap->region.origin();
+
+                    auto tiles = click.paintedTiles;
+
+                    std::sort(tiles.begin(), tiles.end(),
+                        [](const auto& a, const auto& b) {
+                            if (a.plane != b.plane)
+                                return a.plane < b.plane;
+                            if (a.y != b.y)
+                                return a.y < b.y;
+                            return a.x < b.x;
+                        });
+
+                    for (std::size_t i = 0; i < tiles.size();) {
+                        const auto first = tiles[i++];
+                        int width = 1;
+
+                        while (i < tiles.size() &&
+                               tiles[i].plane == first.plane &&
+                               tiles[i].y == first.y &&
+                               tiles[i].x == first.x + width) {
+                            ++width;
+                            ++i;
+                        }
+
+                        commands.emplace_back(EditSurface{
+                            SurfaceOperation::PaintUnderlay,
+                            WorldArea{
+                                int(origin.x) + first.x,
+                                int(origin.y) + first.y,
+                                width, 1, int(first.plane)
+                            },
+                            click.material
+                        });
+                    }
+                }
+
                 if (click.tile) {
                     const auto origin =
                         state_.activeMap->region.origin();
@@ -404,11 +449,13 @@ void CacheExplorer::updateSharedWorld()
                     const int plane =
                         static_cast<int>(click.tile->plane);
 
-                    if (click.tool == Tool::Place &&
-                        studio_.placementAsset) {
+                    const auto asset = click.asset
+                        ? click.asset : studio_.placementAsset;
+
+                    if (click.tool == Tool::Place && asset) {
 
                         commands.emplace_back(PlaceLocation{
-                            *studio_.placementAsset,
+                            *asset,
                             {x, y, plane},
                             10,
                             static_cast<std::uint8_t>(studio_.rotation)
