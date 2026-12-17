@@ -76,6 +76,7 @@ private:
     std::optional<std::string> world_;
     std::uint64_t change_ = 0;
     bool journalFailed_ = false;
+    bool recovering_ = false;
 };
 
 }

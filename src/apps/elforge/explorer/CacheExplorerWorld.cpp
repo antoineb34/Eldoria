@@ -125,7 +125,32 @@ void CacheExplorer::openSharedWorld()
                     result.value("message", "Cannot open shared draft"));
         }
 
-        const auto revision = workspace.worldRevision();
+        auto revision = workspace.worldRevision();
+
+        const auto& targets =
+            workspace.worldInspection(revision->name)
+                .session().target().regions;
+
+        if (std::find(targets.begin(), targets.end(), id)
+            == targets.end()) {
+            const auto result = workspace.run({
+                {"op", "expand_world"},
+                {"session", sharedSession_},
+                {"draft", revision->name},
+                {"revision", revision->revision},
+                {"regions", nlohmann::json::array({id})},
+                {"id", "editor-expand-" +
+                    std::to_string(revision->revision)}
+            });
+
+            if (!result.value("ok", false))
+                throw std::runtime_error(
+                    result.value("message", "Expansion rejected"));
+
+            revision = workspace.worldRevision();
+        }
+
+        sharedRenderedRegion_.reset();
         sharedDraft_ = revision->name;
         sharedRevision_ = revision->revision;
         sharedPreviewRevision_ = revision->previewRevision;
@@ -326,8 +351,11 @@ void CacheExplorer::updateSharedWorld()
 
                 editor.lastPreviewTime = ImGui::GetTime();
 
+                auto previewStroke = *stroke;
+                previewStroke.generation = session.generation();
+
                 auto candidate = session.previewTerrain(
-                    *stroke, world, {});
+                    previewStroke, world, {});
 
                 for (const auto& finding : candidate.findings) {
                     if (finding.kind ==
@@ -642,6 +670,10 @@ void CacheExplorer::renderWorldForge()
     if (!worldForgeOpen_) return;
 
     if (authoringHost_) {
+        if (!ImGui::Begin("World Forge", &worldForgeOpen_)) {
+            ImGui::End();
+            return;
+        }
 
         authoringHost_->tryAccess([&](auto& workspace) {
             const auto revision = workspace.worldRevision();
@@ -720,8 +752,8 @@ void CacheExplorer::renderWorldForge()
             ImGui::Separator();
         });
 
-        if (ImGui::Begin("World Forge", &worldForgeOpen_)) {
-            if (ImGui::Button("Open shared world")) {
+        {
+            if (ImGui::Button("Add selected region to shared world")) {
                 try {
                     openSharedWorld();
                 } catch (const std::exception& error) {

@@ -259,7 +259,9 @@ Workspace::Workspace(const LiveServiceOptions& options)
       journal_(openJournal(options.state)) {
     (void)identifier(options.worldBuilder);
     discardAbandonedPreviews(options_.state);
+    recovering_ = true;
     recover();
+    recovering_ = false;
 }
 
 Workspace::~Workspace() = default;
@@ -538,6 +540,60 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         result["revision"] = ++item.revision;
         return result;
     }
+    if (op == "expand_world") {
+        if (agent != item.owner)
+            error(ErrorKind::Conflict,
+                  "Only the owner can expand the world");
+
+        if (!std::holds_alternative<WorldTarget>(item.target))
+            error(ErrorKind::Target, "Expected a world draft");
+
+        auto full = item.journal;
+        auto& regions = full["target"]["regions"];
+        const auto& additions = request.at("regions");
+
+        if (!additions.is_array() || additions.empty())
+            error(ErrorKind::Recipe, "Expected region IDs");
+
+        for (const auto& value : additions) {
+            const auto id = number<std::uint16_t>(value, 65535);
+            if (std::find(regions.begin(), regions.end(), id)
+                == regions.end())
+                regions.push_back(id);
+        }
+
+        if (regions.size() > 16)
+            error(ErrorKind::Target,
+                  "World draft supports at most 16 regions");
+
+        if (full == item.journal)
+            return item.summary();
+
+        auto active = item.activeRecipe();
+        active["target"] = full["target"];
+
+        const std::vector<std::size_t> batches(
+            item.transactions.begin(),
+            item.transactions.begin() + item.historyCursor);
+
+        auto replacement = makeDraft(
+            cache(), item.owner, active, assets_, batches);
+
+        replacement->journal = std::move(full);
+        replacement->transactions = item.transactions;
+        replacement->historyCursor = item.historyCursor;
+        replacement->transactionAuthors = item.transactionAuthors;
+        replacement->historyPolicy = item.historyPolicy;
+        replacement->shared = item.shared;
+        replacement->focus = item.focus;
+        replacement->revision = item.revision + 1;
+        replacement->previewRevision = item.previewRevision + 1;
+
+        auto result = replacement->summary();
+        drafts_.at(name).swap(replacement);
+        return result;
+    }
+
     if (op == "history_policy") {
         if (agent != item.owner)
             error(ErrorKind::Conflict,
@@ -575,7 +631,8 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
             ++cursor;
         }
 
-        if (item.historyPolicy == "owner_only" &&
+        if (!recovering_ &&
+            item.historyPolicy == "owner_only" &&
             agent != item.owner)
             error(ErrorKind::Conflict,
                   "History is restricted to the draft owner");
@@ -583,7 +640,8 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         const auto transactionIndex =
             op == "undo" ? cursor : cursor - 1;
 
-        if (item.historyPolicy == "personal" &&
+        if (!recovering_ &&
+            item.historyPolicy == "personal" &&
             item.transactionAuthors.at(transactionIndex) != agent)
             error(ErrorKind::Conflict,
                   "Transaction belongs to another participant");
@@ -787,7 +845,7 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
         return {{"ok",true},{"plan",exportPlan()},{"source_snapshot",sourceSnapshot_}};
     }
     if (op == "inspect") return inspect(input);
-    if (op != "open" && op != "apply" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy") error(ErrorKind::Recipe, "Unknown live Forge operation");
+    if (op != "open" && op != "apply" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world") error(ErrorKind::Recipe, "Unknown live Forge operation");
     auto request = input;
     request.erase("session");
     request.erase("client");
