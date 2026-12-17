@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace eld::client {
+namespace eld::elforge {
 using forge::EditGeneration;
 using forge::TerrainDab;
 using forge::TerrainBrush;
@@ -50,4 +50,4 @@ void TerrainStrokeGesture::move(TerrainDab point)
     cursor_ = point;
 }
 
-} // namespace eld::forge
+} // namespace eld::elforge

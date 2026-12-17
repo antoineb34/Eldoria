@@ -8,10 +8,11 @@ add_executable(eldoria_spatial_tests
     PlacementEditorTests.cpp
     ClassicMinimapMapTests.cpp
     ../../src/apps/elclient/PlayerController.cpp
-    ../../src/apps/elclient/TerrainStrokeGesture.cpp
+    ../../src/apps/elforge/authoring/terrain/TerrainStrokeGesture.cpp
 )
 
 target_include_directories(eldoria_spatial_tests PRIVATE
+    ../../src/apps/elforge/authoring/terrain
     ../../src/apps/elclient
 )
 

@@ -2,7 +2,7 @@
 
 #include "world/terrain/TerrainEditing.h"
 
-namespace eld::client {
+namespace eld::elforge {
 using forge::EditGeneration;
 using forge::TerrainDab;
 using forge::TerrainBrush;
@@ -26,4 +26,4 @@ private:
     double toNext_ = 0;
 };
 
-} // namespace eld::forge
+} // namespace eld::elforge

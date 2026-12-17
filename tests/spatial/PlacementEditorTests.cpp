@@ -401,7 +401,7 @@ TEST_CASE("Terrain stroke dabs keep fixed spacing across input subdivision and s
 {
     TerrainBrush brush;
     brush.radius = 2;
-    eld::client::TerrainStrokeGesture coarse, fine;
+    eld::elforge::TerrainStrokeGesture coarse, fine;
     coarse.begin(7, 1, brush, {5183.0, 5168.0});
     fine.begin(7, 1, brush, {5183.0, 5168.0});
     coarse.move({5185.0, 5168.0});
