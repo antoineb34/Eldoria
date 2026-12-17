@@ -139,6 +139,7 @@ public:
 
 private:
     friend class PublicationPlan;
+    friend class PlaytestSnapshot;
     std::vector<assets::region::RegionId> writeDraft(assets::region::RegionStore& destination) const;
     void transact(const PlacementEdit& edit, const eld::world::World& world,
                   std::span<const eld::world::TilePosition> protectedTiles, const Publish& publish);

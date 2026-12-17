@@ -1,6 +1,14 @@
 #include "../../diagnostics/Profile.h"
 
 #include "WorldSession.h"
+#include "world/PlaytestSnapshot.h"
+#include "publication/CacheFingerprint.h"
+#include "world/location/LocationLoader.h"
+
+#include <cstdlib>
+#include <cerrno>
+#include <system_error>
+#include <iostream>
 
 #include <algorithm>
 #include <array>
@@ -339,6 +347,119 @@ std::vector<RegionId> WorldSession::writeDraft(assets::region::RegionStore& dest
         throw ForgeError(ErrorKind::Publication, error.what());
     }
     return ids;
+}
+
+PlaytestSnapshot::PlaytestSnapshot(
+    const std::filesystem::path& source,
+    const WorldSession& session)
+{
+    namespace fs = std::filesystem;
+
+    auto pattern = (
+        fs::temp_directory_path() /
+        "eldoria-playtest-XXXXXX").string();
+
+    if (!::mkdtemp(pattern.data())) {
+        throw std::system_error(
+            errno, std::generic_category(),
+            "Create playtest directory");
+    }
+
+    root_ = pattern;
+
+    try {
+        cache_ = root_ / "cache";
+        fs::create_directory(cache_);
+
+        sourceFingerprint_ = cacheFingerprint(source);
+
+        constexpr std::array files{
+            "main_file_cache.dat",
+            "main_file_cache.idx0",
+            "main_file_cache.idx1",
+            "main_file_cache.idx2",
+            "main_file_cache.idx3",
+            "main_file_cache.idx4"
+        };
+
+        for (const auto* name : files) {
+            fs::copy_file(source / name, cache_ / name);
+
+            fs::permissions(
+                cache_ / name,
+                fs::perms::owner_write,
+                fs::perm_options::add);
+        }
+
+        if (cacheFingerprint(cache_) != sourceFingerprint_ ||
+            cacheFingerprint(source) != sourceFingerprint_) {
+            throw std::runtime_error(
+                "Source cache changed during playtest preparation");
+        }
+
+        std::ofstream marker(cache_ / ".asset-pipeline-copy");
+        marker.exceptions(std::ios::failbit | std::ios::badbit);
+        marker.close();
+
+        {
+            const eld::cache::Cache candidate(cache_);
+            assets::region::RegionStore destination(candidate);
+
+            regions_ = session.writeDraft(destination);
+        }
+
+        // Independently reopen the completed snapshot.
+        const eld::cache::Cache cold(cache_);
+        const assets::region::RegionStore reopened(cold);
+
+        for (const auto& draft : session.drafts()) {
+            if (*reopened.read(draft.region.id) != draft.region) {
+                throw std::runtime_error(
+                    "Playtest native region readback differs");
+            }
+        }
+
+        const auto preview = session.preview();
+        const location::LocationStore definitions(cold);
+        const world::RegionLoader loader(reopened, definitions);
+
+        for (const auto id : preview.loadedRegionIds()) {
+            const auto loaded = loader.load(*reopened.read(id));
+
+            if (loaded.collision != preview.region(id)->collision) {
+                throw std::runtime_error(
+                    "Playtest collision readback differs in region " +
+                    std::to_string(id));
+            }
+        }
+
+        fingerprint_ = cacheFingerprint(cache_);
+
+        if (cacheFingerprint(source) != sourceFingerprint_) {
+            throw std::runtime_error(
+                "Source cache changed during playtest preparation");
+        }
+
+        std::cout << "Playtest snapshot: " << cache_
+                  << " | changed regions: " << regions_.size()
+                  << std::endl;
+    } catch (...) {
+        std::error_code error;
+        fs::remove_all(root_, error);
+        throw;
+    }
+}
+
+PlaytestSnapshot::~PlaytestSnapshot() noexcept
+{
+    std::error_code error;
+    std::filesystem::remove_all(root_, error);
+
+    if (error) {
+        std::cerr << "Playtest cleanup failed: "
+                  << root_ << ": " << error.message()
+                  << std::endl;
+    }
 }
 
 std::vector<RegionId> WorldSession::commit(assets::region::RegionStore& destination)

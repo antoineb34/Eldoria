@@ -1,6 +1,7 @@
 #pragma once
 
 #include "world/WorldSession.h"
+#include "world/PlaytestSnapshot.h"
 
 #include <array>
 #include <cstddef>
@@ -59,6 +60,10 @@ public:
 
   std::optional<eld::world::TilePosition> selectedWorldTile() const;
   bool hasWorldDraft() const { return bool(worldSession_); }
+
+  std::unique_ptr<eld::forge::PlaytestSnapshot>
+      createPlaytestSnapshot(
+          const std::filesystem::path& source) const;
 
   void prepareViewport(SDL_Renderer *renderer);
 

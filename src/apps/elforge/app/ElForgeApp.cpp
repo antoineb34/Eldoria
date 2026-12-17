@@ -108,6 +108,8 @@ int ElForgeApp::run() {
     if (!options_.liveSocket.empty()) {
         diagnostics = std::make_unique<DiagnosticsPanel>(options_.liveSocket);
     }
+    std::unique_ptr<eld::forge::PlaytestSnapshot> playSnapshot;
+    std::string playtestError;
     PlaySession play;
 
     bool customSpawn = false;
@@ -120,7 +122,9 @@ int ElForgeApp::run() {
     const auto togglePlay = [&]() {
         if (play.active()) {
             play.stop();
+            playSnapshot.reset();
         } else {
+            playtestError.clear();
             std::optional<world::TilePosition> spawn;
 
             if (requestedPlayTile) {
@@ -132,12 +136,29 @@ int ElForgeApp::run() {
 
             requestedPlayTile.reset();
 
-            play.start(renderer, cache_,
-                app::content::load(
-                    options_.project,
-                    options_.world,
-                    options_.profile),
-                spawn);
+            try {
+                playSnapshot =
+                    explorer_.createPlaytestSnapshot(cache_);
+
+                const auto& playCache = playSnapshot
+                    ? playSnapshot->cache()
+                    : cache_;
+
+                if (!play.start(renderer, playCache,
+                        app::content::load(
+                            options_.project,
+                            options_.world,
+                            options_.profile),
+                        spawn)) {
+                    playSnapshot.reset();
+                }
+            } catch (const std::exception& error) {
+                playtestError = error.what();
+
+                if (!play.active()) {
+                    playSnapshot.reset();
+                }
+            }
         }
     };
 
@@ -259,7 +280,7 @@ int ElForgeApp::run() {
 
                 ImGui::BeginDisabled(
                     play.active() || !selected ||
-                    draftOpen || observation.isOpen());
+                    observation.isOpen());
 
                 if (ImGui::MenuItem("Play Here")) {
                     requestedPlayTile = selected;
@@ -278,7 +299,7 @@ int ElForgeApp::run() {
 
                 if (draftOpen) {
                     ImGui::TextDisabled(
-                        "Play Here requires a closed world draft");
+                        "Gameplay will include unpublished world changes");
                 }
 
                 ImGui::Separator();
@@ -313,7 +334,14 @@ int ElForgeApp::run() {
 
             ImGui::Separator();
             ImGui::TextUnformatted(
-                play.active() ? "PLAY MODE" : "EDIT MODE");
+                play.active()
+                    ? (playSnapshot ? "DRAFT PLAYTEST" : "PLAY MODE")
+                    : "EDIT MODE");
+
+            if (!playtestError.empty()) {
+                ImGui::SameLine();
+                ImGui::TextUnformatted(playtestError.c_str());
+            }
 
             if (!play.error().empty()) {
                 ImGui::SameLine();
@@ -367,6 +395,7 @@ int ElForgeApp::run() {
     }
 
     play.stop();
+    playSnapshot.reset();
     diagnostics.reset();
     observation.shutdown();
     explorer_.shutdown();

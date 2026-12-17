@@ -30,6 +30,16 @@ CacheExplorer::selectedWorldTile() const
     };
 }
 
+std::unique_ptr<eld::forge::PlaytestSnapshot>
+CacheExplorer::createPlaytestSnapshot(
+    const std::filesystem::path& source) const
+{
+    if (!worldSession_) return nullptr;
+
+    return std::make_unique<eld::forge::PlaytestSnapshot>(
+        source, *worldSession_);
+}
+
 void CacheExplorer::renderWorldForge()
 {
     using namespace eld::forge;
