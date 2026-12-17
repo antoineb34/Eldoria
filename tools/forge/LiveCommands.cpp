@@ -132,6 +132,10 @@ int runLiveCommands(std::span<char*> arguments) {
             if (action == "open") {
                 request["target"] = fields(arguments.subspan(2));
                 request["target"]["type"] = args(1);
+                if (request["target"].contains("shared")) {
+                    request["shared"] = request["target"].at("shared");
+                    request["target"].erase("shared");
+                }
             } else {
                 request["revision"] = queryNumber<std::uint64_t>(arguments[1]);
                 if (action == "deliver") request["options"] = fields(arguments.subspan(2));

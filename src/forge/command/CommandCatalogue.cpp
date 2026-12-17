@@ -275,7 +275,7 @@ std::string CommandCatalogue::json() const {
     action("live status","inspect",{},"agents, drafts, revisions and operations");
     action("live events","inspect",{"cursor"},"bounded revision and operation events");
     action("live leave","session",{},"disconnected agent","Retain the token to reconnect");
-    action("live open","draft",{"draft","target_type","[key=JSON...]"},"owned draft at revision zero");
+    action("live open","draft",{"draft","target_type","[key=JSON...]"},"draft at revision zero; world targets optionally accept shared=true");
     action("live apply","draft",{"draft","revision","command","[key=JSON...]"},"revision, changed regions or conflict",
            "The typed command catalogue above supplies the command fields");
     action("live batch","draft",{"draft","revision","commands_file"},"one atomic draft revision");

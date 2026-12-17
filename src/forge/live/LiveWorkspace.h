@@ -10,6 +10,8 @@
 #include "live/LiveSocket.h"
 #include "publication/PublicationPlan.h"
 
+namespace eld::forge { class WorldInspection; }
+
 namespace eld::forge::live {
 
 class Workspace {
@@ -19,6 +21,11 @@ public:
 
     nlohmann::json status() const;
     nlohmann::json run(const nlohmann::json& request);
+    // Caller serializes access with socket requests. Native commands are
+    // journalled in the same format, but never decoded back into commands.
+    nlohmann::json applyWorld(const std::string& session, const std::string& draft,
+        std::uint64_t revision, const std::string& id, const CommandSequence& sequence);
+    const WorldInspection& worldInspection(const std::string& draft) const;
     nlohmann::json inspect(const nlohmann::json& request);
     std::pair<CaptureScene, CaptureRequest> prepareCapture(const nlohmann::json& request);
     void observeCapture(const nlohmann::json& request) const noexcept;
@@ -33,7 +40,8 @@ private:
     using Json = nlohmann::json;
     using Clock = std::chrono::steady_clock;
 
-    Json change(const std::string& agent, const Json& request);
+    Json change(const std::string& agent, const Json& request, const CommandSequence* native = nullptr);
+    Json dispatch(const Json& input, const CommandSequence* native);
     Json deliver(const std::string& name, Draft& draft, const Json& options);
     Json exportPlan() const;
     std::unique_ptr<Draft> makeDraft(const cache::Cache& cache, std::string owner, const Json& recipe,

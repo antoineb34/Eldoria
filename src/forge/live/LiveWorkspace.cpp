@@ -451,7 +451,7 @@ Json Workspace::exportPlan() const {
     return plan(std::move(steps));
 }
 
-Json Workspace::change(const std::string& agent, const Json& request) {
+Json Workspace::change(const std::string& agent, const Json& request, const CommandSequence* native) {
     const auto op = request.at("op").get<std::string>();
     const auto name = identifier(request.at("draft"));
     if (op == "open") {
@@ -508,7 +508,16 @@ Json Workspace::change(const std::string& agent, const Json& request) {
     auto next = recipe(item.journal.at("target"), commands);
     const auto start = Clock::now();
     requireSelfContained(next);
-    auto sequence = parseRecipe(next, assets_);
+    std::optional<CommandSequence> decoded;
+    if (native) {
+        const auto* expected = std::get_if<WorldTarget>(&item.target);
+        const auto* supplied = std::get_if<WorldTarget>(&native->target);
+        if (!expected || !supplied || *expected != *supplied)
+            error(ErrorKind::Target, "Native command target differs from draft");
+    } else {
+        decoded.emplace(parseRecipe(next, assets_));
+    }
+    const auto& sequence = native ? *native : *decoded;
     const auto parsed = Clock::now();
     auto journal = item.journal;
     for (const auto& command : commands) journal["commands"].push_back(command);
@@ -542,6 +551,33 @@ Json Workspace::change(const std::string& agent, const Json& request) {
 }
 
 Json Workspace::run(const Json& input) {
+    return dispatch(input, nullptr);
+}
+
+Json Workspace::applyWorld(const std::string& session, const std::string& name,
+    std::uint64_t revision, const std::string& id, const CommandSequence& sequence) {
+    if (!std::holds_alternative<WorldTarget>(sequence.target))
+        error(ErrorKind::Target, "Expected native world commands");
+    // Keep the native fast path limited to commands whose typed representation
+    // has no external file references or symbolic asset substitutions.
+    for (const auto& command : sequence.commands) {
+        const auto* world = std::get_if<WorldCommand>(&command);
+        if (!world || !std::holds_alternative<SculptTerrain>(*world))
+            error(ErrorKind::Recipe, "Native fast path currently supports sculpting only");
+    }
+    auto encoded = Json::parse(CommandWriter{}.write(sequence));
+    return dispatch({{"op","apply"},{"session",session},{"draft",name},
+        {"revision",revision},{"id",id},{"commands",std::move(encoded.at("commands"))}}, &sequence);
+}
+
+const WorldInspection& Workspace::worldInspection(const std::string& name) const {
+    const auto& item = draft(Json{{"draft",name}});
+    if (!std::holds_alternative<WorldTarget>(item.target))
+        error(ErrorKind::Target, "Expected a world draft");
+    return *std::get<std::unique_ptr<WorldInspection>>(item.session);
+}
+
+Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
     if (journalFailed_) throw std::runtime_error("Forge journal failed; restart the service to recover durable state");
     const auto op = input.at("op").get<std::string>();
     if (op == "status") {
@@ -602,7 +638,7 @@ Json Workspace::run(const Json& input) {
     const auto started = Clock::now();
     Json result;
     try {
-        result = change(agent, request);
+        result = change(agent, request, native);
     } catch (const ForgeError& issue) {
         result = {{"category",category(issue.kind())},{"message",issue.what()}};
     } catch (const Json::exception& issue) {

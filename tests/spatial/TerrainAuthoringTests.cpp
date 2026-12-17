@@ -1,3 +1,6 @@
+#include "live/LiveWorkspace.h"
+#include "inspection/WorldInspection.h"
+#include <nlohmann/json.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "RegionCodecFixture.h"
@@ -129,6 +132,10 @@ public:
         config.create({archive({{"map_index", index.data()},
                                 {"map_version", std::vector<std::uint8_t>(16)},
                                 {"map_crc", std::vector<std::uint8_t>(32)}}), CompressionType::None});
+
+        // Live world capture initializes the native texture archive.
+        // This synthetic terrain fixture does not require textures.
+        config.create({archive({}), CompressionType::None});
     }
 
     ~CacheFixture()
@@ -1136,4 +1143,52 @@ TEST_CASE("Constrained sculpting saturates at native ground limits",
                  5196, 5196) == 0);
 
     CHECK_NOTHROW(fixture.nativePayloads());
+}
+
+TEST_CASE("Native and remote sculpt commands share a durable world draft", "[world-forge][shared-authoring]") {
+    Session fixture;
+    using Json = nlohmann::json;
+    const eld::forge::LiveServiceOptions options{
+        fixture.fixture.directory / "base", fixture.fixture.directory / "live",
+        fixture.fixture.directory / "socket", "editor", {}};
+    std::string editor, agent;
+    const WorldTarget target{{NE}};
+    TerrainBrush brush;
+    brush.radius = .25;
+    brush.strength = .125;
+    brush.constrainHeight = true;
+    const CommandSequence sequence{target, {WorldCommand{SculptTerrain{0, brush, {{5196,5196}}}}}};
+    const auto commands = Json::parse(CommandWriter{}.write(sequence)).at("commands");
+    Region expected;
+    {
+        eld::forge::live::Workspace workspace(options);
+        editor = workspace.run({{"op","join"},{"agent","editor"}}).at("session").get<std::string>();
+        agent = workspace.run({{"op","join"},{"agent","agent"}}).at("session").get<std::string>();
+        const auto opened = workspace.run({
+            {"op","open"},{"session",editor},{"id","open-1"},
+            {"draft","world"},{"shared",true},
+            {"target",{{"type","world"},{"regions",Json::array({NE})}}}
+        });
+        INFO(opened.dump(2));
+        REQUIRE(opened.at("ok") == true);
+        const auto first = workspace.applyWorld(editor,"world",0,"native-1",sequence);
+        REQUIRE(first.at("ok") == true);
+        CHECK(first.at("revision") == 1);
+        CHECK(workspace.applyWorld(editor,"world",0,"native-1",sequence) == first);
+        CHECK(workspace.applyWorld(editor,"world",0,"stale-1",sequence).at("category") == "conflict");
+        const auto remote = workspace.run({{"op","apply"},{"session",agent},{"id","remote-1"},
+            {"draft","world"},{"revision",std::uint64_t{1}},{"commands",commands}});
+        INFO(remote.dump(2));
+        REQUIRE(remote.at("ok") == true);
+        CHECK(remote.at("revision") == 2);
+        expected = workspace.worldInspection("world").session().sourceRegion(NE);
+        CHECK(height(expected,5196,5196) == 36);
+        CHECK(height(*fixture.maps.read(NE),5196,5196) == 32);
+    }
+    {
+        eld::forge::live::Workspace recovered(options);
+        CHECK(recovered.status().at("drafts").at("world").at("revision") == 2);
+        CHECK(recovered.worldInspection("world").session().sourceRegion(NE) == expected);
+        CHECK(recovered.applyWorld(editor,"world",0,"native-1",sequence).at("revision") == 1);
+    }
 }
