@@ -48,10 +48,6 @@ ClientOptions parseClientOptions(int argc, char** argv) {
         else if (arg == "--cache") options.cache = value();
         else if (arg == "--project") options.project = value();
         else if (arg == "--world") options.world = value();
-        else if (arg == "--editor-workspace") options.workspace = value();
-        else if (arg == "--authoring-stdio") options.captures = value();
-        else if (arg == "--adopt-static-scenery") options.registration = value();
-        else if (arg == "--revision") options.revision = value();
         else if (arg == "--spawn") {
             const auto x = coordinate(value());
             const auto y = coordinate(value());
@@ -59,16 +55,11 @@ ClientOptions parseClientOptions(int argc, char** argv) {
         } else if (arg == "--quiet-regions") options.logRegions = false;
         else throw std::invalid_argument("Unknown option " + std::string(arg));
     }
-    if ((!options.workspace.empty() && (!options.offline || !options.allowOffline)) ||
-        ((!options.revision.empty() || !options.registration.empty()) && options.workspace.empty()) ||
-        (options.spawn && !options.offline)) {
-        throw std::invalid_argument("The editor workspace and custom spawn require explicit --offline mode");
+    if (options.spawn && !options.offline) {
+        throw std::invalid_argument("Custom spawn requires explicit --offline mode");
     }
     if (options.offline && (options.profile == "skilling-draft" || options.profile == "combined-review")) {
         throw std::invalid_argument("The selected compatibility profile requires online mode");
-    }
-    if (!options.captures.empty() && (!options.offline || options.workspace.empty() || !options.registration.empty())) {
-        throw std::invalid_argument("--authoring-stdio requires an offline editor workspace without registration");
     }
     return options;
 }

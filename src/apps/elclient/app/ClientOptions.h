@@ -19,10 +19,6 @@ struct ClientOptions {
     std::filesystem::path project;
     std::string world = "eldoria";
     std::string profile = "oakwatch";
-    std::filesystem::path workspace;
-    std::filesystem::path captures;
-    std::string revision;
-    std::filesystem::path registration;
     std::optional<world::TilePosition> spawn;
 };
 

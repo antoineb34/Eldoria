@@ -28,7 +28,6 @@
 #include "world/World.h"
 #include "world/collision/Pathfinder.h"
 #include "world/WorldStreamer.h"
-#include "world/region/WorldRevisions.h"
 #include "host/sdl/SdlOpenGLContext.h"
 
 #include "model/ModelLibrary.h"
@@ -44,8 +43,6 @@
 namespace eld::client {
 
 class ClientSession;
-class SceneryEditor;
-class AuthoringStdio;
 
 struct GameplayInput {
     std::function<std::optional<WorldTarget>(const WorldScene&, const eld::render::RenderScene&,
@@ -57,16 +54,14 @@ class Client {
 public:
     Client(ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay = {},
            const std::filesystem::path& cache = "cache",
-           std::optional<eld::forge::WorldRevisions> workspace = std::nullopt,
            std::optional<eld::world::TilePosition> launchSpawn = std::nullopt, bool logRegions = true);
     ~Client();
 
-    int run(AuthoringStdio* authoring = nullptr);
+    int run();
     // The session adapter delivers complete server-tick views on the SDL thread.
     void applyGameplayUpdate(const ConfirmedGameplayUpdate& update);
 
 private:
-    friend class AuthoringStdio;
 
     void buildWorld(std::optional<eld::world::TilePosition> spawn = std::nullopt);
 
@@ -160,10 +155,9 @@ private:
     float remoteFallbackGroundOffset_ = 0.0f;
     void syncInterfaceSize();
     void invalidateMinimapMap();
-    void onEditorModeChanged();
     void processEvents(bool& running);
     void update(float dt);
-    eld::render::opengl::OpenGLRenderer::FrameStats render(AuthoringStdio* authoring = nullptr);
+    eld::render::opengl::OpenGLRenderer::FrameStats render();
 
     ClientSession&
         server_;
@@ -308,9 +302,7 @@ private:
     std::map<std::uint32_t, CombatPose> combatPoses_;
     std::vector<NpcSwing> npcSwings_;
     bool playerPoseOverride_ = false;
-    std::unique_ptr<SceneryEditor> editor_;
     std::optional<eld::world::TilePosition> launchSpawn_;
-    eld::world::TilePosition playtestSpawn_;
 };
 
 }

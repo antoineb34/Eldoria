@@ -1,9 +1,7 @@
 #include "Client.h"
-#include "AuthoringStdio.h"
 
 #include "world/region/RegionLoader.h"
 #include "GameplayInterfaceAdapter.h"
-#include "SceneryEditor.h"
 #include "appearance/ItemAppearanceBuilder.h"
 #include "network/ClientSession.h"
 #include <filesystem>
@@ -257,7 +255,6 @@ std::optional<float> playerSupportHeight(
 
 Client::Client(ClientSession& server, bool online, const std::string& title, app::content::ProjectContent project, GameplayInput gameplay,
                const std::filesystem::path& cache,
-               std::optional<eld::forge::WorldRevisions> workspace,
                std::optional<eld::world::TilePosition> launchSpawn, bool logRegions)
     : online_(online),
       windowTitle_(title),
@@ -287,13 +284,7 @@ Client::Client(ClientSession& server, bool online, const std::string& title, app
       worldStreamer_(
           world_,
           assets_.regions,
-          assets_.locations,
-          workspace && !online ? eld::world::SpawnSource{[this](std::uint16_t region) -> const auto& {
-              return editor_ ? editor_->spawns(region) : assets_.regions.read(region)->locations;
-          }} : eld::world::SpawnSource{},
-          workspace && !online ? eld::world::TerrainSource{[this](std::uint16_t region) {
-              return editor_ ? editor_->terrainSnapshot(region) : assets_.regions.find(region);
-          }} : eld::world::TerrainSource{}
+          assets_.locations
       ),
       playerController_(
           player_,
@@ -333,11 +324,6 @@ Client::Client(ClientSession& server, bool online, const std::string& title, app
             }
             return true;
         };
-    }
-    if (workspace && !online_ && sdl_.valid()) {
-        editor_ = std::make_unique<SceneryEditor>(sdl_.window(), sdl_.context(), std::move(*workspace),
-            assets_.regions, assets_.locations, world_, worldScene_, scene_, sceneOrigin_,
-            assets_.floors);
     }
 }
 
@@ -426,11 +412,7 @@ void Client::buildWorld(std::optional<eld::world::TilePosition> spawn)
         << "=========================\n\n";
 
 
-    playtestSpawn_ = initialPlayerTile;
     spawnPlayer(initialPlayerTile);
-    if (editor_) {
-        editor_->setPlaytestTiles(player_.tile, playtestSpawn_);
-    }
 }
 
 void Client::syncInterfaceSize()
@@ -449,19 +431,6 @@ void Client::invalidateMinimapMap()
     minimapPlane_.reset();
 }
 
-void Client::onEditorModeChanged()
-{
-    pointerClicks_.clear();
-    onlineMovement_.discardQueuedWalk();
-    interface_.closeMenu();
-    clickCrossActive_ = false;
-    invalidateMinimapMap();
-    if (editor_->active()) {
-        playerController_.correctTo(player_.tile);
-        syncPlayerRenderObject();
-        setPlayerWalking(false);
-    }
-}
 
 void Client::processEvents(
     bool& running
@@ -479,15 +448,6 @@ void Client::processEvents(
             pointerClicks_.clear();
             interface_.invalidateMinimap();
             syncInterfaceSize();
-        }
-        if (editor_) {
-            const bool wasActive = editor_->active();
-            if (editor_->input(event, interfaceTransform_, interface_.layout())) {
-                if (wasActive != editor_->active()) {
-                    onEditorModeChanged();
-                }
-                continue;
-            }
         }
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_ESCAPE) {
             pointerClicks_.push_back({{}, PointerAction::Dismiss});
@@ -648,26 +608,17 @@ void Client::showGraphicsPreset() const
     std::cout << title << '\n';
 }
 
-eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* authoring)
+eld::render::opengl::OpenGLRenderer::FrameStats Client::render()
 {
     using Renderer = eld::render::opengl::OpenGLRenderer;
     using PolygonMode = Renderer::PolygonMode;
-    const bool capturing = authoring && authoring->capturePending();
-    const float waterTime = worldPreset_ == WorldPreset::EnhancedClassic && !capturing
+    const float waterTime = worldPreset_ == WorldPreset::EnhancedClassic
         ? static_cast<float>(SDL_GetTicks() % 256000u) / 1000.0f : 0.0f;
     if (!interfaceTransform_.valid() || scene_.camera.viewportWidth == 0 ||
         scene_.camera.viewportHeight == 0) {
         return {};
     }
     interfaceRenderer_.beginWorld(scene_.camera.viewportWidth, scene_.camera.viewportHeight);
-    const auto committedObjectCount = scene_.objects.size();
-    if (editor_) {
-        editor_->update();
-        if (!capturing) {
-            const auto& overlays = editor_->overlays();
-            scene_.objects.insert(scene_.objects.end(), overlays.begin(), overlays.end());
-        }
-    }
     if (worldPreset_ == WorldPreset::EnhancedClassic) {
         scene_.environment = eld::render::Environment{
             .ambientLight = {0.69f, 0.73f, 0.77f},
@@ -689,16 +640,12 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
         }
     );
 
-    scene_.objects.resize(committedObjectCount);
-    if (capturing) {
-        authoring->captureFrame(*this);
-    }
     float mouseX = 0.0f;
     float mouseY = 0.0f;
     SDL_GetMouseState(&mouseX, &mouseY);
     const auto pointer = interfaceTransform_.windowToDrawable({mouseX, mouseY});
     std::optional<ClassicMinimapProjection> minimap;
-    if ((!editor_ || !editor_->active()) && playerObjectIndex_ && !disconnected_ &&
+    if (playerObjectIndex_ && !disconnected_ &&
         !pendingCorrection_ && scene_.objects[*playerObjectIndex_].visible) {
         if (minimapPlane_ != player_.tile.plane) {
             minimapMap_ = eld::graphics::MinimapBuilder{}.build(
@@ -727,13 +674,6 @@ eld::render::opengl::OpenGLRenderer::FrameStats Client::render(AuthoringStdio* a
     interface_.drawMenu(interfaceRenderer_, interfaceTransform_, pointer);
     interfaceRenderer_.endFrame();
 
-    if (editor_) {
-        const bool wasActive = editor_->active();
-        editor_->draw(interfaceTransform_, interface_.layout());
-        if (wasActive != editor_->active()) {
-            onEditorModeChanged();
-        }
-    }
 
     SDL_GL_SwapWindow(
         sdl_.window()
@@ -1964,10 +1904,10 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 }
 
 
-int Client::run(AuthoringStdio* authoring)
+int Client::run()
 {
 
-    if (!sdl_.valid() || (authoring && (online_ || !editor_))) {
+    if (!sdl_.valid()) {
         return 1;
     }
 
@@ -2033,11 +1973,10 @@ int Client::run(AuthoringStdio* authoring)
             );
 
 
-        const bool neutralKeys[SDL_SCANCODE_COUNT]{};
         cameraController_.update(
             scene_.camera,
             dt,
-            editor_ && editor_->capturesKeyboard() ? neutralKeys : keys
+            keys
         );
 
 
@@ -2048,11 +1987,8 @@ int Client::run(AuthoringStdio* authoring)
             continue;
         }
 
-        if (!online_ && (!editor_ || !editor_->active())) {
+        if (!online_) {
             updatePlayerMovement(dt);
-        }
-        if (editor_) {
-            editor_->setPlaytestTiles(player_.tile, playtestSpawn_);
         }
 
         const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
@@ -2060,7 +1996,7 @@ int Client::run(AuthoringStdio* authoring)
         if (!streaming.loaded.empty() || !streaming.unloaded.empty()) {
             invalidateMinimapMap();
         }
-        const auto viewPlane = editor_ && editor_->active() ? worldScene_.plane() : streamTile.plane;
+        const auto viewPlane = streamTile.plane;
         worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, viewPlane);
         if (gameplaySceneDirty_ || !streaming.loaded.empty() || !streaming.unloaded.empty()) {
             presentGameplayScene();
@@ -2140,22 +2076,11 @@ int Client::run(AuthoringStdio* authoring)
             dt
         );
 
-        if (authoring) {
-            authoring->process(*this, running);
-            if (!running) {
-                break;
-            }
-        }
         syncCameraToPlayer();
-        if (authoring) {
-            authoring->positionCamera(*this);
-        }
 
-        if (!editor_ || !editor_->active()) {
-            updateMouseSelection();
-        }
+        updateMouseSelection();
 
-        const auto stats = render(authoring);
+        const auto stats = render();
 
         ++fpsFrameCount;
 

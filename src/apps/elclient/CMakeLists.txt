@@ -1,6 +1,5 @@
 add_library(eldoria_client_runtime STATIC
     app/ClientOptions.cpp
-    AuthoringStdio.cpp
     interface/CanvasRenderer.cpp
     interface/ClassicInterface.cpp
     interface/ClassicMinimap.cpp
@@ -18,8 +17,6 @@ add_library(eldoria_client_runtime STATIC
     PlayerActionPresentation.cpp
     PlayerWorkPose.cpp
     WorldScene.cpp
-    SceneryEditor.cpp
-    TerrainStrokeGesture.cpp
     WorldSceneNpc.cpp
 )
 
@@ -34,7 +31,6 @@ target_link_libraries(eldoria_client_runtime PUBLIC
     Eldoria::Render
     Eldoria::Assets
     Eldoria::Graphics
-    Eldoria::Forge
     Eldoria::Network
 )
 
