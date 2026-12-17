@@ -1907,6 +1907,9 @@ bool Client::initialize()
         return false;
     }
 
+    joinDeadline_ = std::chrono::steady_clock::now()
+        + std::chrono::seconds(6);
+
     if (online_) {
         setOnlineTitle("Joining");
     } else {
@@ -1914,6 +1917,146 @@ bool Client::initialize()
     }
 
     return true;
+}
+
+void Client::beginFrame(float frameTime)
+{
+    if (online_ && !disconnected_) {
+        // Only already-available steps may consume the elapsed frame time.
+        // A batch received after a stall begins playback from the current pose.
+        updatePlayerMovement(frameTime);
+        if (joined_) {
+            const float interval = joined_->tickMilliseconds / 1000.0f;
+            for (auto& [id, remote] : remotePlayers_) {
+                remote.movement.advance(frameTime, interval);
+            }
+        }
+        reconcileServerPositions();
+        if (!playerObjectIndex_ && std::chrono::steady_clock::now() >= joinDeadline_) {
+            endOnlineSession("initial world synchronization timed out");
+        }
+    }
+}
+
+std::optional<eld::render::opengl::OpenGLRenderer::FrameStats>
+Client::advanceFrame(float frameTime, const bool* keys)
+{
+    const float dt = std::min(frameTime, 0.1f);
+
+    const auto viewport = interfaceTransform_.drawable(interface_.layout().world);
+    if (!interfaceTransform_.valid() || viewport.width <= 0 || viewport.height <= 0) {
+        pointerClicks_.clear();
+        return std::nullopt;
+    }
+    cameraController_.setViewport(scene_.camera, viewport.width, viewport.height);
+
+    cameraController_.update(
+        scene_.camera,
+        dt,
+        keys
+    );
+
+
+    if (!playerObjectIndex_) {
+        updateMouseSelection();
+        render();
+        return std::nullopt;
+    }
+
+    if (!online_) {
+        updatePlayerMovement(dt);
+    }
+
+    const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
+    const auto streaming = worldStreamer_.update(streamTile);
+    if (!streaming.loaded.empty() || !streaming.unloaded.empty()) {
+        invalidateMinimapMap();
+    }
+    const auto viewPlane = streamTile.plane;
+    worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, viewPlane);
+    if (gameplaySceneDirty_ || !streaming.loaded.empty() || !streaming.unloaded.empty()) {
+        presentGameplayScene();
+    }
+    correctLocalPlayer();
+    if (meleeEnabled()) {
+        worldScene_.updateNpcs(dt, world_, sceneOrigin_, scene_);
+    }
+    updateFireAnimation();
+    updateRemotePlayers(dt);
+
+    for (
+        const auto& failure :
+        streaming.failures
+    ) {
+        if (!logRegions_) break;
+        std::cout
+            << "world load failed | region="
+            << failure.regionId
+            << " | "
+            << failure.message
+            << "\n";
+    }
+
+
+    if (
+        streaming.plan.centerChanged ||
+        !streaming.loaded.empty() ||
+        !streaming.unloaded.empty() ||
+        !streaming.failures.empty()
+    ) {
+        for (
+            const auto id :
+            streaming.loaded
+        ) {
+            std::cout
+                << "world load | region="
+                << id
+                << "\n";
+        }
+
+
+        for (
+            const auto id :
+            streaming.unloaded
+        ) {
+            std::cout
+                << "world unload | region="
+                << id
+                << "\n";
+        }
+
+
+        std::cout
+            << "=== WORLD STREAM ===\n"
+            << "player tile   = "
+            << player_.tile.x
+            << ","
+            << player_.tile.y
+            << "\n"
+            << "center region = "
+            << streaming.plan.center.x
+            << ","
+            << streaming.plan.center.y
+            << "\n"
+            << "world regions = "
+            << world_.loadedRegionCount()
+            << "\n"
+            << "render regions = "
+            << worldScene_.renderedRegionCount()
+            << "\n"
+            << "====================\n";
+    }
+
+
+    updatePlayerAnimation(
+        dt
+    );
+
+    syncCameraToPlayer();
+
+    updateMouseSelection();
+
+    return render();
 }
 
 int Client::run()
@@ -1930,7 +2073,6 @@ int Client::run()
     auto previousFrame =
         Clock::now();
 
-    const auto joinDeadline = previousFrame + std::chrono::seconds(6);
     auto fpsStart =
         previousFrame;
 
@@ -1941,151 +2083,22 @@ int Client::run()
         const float frameTime = std::chrono::duration<float>(now - previousFrame).count();
         previousFrame = now;
 
-        if (online_ && !disconnected_) {
-            // Only already-available steps may consume the elapsed frame time.
-            // A batch received after a stall begins playback from the current pose.
-            updatePlayerMovement(frameTime);
-            if (joined_) {
-                const float interval = joined_->tickMilliseconds / 1000.0f;
-                for (auto& [id, remote] : remotePlayers_) {
-                    remote.movement.advance(frameTime, interval);
-                }
-            }
-            reconcileServerPositions();
-            if (!playerObjectIndex_ && Clock::now() >= joinDeadline) {
-                endOnlineSession("initial world synchronization timed out");
-            }
-        }
+        beginFrame(frameTime);
         syncInterfaceSize();
         processEvents(running);
         if (!running) {
             break;
         }
 
-        const float dt = std::min(frameTime, 0.1f);
+        const auto frame = advanceFrame(
+            frameTime, SDL_GetKeyboardState(nullptr));
 
-        const auto viewport = interfaceTransform_.drawable(interface_.layout().world);
-        if (!interfaceTransform_.valid() || viewport.width <= 0 || viewport.height <= 0) {
-            pointerClicks_.clear();
-            SDL_Delay(16);
-            continue;
-        }
-        cameraController_.setViewport(scene_.camera, viewport.width, viewport.height);
-
-        const bool* keys =
-            SDL_GetKeyboardState(
-                nullptr
-            );
-
-
-        cameraController_.update(
-            scene_.camera,
-            dt,
-            keys
-        );
-
-
-        if (!playerObjectIndex_) {
-            updateMouseSelection();
-            render();
+        if (!frame) {
             SDL_Delay(16);
             continue;
         }
 
-        if (!online_) {
-            updatePlayerMovement(dt);
-        }
-
-        const auto& streamTile = pendingCorrection_ ? *onlineMovement_.position() : player_.tile;
-        const auto streaming = worldStreamer_.update(streamTile);
-        if (!streaming.loaded.empty() || !streaming.unloaded.empty()) {
-            invalidateMinimapMap();
-        }
-        const auto viewPlane = streamTile.plane;
-        worldScene_.applyStreaming(world_, streaming, sceneOrigin_, scene_, viewPlane);
-        if (gameplaySceneDirty_ || !streaming.loaded.empty() || !streaming.unloaded.empty()) {
-            presentGameplayScene();
-        }
-        correctLocalPlayer();
-        if (meleeEnabled()) {
-            worldScene_.updateNpcs(dt, world_, sceneOrigin_, scene_);
-        }
-        updateFireAnimation();
-        updateRemotePlayers(dt);
-
-        for (
-            const auto& failure :
-            streaming.failures
-        ) {
-            if (!logRegions_) break;
-            std::cout
-                << "world load failed | region="
-                << failure.regionId
-                << " | "
-                << failure.message
-                << "\n";
-        }
-
-
-        if (
-            streaming.plan.centerChanged ||
-            !streaming.loaded.empty() ||
-            !streaming.unloaded.empty() ||
-            !streaming.failures.empty()
-        ) {
-            for (
-                const auto id :
-                streaming.loaded
-            ) {
-                std::cout
-                    << "world load | region="
-                    << id
-                    << "\n";
-            }
-
-
-            for (
-                const auto id :
-                streaming.unloaded
-            ) {
-                std::cout
-                    << "world unload | region="
-                    << id
-                    << "\n";
-            }
-
-
-            std::cout
-                << "=== WORLD STREAM ===\n"
-                << "player tile   = "
-                << player_.tile.x
-                << ","
-                << player_.tile.y
-                << "\n"
-                << "center region = "
-                << streaming.plan.center.x
-                << ","
-                << streaming.plan.center.y
-                << "\n"
-                << "world regions = "
-                << world_.loadedRegionCount()
-                << "\n"
-                << "render regions = "
-                << worldScene_.renderedRegionCount()
-                << "\n"
-                << "====================\n";
-        }
-
-
-        updatePlayerAnimation(
-            dt
-        );
-
-        syncCameraToPlayer();
-
-        updateMouseSelection();
-
-        const auto stats = render();
+        const auto& stats = *frame;
 
         ++fpsFrameCount;
 

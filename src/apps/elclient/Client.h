@@ -58,6 +58,11 @@ public:
     ~Client();
 
     bool initialize();
+
+    void beginFrame(float frameTime);
+    std::optional<eld::render::opengl::OpenGLRenderer::FrameStats>
+        advanceFrame(float frameTime, const bool* keys);
+
     void handleEvent(const SDL_Event& event, bool& running);
     int run();
     // The session adapter delivers complete server-tick views on the SDL thread.
@@ -143,6 +148,7 @@ private:
     void endOnlineSession(const std::string& reason);
     void setOnlineTitle(const std::string& status);
 
+    std::chrono::steady_clock::time_point joinDeadline_{};
     bool online_;
     std::string windowTitle_;
     app::content::ProjectContent project_;
