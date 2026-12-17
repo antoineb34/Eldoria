@@ -1904,17 +1904,25 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
 }
 
 
-int Client::run()
+bool Client::initialize()
 {
-
     if (!sdl_.valid()) {
-        return 1;
+        return false;
     }
 
     if (online_) {
         setOnlineTitle("Joining");
     } else {
         buildWorld(launchSpawn_);
+    }
+
+    return true;
+}
+
+int Client::run()
+{
+    if (!initialize()) {
+        return 1;
     }
 
     bool running = true;

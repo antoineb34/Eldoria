@@ -57,6 +57,7 @@ public:
            std::optional<eld::world::TilePosition> launchSpawn = std::nullopt, bool logRegions = true);
     ~Client();
 
+    bool initialize();
     int run();
     // The session adapter delivers complete server-tick views on the SDL thread.
     void applyGameplayUpdate(const ConfirmedGameplayUpdate& update);
