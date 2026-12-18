@@ -35,6 +35,7 @@ ToolbarActions renderStudioToolbar(EditorSession& session, bool compact) {
         ImGui::SameLine();
     };
 
+    workspace("Modeling", Workspace::Modeling);
     workspace("World", Workspace::World);
     workspace("Assets", Workspace::Assets);
     workspace("Gameplay", Workspace::Gameplay);

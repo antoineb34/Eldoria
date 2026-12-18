@@ -119,6 +119,7 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
         }
         render::RenderMesh mesh;
         const auto& source = *sources.at(*node.mesh);
+        mesh.sourceMeshId = source.id;
         std::unordered_map<Id, render::SkinInfluences> influences;
         if (node.skin) {
             const auto& skin = *skins.at(*node.skin);

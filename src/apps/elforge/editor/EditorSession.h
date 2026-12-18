@@ -8,6 +8,7 @@
 namespace eld::studio {
 
 enum class Workspace {
+    Modeling,
     World,
     Assets,
     Gameplay,
@@ -32,7 +33,7 @@ struct ObjectSelection {
 };
 
 struct EditorSession {
-    Workspace workspace = Workspace::World;
+    Workspace workspace = Workspace::Modeling;
     Tool tool = Tool::Select;
 
     std::vector<ObjectSelection> selection;

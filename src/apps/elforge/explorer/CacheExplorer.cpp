@@ -749,6 +749,24 @@ void CacheExplorer::renderUi() {
 
   studioPlayRequested_ |= actions.play;
 
+  if (studio_.workspace == Workspace::Modeling) {
+    ImGui::Separator();
+
+    state_.studioWorldCanvas = false;
+    state_.compactWorldCanvas = false;
+    state_.worldEditor.enabled = false;
+    if (authoringHost_) {
+      renderSharedModelForge(true);
+    } else {
+      ImGui::TextWrapped("Start Studio with --host-authoring to enable shared model documents.");
+    }
+
+    ImGui::End();
+    ImGui::PopStyleColor(7);
+    ImGui::PopStyleVar(5);
+    return;
+  }
+
   renderStudioProjectMenu();
 
   if (ImGui::GetIO().KeyCtrl &&

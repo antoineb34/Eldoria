@@ -52,6 +52,8 @@ struct RenderMesh {
     // Empty for a rigid mesh. A vertex with zero total weight follows the mesh transform.
     std::vector<SkinInfluences> influences;
     std::uint32_t jointCount = 0;
+    // Editable document identity; absent for native cache previews.
+    std::optional<std::uint32_t> sourceMeshId;
     std::optional<ModelBounds> bounds;
 };
 

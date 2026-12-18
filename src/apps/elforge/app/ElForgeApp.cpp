@@ -131,6 +131,9 @@ int ElForgeApp::run() {
 
     explorer_.attachAuthoringHost(authoringHost.get());
 
+    // Start in the read-only asset Explorer.
+    explorer_.setExplorerMode(true);
+
     std::string workspace;
     auto project = options_.project;
     if (!options_.observationSources.empty()) {
@@ -226,7 +229,7 @@ int ElForgeApp::run() {
                     observation.toggle();
 
                 explorer_.setExplorerMode(
-                    event.key.key == SDLK_F2);
+                    event.key.key == SDLK_F1);
 
                 continue;
             }

@@ -54,6 +54,7 @@ public:
         const std::string& draft) const;
 
     // Access only while the workspace lock is held.
+    std::shared_ptr<const render::RenderModel> modelPreview(const std::string& draft);
     const ModelSession& modelInspection(const std::string& draft) const;
     std::optional<WorldRevision> modelRevision(const std::string& draft) const;
 

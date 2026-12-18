@@ -32,6 +32,8 @@
 #include "math/Vec4.h"
 #include "render/camera/Projection.h"
 #include "render/scene/Transform.h"
+#include "render/picking/ScenePicker.h"
+#include "render/picking/SceneRay.h"
 
 #include "explorer/CacheExplorerState.h"
 #include "views/interface/InterfaceView.h"
@@ -901,7 +903,7 @@ void updateEditorNavigation(CacheExplorerState &state,
     return;
   }
 
-  if (state.readOnlyViewer &&
+  if ((state.readOnlyViewer || state.selection.key.starts_with("forge/shared-model/")) &&
       (!ImGui::IsWindowHovered() ||
        ImGui::IsAnyItemActive())) {
     return;
@@ -1011,7 +1013,8 @@ void updateEditorNavigation(CacheExplorerState &state,
   }
 
   // F = focus the orbit pivot on the selected model without moving it.
-  if (ImGui::IsKeyPressed(ImGuiKey_F)) {
+  if (ImGui::IsKeyPressed(ImGuiKey_F) &&
+      !state.selection.key.starts_with("forge/shared-model/")) {
     if (state.readOnlyViewer) {
       viewer::focusAsset(state);
     } else {
@@ -1082,6 +1085,187 @@ void renderViewportToolbar(CacheExplorerState &state, const ImVec2 &) {
   }
 
   ImGui::PopStyleVar(2);
+}
+
+// Shared model move gesture. The dashed/ghost displacement is presentation only.
+bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2& size) {
+  struct Drag {
+    CacheExplorerState::ModelMove move;
+    ImVec2 mouse, direction;
+    eld::math::Vec3 axis, center;
+    float unitsPerPixel;
+    float angle = 0.f;
+    std::optional<eld::math::Vec3> previousRadial;
+  };
+  static std::optional<Drag> drag;
+  state.studioDragPreview.reset();
+  const auto mouse = ImGui::GetIO().MousePos;
+  if (drag && (!state.studioMoveAllowed || state.selection.key != drag->move.key ||
+      state.studioSelectedMesh != drag->move.mesh || state.studioModelRevision != drag->move.revision ||
+      state.viewportGizmoMode != drag->move.mode ||
+      ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+    drag.reset();
+    return true;
+  }
+  if (!state.studioMoveAllowed || !state.studioSelectedMesh || !state.activeRenderModel) { drag.reset(); return false; }
+  const auto* bounds = static_cast<const eld::render::ModelBounds*>(nullptr);
+  for (const auto& mesh : state.activeRenderModel->meshes)
+    if (mesh.sourceMeshId == state.studioSelectedMesh && mesh.bounds) { bounds = &*mesh.bounds; break; }
+  if (!bounds) { drag.reset(); return false; }
+  auto center = (bounds->minimum + bounds->maximum)*.5f;
+  auto* draw = ImGui::GetWindowDrawList();
+  const auto radial = [&](const Drag& gesture) -> std::optional<eld::math::Vec3> {
+    auto camera = state.camera;
+    camera.viewportWidth = static_cast<std::uint32_t>(std::max(state.viewportWidth,1));
+    camera.viewportHeight = static_cast<std::uint32_t>(std::max(state.viewportHeight,1));
+    const auto ray = eld::render::makePreviewSceneRay(camera,mouse.x-pos.x,mouse.y-pos.y);
+    if (!ray) return std::nullopt;
+    const float denominator = ray->direction.dot(gesture.axis);
+    if (std::abs(denominator) < .001f) return std::nullopt;
+    const float t = (gesture.center-ray->origin).dot(gesture.axis)/denominator;
+    if (!std::isfinite(t) || t <= 0) return std::nullopt;
+    const auto v = ray->origin + ray->direction*t - gesture.center;
+    if (!std::isfinite(v.length()) || v.length() < .001f) return std::nullopt;
+    return v.normalized();
+  };
+  if (drag) {
+    const float pixels = (mouse.x-drag->mouse.x)*drag->direction.x + (mouse.y-drag->mouse.y)*drag->direction.y;
+    const float factor = std::exp(std::clamp(pixels*.012f,-4.6f,4.6f));
+    if (drag->move.mode == ViewportGizmoMode::Rotate) {
+      if (const auto current = radial(*drag)) {
+        if (drag->previousRadial) {
+          const auto& previous = *drag->previousRadial;
+          drag->angle += std::atan2(drag->axis.dot(previous.cross(*current)),
+                                    previous.dot(*current))*57.2957795131f;
+        }
+        drag->previousRadial = current;
+      } else {
+        drag->previousRadial.reset();
+      }
+      const float degrees = ImGui::GetIO().KeyCtrl
+          ? std::round(drag->angle/15.f)*15.f : drag->angle;
+      drag->move.offset = drag->axis * degrees;
+    }
+    else if (drag->move.mode == ViewportGizmoMode::Scale)
+      drag->move.offset = eld::math::Vec3{1,1,1} + drag->axis*(factor-1.f);
+    else {
+      float distance = pixels*drag->unitsPerPixel;
+      if (ImGui::GetIO().KeyCtrl) distance = std::round(distance/8.f)*8.f;
+      drag->move.offset = drag->axis * distance;
+    }
+    // Preview only: never modify the authoritative model or its revision.
+    auto model = *state.activeRenderModel;
+    const auto& move = drag->move;
+    const auto offset = move.offset;
+    constexpr float radians = 0.017453292519943295f;
+    auto basis = eld::math::Mat4::identity();
+    auto normals = basis;
+    if (move.mode == ViewportGizmoMode::Rotate) {
+      basis = eld::math::Mat4::rotationX(offset.x*radians) *
+              eld::math::Mat4::rotationY(offset.y*radians) *
+              eld::math::Mat4::rotationZ(offset.z*radians);
+      normals = basis;
+    } else if (move.mode == ViewportGizmoMode::Scale) {
+      basis = eld::math::Mat4::scale(offset);
+      normals = eld::math::Mat4::scale({1/offset.x,1/offset.y,1/offset.z});
+    }
+    for (auto& mesh : model.meshes) {
+      if (mesh.sourceMeshId != move.mesh) continue;
+      for (auto& vertex : mesh.vertices) {
+        if (move.mode == ViewportGizmoMode::Move)
+          vertex.position = vertex.position + offset;
+        else {
+          vertex.position = basis.transformPoint(vertex.position-move.pivot)+move.pivot;
+          vertex.normal = normals.transformPoint(vertex.normal).normalized();
+        }
+      }
+    }
+    state.studioDragPreview = eld::render::RenderModel::create(std::move(model));
+    // Keep the active handle in its axis color, without displacement guides.
+    const auto color = axisColor(static_cast<GizmoAxis>(
+        drag->axis.x != 0 ? 0 : drag->axis.y != 0 ? 1 : 2),false);
+    const auto pivot = drag->center + (move.mode == ViewportGizmoMode::Move
+        ? move.offset : eld::math::Vec3{});
+    const float radius = std::max(1.f,state.viewportCameraDistance*.18f);
+    if (move.mode == ViewportGizmoMode::Rotate) {
+      const auto u = drag->axis.x != 0 ? eld::math::Vec3{0,1,0} : eld::math::Vec3{1,0,0};
+      const auto w = drag->axis.cross(u);
+      for (int j=0;j<64;++j) {
+        const float a=float(j)*6.28318530718f/64.f;
+        const float b=float(j+1)*6.28318530718f/64.f;
+        const auto q=projectWorld(state,pos,pivot+(u*std::cos(a)+w*std::sin(a))*radius);
+        const auto r=projectWorld(state,pos,pivot+(u*std::cos(b)+w*std::sin(b))*radius);
+        if (q.valid && r.valid) draw->AddLine(q.screen,r.screen,color,3.f);
+      }
+    } else {
+      const auto q=projectWorld(state,pos,pivot);
+      const auto r=projectWorld(state,pos,pivot+drag->axis*radius);
+      if (q.valid && r.valid) draw->AddLine(q.screen,r.screen,color,3.f);
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+          (move.mode == ViewportGizmoMode::Rotate ? move.offset.length() > .01f :
+           move.mode == ViewportGizmoMode::Scale ? (move.offset-eld::math::Vec3{1,1,1}).length() > .001f :
+           move.offset.length() > .001f))
+        state.studioPendingMove = drag->move;
+      drag.reset();
+      state.studioDragPreview.reset();
+    }
+    return true;
+  }
+  const auto origin = projectWorld(state,pos,center);
+  if (!origin.valid) return false;
+  const float length = std::max(1.f,state.viewportCameraDistance*.18f);
+  float best = 9.f;
+  std::optional<Drag> candidate;
+  for (int i=0;i<3;++i) {
+    const eld::math::Vec3 axis{float(i==0),float(i==1),float(i==2)};
+    const auto end = projectWorld(state,pos,center+axis*length);
+    if (!end.valid) continue;
+    const float dx=end.screen.x-origin.screen.x, dy=end.screen.y-origin.screen.y;
+    const float pixels=std::sqrt(dx*dx+dy*dy);
+    if (pixels<12.f && state.viewportGizmoMode != ViewportGizmoMode::Rotate) continue;
+    const auto color=axisColor(static_cast<GizmoAxis>(i),false);
+    float distance = 10000.f;
+    ImVec2 direction{dx/std::max(pixels,.01f),dy/std::max(pixels,.01f)};
+    if (state.viewportGizmoMode == ViewportGizmoMode::Rotate) {
+      const eld::math::Vec3 u{float(i==2),float(i==0),float(i==1)};
+      const eld::math::Vec3 w{float(i==1),float(i==2),float(i==0)};
+      for (int j=0;j<64;++j) {
+        const float a=float(j)*6.28318530718f/64.f;
+        const float b=float(j+1)*6.28318530718f/64.f;
+        const auto q=projectWorld(state,pos,center+(u*std::cos(a)+w*std::sin(a))*length);
+        const auto r=projectWorld(state,pos,center+(u*std::cos(b)+w*std::sin(b))*length);
+        if (!q.valid || !r.valid) continue;
+        draw->AddLine(q.screen,r.screen,color,2.f);
+        const float d=distanceToSegment(mouse,q.screen,r.screen);
+        const float tx=r.screen.x-q.screen.x,ty=r.screen.y-q.screen.y;
+        const float n=std::sqrt(tx*tx+ty*ty);
+        if (d<distance && n>.1f) { distance=d; direction={tx/n,ty/n}; }
+      }
+    } else {
+      draw->AddLine(origin.screen,end.screen,color,3);
+      if (state.viewportGizmoMode == ViewportGizmoMode::Scale)
+        draw->AddRectFilled({end.screen.x-5,end.screen.y-5},{end.screen.x+5,end.screen.y+5},color);
+      else
+        draw->AddTriangleFilled(end.screen,{end.screen.x-direction.x*13-direction.y*5,end.screen.y-direction.y*13+direction.x*5},{end.screen.x-direction.x*13+direction.y*5,end.screen.y-direction.y*13-direction.x*5},color);
+      distance=distanceToSegment(mouse,origin.screen,end.screen);
+    }
+    if (distance<best) {
+      best=distance;
+      candidate=Drag{{state.selection.key,*state.studioSelectedMesh,state.studioModelRevision,{},state.viewportGizmoMode,center},mouse,direction,axis,center,length/std::max(pixels,.01f)};
+    }
+  }
+  if (candidate && mouseInside(mouse,pos,size) && ImGui::IsWindowHovered() &&
+      !ImGui::IsAnyItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (candidate->move.mode == ViewportGizmoMode::Rotate) {
+      candidate->previousRadial = radial(*candidate);
+      if (!candidate->previousRadial) return true;
+    }
+    drag=candidate;
+    return true;
+  }
+  return false;
 }
 
 void renderEditorOverlay(CacheExplorerState &state,
@@ -1348,7 +1532,8 @@ void drawEditorOverlaySdl(SDL_Renderer *renderer, CacheExplorerState &state) {
 
   drawEditorGridSdl(renderer, state, viewportPosition);
 
-  if (!state.readOnlyViewer && state.showViewportGizmo) {
+  if (!state.readOnlyViewer && state.showViewportGizmo &&
+      !state.selection.key.starts_with("forge/shared-model/")) {
     switch (state.viewportGizmoMode) {
     case ViewportGizmoMode::Move:
       drawLinearGizmoSdl(renderer, state, viewportPosition, false);
@@ -3544,9 +3729,7 @@ void renderViewportToolRail(CacheExplorerState &state) {
   }
 
   if (ui::workspace::toolButton("Focus", ui::Icon::Focus, "Focus model [F]")) {
-    state.viewportCameraPivot = state.modelTransform.position;
-
-    updateEditorCameraPosition(state);
+    viewer::focusAsset(state);
   }
 
   ui::workspace::toolDivider();
@@ -3965,7 +4148,50 @@ void ViewportPanel::render(
 
     renderMapInteraction(state, viewportSize);
   } else if (modelWorkspace) {
-    renderEditorOverlay(state, viewportPosition, viewportSize);
+    const bool shared = !state.readOnlyViewer && state.activeRenderModel &&
+        state.selection.key.starts_with("forge/shared-model/");
+    if (shared && ImGui::IsWindowHovered() && !ImGui::GetIO().WantTextInput &&
+        !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+      if (ImGui::IsKeyPressed(ImGuiKey_W)) state.viewportGizmoMode = ViewportGizmoMode::Move;
+      if (ImGui::IsKeyPressed(ImGuiKey_E)) state.viewportGizmoMode = ViewportGizmoMode::Rotate;
+      if (ImGui::IsKeyPressed(ImGuiKey_R)) state.viewportGizmoMode = ViewportGizmoMode::Scale;
+      if (ImGui::IsKeyPressed(ImGuiKey_F)) {
+        bool found = false;
+        for (const auto& mesh : state.activeRenderModel->meshes) {
+          if (!state.studioSelectedMesh || mesh.sourceMeshId != state.studioSelectedMesh || !mesh.bounds) continue;
+          state.viewportCameraPivot = (mesh.bounds->minimum+mesh.bounds->maximum)*.5f;
+          state.viewportCameraDistance = std::max(8.f,(mesh.bounds->maximum-mesh.bounds->minimum).length()*2.f);
+          updateEditorCameraPosition(state);
+          found = true; break;
+        }
+        if (!found) viewer::focusAsset(state);
+      }
+    }
+    const bool moving = shared && sharedMoveGizmo(state, viewportPosition, viewportSize);
+    if (shared && !moving && ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      const auto mouse = ImGui::GetIO().MousePos;
+      const float x = mouse.x - viewportPosition.x;
+      const float y = mouse.y - viewportPosition.y;
+      if (x >= 0 && y >= 0 && x < viewportSize.x && y < viewportSize.y) {
+        eld::render::RenderScene scene;
+        scene.camera = state.camera;
+        scene.camera.viewportWidth = state.viewportWidth;
+        scene.camera.viewportHeight = state.viewportHeight;
+        eld::render::RenderObject object;
+        object.model = state.activeRenderModel;
+        object.transform = state.modelTransform;
+        scene.objects.push_back(object);
+        const auto hit = eld::render::ScenePicker{}.pick(scene, x, y,
+            eld::render::PickingProjection::ModelPreview);
+        state.studioSelectedMesh = hit
+            ? object.model->meshes.at(hit->meshIndex).sourceMeshId
+            : std::nullopt;
+      }
+    }
+    if (shared) {
+      if (!moving) updateEditorNavigation(state, viewportPosition, viewportSize);
+    } else renderEditorOverlay(state, viewportPosition, viewportSize);
   }
 
   // --------------------------------------------------------
@@ -4222,7 +4448,8 @@ void ViewportPanel::renderViewport(
 
   eld::render::RenderObject object;
 
-  object.model = state.activeRenderModel;
+  object.model = (!state.readOnlyViewer && state.selection.key.starts_with("forge/shared-model/") && state.studioDragPreview)
+      ? state.studioDragPreview : state.activeRenderModel;
   object.pose = state.activePose;
 
   object.transform = state.modelTransform;
@@ -4270,6 +4497,31 @@ void ViewportPanel::renderViewport(
     renderModelOverlays(renderer, *state.activeModel, state, modelOptions);
   }
 
+  if (!state.readOnlyViewer && state.studioSelectedMesh &&
+      state.selection.key.starts_with("forge/shared-model/")) {
+    const auto modelMatrix = eld::render::buildModelMatrix(state.modelTransform);
+    const auto viewMatrix = eld::render::buildViewMatrix(state.camera);
+    const auto projectionMatrix = eld::render::buildProjectionMatrix(state.camera);
+    SDL_SetRenderDrawColor(renderer, 80, 205, 240, 255);
+    for (const auto& mesh : object.model->meshes) {
+      if (mesh.sourceMeshId != state.studioSelectedMesh || !mesh.bounds) continue;
+      const auto& b = *mesh.bounds;
+      std::array<ModelDebugPoint, 8> corners;
+      for (unsigned i=0; i<8; ++i) {
+        const eld::math::Vec3 point{
+          (i&1) ? b.maximum.x : b.minimum.x,
+          (i&2) ? b.maximum.y : b.minimum.y,
+          (i&4) ? b.maximum.z : b.minimum.z};
+        corners[i] = projectModelPoint(point, state, modelMatrix, viewMatrix, projectionMatrix);
+      }
+      for (unsigned i=0; i<8; ++i) for (unsigned bit : {1u,2u,4u}) {
+        if (i&bit) continue;
+        const auto& a = corners[i];
+        const auto& b = corners[i|bit];
+        if (a.visible && b.visible) SDL_RenderLine(renderer,a.x,a.y,b.x,b.y);
+      }
+    }
+  }
   drawEditorOverlaySdl(renderer, state);
 
   SDL_SetRenderClipRect(renderer, nullptr);

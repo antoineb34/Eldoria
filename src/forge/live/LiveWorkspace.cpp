@@ -1211,6 +1211,13 @@ std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& re
 }
 
 
+std::shared_ptr<const render::RenderModel> Workspace::modelPreview(const std::string& name) {
+    auto& item = draft(Json{{"draft", name}});
+    if (!std::holds_alternative<ModelTarget>(item.target))
+        error(ErrorKind::Target, "Expected model draft");
+    return std::get<std::unique_ptr<ModelSession>>(item.session)->preview(ModelPreviewKind::Editable);
+}
+
 const ModelSession& Workspace::modelInspection(const std::string& name) const {
     const auto& item = draft(Json{{"draft", name}});
     if (!std::holds_alternative<ModelTarget>(item.target))

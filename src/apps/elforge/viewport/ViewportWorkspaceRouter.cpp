@@ -7,6 +7,9 @@ namespace eld::elforge {
 ViewportViewKind ViewportWorkspaceRouter::kindFor(
     const CacheExplorerState& state
 ) const {
+    if (state.activeRenderModel && state.selection.key.starts_with("forge/shared-model/")) {
+        return ViewportViewKind::Model;
+    }
     if (state.activeMap.has_value()) {
         return ViewportViewKind::Map;
     }

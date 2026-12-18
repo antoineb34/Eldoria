@@ -107,6 +107,9 @@ public:
 
     cancelStudioTool();
     explorerMode_ = enabled;
+    state_.studioPendingMove.reset();
+    state_.studioDragPreview.reset();
+    state_.studioMoveAllowed = false;
     state_.readOnlyViewer = enabled;
     sharedRenderedRegion_.reset();
     cacheReloadRequested_ = true;
@@ -226,6 +229,9 @@ private:
 
   void renderAnimationForge();
   void renderModelForge();
+  void renderSharedModelForge(bool docked = false);
+  std::string sharedModelName_;
+  std::uint64_t sharedModelPreviewRevision_ = UINT64_MAX;
   void renderWorldForge();
   void refreshWorldDraft();
   void updateWorldEditor();
