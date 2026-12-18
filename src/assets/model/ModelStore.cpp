@@ -71,7 +71,20 @@ ModelStore::ModelStore(const eld::cache::Cache& cache)
 
 Model ModelStore::decode(const cache::File& file) const {
     try {
-        return ModelDecoder{}.decode(file.decodedBytes());
+        auto model =
+            ModelDecoder{}.decode(file.decodedBytes());
+
+        for (std::size_t i = 0; i < model.faces.size(); ++i) {
+            auto& face = model.faces[i];
+
+            face.provenance = FaceProvenance{
+                static_cast<ModelId>(file.id()),
+                static_cast<std::uint32_t>(i),
+                face.color
+            };
+        }
+
+        return model;
     } catch (const std::exception& error) {
         throw std::runtime_error("Failed to decode model " + std::to_string(file.id()) + ": " + error.what());
     }

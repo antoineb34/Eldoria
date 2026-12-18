@@ -1,5 +1,10 @@
 #pragma once
 
+#include <optional>
+#include <utility>
+#include <cstdint>
+#include <charconv>
+
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -23,6 +28,11 @@ inline bool propertySection(
 
 class PropertyTable {
 public:
+    using RecolorPair =
+        std::pair<std::uint16_t,std::uint16_t>;
+
+    inline static std::optional<RecolorPair>
+        hoveredRecolor;
     explicit PropertyTable(const char* id) {
         ImGui::PushStyleVar(
             ImGuiStyleVar_CellPadding,
@@ -144,6 +154,33 @@ public:
                 ImVec2(width,22.f));
 
             if (ImGui::IsItemHovered()) {
+                unsigned from = 0;
+                unsigned to = 0;
+
+                const auto parse = [](
+                    std::string_view value,
+                    unsigned& result) {
+
+                    const auto parsed = std::from_chars(
+                        value.data(),
+                        value.data()+value.size(),
+                        result);
+
+                    return parsed.ec == std::errc{} &&
+                        parsed.ptr ==
+                            value.data()+value.size() &&
+                        result <= 65535;
+                };
+
+                if (parse(sourceValue,from) &&
+                    parse(destinationValue,to)) {
+
+                    hoveredRecolor = RecolorPair{
+                        static_cast<std::uint16_t>(from),
+                        static_cast<std::uint16_t>(to)
+                    };
+                }
+
                 ImGui::SetTooltip(
                     "%s: %s\nRight-click to copy",
                     id,text.c_str());
@@ -153,7 +190,29 @@ public:
                     ImGui::SetClipboardText(text.c_str());
             }
 
-            ImGui::TextUnformatted(text.c_str());
+            const auto a = ImGui::GetItemRectMin();
+            const auto b = ImGui::GetItemRectMax();
+            const auto size = ImGui::CalcTextSize(text.c_str());
+
+            const ImVec2 position{
+                (a.x+b.x-size.x)*0.5f,
+                (a.y+b.y-size.y)*0.5f
+            };
+
+            const float luminance =
+                color.x*0.2126f +
+                color.y*0.7152f +
+                color.z*0.0722f;
+
+            const ImU32 foreground = luminance > 0.55f
+                ? IM_COL32(15,15,15,255)
+                : IM_COL32(255,255,255,255);
+
+            auto* draw = ImGui::GetWindowDrawList();
+
+            draw->PushClipRect(a,b,true);
+            draw->AddText(position,foreground,text.c_str());
+            draw->PopClipRect();
 
             ImGui::EndGroup();
         };

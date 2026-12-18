@@ -1900,17 +1900,14 @@ void renderModelFaceNormals(
         renderer, SDL_BLENDMODE_NONE);
 }
 
-void renderSelectedUvFace(
+void renderHighlightedFace(
     SDL_Renderer* renderer,
     const eld::assets::model::Model& mesh,
-    const CacheExplorerState& state
+    const CacheExplorerState& state,
+    std::size_t index
 ) {
-    if (!state.readOnlyViewer ||
-        state.viewerSelectedFace < 0)
+    if (!state.readOnlyViewer)
         return;
-
-    const auto index =
-        static_cast<std::size_t>(state.viewerSelectedFace);
 
     if (index >= mesh.faces.size())
         return;
@@ -1952,7 +1949,12 @@ void renderSelectedUvFace(
     triangle[2].position = {c.x, c.y};
 
     for (auto& vertex : triangle)
-        vertex.color = {1.f, 0.73f, 0.24f, 0.35f};
+        vertex.color = {
+            state.viewerHighlightColor[0],
+            state.viewerHighlightColor[1],
+            state.viewerHighlightColor[2],
+            state.viewerHighlightOpacity
+        };
 
     SDL_SetRenderDrawBlendMode(
         renderer, SDL_BLENDMODE_BLEND);
@@ -1961,12 +1963,17 @@ void renderSelectedUvFace(
         renderer, nullptr, triangle, 3, nullptr, 0);
 
     SDL_SetRenderDrawColor(
-        renderer, 255, 195, 85, 255);
+        renderer,
+        static_cast<Uint8>(state.viewerHighlightColor[0]*255.f),
+        static_cast<Uint8>(state.viewerHighlightColor[1]*255.f),
+        static_cast<Uint8>(state.viewerHighlightColor[2]*255.f),
+        255);
 
     SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
     SDL_RenderLine(renderer, b.x, b.y, c.x, c.y);
     SDL_RenderLine(renderer, c.x, c.y, a.x, a.y);
 
+    if (state.viewerHighlightedFaces.empty())
     for (const auto& p : {a, b, c}) {
         const SDL_FRect marker{
             p.x - 2.f, p.y - 2.f, 4.f, 4.f
@@ -2003,7 +2010,18 @@ void renderModelOverlays(SDL_Renderer *renderer,
     renderModelAxes(renderer, mesh, state);
   }
 
-  renderSelectedUvFace(renderer, mesh, state);
+  if (state.readOnlyViewer) {
+    if (state.viewerHighlightEnabled) {
+      for (const auto index : state.viewerHighlightedFaces)
+        renderHighlightedFace(renderer,mesh,state,index);
+    }
+
+    if (state.viewerSelectedFace >= 0)
+      renderHighlightedFace(
+          renderer,mesh,state,
+          static_cast<std::size_t>(
+              state.viewerSelectedFace));
+  }
 }
 
 void renderInterfaceText(SDL_Renderer *renderer,

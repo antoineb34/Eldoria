@@ -112,6 +112,10 @@ struct CacheExplorerState {
   bool readOnlyViewer = false;
   bool viewerAutoOrbit = false;
   int viewerSelectedFace = -1;
+  std::vector<std::uint32_t> viewerHighlightedFaces;
+  float viewerHighlightColor[3] = {.15f,.85f,1.f};
+  float viewerHighlightOpacity = .20f;
+  bool viewerHighlightEnabled = true;
   bool showViewportGizmo = true;
   bool showEditorGrid = true;
 

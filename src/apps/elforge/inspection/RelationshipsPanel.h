@@ -135,11 +135,13 @@ class RelationshipsPanel {
     }
 
     std::optional<std::size_t> selected_;
+    std::optional<Identity> hoveredAsset_;
     std::optional<R> filter_;
     bool resetScroll_ = true;
 
     static bool supportsThumbnail(K kind) {
         switch (kind) {
+            case K::Sequence:
             case K::Model:
             case K::Npc:
             case K::Location:
@@ -155,7 +157,12 @@ class RelationshipsPanel {
     }
 
 public:
+    std::optional<Identity> hoveredAsset() const {
+        return hoveredAsset_;
+    }
+
     void invalidate() {
+        hoveredAsset_.reset();
         result_.reset();
         appearance_.reset();
         navigation_.clear();
@@ -165,12 +172,15 @@ public:
     }
 
     using ThumbnailProvider =
-        std::function<SDL_Texture*(Identity)>;
+        std::function<SDL_Texture*(Identity,bool)>;
 
     std::optional<CacheSelection> render(
         const eld::asset::Assets& assets,
         const CacheExplorerState& state,
-        const ThumbnailProvider& thumbnail) {
+        const ThumbnailProvider& thumbnail,
+        const std::function<void(std::uint16_t)>& previewSequence) {
+
+        hoveredAsset_.reset();
 
         const auto source =
             assetnav::identity(state.selection);
@@ -336,8 +346,15 @@ public:
             const bool clicked = ImGui::IsItemClicked();
             const bool active = selected_ == i;
 
-            if (clicked)
+            if (clicked) {
                 selected_ = i;
+
+                if (ref.target.kind == K::Sequence &&
+                    ref.status == S::Resolved &&
+                    !ImGui::IsMouseDoubleClicked(
+                        ImGuiMouseButton_Left))
+                    previewSequence(ref.target.id);
+            }
 
             if (visible) {
                 auto* draw = ImGui::GetWindowDrawList();
@@ -370,9 +387,10 @@ public:
                 SDL_Texture* preview = nullptr;
 
                 if (ref.status == S::Resolved &&
-                    supportsThumbnail(ref.target.kind) &&
+                    (supportsThumbnail(ref.target.kind) ||
+                     ref.target.kind == K::Sequence) &&
                     imageHeight > 12.f)
-                    preview = thumbnail(ref.target);
+                    preview = thumbnail(ref.target,hovered);
 
                 if (preview) {
                     const float w =
@@ -459,6 +477,9 @@ public:
             }
 
             if (hovered) {
+                if (ref.status == S::Resolved)
+                    hoveredAsset_ = ref.target;
+
                 ImGui::BeginTooltip();
 
                 ImGui::Text(
@@ -483,9 +504,14 @@ public:
                     ImGui::TextWrapped(
                         "%s",ref.diagnostic.c_str());
 
-                if (ref.status == S::Resolved)
+                if (ref.status == S::Resolved) {
+                    if (ref.target.kind == K::Sequence)
+                        ImGui::TextDisabled(
+                            "Click to preview on compatible model");
+
                     ImGui::TextDisabled(
                         "Double-click to open");
+                }
 
                 ImGui::EndTooltip();
 

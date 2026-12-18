@@ -1,3 +1,5 @@
+#include "ui/PropertyTable.h"
+#include "graphics/appearance/FaceSelection.h"
 #include "explorer/CacheExplorer.h"
 
 #include <imgui.h>
@@ -405,9 +407,65 @@ void CacheExplorer::renderCacheExplorerUi() {
             ImGuiWindowFlags_NoScrollbar |
             ImGuiWindowFlags_NoScrollWithMouse);
 
+        if (ui::iconButton(
+                "HighlightSettings",
+                ui::Icon::Materials,
+                "Highlight settings",
+                ImVec2(26,24))) {
+            ImGui::OpenPopup("##HighlightSettings");
+        }
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("Highlight");
+
+        if (ImGui::BeginPopup("##HighlightSettings")) {
+
+            ImGui::TextUnformatted("Highlight settings");
+
+            ImGui::Checkbox(
+                "Enable highlighting",
+                &state_.viewerHighlightEnabled);
+            ImGui::Separator();
+
+            ImGui::ColorEdit3(
+                "Color",
+                state_.viewerHighlightColor,
+                ImGuiColorEditFlags_NoInputs);
+
+            ImGui::SliderFloat(
+                "Opacity",
+                &state_.viewerHighlightOpacity,
+                0.f,1.f,"%.2f");
+
+            if (ImGui::Button("Reset")) {
+                state_.viewerHighlightColor[0] = .15f;
+                state_.viewerHighlightColor[1] = .85f;
+                state_.viewerHighlightColor[2] = 1.f;
+                state_.viewerHighlightOpacity = .20f;
+            }
+
+            ImGui::EndPopup();
+        }
+
         relationshipNavigation = relationshipsPanel_.render(
-            assets_,state_,[this](eld::asset::AssetIdentity id) {
+            assets_,state_,[this](eld::asset::AssetIdentity id,bool hovered) {
+                if (id.kind == eld::asset::AssetKind::Sequence)
+                    return animationThumbnail(id.id,hovered);
+
                 return assetThumbnail(id);
+            },
+            [this](std::uint16_t sequenceId) {
+                if (!animationSource_)
+                    return;
+
+                const auto sequence =
+                    animationLibrary_.find(sequenceId);
+
+                if (!sequence || sequence->frames.empty())
+                    return;
+
+                clearNpcActionView();
+                startAnimationView(sequenceId);
             });
         ImGui::EndChild();
 
@@ -441,6 +499,8 @@ void CacheExplorer::renderCacheExplorerUi() {
             explorerRelationshipsOpen_ =
                 !explorerRelationshipsOpen_;
 
+
+
         ImGui::EndChild();
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(2);
@@ -466,6 +526,8 @@ void CacheExplorer::renderCacheExplorerUi() {
     state_.viewerSelectedFace = -1;
 
 
+
+    ui::PropertyTable::hoveredRecolor.reset();
 
     if (ImGui::BeginTabBar("ExplorerInspectionTabs")) {
         if (ImGui::BeginTabItem("Inspector")) {
@@ -495,6 +557,44 @@ void CacheExplorer::renderCacheExplorerUi() {
     }
 
     ImGui::EndChild();
+
+    state_.viewerHighlightedFaces.clear();
+
+    if (state_.viewerHighlightEnabled &&
+        explorerRelationshipsOpen_ &&
+        state_.activeModel &&
+        !relationshipNavigation) {
+
+        if (const auto hovered =
+                relationshipsPanel_.hoveredAsset()) {
+
+            using K = eld::asset::AssetKind;
+            using Selection = eld::graphics::FaceSelection;
+
+            if (hovered->kind == K::Model) {
+                state_.viewerHighlightedFaces =
+                    Selection::component(
+                        *state_.activeModel,hovered->id);
+            } else if (hovered->kind == K::Texture) {
+                state_.viewerHighlightedFaces =
+                    Selection::texture(
+                        *state_.activeModel,hovered->id);
+            }
+        }
+    }
+
+    if (state_.viewerHighlightEnabled &&
+        state_.activeModel &&
+        !relationshipNavigation &&
+        ui::PropertyTable::hoveredRecolor) {
+
+        const auto [from,to] =
+            *ui::PropertyTable::hoveredRecolor;
+
+        state_.viewerHighlightedFaces =
+            eld::graphics::FaceSelection::recolor(
+                *state_.activeModel,from,to);
+    }
 
     if (relationshipNavigation)
         state_.selection = *relationshipNavigation;

@@ -1,3 +1,4 @@
+#include "views/spot_animation/SpotAnimationView.h"
 #include "explorer/CacheExplorer.h"
 #include "studio/StudioToolbar.h"
 #include "graphics/appearance/LocationAppearanceBuilder.h"
@@ -241,11 +242,169 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
 
 
 void CacheExplorer::clearAssetThumbnails() {
+  clearAnimationThumbnails();
   for (const auto& [id, texture] : thumbnails_) {
     if (texture)
       SDL_DestroyTexture(texture);
   }
   thumbnails_.clear();
+}
+
+
+void CacheExplorer::clearAnimationThumbnails() {
+  for (auto& [id,preview] : animationThumbnails_) {
+    if (preview.texture)
+      SDL_DestroyTexture(preview.texture);
+  }
+
+  animationThumbnails_.clear();
+  animationThumbnailSource_.clear();
+}
+
+SDL_Texture* CacheExplorer::animationThumbnail(
+    std::uint16_t sequenceId,bool hovered) {
+
+  if (!thumbnailRenderer_ || !animationSource_)
+    return nullptr;
+
+  if (animationThumbnailSource_ != state_.selection.key) {
+    clearAnimationThumbnails();
+    animationThumbnailSource_ = state_.selection.key;
+  }
+
+  try {
+    const auto sequence = animationLibrary_.find(sequenceId);
+
+    if (!sequence || sequence->frames.empty())
+      return nullptr;
+
+    const auto sample =
+        eld::graphics::AnimationPlayer::sample(
+            *sequence,
+            hovered ? ImGui::GetTime()*1000.0 : 0.0,
+            true);
+
+    const auto index = sample.index;
+
+    if (index >= sequence->frames.size())
+      return nullptr;
+
+    auto& preview = animationThumbnails_[sequenceId];
+
+    if (preview.texture && preview.frame == index)
+      return preview.texture;
+
+    if (thumbnailBudget_ <= 0)
+      return preview.texture;
+
+    --thumbnailBudget_;
+
+    const auto& resolved = sequence->frames[index].primary;
+
+    auto animated = modelAnimator_.apply(
+        *animationSource_,
+        resolved.frame(),
+        resolved.skeleton().slots);
+
+    auto displayMesh = std::move(animated.mesh);
+
+    if (animationTargetKind_ == AnimationTargetKind::Location &&
+        state_.activeLocation) {
+
+      eld::graphics::LocationAppearanceBuilder::
+          prepareAnimatedMesh(
+              *state_.activeLocation,displayMesh);
+
+    } else if (
+        animationTargetKind_ == AnimationTargetKind::SpotAnimation &&
+        state_.activeSpotAnimation) {
+
+      const SpotAnimationView view;
+
+      view.prepareAnimatedMesh(
+          state_.activeSpotAnimation->definition,
+          displayMesh);
+    }
+
+    const auto model = modelLibrary_.create(displayMesh);
+
+    if (!model || !model->bounds)
+      return preview.texture;
+
+    auto*& texture = preview.texture;
+
+    const auto& bounds = *model->bounds;
+    const auto center =
+        (bounds.minimum + bounds.maximum) * 0.5f;
+
+    const auto extent =
+        bounds.maximum - bounds.minimum;
+
+    const float radius = std::max(
+        0.01f,
+        std::sqrt(
+            extent.x * extent.x +
+            extent.y * extent.y +
+            extent.z * extent.z) * 0.5f);
+
+    eld::render::RenderScene scene;
+
+    constexpr int size = 128;
+
+    scene.camera.viewportWidth = size;
+    scene.camera.viewportHeight = size;
+    scene.camera.verticalFov = 0.78f;
+    scene.camera.rotation = {0.40f, -0.65f, 0.0f};
+
+    const float pitch = scene.camera.rotation.x;
+    const float yaw = scene.camera.rotation.y;
+
+    const eld::math::Vec3 forward{
+        std::cos(pitch) * std::sin(yaw),
+        -std::sin(pitch),
+        std::cos(pitch) * std::cos(yaw)
+    };
+
+    const float distance = radius * 3.2f;
+
+    scene.camera.position = center - forward * distance;
+    scene.camera.nearPlane = radius * 0.01f;
+    scene.camera.farPlane = radius * 12.0f;
+
+    eld::render::RenderObject object;
+    object.model = model;
+    scene.objects.push_back(std::move(object));
+
+    const eld::render::SoftwareRenderer renderer;
+
+    const auto frame = renderer.render(
+        scene, {30, 35, 42, 255});
+
+    static_assert(
+        sizeof(eld::render::ColorPixel) == 4);
+
+    if (!texture)
+      texture = SDL_CreateTexture(
+        thumbnailRenderer_,
+        SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_STATIC,
+        size, size);
+
+    if (texture &&
+        !SDL_UpdateTexture(
+            texture, nullptr,
+            frame.color().data(), size * 4)) {
+      SDL_DestroyTexture(texture);
+      texture = nullptr;
+    }
+
+
+    preview.frame = index;
+    return preview.texture;
+
+  } catch (const std::exception&) {
+    return nullptr;
+  }
 }
 
 SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {

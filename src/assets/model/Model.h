@@ -18,6 +18,13 @@ struct Vertex {
     bool operator==(const Vertex&) const = default;
 };
 
+// Runtime inspection metadata, never serialized.
+struct FaceProvenance {
+    ModelId modelId;
+    std::uint32_t faceIndex;
+    std::uint16_t originalColor;
+};
+
 struct Face {
     std::uint32_t a = 0;
     std::uint32_t b = 0;
@@ -34,7 +41,22 @@ struct Face {
     std::optional<std::uint16_t> textureId;
     std::optional<std::uint32_t> textureMappingIndex;
 
-    bool operator==(const Face&) const = default;
+    std::optional<FaceProvenance> provenance;
+
+    // Compare native content only.
+    bool operator==(const Face& other) const {
+        return a == other.a &&
+               b == other.b &&
+               c == other.c &&
+               color == other.color &&
+               priority == other.priority &&
+               alpha == other.alpha &&
+               renderType == other.renderType &&
+               skin == other.skin &&
+               textureId == other.textureId &&
+               textureMappingIndex ==
+                   other.textureMappingIndex;
+    }
 };
 
 struct TextureMapping {

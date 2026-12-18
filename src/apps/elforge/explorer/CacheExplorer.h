@@ -70,6 +70,21 @@ public:
   void renderCacheExplorerUi();
   HexInspector hexInspector_;
   RelationshipsPanel relationshipsPanel_;
+
+  struct AnimationThumbnail {
+    SDL_Texture* texture = nullptr;
+    std::size_t frame = 0;
+  };
+
+  std::string animationThumbnailSource_;
+  std::map<std::uint16_t,AnimationThumbnail>
+      animationThumbnails_;
+
+  SDL_Texture* animationThumbnail(
+      std::uint16_t sequenceId,bool hovered);
+
+  void clearAnimationThumbnails();
+
   bool explorerRelationshipsOpen_ = true;
   float explorerRelationshipsWidth_ = 126.f;
   std::vector<CacheSelection> explorerHistory_;
