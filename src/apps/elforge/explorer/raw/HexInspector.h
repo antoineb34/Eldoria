@@ -4,7 +4,11 @@
 #include "explorer/raw/BinarySelection.h"
 #include "explorer/raw/BinaryExport.h"
 #include <limits>
+#include <charconv>
 #include "cache/Cache.h"
+#include "cache/FileProvenance.h"
+#include "archive/ArchiveFormat.h"
+#include <optional>
 #include "archive/ArchiveReader.h"
 #include "assets/definition/DefinitionIndex.h"
 #include "binary/BinaryLayout.h"
@@ -28,6 +32,7 @@
 
 
 #include <imgui.h>
+#include "ui/IconButton.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -45,6 +50,10 @@ class HexInspector {
         std::string name;
         std::vector<std::uint8_t> bytes;
         eld::binary::BinaryLayout layout;
+        std::optional<eld::binary::ByteRange> focus;
+        std::string focusLabel;
+        std::string storageNote;
+        std::optional<eld::cache::FileProvenance> physical;
 
     };
 
@@ -58,6 +67,21 @@ class HexInspector {
     int jumpTo_ = -1;
     BinarySelection byteSelection_;
     bool invalidated_ = true;
+    bool dragging_ = false;
+    bool contextRequested_ = false;
+    bool showStructure_ = true;
+    bool showRange_ = true;
+
+    int syncedFirst_ = -1;
+    int syncedLast_ = -1;
+
+    std::array<char,16> rangeStartHex_{};
+    std::array<char,16> rangeEndHex_{};
+
+    int cursor_ = 0;
+
+
+    float structureHeight_ = 160.f;
 
 
     std::array<char, 1024> exportPath_{};
@@ -85,8 +109,45 @@ class HexInspector {
             static_cast<eld::cache::IndexId>(index)
         ).get(static_cast<std::uint16_t>(id));
 
-        add(prefix + "Stored payload", file.storedBytes());
-        add(prefix + "Decoded payload", file.decodedBytes());
+        add(prefix + "Stored",file.storedBytes());
+
+        const auto storedIndex = payloads_.size()-1;
+
+        payloads_[storedIndex].physical =
+            eld::cache::describeFile(
+                static_cast<eld::cache::IndexId>(index),
+                file);
+
+        const bool isArchive =
+            selection.archiveId >= 0 && index == 0;
+
+        const auto compression = isArchive
+            ? eld::archive::ArchiveReader{}.wrapperCompression(file)
+            : file.compression();
+
+        payloads_[storedIndex].storageNote =
+            compression == eld::binary::CompressionType::None
+                ? "Original stored file"
+                : "Compressed file: decoded offsets are not directly mapped";
+
+        // ArchiveReader owns native archive wrapper detection.
+        // Do not decode the same archive independently here.
+        if (!isArchive)
+            add(prefix + "Asset",file.decodedBytes());
+
+        if (!isArchive) {
+            if (compression == eld::binary::CompressionType::None) {
+                payloads_[storedIndex].focus =
+                    eld::binary::ByteRange{
+                        0,payloads_[storedIndex].bytes.size()
+                    };
+
+                payloads_[storedIndex].focusLabel =
+                    "Complete native asset";
+            }
+        }
+
+        if (!isArchive)
 
         {
             auto& decoded = payloads_.back();
@@ -120,26 +181,55 @@ class HexInspector {
         const auto archive =
             eld::archive::ArchiveReader{}.read(file);
 
-        add("Archive body", archive.payload());
+        if (compression == eld::binary::CompressionType::None) {
+            auto& stored = payloads_[storedIndex];
 
+            stored.layout.add(
+                "Archive header",0,
+                eld::archive::format::HeaderSize);
+
+            stored.layout.add(
+                archive.header().compressed()
+                    ? "Compressed archive body"
+                    : "Archive body",
+                eld::archive::format::HeaderSize,
+                archive.header().compressedSize);
+
+            stored.focus = eld::binary::ByteRange{
+                eld::archive::format::HeaderSize,
+                archive.header().compressedSize
+            };
+
+            stored.focusLabel =
+                archive.header().compressed()
+                    ? "Compressed archive body"
+                    : "Archive body";
+        }
+
+        // Archive structure belongs to one native buffer.
+        add("Archive body",archive.payload());
+
+        const auto archiveIndex = payloads_.size()-1;
+
+        payloads_[archiveIndex].storageNote =
+            archive.header().compressed()
+                ? "Decoded archive body"
+                : "Native archive body";
+
+        auto& container = payloads_.back();
         const auto& sections = archive.sections();
 
-        auto section = [&](const char* name, const auto& range) {
-            const auto& bytes = archive.payload();
-
-            if (range.offset <= bytes.size() &&
-                range.size <= bytes.size() - range.offset) {
-
-                add(name, {
-                    bytes.begin() + range.offset,
-                    bytes.begin() + range.offset + range.size
-                });
+        auto section = [&](const char* name,const auto& range) {
+            if (range.offset <= container.bytes.size() &&
+                range.size <= container.bytes.size()-range.offset) {
+                container.layout.add(
+                    name,range.offset,range.size);
             }
         };
 
-        section("Archive file count", sections.fileCount);
-        section("Archive file table", sections.fileTable);
-        section("Archive file data", sections.fileData);
+        section("File count",sections.fileCount);
+        section("File table",sections.fileTable);
+        section("File data",sections.fileData);
 
         if (selection.fileId >= 0 &&
             selection.fileId <= 65535) {
@@ -147,10 +237,20 @@ class HexInspector {
             const auto& member = archive.get(
                 static_cast<std::uint16_t>(selection.fileId));
 
-            add("Decoded archive member", member.payload);
+            const auto mapping = member.storageMapping();
 
-            section("Member table entry", member.tableEntry);
-            section("Member body bytes", member.data);
+            if (!mapping.valid(archive.payload().size()))
+                throw std::logic_error("Invalid archive member mapping");
+
+            payloads_[archiveIndex].focus =
+                mapping.parentRange;
+
+            payloads_[archiveIndex].focusLabel =
+                member.compressed()
+                    ? "Selected member (compressed)"
+                    : "Selected member";
+
+            add("Asset",member.payload);
         }
 
         const char* family = nullptr;
@@ -202,7 +302,110 @@ class HexInspector {
                 static_cast<std::uint16_t>(
                     selection.definitionId), data);
 
-            add("Exact definition record", {
+            const auto& dataMember =
+                archive.get(base+".dat");
+
+            const auto mapping =
+                dataMember.storageMapping();
+
+            if (!mapping.valid(archive.payload().size()))
+                throw std::logic_error("Invalid definition member mapping");
+
+            const auto recordRange =
+                definitions.recordRange(
+                    static_cast<std::uint16_t>(
+                        selection.definitionId));
+
+            payloads_[archiveIndex].focus =
+                mapping.parentRange;
+
+            payloads_[archiveIndex].focusLabel =
+                base+".dat" +
+                (dataMember.compressed() ? " (compressed)" : "");
+
+            if (!dataMember.compressed() &&
+                compression == eld::binary::CompressionType::None &&
+                !archive.header().compressed()) {
+
+                const auto mapped = mapping.map(recordRange);
+
+                if (mapped) {
+                    payloads_[storedIndex].focus =
+                        eld::binary::ByteRange{
+                            eld::archive::format::HeaderSize +
+                                mapped->offset,
+                            mapped->size
+                        };
+
+                    payloads_[storedIndex].focusLabel =
+                        "Exact definition record";
+                }
+            }
+
+            // If the member is compressed, locate its stored
+            // extent, not the entire archive body.
+            if (compression == eld::binary::CompressionType::None &&
+                !archive.header().compressed() &&
+                dataMember.compressed()) {
+
+                payloads_[storedIndex].focus =
+                    eld::binary::ByteRange{
+                        eld::archive::format::HeaderSize +
+                            mapping.parentRange.offset,
+                        mapping.parentRange.size
+                    };
+
+                payloads_[storedIndex].focusLabel =
+                    base+".dat (compressed member)";
+            }
+
+            if (const auto mapped = mapping.map(recordRange)) {
+                payloads_[archiveIndex].focus = *mapped;
+
+                payloads_[archiveIndex].focusLabel =
+                    "Exact definition record";
+            }
+
+            if (!payloads_.empty() &&
+                payloads_.back().name == "Asset")
+                payloads_.pop_back();
+
+            add(base+".dat",data);
+
+            payloads_.back().focus = recordRange;
+            payloads_.back().focusLabel =
+                "Selected definition record";
+
+            payloads_.back().layout.add(
+                "Definition count",0,2);
+
+            payloads_.back().layout.add(
+                "Selected definition record",
+                recordRange.offset,
+                recordRange.size);
+
+            const auto& indexMember =
+                archive.get(base+".idx");
+
+            add(base+".idx",indexMember.payload);
+
+            const auto indexRange =
+                definitions.indexRange(
+                    static_cast<std::uint16_t>(
+                        selection.definitionId));
+
+            payloads_.back().focus = indexRange;
+            payloads_.back().focusLabel =
+                "Selected record length entry";
+
+            payloads_.back().layout.add(
+                "Definition count",0,2);
+
+            payloads_.back().layout.add(
+                "Selected record length",
+                indexRange.offset,indexRange.size);
+
+            add("Asset", {
                 record.begin(), record.end()
             });
 
@@ -306,6 +509,8 @@ class HexInspector {
         payloads_.clear();
         status_.clear();
         active_ = first_ = last_ = 0;
+        cursor_ = 0;
+        dragging_ = false;
         byteSelection_.reset();
         invalidated_ = false;
         exportPath_.fill(0);
@@ -332,8 +537,46 @@ class HexInspector {
             if (!payloads_.empty())
                 active_ = static_cast<int>(payloads_.size()) - 1;
 
+            for (int i=0;i<static_cast<int>(payloads_.size());++i) {
+                if (payloads_[i].name == "Asset" ||
+                    payloads_[i].name == "Terrain / Asset") {
+                    active_=i;
+                    break;
+                }
+            }
+
         } catch (const std::exception& error) {
             status_ = error.what();
+        }
+    }
+
+    void activatePayload(int index) {
+        active_ = index;
+        first_ = last_ = cursor_ = 0;
+        jumpTo_ = 0;
+        dragging_ = false;
+        byteSelection_.reset();
+
+        const auto& payload = payloads_.at(index);
+
+        if (payload.bytes.size() >
+            static_cast<std::size_t>(
+                std::numeric_limits<int>::max()-16))
+            return;
+
+        if (payload.focus &&
+            payload.focus->fits(payload.bytes.size())) {
+
+            first_ = static_cast<int>(payload.focus->offset);
+
+            last_ = first_ +
+                static_cast<int>(payload.focus->size);
+
+            cursor_ = first_;
+            jumpTo_ = first_;
+
+            byteSelection_.set(
+                first_,last_,payload.bytes.size());
         }
     }
 
@@ -369,12 +612,6 @@ public:
         if (invalidated_ || key_ != selection.key)
             load(cache, selection);
 
-        if (ImGui::Button("Refresh bytes"))
-            load(cache, selection);
-
-        ImGui::SameLine();
-        ImGui::TextDisabled("Read-only");
-
         if (!status_.empty())
             ImGui::TextWrapped("%s", status_.c_str());
 
@@ -384,8 +621,15 @@ public:
             return;
         }
 
+        ImGui::BeginChild(
+            "##BinaryContent",ImVec2(-42.f,0),false,
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse);
+
+        ImGui::SetNextItemWidth(-1.f);
+
         if (ImGui::BeginCombo(
-                "Representation",
+                "##Representation",
                 payloads_[active_].name.c_str())) {
 
             for (int i = 0;
@@ -395,10 +639,7 @@ public:
                         payloads_[i].name.c_str(),
                         active_ == i)) {
 
-                    active_ = i;
-                    first_ = last_ = 0;
-                    byteSelection_.reset();
-                    jumpTo_ = 0;
+                    activatePayload(i);
                 }
             }
 
@@ -411,6 +652,7 @@ public:
                     std::numeric_limits<int>::max() - 16)) {
             ImGui::TextWrapped(
                 "Payload exceeds the current inspector size limit.");
+            ImGui::EndChild();
             return;
         }
 
@@ -419,13 +661,411 @@ public:
         const auto& sections =
             payloads_[active_].layout.sections();
 
-        if (!sections.empty() &&
-            ImGui::CollapsingHeader(
-                "Native structure",
-                ImGuiTreeNodeFlags_DefaultOpen)) {
+        const auto& current = payloads_[active_];
+
+        ImGui::TextDisabled("%zu bytes",bytes.size());
+
+        if (current.physical) {
+            ImGui::SameLine();
+
+            ImGui::TextDisabled(
+                "IDX %u / %u",
+                static_cast<unsigned>(
+                    current.physical->indexId),
+                static_cast<unsigned>(
+                    current.physical->fileId));
+        }
+
+        if (current.focus) {
+            ImGui::TextColored(
+                ImVec4(.9f,.72f,.4f,1.f),
+                "%s",current.focusLabel.c_str());
+
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(
+                    "Offset 0x%zX | %zu bytes",
+                    current.focus->offset,
+                    current.focus->size);
+        }
+
+        // Inline hexadecimal range editor.
+        if (showRange_) {
+            if (syncedFirst_ != first_ ||
+                syncedLast_ != last_) {
+
+                std::snprintf(
+                    rangeStartHex_.data(),
+                    rangeStartHex_.size(),
+                    "%X",first_);
+
+                std::snprintf(
+                    rangeEndHex_.data(),
+                    rangeEndHex_.size(),
+                    "%X",last_);
+
+                syncedFirst_ = first_;
+                syncedLast_ = last_;
+            }
+
+            const float fieldWidth = std::max(
+                40.f,
+                (ImGui::GetContentRegionAvail().x-75.f)*.5f);
+
+            ImGui::TextDisabled("Start / End (hex)");
+
+            ImGui::SetNextItemWidth(fieldWidth);
+
+            ImGui::InputText(
+                "##RangeStart",
+                rangeStartHex_.data(),
+                rangeStartHex_.size(),
+                ImGuiInputTextFlags_CharsHexadecimal |
+                ImGuiInputTextFlags_CharsUppercase);
+
+            ImGui::SameLine();
+
+            ImGui::SetNextItemWidth(fieldWidth);
+
+            ImGui::InputText(
+                "##RangeEnd",
+                rangeEndHex_.data(),
+                rangeEndHex_.size(),
+                ImGuiInputTextFlags_CharsHexadecimal |
+                ImGuiInputTextFlags_CharsUppercase);
+
+            const auto parse = [](const auto& text)
+                -> std::optional<unsigned> {
+
+                unsigned value = 0;
+
+                const std::string_view input(text.data());
+
+                const auto result = std::from_chars(
+                    input.data(),
+                    input.data()+input.size(),
+                    value,16);
+
+                if (input.empty() ||
+                    result.ec != std::errc{} ||
+                    result.ptr != input.data()+input.size())
+                    return std::nullopt;
+
+                return value;
+            };
+
+            const auto begin = parse(rangeStartHex_);
+            const auto end = parse(rangeEndHex_);
+
+            const bool valid =
+                begin && end &&
+                *begin <= *end &&
+                *end <= static_cast<unsigned>(size);
+
+            ImGui::SameLine();
+
+            ImGui::BeginDisabled(!valid);
+
+            if (ImGui::SmallButton("Select") && valid) {
+                first_ = static_cast<int>(*begin);
+                last_ = static_cast<int>(*end);
+                cursor_ = first_;
+                jumpTo_ = first_;
+
+                byteSelection_.set(
+                    first_,last_,bytes.size());
+            }
+
+            ImGui::EndDisabled();
+
+            ImGui::Separator();
+        }
+
+        const float availableHeight =
+            ImGui::GetContentRegionAvail().y;
+
+        const float structureHeight =
+            showStructure_ && !sections.empty()
+                ? std::min(structureHeight_,
+                    std::max(60.f,availableHeight*.45f))
+                : 0.f;
+
+        const float hexHeight = std::max(
+            40.f,availableHeight-structureHeight-
+                (structureHeight > 0.f ? 62.f : 45.f));
+
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            dragging_ = false;
+
+        ImGui::PushStyleColor(
+            ImGuiCol_Header,ImVec4(.22f,.39f,.61f,1.f));
+
+        ImGui::PushStyleColor(
+            ImGuiCol_HeaderHovered,ImVec4(.29f,.43f,.57f,1.f));
+
+        ImGui::BeginChild(
+            "HexBytes", ImVec2(0, hexHeight), true,
+            ImGuiWindowFlags_HorizontalScrollbar);
+
+
+        // Choose the largest row width that fits both
+        // hexadecimal and ASCII columns.
+        const float digitWidth =
+            ImGui::CalcTextSize("F").x;
+
+        const float cellWidth =
+            ImGui::CalcTextSize("FF").x +
+            ImGui::GetStyle().ItemSpacing.x;
+
+        const float rowWidth =
+            ImGui::GetContentRegionAvail().x;
+
+        const float offsetWidth =
+            ImGui::CalcTextSize("00000000").x + 12.f;
+
+        int bytesPerRow = 4;
+
+        for (int candidate : {32,16,8,4}) {
+            const float required =
+                offsetWidth +
+                candidate*(cellWidth+digitWidth) +
+                12.f;
+
+            if (required <= rowWidth) {
+                bytesPerRow = candidate;
+                break;
+            }
+        }
+
+        if (jumpTo_ >= 0) {
+            ImGui::SetScrollY(
+                (jumpTo_ / bytesPerRow) *
+                    ImGui::GetTextLineHeightWithSpacing());
+
+            jumpTo_ = -1;
+        }
+
+        const auto selectByte = [&](int position,bool extend) {
+            if (position < 0 || position >= size)
+                return;
+
+            cursor_ = position;
+
+            byteSelection_.click(
+                static_cast<std::size_t>(position),
+                extend,bytes.size());
+
+            first_ = static_cast<int>(byteSelection_.first);
+            last_ = static_cast<int>(byteSelection_.last);
+        };
+
+        const auto& io = ImGui::GetIO();
+
+        if (ImGui::IsWindowFocused() && !io.WantTextInput) {
+            int delta = 0;
+
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
+                delta = -1;
+
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow))
+                delta = 1;
+
+            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
+                delta = -bytesPerRow;
+
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
+                delta = bytesPerRow;
+
+            if (delta && size > 0) {
+                selectByte(
+                    std::clamp(cursor_+delta,0,size-1),
+                    io.KeyShift);
+
+                jumpTo_ = cursor_;
+            }
+
+            if (io.KeyCtrl &&
+                ImGui::IsKeyPressed(ImGuiKey_A,false)) {
+                first_ = 0;
+                last_ = size;
+                cursor_ = 0;
+
+                byteSelection_.set(0,bytes.size(),bytes.size());
+            }
+
+            if (io.KeyCtrl &&
+                ImGui::IsKeyPressed(ImGuiKey_C,false)) {
+                const auto text = hex(bytes,first_,last_);
+                ImGui::SetClipboardText(text.c_str());
+            }
+        }
+
+        ImGuiListClipper clipper;
+        clipper.Begin(
+            size/bytesPerRow +
+            (size%bytesPerRow != 0));
+
+        while (clipper.Step()) {
+            for (int row = clipper.DisplayStart;
+                 row < clipper.DisplayEnd; ++row) {
+
+                const int offset = row * bytesPerRow;
+
+                ImGui::PushID(row);
+                ImGui::TextDisabled("%08X", offset);
+
+                std::string ascii;
+
+                for (int column = 0; column < bytesPerRow; ++column) {
+                    const int position = offset + column;
+
+                    ImGui::SameLine();
+
+                    if (position >= size) {
+                        ImGui::TextUnformatted("  ");
+                        ascii += ' ';
+                        continue;
+                    }
+
+                    const auto value = bytes[position];
+
+                    char label[3];
+                    std::snprintf(label, sizeof(label),
+                        "%02X", static_cast<unsigned>(value));
+
+                    ImGui::PushID(column);
+
+                    const bool selected =
+                        position >= first_ && position < last_;
+
+                    const bool provenance =
+                        current.focus &&
+                        current.focus->contains(
+                            static_cast<std::size_t>(position));
+
+                    if (selected || provenance)
+                        ImGui::PushStyleColor(
+                            ImGuiCol_Text,ImVec4(1,1,1,1));
+
+                    if (provenance && !selected)
+                        ImGui::PushStyleColor(
+                            ImGuiCol_Header,
+                            ImVec4(.48f,.35f,.15f,1.f));
+
+                    ImGui::Selectable(
+                        label,selected || provenance,0,
+                        ImVec2(
+                            ImGui::CalcTextSize("FF").x,
+                            ImGui::GetTextLineHeight()));
+
+                    if (provenance && !selected)
+                        ImGui::PopStyleColor();
+
+                    if (selected || provenance)
+                        ImGui::PopStyleColor();
+
+                    const bool hovered =
+                        ImGui::IsItemHovered(
+                            ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+
+                    if (hovered &&
+                        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                        dragging_ = true;
+                        selectByte(position,io.KeyShift);
+                    } else if (hovered && dragging_ &&
+                               ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                        selectByte(position,true);
+                    }
+
+                    if (hovered &&
+                        ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                        if (!selected)
+                            selectByte(position,false);
+
+                        contextRequested_ = true;
+                    }
+
+                    ImGui::PopID();
+
+                    ascii += value >= 32 && value <= 126
+                        ? static_cast<char>(value) : '.';
+                }
+
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", ascii.c_str());
+                ImGui::PopID();
+            }
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor(2);
+
+        if (contextRequested_) {
+            ImGui::OpenPopup("ByteContext");
+            contextRequested_ = false;
+        }
+
+        if (ImGui::BeginPopup("ByteContext")) {
+            if (ImGui::MenuItem("Copy hex")) {
+                const auto text = hex(bytes,first_,last_);
+                ImGui::SetClipboardText(text.c_str());
+            }
+
+            if (ImGui::MenuItem("Copy ASCII")) {
+                std::string text;
+
+                for (int i=first_;i<last_;++i)
+                    text += bytes[i]>=32 && bytes[i]<=126
+                        ? static_cast<char>(bytes[i]) : '.';
+
+                ImGui::SetClipboardText(text.c_str());
+            }
+
+            ImGui::EndPopup();
+        }
+
+        ImGui::Text(
+            "0x%X - 0x%X | %d B",
+            first_,last_,last_-first_);
+
+        const int count = last_-first_;
+
+        if (count > 0 && count <= 8) {
+            std::uint64_t big = 0;
+            std::uint64_t little = 0;
+
+            for (int i=0;i<count;++i) {
+                big = (big<<8) | bytes[first_+i];
+
+                little |= std::uint64_t(bytes[first_+i])
+                    << (i*8);
+            }
+
+            ImGui::TextDisabled(
+                "BE: %llu | LE: %llu",
+                static_cast<unsigned long long>(big),
+                static_cast<unsigned long long>(little));
+        }
+
+        if (showStructure_ && !sections.empty()) {
+
+            ImGui::InvisibleButton(
+                "##StructureResize",
+                ImVec2(ImGui::GetContentRegionAvail().x,5.f));
+
+            if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+
+            if (ImGui::IsItemActive())
+                structureHeight_ = std::clamp(
+                    structureHeight_-ImGui::GetIO().MouseDelta.y,
+                    60.f,600.f);
+
+            ImGui::TextUnformatted("Native structure");
 
             ImGui::BeginChild(
-                "BinarySections", ImVec2(0, 140), true);
+                "BinarySections",
+                ImVec2(0,std::max(40.f,structureHeight-25.f)),
+                true);
 
             for (std::size_t i = 0;
                  i < sections.size(); ++i) {
@@ -444,8 +1084,26 @@ public:
                     last_ == static_cast<int>(
                         section.offset + section.size);
 
-                if (ImGui::Selectable(
-                        section.name.c_str(), selected)) {
+                const bool intersects =
+                    first_ < last_ &&
+                    static_cast<std::size_t>(first_) <
+                        section.offset+section.size &&
+                    static_cast<std::size_t>(last_) >
+                        section.offset;
+
+                if (intersects)
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Header,
+                        ImVec4(.23f,.42f,.32f,1.f));
+
+                const bool clicked = ImGui::Selectable(
+                    section.name.c_str(),
+                    selected || intersects);
+
+                if (intersects)
+                    ImGui::PopStyleColor();
+
+                if (clicked) {
 
                     first_ = static_cast<int>(section.offset);
                     last_ = first_ +
@@ -454,6 +1112,7 @@ public:
                     byteSelection_.set(
                         first_, last_, bytes.size());
 
+                    cursor_ = first_;
                     jumpTo_ = first_;
                 }
 
@@ -470,41 +1129,120 @@ public:
         }
 
 
-        ImGui::Text("%zu bytes", bytes.size());
 
-        ImGui::SetNextItemWidth(110);
-        bool edited = ImGui::InputInt("Start", &first_, 0);
 
+
+        ImGui::EndChild();
         ImGui::SameLine();
 
-        ImGui::SetNextItemWidth(110);
-        edited |= ImGui::InputInt("End", &last_, 0);
+        ImGui::BeginChild(
+            "##BinaryTools",ImVec2(34.f,0),false,
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse);
 
-        first_ = std::clamp(first_, 0, size);
-        last_ = std::clamp(last_, first_, size);
+        if (current.physical) {
+            const auto& physical = *current.physical;
 
-        if (edited)
-            byteSelection_.set(first_, last_, bytes.size());
+            if (ui::iconButton(
+                    "PhysicalStorage",ui::Icon::Storage,
+                    "Physical storage",ImVec2(26,24)))
+                ImGui::OpenPopup("PhysicalProvenance");
 
-        if (ImGui::Button("Select all")) {
+            if (ImGui::BeginPopup("PhysicalProvenance")) {
+                ImGui::Text(
+                    "IDX entry: 0x%zX",
+                    physical.indexEntry.offset);
+
+                ImGui::BeginChild(
+                    "##SectorExtents",
+                    ImVec2(330,240),true);
+
+                for (const auto& sector : physical.sectors) {
+                    ImGui::PushID(
+                        static_cast<int>(sector.sectorId));
+
+                    char label[160];
+
+                    std::snprintf(
+                        label,sizeof(label),
+                        "Sector %u | DAT 0x%llX | %zu B",
+                        sector.sectorId,
+                        static_cast<unsigned long long>(
+                            sector.physicalOffset),
+                        sector.storedRange.size);
+
+                    if (ImGui::Selectable(label)) {
+                        first_ = static_cast<int>(
+                            sector.storedRange.offset);
+
+                        last_ = first_ + static_cast<int>(
+                            sector.storedRange.size);
+
+                        cursor_ = first_;
+                        jumpTo_ = first_;
+
+                        byteSelection_.set(
+                            first_,last_,bytes.size());
+                    }
+
+                    ImGui::PopID();
+                }
+
+                ImGui::EndChild();
+                ImGui::EndPopup();
+            }
+        }
+
+
+        if (current.focus &&
+            current.focus->size > 0 &&
+            current.focus->fits(bytes.size()) &&
+            current.focus->size < bytes.size()) {
+
+            if (ui::iconButton(
+                    "Locate",ui::Icon::Focus,
+                    current.focusLabel.c_str(),
+                    ImVec2(26,24))) {
+
+                activatePayload(active_);
+            }
+        }
+
+        ImGui::Separator();
+
+        if (ui::iconButton(
+                "Structure",ui::Icon::Structure,
+                "Toggle native structure",ImVec2(26,24),
+                showStructure_))
+            showStructure_ = !showStructure_;
+
+
+        if (ui::iconButton(
+                "Range",ui::Icon::ByteRange,
+                "Toggle hexadecimal range controls",
+                ImVec2(26,24),showRange_)) {
+
+            showRange_ = !showRange_;
+            syncedFirst_ = syncedLast_ = -1;
+        }
+
+        if (ui::iconButton("AllBytes",ui::Icon::SelectAll,"Select all bytes",ImVec2(26,24))) {
             first_ = 0;
             last_ = size;
             byteSelection_.set(0, bytes.size(), bytes.size());
         }
 
-        ImGui::SameLine();
 
-        if (ImGui::Button("Copy hex")) {
+        if (ui::iconButton("CopyHex",ui::Icon::Copy,"Copy selected hex",ImVec2(26,24))) {
             const auto text = hex(bytes, first_, last_);
             ImGui::SetClipboardText(text.c_str());
         }
 
-        ImGui::SameLine();
 
         ImGui::PushID(key_.c_str());
         ImGui::PushID(active_);
 
-        if (ImGui::Button("Export..."))
+        if (ui::iconButton("ExportBytes",ui::Icon::Download,"Export selected bytes",ImVec2(26,24)))
             ImGui::OpenPopup("ExportNativeBytes");
 
         if (ImGui::BeginPopup("ExportNativeBytes")) {
@@ -611,91 +1349,9 @@ public:
 
         ImGui::PopID();
         ImGui::PopID();
-
-        ImGui::TextDisabled(
-            "Offsets are decimal above, hexadecimal below. End is exclusive.");
-
-        ImGui::Separator();
-
-        ImGui::BeginChild(
-            "HexBytes", ImVec2(0, 0), true,
-            ImGuiWindowFlags_HorizontalScrollbar);
-
-
-        if (jumpTo_ >= 0) {
-            ImGui::SetScrollY(
-                (jumpTo_ / 16) *
-                    ImGui::GetTextLineHeightWithSpacing());
-
-            jumpTo_ = -1;
-        }
-
-        ImGuiListClipper clipper;
-        clipper.Begin((size + 15) / 16);
-
-        while (clipper.Step()) {
-            for (int row = clipper.DisplayStart;
-                 row < clipper.DisplayEnd; ++row) {
-
-                const int offset = row * 16;
-
-                ImGui::PushID(row);
-                ImGui::TextDisabled("%08X", offset);
-
-                std::string ascii;
-
-                for (int column = 0; column < 16; ++column) {
-                    const int position = offset + column;
-
-                    ImGui::SameLine();
-
-                    if (position >= size) {
-                        ImGui::TextUnformatted("  ");
-                        ascii += ' ';
-                        continue;
-                    }
-
-                    const auto value = bytes[position];
-
-                    char label[3];
-                    std::snprintf(label, sizeof(label),
-                        "%02X", static_cast<unsigned>(value));
-
-                    ImGui::PushID(column);
-
-                    if (ImGui::Selectable(
-                            label,
-                            position >= first_ &&
-                                position < last_,
-                            0,
-                            ImVec2(
-                                ImGui::CalcTextSize("FF").x,
-                                ImGui::GetTextLineHeight()))) {
-
-                        byteSelection_.click(
-                            static_cast<std::size_t>(position),
-                            ImGui::GetIO().KeyShift,
-                            bytes.size());
-
-                        first_ = static_cast<int>(
-                            byteSelection_.first);
-                        last_ = static_cast<int>(
-                            byteSelection_.last);
-                    }
-
-                    ImGui::PopID();
-
-                    ascii += value >= 32 && value <= 126
-                        ? static_cast<char>(value) : '.';
-                }
-
-                ImGui::SameLine();
-                ImGui::TextDisabled("%s", ascii.c_str());
-                ImGui::PopID();
-            }
-        }
-
         ImGui::EndChild();
+
+
     }
 };
 

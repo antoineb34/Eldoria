@@ -177,29 +177,13 @@ ElForgePalette palette(
 
 const ElForgePalette Forest =
     palette(
-        0xE5E3DA, // text - crisp warm ivory
-        0xB8BAAE, // muted text - readable warm gray
-
-        0x0E1010, // window
-        0x151716, // panels / explorer
-        0x1B1C1B, // popup
-        0x4A5047, // border - slightly sharper
-        0x1F201E, // raised surface
-        0x2B2E28, // surface hover
-
-        0xB6C760, // primary - punchy khaki green
-        0x9EAF69, // secondary - olive green
-        0xD0C078, // tertiary - warm khaki
-
-        0xA6B96B, // positive
-        0xC99D61, // warning
-        0xD07064, // danger
-
-        0x191C1B, // HUD
-
-        0x9AAF94, // viewport
-        0x788474, // major grid
-        0x687367  // minor grid
+        0xDCE1E7, 0x929CA8,
+        0x191B1E, 0x222529, 0x292D32,
+        0x3B424A, 0x292D32, 0x373E46,
+        0x8DAAC6, 0xA2B5C8, 0xC0C9D4,
+        0x86B99A, 0xD4B477, 0xD17E7E,
+        0x222529, 0x191B1E,
+        0x515B66, 0x343B43
     );
 
 

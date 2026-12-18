@@ -1,4 +1,6 @@
 #include "inspection/AssetDetailsPanel.h"
+#include "ui/PropertyTable.h"
+#include "inspection/ContextualInspector.h"
 #include "dump/AnimationDumper.h"
 
 #include <algorithm>
@@ -247,20 +249,65 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
                                float height) {
   ImGui::BeginChild("AssetDetailsPanel", ImVec2(width, height), true);
 
-  ImGui::TextUnformatted("DETAILS");
+
+  if (state.selection.key.empty()) {
+    ImGui::TextDisabled("No asset selected");
+    ImGui::EndChild();
+    return;
+  }
+
+  ImGui::TextWrapped(
+      "%s", state.selection.label.c_str());
+
+  ImGui::TextDisabled(
+      "%s | %s",
+      getNodeTypeName(state.selection.type),
+      state.readOnlyViewer ? "Read-only" : "Studio");
+
   ImGui::Separator();
 
-  ImGui::Text("Selected: %s", state.selection.label.c_str());
+  // Explorer uses contextual categories.
+  // Studio retains its existing inspection behavior.
+  if (state.readOnlyViewer) {
+    ImGui::PushID(static_cast<int>(state.selection.type));
 
-  ImGui::Spacing();
+    const bool rendered = contextual::render(state);
 
-  ImGui::Text("Type: %s", getNodeTypeName(state.selection.type));
+    ImGui::PopID();
 
-  ImGui::Text("Index: %d", state.selection.indexId);
+    if (rendered) {
+      ImGui::EndChild();
+      return;
+    }
+  }
 
-  ImGui::Text("Archive: %d", state.selection.archiveId);
+  if (ui::propertySection("Identity")) {
+    ui::PropertyTable table("AssetIdentity");
 
-  ImGui::Text("File: %d", state.selection.fileId);
+    table.row(
+        "Type", getNodeTypeName(state.selection.type));
+
+    if (state.selection.definitionId >= 0)
+        table.row("ID", state.selection.definitionId);
+
+    if (!state.selection.name.empty())
+        table.row("Name", state.selection.name);
+  }
+
+  if (ui::propertySection("Native storage", false)) {
+    ui::PropertyTable table("NativeStorage");
+
+    if (state.selection.indexId >= 0)
+        table.row("Index", state.selection.indexId);
+
+    if (state.selection.archiveId >= 0)
+        table.row("Archive", state.selection.archiveId);
+
+    if (state.selection.fileId >= 0)
+        table.row("File", state.selection.fileId);
+
+    table.row("Cache key", state.selection.key);
+  }
 
   if (!state.assetDumpStatus.empty()) {
     ImGui::Spacing();
@@ -268,12 +315,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::TextWrapped("%s", state.assetDumpStatus.c_str());
   }
 
-  if (state.selection.regionId >= 0) {
-    ImGui::Text("Region: %d", state.selection.regionId);
+  if (state.selection.regionId >= 0 &&
+      ui::propertySection("Region storage")) {
+    ui::PropertyTable table("RegionStorage");
 
-    ImGui::Text("Terrain file: %d", state.selection.terrainFileId);
-
-    ImGui::Text("Object file: %d", state.selection.locationFileId);
+    table.row("Region", state.selection.regionId);
+    table.row("Terrain file", state.selection.terrainFileId);
+    table.row("Location file", state.selection.locationFileId);
   }
 
   if (state.activeAnimation.has_value()) {
@@ -1172,40 +1220,91 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Line height: %u", static_cast<unsigned int>(font.lineHeight));
   }
 
+
   if (state.activeModel) {
-    const eld::assets::model::Model &model = *state.activeModel;
+    const auto& model = *state.activeModel;
 
-    const eld::assets::model::Model &asset = model;
+    const bool standalone =
+        state.selection.type == CacheTreeNodeType::Model;
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::TextUnformatted("MODEL");
+    if (ui::propertySection(
+            standalone ? "Geometry" : "Preview geometry",
+            standalone)) {
 
-    if (ImGui::Button("Copy Model Debug")) {
-      std::string debug = buildModelDebugText(state, model);
+      ui::PropertyTable table("ModelGeometry");
 
-      ImGui::SetClipboardText(debug.c_str());
+      table.row("Vertices", model.vertices.size());
+      table.row("Faces", model.faces.size());
+      table.row("Topology", "Triangles");
+      table.row("Texture mappings", model.textureMappings.size());
     }
 
-    ImGui::Text("Vertices: %zu", asset.vertices.size());
+    if (ui::propertySection("Face attributes", standalone)) {
+      std::size_t textured = 0;
+      std::size_t transparent = 0;
+      std::size_t flat = 0;
+      std::size_t invalid = 0;
 
-    ImGui::Text("Faces: %zu", asset.faces.size());
+      for (const auto& face : model.faces) {
+        if (face.textureId)
+          ++textured;
 
-    ImGui::Text("Texture mappings: %zu", asset.textureMappings.size());
+        if (face.alpha != 0)
+          ++transparent;
 
-    std::array<int, 12> priorityCounts{};
+        if ((face.renderType & 1) != 0)
+          ++flat;
 
-    for (const eld::assets::model::Face &face : asset.faces) {
-      if (face.priority < priorityCounts.size()) {
-        priorityCounts[face.priority]++;
+        if (face.a >= model.vertices.size() ||
+            face.b >= model.vertices.size() ||
+            face.c >= model.vertices.size())
+          ++invalid;
       }
+
+      ui::PropertyTable table("FaceAttributes");
+
+      table.row("Textured faces", textured);
+      table.row("Untextured faces", model.faces.size() - textured);
+      table.row("Alpha faces", transparent);
+      table.row("Flat shaded", flat);
+      table.row("Smooth shaded", model.faces.size() - flat);
+      table.row("Invalid indices", invalid);
     }
 
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Priority Buckets");
+    if (ui::propertySection("Render priorities", false)) {
+      std::array<std::size_t, 12> counts{};
+      std::size_t other = 0;
 
-    for (size_t i = 0; i < priorityCounts.size(); i++) {
-      ImGui::Text("%zu: %d", i, priorityCounts[i]);
+      for (const auto& face : model.faces) {
+        if (face.priority < counts.size())
+          ++counts[face.priority];
+        else
+          ++other;
+      }
+
+      ui::PropertyTable table("RenderPriorities");
+
+      for (std::size_t i = 0; i < counts.size(); ++i) {
+        const auto label =
+            "Priority " + std::to_string(i);
+
+        table.row(label.c_str(), counts[i]);
+      }
+
+      if (other)
+        table.row("Other", other);
+    }
+
+    if (ui::propertySection("Diagnostics", false)) {
+      if (ImGui::Button("Copy model report")) {
+        const auto debug =
+            buildModelDebugText(state, model);
+
+        ImGui::SetClipboardText(debug.c_str());
+      }
+
+      ImGui::TextDisabled(
+          "Right-click any property value to copy it.");
     }
   }
 

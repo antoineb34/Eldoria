@@ -30,6 +30,7 @@ struct ModelViewOptions {
     bool showSolid = true;
     bool showWireframe = false;
     bool showVertices = false;
+    bool showFaceNormals = false;
     bool showBounds = false;
     bool showAxes = false;
 

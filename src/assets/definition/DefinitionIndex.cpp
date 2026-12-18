@@ -47,7 +47,32 @@ DefinitionIndex::DefinitionIndex(std::span<const std::uint8_t> data,
   }
 }
 
-std::size_t DefinitionIndex::count() const { return offsets_.size() - 1; }
+std::size_t DefinitionIndex::count() const {
+  return offsets_.size() - 1;
+}
+
+eld::binary::ByteRange
+DefinitionIndex::recordRange(std::uint16_t id) const {
+  if (id >= count())
+    throw std::out_of_range("Definition ID outside index");
+
+  return {
+      offsets_[id],
+      offsets_[id+1]-offsets_[id]
+  };
+}
+
+eld::binary::ByteRange
+DefinitionIndex::indexRange(std::uint16_t id) const {
+  if (id >= count())
+    throw std::out_of_range("Definition ID outside index");
+
+  return {
+      sizeof(std::uint16_t) *
+          (static_cast<std::size_t>(id)+1),
+      sizeof(std::uint16_t)
+  };
+}
 
 std::span<const std::uint8_t>
 DefinitionIndex::record(std::uint16_t id,
@@ -61,7 +86,8 @@ DefinitionIndex::record(std::uint16_t id,
         "Definition data length does not match the index");
   }
 
-  return data.subspan(offsets_[id], offsets_[id + 1] - offsets_[id]);
+  const auto range = recordRange(id);
+  return data.subspan(range.offset,range.size);
 }
 
 } // namespace eld::definition

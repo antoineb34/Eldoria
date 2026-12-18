@@ -5,6 +5,7 @@
 #include <span>
 #include <string_view>
 #include <vector>
+#include "binary/ByteRange.h"
 
 namespace eld::definition {
 
@@ -14,6 +15,9 @@ public:
                   std::span<const std::uint8_t> index, std::string_view name);
 
   std::size_t count() const;
+
+  eld::binary::ByteRange recordRange(std::uint16_t id) const;
+  eld::binary::ByteRange indexRange(std::uint16_t id) const;
 
   // The caller supplies the corresponding data payload, which owns the bytes.
   std::span<const std::uint8_t>

@@ -20,7 +20,27 @@ enum class Icon {
 
     Info,
     Download,
-    Restart
+    Restart,
+    Geometry,
+    Materials,
+    Storage,
+    Diagnostics,
+    Identity,
+    Interaction,
+    Surface,
+    Edges,
+    Vertices,
+    Normals,
+    Bounds,
+    Image,
+    Copy,
+    SelectAll,
+    Animation,
+    Collision,
+    Gameplay,
+    Appearance,
+    ByteRange,
+    Structure
 };
 
 bool iconButton(

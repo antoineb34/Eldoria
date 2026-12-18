@@ -109,6 +109,9 @@ struct CacheExplorerState {
   // model/cache data.
   ViewportGizmoMode viewportGizmoMode = ViewportGizmoMode::Rotate;
 
+  bool readOnlyViewer = false;
+  bool viewerAutoOrbit = false;
+  int viewerSelectedFace = -1;
   bool showViewportGizmo = true;
   bool showEditorGrid = true;
 

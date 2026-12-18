@@ -1,5 +1,6 @@
 #include <iostream>
 #include "viewport/ViewportPanel.h"
+#include "viewport/ViewerCamera.h"
 
 #include "sprite/SpriteBuilder.h"
 #include "ui/ElForgeTheme.h"
@@ -900,6 +901,66 @@ void updateEditorNavigation(CacheExplorerState &state,
     return;
   }
 
+
+  if (state.readOnlyViewer &&
+      ImGui::IsWindowHovered() &&
+      !ImGui::IsAnyItemActive()) {
+
+    if (ImGui::IsKeyPressed(ImGuiKey_Home,false)) {
+      state.viewerAutoOrbit = false;
+      resetEditorCamera(state);
+    }
+
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+      const float forward =
+          float(ImGui::IsKeyDown(ImGuiKey_W)) -
+          float(ImGui::IsKeyDown(ImGuiKey_S));
+
+      const float sideways =
+          float(ImGui::IsKeyDown(ImGuiKey_D)) -
+          float(ImGui::IsKeyDown(ImGuiKey_A));
+
+      const float vertical =
+          float(ImGui::IsKeyDown(ImGuiKey_E)) -
+          float(ImGui::IsKeyDown(ImGuiKey_Q));
+
+      if (forward != 0.f || sideways != 0.f ||
+          vertical != 0.f) {
+
+        state.viewerAutoOrbit = false;
+
+        // Free look while translating.
+        state.camera.rotation.y += io.MouseDelta.x * .01f;
+
+        state.camera.rotation.x = std::clamp(
+            state.camera.rotation.x + io.MouseDelta.y * .01f,
+            -1.45f,1.45f);
+
+        const auto direction =
+            editorCameraForward(state) * forward +
+            editorCameraRight(state) * sideways +
+            eld::math::Vec3{0.f,vertical,0.f};
+
+        const float speed = std::clamp(
+            state.viewportCameraDistance * .65f,
+            25.f,2500.f) * (io.KeyShift ? 3.f : 1.f);
+
+        state.camera.position =
+            state.camera.position +
+            direction.normalized() * speed *
+                std::min(io.DeltaTime,.05f);
+
+        // Preserve camera position when returning to orbit.
+        state.viewportCameraPivot =
+            state.camera.position +
+            editorCameraForward(state) *
+                state.viewportCameraDistance;
+
+        return;
+      }
+    }
+  }
+
   // RMB = orbit the VIEW, not the selected model.
   if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 1.0f)) {
     state.camera.rotation.y += io.MouseDelta.x * 0.01f;
@@ -945,9 +1006,14 @@ void updateEditorNavigation(CacheExplorerState &state,
 
   // F = focus the orbit pivot on the selected model without moving it.
   if (ImGui::IsKeyPressed(ImGuiKey_F)) {
-    state.viewportCameraPivot = state.modelTransform.position;
+    if (state.readOnlyViewer) {
+      viewer::focusAsset(state);
+    } else {
+      state.viewportCameraPivot =
+          state.modelTransform.position;
 
-    updateEditorCameraPosition(state);
+      updateEditorCameraPosition(state);
+    }
   }
 }
 
@@ -1020,6 +1086,20 @@ void renderEditorOverlay(CacheExplorerState &state,
   }
 
   ImGuiIO &io = ImGui::GetIO();
+
+  if (state.readOnlyViewer) {
+    editorInteraction = {};
+    updateEditorNavigation(state, viewportPosition, viewportSize);
+    if (state.viewerAutoOrbit &&
+        !ImGui::IsMouseDown(ImGuiMouseButton_Right) &&
+        !ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+      state.camera.rotation.y = std::remainder(
+          state.camera.rotation.y + 0.35f * io.DeltaTime,
+          6.28318530718f);
+      updateEditorCameraPosition(state);
+    }
+    return;
+  }
 
   if (!io.WantTextInput) {
     if (ImGui::IsKeyPressed(ImGuiKey_W)) {
@@ -1262,7 +1342,7 @@ void drawEditorOverlaySdl(SDL_Renderer *renderer, CacheExplorerState &state) {
 
   drawEditorGridSdl(renderer, state, viewportPosition);
 
-  if (state.showViewportGizmo) {
+  if (!state.readOnlyViewer && state.showViewportGizmo) {
     switch (state.viewportGizmoMode) {
     case ViewportGizmoMode::Move:
       drawLinearGizmoSdl(renderer, state, viewportPosition, false);
@@ -1704,12 +1784,205 @@ void renderModelAxes(SDL_Renderer *renderer, const eld::assets::model::Model &me
   }
 }
 
+void renderModelFaceNormals(
+    SDL_Renderer* renderer,
+    const eld::assets::model::Model& mesh,
+    const CacheExplorerState& state
+) {
+    if (mesh.vertices.empty())
+        return;
+
+    const auto modelMatrix =
+        eld::render::buildModelMatrix(state.modelTransform);
+
+    const auto viewMatrix =
+        eld::render::buildViewMatrix(state.camera);
+
+    const auto projectionMatrix =
+        eld::render::buildProjectionMatrix(state.camera);
+
+    auto minimum = toGraphicsPosition(mesh.vertices.front());
+    auto maximum = minimum;
+
+    for (const auto& vertex : mesh.vertices) {
+        const auto p = toGraphicsPosition(vertex);
+
+        minimum.x = std::min(minimum.x, p.x);
+        minimum.y = std::min(minimum.y, p.y);
+        minimum.z = std::min(minimum.z, p.z);
+
+        maximum.x = std::max(maximum.x, p.x);
+        maximum.y = std::max(maximum.y, p.y);
+        maximum.z = std::max(maximum.z, p.z);
+    }
+
+    const float length = std::max({
+        maximum.x - minimum.x,
+        maximum.y - minimum.y,
+        maximum.z - minimum.z,
+        1.f
+    }) * 0.035f;
+
+    SDL_SetRenderDrawBlendMode(
+        renderer, SDL_BLENDMODE_BLEND);
+
+    SDL_SetRenderDrawColor(
+        renderer, 100, 205, 165, 220);
+
+    // Uniform sampling for unusually large meshes.
+    const std::size_t stride = std::max<std::size_t>(
+        1, (mesh.faces.size() + 5999) / 6000);
+
+    for (std::size_t i = 0;
+         i < mesh.faces.size(); i += stride) {
+
+        const auto& face = mesh.faces[i];
+
+        if (face.a >= mesh.vertices.size() ||
+            face.b >= mesh.vertices.size() ||
+            face.c >= mesh.vertices.size())
+            continue;
+
+        const auto a =
+            toGraphicsPosition(mesh.vertices[face.a]);
+        const auto b =
+            toGraphicsPosition(mesh.vertices[face.b]);
+        const auto c =
+            toGraphicsPosition(mesh.vertices[face.c]);
+
+        const auto ab = b - a;
+        const auto ac = c - a;
+
+        const eld::math::Vec3 normal{
+            ab.y * ac.z - ab.z * ac.y,
+            ab.z * ac.x - ab.x * ac.z,
+            ab.x * ac.y - ab.y * ac.x
+        };
+
+        const float magnitude = std::sqrt(
+            normal.x * normal.x +
+            normal.y * normal.y +
+            normal.z * normal.z);
+
+        if (!std::isfinite(magnitude) ||
+            magnitude <= 0.000001f)
+            continue;
+
+        const auto center = (a + b + c) * (1.f / 3.f);
+
+        const auto tip =
+            center + normal * (length / magnitude);
+
+        const auto start = projectModelPoint(
+            center, state, modelMatrix,
+            viewMatrix, projectionMatrix);
+
+        const auto end = projectModelPoint(
+            tip, state, modelMatrix,
+            viewMatrix, projectionMatrix);
+
+        if (!start.visible || !end.visible)
+            continue;
+
+        SDL_RenderLine(
+            renderer,
+            start.x, start.y,
+            end.x, end.y);
+    }
+
+    SDL_SetRenderDrawBlendMode(
+        renderer, SDL_BLENDMODE_NONE);
+}
+
+void renderSelectedUvFace(
+    SDL_Renderer* renderer,
+    const eld::assets::model::Model& mesh,
+    const CacheExplorerState& state
+) {
+    if (!state.readOnlyViewer ||
+        state.viewerSelectedFace < 0)
+        return;
+
+    const auto index =
+        static_cast<std::size_t>(state.viewerSelectedFace);
+
+    if (index >= mesh.faces.size())
+        return;
+
+    const auto& face = mesh.faces[index];
+
+    if (face.a >= mesh.vertices.size() ||
+        face.b >= mesh.vertices.size() ||
+        face.c >= mesh.vertices.size())
+        return;
+
+    const auto modelMatrix =
+        eld::render::buildModelMatrix(state.modelTransform);
+
+    const auto viewMatrix =
+        eld::render::buildViewMatrix(state.camera);
+
+    const auto projectionMatrix =
+        eld::render::buildProjectionMatrix(state.camera);
+
+    const auto project = [&](std::size_t vertex) {
+        return projectModelPoint(
+            toGraphicsPosition(mesh.vertices[vertex]),
+            state, modelMatrix,
+            viewMatrix, projectionMatrix);
+    };
+
+    const auto a = project(face.a);
+    const auto b = project(face.b);
+    const auto c = project(face.c);
+
+    if (!a.visible || !b.visible || !c.visible)
+        return;
+
+    SDL_Vertex triangle[3]{};
+
+    triangle[0].position = {a.x, a.y};
+    triangle[1].position = {b.x, b.y};
+    triangle[2].position = {c.x, c.y};
+
+    for (auto& vertex : triangle)
+        vertex.color = {1.f, 0.73f, 0.24f, 0.35f};
+
+    SDL_SetRenderDrawBlendMode(
+        renderer, SDL_BLENDMODE_BLEND);
+
+    SDL_RenderGeometry(
+        renderer, nullptr, triangle, 3, nullptr, 0);
+
+    SDL_SetRenderDrawColor(
+        renderer, 255, 195, 85, 255);
+
+    SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+    SDL_RenderLine(renderer, b.x, b.y, c.x, c.y);
+    SDL_RenderLine(renderer, c.x, c.y, a.x, a.y);
+
+    for (const auto& p : {a, b, c}) {
+        const SDL_FRect marker{
+            p.x - 2.f, p.y - 2.f, 4.f, 4.f
+        };
+
+        SDL_RenderFillRect(renderer, &marker);
+    }
+
+    SDL_SetRenderDrawBlendMode(
+        renderer, SDL_BLENDMODE_NONE);
+}
+
 void renderModelOverlays(SDL_Renderer *renderer,
                          const eld::assets::model::Model &mesh,
                          const CacheExplorerState &state,
                          const ModelViewOptions &options) {
   if (options.showWireframe) {
     renderModelWireframe(renderer, mesh, state);
+  }
+
+  if (state.readOnlyViewer && options.showFaceNormals) {
+    renderModelFaceNormals(renderer, mesh, state);
   }
 
   if (options.showVertices) {
@@ -1723,6 +1996,8 @@ void renderModelOverlays(SDL_Renderer *renderer,
   if (options.showAxes) {
     renderModelAxes(renderer, mesh, state);
   }
+
+  renderSelectedUvFace(renderer, mesh, state);
 }
 
 void renderInterfaceText(SDL_Renderer *renderer,
@@ -2878,7 +3153,8 @@ void renderMapInteraction(CacheExplorerState &state,
 
   if (editor.gesture.stroke()) return;
 
-  if (state.studioWorldCanvas && state.activeMap) {
+  if ((state.studioWorldCanvas || state.readOnlyViewer) &&
+      state.activeMap) {
     auto& map = *state.activeMap;
 
     if (!state.objectDrag &&
@@ -2950,7 +3226,9 @@ void renderMapInteraction(CacheExplorerState &state,
         }
       }
 
-      if (editor.draftOpen &&
+      if (state.studioWorldCanvas &&
+          !state.readOnlyViewer &&
+          editor.draftOpen &&
           state.selectedMapLocationOrdinal &&
           ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
 
@@ -3190,6 +3468,30 @@ bool isDockedWorkspace(ViewportViewKind kind) {
 }
 
 void renderViewportToolRail(CacheExplorerState &state) {
+  if (state.readOnlyViewer) {
+    if (ui::workspace::toolButton(
+            "AutoOrbit", ui::Icon::Rotate,
+            "Toggle automatic camera orbit",
+            state.viewerAutoOrbit))
+      state.viewerAutoOrbit = !state.viewerAutoOrbit;
+
+    if (ui::workspace::toolButton(
+            "ViewerGrid", ui::Icon::Grid,
+            "Toggle reference grid", state.showEditorGrid))
+      state.showEditorGrid = !state.showEditorGrid;
+
+    if (ui::workspace::toolButton(
+            "ViewerFocus", ui::Icon::Focus, "Focus asset")) {
+      viewer::focusAsset(state);
+    }
+
+    if (ui::workspace::toolButton(
+            "ViewerReset", ui::Icon::Restart, "Reset camera"))
+      resetEditorCamera(state);
+
+    return;
+  }
+
   if (ui::workspace::toolButton("Move", ui::Icon::Move, "Move [W]",
                                 state.viewportGizmoMode ==
                                     ViewportGizmoMode::Move)) {
@@ -3610,7 +3912,7 @@ void ViewportPanel::render(
   // The soft light/vignette is presentation for 3D scenes.
   // Never tint a texture, sprite, image, interface, or MIDI
   // visualization while somebody is inspecting its pixels.
-  if (immersiveWorkspace && !state.studioWorldCanvas) {
+  if (immersiveWorkspace && !state.studioWorldCanvas && !state.readOnlyViewer) {
     ui::workspace::drawViewportAtmosphere(ImGui::GetWindowDrawList(),
                                           viewportPosition, viewportSize);
   }
@@ -3631,8 +3933,19 @@ void ViewportPanel::render(
   // SHARED 3D TOOL RAIL
   // --------------------------------------------------------
 
-  if (modelWorkspace && state.activeRenderModel) {
-    ui::workspace::beginToolRail("##ViewportToolRail", viewportPosition);
+  if (modelWorkspace && state.activeRenderModel &&
+      (!state.readOnlyViewer ||
+       viewKind == ViewportViewKind::Animation)) {
+    const ImVec2 railPosition{
+        viewportPosition.x,
+        viewportPosition.y +
+            (state.readOnlyViewer
+                ? ImGui::GetFrameHeight() + 12.f
+                : 0.f)
+    };
+
+    ui::workspace::beginToolRail(
+        "##ViewportToolRail", railPosition);
 
     renderViewportToolRail(state);
 

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "binary/ByteRange.h"
 
 namespace eld::archive {
 
@@ -33,6 +34,16 @@ struct ArchiveFile {
 
     bool compressed() const {
         return compressedSize != uncompressedSize;
+    }
+
+    binary::ByteMapping storageMapping() const noexcept {
+        return {
+            {data.offset,data.size},
+            payload.size(),
+            compressed()
+                ? binary::MappingKind::Compressed
+                : binary::MappingKind::Exact
+        };
     }
 };
 

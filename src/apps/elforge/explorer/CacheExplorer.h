@@ -1,4 +1,6 @@
 #pragma once
+
+#include "views/model/UvViewPanel.h"
 #include "explorer/raw/HexInspector.h"
 
 
@@ -66,7 +68,16 @@ public:
   void renderUi();
   void renderCacheExplorerUi();
   HexInspector hexInspector_;
-  bool explorerHexView_ = false;
+  UvViewPanel uvViewPanel_;
+  struct ExplorerTab {
+    CacheSelection selection;
+  };
+
+  std::vector<ExplorerTab> explorerTabs_;
+  bool explorerBinaryVisible_ = false;
+  bool explorerInspectorExpanded_ = false;
+  float explorerNavigationWidth_ = 240.f;
+  float explorerInspectorWidth_ = 420.f;
 
 
   void setExplorerMode(bool enabled) {
@@ -75,6 +86,7 @@ public:
 
     cancelStudioTool();
     explorerMode_ = enabled;
+    state_.readOnlyViewer = enabled;
     sharedRenderedRegion_.reset();
     cacheReloadRequested_ = true;
     state_.worldEditor.draftOpen = false;

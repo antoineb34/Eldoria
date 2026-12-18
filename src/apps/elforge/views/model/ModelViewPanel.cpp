@@ -1,6 +1,9 @@
 #include "views/model/ModelViewPanel.h"
 
 #include <algorithm>
+#include <cmath>
+#include "ui/IconButton.h"
+#include "viewport/ViewerCamera.h"
 #include <string>
 
 #include <imgui.h>
@@ -169,6 +172,7 @@ void ModelViewPanel::update(
     bool hasModel
 ) {
     if (
+        state.readOnlyViewer ||
         !hasModel ||
         !options_.autoRotate
     ) {
@@ -325,6 +329,83 @@ void ModelViewPanel::renderWorkspace(
         return;
     }
 
+
+    if (state.readOnlyViewer) {
+        ImGui::SetCursorScreenPos(ImVec2(
+            static_cast<float>(state.viewportX),
+            static_cast<float>(state.viewportY)));
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_WindowPadding,ImVec2(4,3));
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_ItemSpacing,ImVec2(3,2));
+
+        ImGui::PushStyleColor(
+            ImGuiCol_ChildBg,
+            ui::themePalette().hudBackground);
+
+        ImGui::BeginChild(
+            "##ReadOnlyGraphicsToolbar",
+            ImVec2(static_cast<float>(state.viewportWidth),34.f),
+            true,ImGuiWindowFlags_HorizontalScrollbar);
+
+        const auto toggle = [](const char* id, ui::Icon icon,
+                               const char* label, bool& value) {
+            if (ui::iconButton(id,icon,label,ImVec2(26,24),value))
+                value = !value;
+
+            ImGui::SameLine(0,3.f);
+        };
+
+        toggle("Surface",ui::Icon::Surface,
+               "Rendered surface",options_.showSolid);
+
+        toggle("Edges",ui::Icon::Edges,
+               "Triangle edges",options_.showWireframe);
+
+        toggle("Vertices",ui::Icon::Vertices,
+               "Native vertices",options_.showVertices);
+
+        toggle("Normals",ui::Icon::Normals,
+               "Rest-pose face normals",options_.showFaceNormals);
+
+        toggle("Bounds",ui::Icon::Bounds,
+               "Bounding box",options_.showBounds);
+
+        toggle("Axes",ui::Icon::Move,
+               "Model origin axes",options_.showAxes);
+
+        toggle("Grid",ui::Icon::Grid,
+               "Reference grid",state.showEditorGrid);
+
+        toggle("Orbit",ui::Icon::Rotate,
+               "Automatic camera orbit",state.viewerAutoOrbit);
+
+        if (ui::iconButton(
+                "Focus",ui::Icon::Focus,
+                "Focus asset [F]",ImVec2(26,24))) {
+
+            viewer::focusAsset(state);
+        }
+
+        ImGui::SameLine(0,3.f);
+
+        if (ui::iconButton(
+                "Reset",ui::Icon::Restart,
+                "Reset camera [Home]",ImVec2(26,24))) {
+
+            state.viewportCameraPivot = {};
+            state.viewportCameraDistance = 650.f;
+            setRotation(state,.42f,-.55f);
+        }
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        return;
+    }
+
     const ImVec2 viewportPosition{
         static_cast<float>(
             state.viewportX
@@ -461,11 +542,24 @@ void ModelViewPanel::setRotation(
     float y,
     float z
 ) {
-    state.modelTransform.rotation = {
-        x,
-        y,
-        z
-    };
+    if (state.readOnlyViewer) {
+        state.viewerAutoOrbit = false;
+        state.camera.rotation = {x, y, z};
+
+        const eld::math::Vec3 forward{
+            std::cos(x) * std::sin(y),
+            -std::sin(x),
+            std::cos(x) * std::cos(y)
+        };
+
+        state.camera.position =
+            state.viewportCameraPivot -
+            forward * state.viewportCameraDistance;
+
+        return;
+    }
+
+    state.modelTransform.rotation = {x, y, z};
 }
 
 
@@ -1187,6 +1281,9 @@ void ModelViewPanel::renderWorkspaceDisplayCard(
 void ModelViewPanel::renderTransformControls(
     CacheExplorerState& state
 ) {
+    if (state.readOnlyViewer)
+        return;
+
     eld::render::Transform& transform =
         state.modelTransform;
 
@@ -1317,7 +1414,11 @@ void ModelViewPanel::renderViewPresets(
 
 
     if (ImGui::Button("Reset")) {
-        state.modelTransform = {};
+        if (state.readOnlyViewer)
+            setRotation(state, 0.42f, -0.55f);
+        else
+            state.modelTransform = {};
+
         options_.autoRotate = false;
     }
 
