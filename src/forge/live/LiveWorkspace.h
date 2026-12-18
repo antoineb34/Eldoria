@@ -13,6 +13,7 @@
 namespace eld::forge {
 class WorldInspection;
 class DefinitionSession;
+class ModelSession;
 }
 
 namespace eld::forge::live {
@@ -51,6 +52,10 @@ public:
 
     std::optional<WorldRevision> definitionRevision(
         const std::string& draft) const;
+
+    // Access only while the workspace lock is held.
+    const ModelSession& modelInspection(const std::string& draft) const;
+    std::optional<WorldRevision> modelRevision(const std::string& draft) const;
 
     nlohmann::json inspect(const nlohmann::json& request);
     std::pair<CaptureScene, CaptureRequest> prepareCapture(const nlohmann::json& request);

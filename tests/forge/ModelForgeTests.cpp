@@ -18,6 +18,7 @@
 #include "command/CommandWriter.h"
 #include "graphics/model/ModelLibrary.h"
 #include "model/ModelSession.h"
+#include "live/LiveWorkspace.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/scene/Pose.h"
 
@@ -528,4 +529,50 @@ TEST_CASE("Forge generic rig and clip commands replay, preview and compile witho
         CHECK(saved->frames[1].transforms[0].x == 4);
     });
     CHECK(*models.read(modelId) == eld::graphics::ModelCompiler{}.compile(bind, options));
+}
+
+
+TEST_CASE("Shared model drafts replay collaborative history", "[model-forge][shared-model]") {
+    using namespace eld::forge;
+    using Json = nlohmann::json;
+    const CacheFixture fixture;
+    const auto before = fixture.snapshot();
+    const LiveServiceOptions options{fixture.root, fixture.root / "live",
+        fixture.root / "socket", "editor", {}};
+    std::string human, agent;
+    {
+        live::Workspace workspace(options);
+        human = workspace.run({{"op","join"},{"agent","editor"}}).at("session").get<std::string>();
+        agent = workspace.run({{"op","join"},{"agent","agent"}}).at("session").get<std::string>();
+        const auto run = [&](Json request) {
+            const auto result = workspace.run(request);
+            INFO(result.dump());
+            REQUIRE(result.at("ok") == true);
+            return result;
+        };
+        run({{"op","open"},{"session",human},{"id","open-model"},
+            {"draft","model"},{"shared",true},{"target",{{"type","new_model"}}}});
+        const auto commands = Json::parse(Watchpost).at("commands");
+        run({{"op","apply"},{"session",human},{"id","cube"},{"draft","model"},
+            {"revision",std::uint64_t{0}},{"commands",Json::array({commands.at(0)})}});
+        const auto faces = workspace.modelInspection("model").draft().document.meshes.at(0).faces.size();
+        run({{"op","apply"},{"session",agent},{"id","extrude"},{"draft","model"},
+            {"revision",std::uint64_t{1}},{"commands",Json::array({commands.at(1),commands.at(2)})}});
+        CHECK(workspace.modelInspection("model").draft().document.meshes.at(0).faces.size() > faces);
+        CHECK(workspace.run({{"op","undo"},{"session",human},{"id","denied"},
+            {"draft","model"},{"revision",std::uint64_t{2}}}).at("ok") == false);
+        run({{"op","history_policy"},{"session",human},{"id","policy"},
+            {"draft","model"},{"revision",std::uint64_t{2}},{"policy","collaborative"}});
+        run({{"op","undo"},{"session",human},{"id","undo"},{"draft","model"},{"revision",std::uint64_t{3}}});
+        CHECK(workspace.modelInspection("model").draft().document.meshes.at(0).faces.size() == faces);
+        run({{"op","redo"},{"session",agent},{"id","redo"},{"draft","model"},{"revision",std::uint64_t{4}}});
+        CHECK(workspace.modelRevision("model")->revision == 5);
+    }
+    {
+        live::Workspace recovered(options);
+        REQUIRE(recovered.modelRevision("model"));
+        CHECK(recovered.modelRevision("model")->revision == 5);
+        CHECK(recovered.modelInspection("model").draft().document.meshes.at(0).faces.size() == 10);
+    }
+    CHECK(fixture.snapshot() == before);
 }

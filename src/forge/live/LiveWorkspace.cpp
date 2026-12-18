@@ -537,10 +537,10 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         auto item = makeDraft(cache(), agent, input, assets_);
 
         if (shared && !world &&
-            !std::holds_alternative<DefinitionTarget>(
-                item->target)) {
+            !std::holds_alternative<DefinitionTarget>(item->target) &&
+            !std::holds_alternative<ModelTarget>(item->target)) {
             error(ErrorKind::Target,
-                  "Shared editing supports world and definition drafts");
+                  "Shared editing supports world, definition and model drafts");
         }
 
         // Prevent two active drafts from independently
@@ -576,7 +576,8 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     const bool sharedEdit =
         item.shared &&
         (std::holds_alternative<WorldTarget>(item.target) ||
-         std::holds_alternative<DefinitionTarget>(item.target)) &&
+         std::holds_alternative<DefinitionTarget>(item.target) ||
+         std::holds_alternative<ModelTarget>(item.target)) &&
         (op == "apply" || op == "undo" || op == "redo");
 
     if (item.owner != agent && !sharedEdit) {
@@ -678,7 +679,8 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
                   "Only the draft owner can change history permissions");
 
         if (!std::holds_alternative<WorldTarget>(item.target) &&
-            !std::holds_alternative<DefinitionTarget>(item.target))
+            !std::holds_alternative<DefinitionTarget>(item.target) &&
+            !std::holds_alternative<ModelTarget>(item.target))
             error(ErrorKind::Target,
                   "History policy requires a shared editable draft");
 
@@ -699,9 +701,10 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
 
     if (op == "undo" || op == "redo") {
         if (!std::holds_alternative<WorldTarget>(item.target) &&
-            !std::holds_alternative<DefinitionTarget>(item.target))
+            !std::holds_alternative<DefinitionTarget>(item.target) &&
+            !std::holds_alternative<ModelTarget>(item.target))
             error(ErrorKind::Target,
-                  "History requires a world or definition draft");
+                  "History requires a world, definition or model draft");
 
         auto cursor = item.historyCursor;
 
@@ -1207,6 +1210,23 @@ std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& re
     return {std::move(scene), std::move(options)};
 }
 
+
+const ModelSession& Workspace::modelInspection(const std::string& name) const {
+    const auto& item = draft(Json{{"draft", name}});
+    if (!std::holds_alternative<ModelTarget>(item.target))
+        error(ErrorKind::Target, "Expected model draft");
+    return *std::get<std::unique_ptr<ModelSession>>(item.session);
+}
+
+std::optional<Workspace::WorldRevision>
+Workspace::modelRevision(const std::string& name) const {
+    const auto found = drafts_.find(name);
+    if (found == drafts_.end() ||
+        !std::holds_alternative<ModelTarget>(found->second->target))
+        return std::nullopt;
+    const auto& item = *found->second;
+    return WorldRevision{name, item.revision, item.previewRevision, item.shared};
+}
 
 const DefinitionSession& Workspace::definitionInspection(
     const std::string& name) const {
