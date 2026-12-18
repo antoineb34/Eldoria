@@ -120,6 +120,8 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
         render::RenderMesh mesh;
         const auto& source = *sources.at(*node.mesh);
         mesh.sourceMeshId = source.id;
+        for (const auto& edge : source.edges)
+            mesh.sourceEdges.push_back({edge.id,edge.a,edge.b});
         std::unordered_map<Id, render::SkinInfluences> influences;
         if (node.skin) {
             const auto& skin = *skins.at(*node.skin);
@@ -176,6 +178,7 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
         }
         for (const auto& triangle : triangles) {
             const auto& face = *triangle.face;
+            mesh.sourceFaceIds.push_back(face.id);
             const auto first = static_cast<std::uint32_t>(mesh.indices.size());
             const auto material = face.material ? materials.at(*face.material) : 0;
             for (const auto index : triangle.corners) {
@@ -188,6 +191,7 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
                 } else if (face.shading == Shading::Smooth) {
                     normal = normalized(smooth.at(corner.vertex));
                 }
+                mesh.sourceVertexIds.push_back(corner.vertex);
                 mesh.indices.push_back(static_cast<std::uint32_t>(mesh.vertices.size()));
                 mesh.vertices.push_back({positions.at(corner.vertex), normal,
                     corner.uv.value_or(math::Vec2{}), corner.color.value_or(math::Vec4{1, 1, 1, 1})});

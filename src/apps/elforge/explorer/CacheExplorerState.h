@@ -110,6 +110,12 @@ struct CacheExplorerState {
   ViewportGizmoMode viewportGizmoMode = ViewportGizmoMode::Rotate;
 
   std::optional<std::uint32_t> studioSelectedMesh;
+  int studioElementKind = 2;
+  bool studioElementMode = false;
+  bool studioBoxSelect = false;
+  int studioGeometryAction = 0;
+  std::vector<std::uint32_t> studioElements;
+  std::uint64_t studioElementRevision = 0;
   struct ModelMove {
     std::string key;
     std::uint32_t mesh;
@@ -117,6 +123,7 @@ struct CacheExplorerState {
     eld::math::Vec3 offset;
     ViewportGizmoMode mode = ViewportGizmoMode::Move;
     eld::math::Vec3 pivot{};
+    std::vector<std::uint32_t> vertices;
   };
   std::optional<ModelMove> studioPendingMove;
   std::shared_ptr<const eld::render::RenderModel> studioDragPreview;

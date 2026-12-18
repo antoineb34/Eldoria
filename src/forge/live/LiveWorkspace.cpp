@@ -1218,6 +1218,13 @@ std::shared_ptr<const render::RenderModel> Workspace::modelPreview(const std::st
     return std::get<std::unique_ptr<ModelSession>>(item.session)->preview(ModelPreviewKind::Editable);
 }
 
+ModelAnimationPreview Workspace::modelAnimationPreview(const std::string& name, const NamedGeometry& clip) {
+    auto& item = draft(Json{{"draft", name}});
+    if (!std::holds_alternative<ModelTarget>(item.target))
+        error(ErrorKind::Target, "Expected model draft");
+    return std::get<std::unique_ptr<ModelSession>>(item.session)->previewAnimation(clip);
+}
+
 const ModelSession& Workspace::modelInspection(const std::string& name) const {
     const auto& item = draft(Json{{"draft", name}});
     if (!std::holds_alternative<ModelTarget>(item.target))

@@ -16,6 +16,10 @@ class DefinitionSession;
 class ModelSession;
 }
 
+namespace eld::forge {
+struct ModelAnimationPreview;
+}
+
 namespace eld::forge::live {
 
 class Workspace {
@@ -55,6 +59,7 @@ public:
 
     // Access only while the workspace lock is held.
     std::shared_ptr<const render::RenderModel> modelPreview(const std::string& draft);
+    ModelAnimationPreview modelAnimationPreview(const std::string& draft, const NamedGeometry& clip);
     const ModelSession& modelInspection(const std::string& draft) const;
     std::optional<WorldRevision> modelRevision(const std::string& draft) const;
 

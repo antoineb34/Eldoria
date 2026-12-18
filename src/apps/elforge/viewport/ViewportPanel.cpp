@@ -33,6 +33,7 @@
 #include "render/camera/Projection.h"
 #include "render/scene/Transform.h"
 #include "render/picking/ScenePicker.h"
+#include <map>
 #include "render/picking/SceneRay.h"
 
 #include "explorer/CacheExplorerState.h"
@@ -1113,6 +1114,34 @@ bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2&
     if (mesh.sourceMeshId == state.studioSelectedMesh && mesh.bounds) { bounds = &*mesh.bounds; break; }
   if (!bounds) { drag.reset(); return false; }
   auto center = (bounds->minimum + bounds->maximum)*.5f;
+  std::vector<std::uint32_t> vertices;
+  if (state.studioElementMode) {
+    const auto selected = [&](std::uint32_t id) {
+      return std::find(state.studioElements.begin(),state.studioElements.end(),id)!=state.studioElements.end();
+    };
+    std::map<std::uint32_t,eld::math::Vec3> points;
+    for (const auto& mesh:state.activeRenderModel->meshes) {
+      if (mesh.sourceMeshId!=state.studioSelectedMesh || mesh.sourceVertexIds.size()!=mesh.vertices.size()) continue;
+      const auto add=[&](std::size_t i) {
+        if (i<mesh.vertices.size()) points.emplace(mesh.sourceVertexIds[i],mesh.vertices[i].position);
+      };
+      if (state.studioElementKind==0) {
+        for (std::size_t i=0;i<mesh.vertices.size();++i) if (selected(mesh.sourceVertexIds[i])) add(i);
+      } else if (state.studioElementKind==1) {
+        for (const auto& edge:mesh.sourceEdges) if (selected(edge.id))
+          for (std::size_t i=0;i<mesh.vertices.size();++i)
+            if (mesh.sourceVertexIds[i]==edge.a || mesh.sourceVertexIds[i]==edge.b) add(i);
+      } else {
+        for (std::size_t i=0;i<mesh.sourceFaceIds.size() && i*3+2<mesh.indices.size();++i)
+          if (selected(mesh.sourceFaceIds[i])) for (int j=0;j<3;++j) add(mesh.indices[i*3+j]);
+      }
+    }
+    if (points.empty()) { drag.reset(); return false; }
+    center={};
+    for (const auto& [id,p]:points) { vertices.push_back(id); center=center+p; }
+    center=center*(1.f/static_cast<float>(points.size()));
+  }
+  if (drag && drag->move.vertices!=vertices) { drag.reset(); return true; }
   auto* draw = ImGui::GetWindowDrawList();
   const auto radial = [&](const Drag& gesture) -> std::optional<eld::math::Vec3> {
     auto camera = state.camera;
@@ -1171,7 +1200,10 @@ bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2&
     }
     for (auto& mesh : model.meshes) {
       if (mesh.sourceMeshId != move.mesh) continue;
-      for (auto& vertex : mesh.vertices) {
+      for (std::size_t i=0;i<mesh.vertices.size();++i) {
+        auto& vertex=mesh.vertices[i];
+        if (!move.vertices.empty() && (i>=mesh.sourceVertexIds.size() ||
+            std::find(move.vertices.begin(),move.vertices.end(),mesh.sourceVertexIds[i])==move.vertices.end())) continue;
         if (move.mode == ViewportGizmoMode::Move)
           vertex.position = vertex.position + offset;
         else {
@@ -1262,6 +1294,7 @@ bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2&
       candidate->previousRadial = radial(*candidate);
       if (!candidate->previousRadial) return true;
     }
+    candidate->move.vertices=vertices;
     drag=candidate;
     return true;
   }
@@ -4167,8 +4200,65 @@ void ViewportPanel::render(
         if (!found) viewer::focusAsset(state);
       }
     }
-    const bool moving = shared && sharedMoveGizmo(state, viewportPosition, viewportSize);
-    if (shared && !moving && ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
+    const bool boxMode = shared && state.studioElementMode && state.studioBoxSelect;
+    const bool moving = shared && !boxMode && sharedMoveGizmo(state, viewportPosition, viewportSize);
+    struct BoxDrag { ImVec2 start; std::string key; std::uint64_t revision; std::uint32_t mesh; int kind; };
+    static std::optional<BoxDrag> box;
+    const auto cursor = ImGui::GetIO().MousePos;
+    const bool inside = cursor.x>=viewportPosition.x && cursor.y>=viewportPosition.y &&
+        cursor.x<viewportPosition.x+viewportSize.x && cursor.y<viewportPosition.y+viewportSize.y;
+    if (box && (!boxMode || !state.studioSelectedMesh || box->mesh!=*state.studioSelectedMesh ||
+        box->key!=state.selection.key || box->revision!=state.studioModelRevision ||
+        box->kind!=state.studioElementKind || ImGui::IsKeyPressed(ImGuiKey_Escape))) box.reset();
+    if (boxMode && state.studioSelectedMesh && inside && ImGui::IsWindowHovered() &&
+        !ImGui::IsAnyItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      box=BoxDrag{cursor,state.selection.key,state.studioModelRevision,*state.studioSelectedMesh,state.studioElementKind};
+    if (box) {
+      const ImVec2 end{std::clamp(cursor.x,viewportPosition.x,viewportPosition.x+viewportSize.x),
+                       std::clamp(cursor.y,viewportPosition.y,viewportPosition.y+viewportSize.y)};
+      const ImVec2 a{std::min(box->start.x,end.x),std::min(box->start.y,end.y)};
+      const ImVec2 b{std::max(box->start.x,end.x),std::max(box->start.y,end.y)};
+      auto* draw=ImGui::GetWindowDrawList();
+      draw->AddRectFilled(a,b,IM_COL32(70,210,190,35));
+      draw->AddRect(a,b,IM_COL32(70,210,190,230));
+      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        auto& ids=state.studioElements;
+        if (!ImGui::GetIO().KeyShift && !ImGui::GetIO().KeyCtrl) ids.clear();
+        const auto add=[&](std::uint32_t id) {
+          if (std::find(ids.begin(),ids.end(),id)==ids.end()) ids.push_back(id);
+        };
+        const auto matrix=eld::render::buildModelMatrix(state.modelTransform);
+        const auto contains=[&](const auto& p) {
+          return p.valid && p.screen.x>=a.x && p.screen.x<=b.x && p.screen.y>=a.y && p.screen.y<=b.y;
+        };
+        for (const auto& mesh:state.activeRenderModel->meshes) {
+          if (mesh.sourceMeshId!=state.studioSelectedMesh || mesh.sourceVertexIds.size()!=mesh.vertices.size()) continue;
+          std::map<std::uint32_t,bool> points;
+          for (std::size_t i=0;i<mesh.vertices.size();++i) {
+            const auto p=projectWorld(state,viewportPosition,matrix.transformPoint(mesh.vertices[i].position));
+            points[mesh.sourceVertexIds[i]]=contains(p);
+            if (box->kind==0 && contains(p)) add(mesh.sourceVertexIds[i]);
+          }
+          if (box->kind==1) for (const auto& edge:mesh.sourceEdges)
+            if (points[edge.a] && points[edge.b]) add(edge.id);
+          if (box->kind==2) {
+            std::map<std::uint32_t,bool> faces;
+            for (std::size_t i=0;i<mesh.sourceFaceIds.size() && i*3+2<mesh.indices.size();++i) {
+              const auto id=mesh.sourceFaceIds[i];
+              auto [it,inserted]=faces.emplace(id,true);
+              for (int j=0;j<3;++j) {
+                const auto index=mesh.indices[i*3+j];
+                if (index>=mesh.sourceVertexIds.size() || !points[mesh.sourceVertexIds[index]]) it->second=false;
+              }
+            }
+            for (const auto& [id,contained]:faces) if (contained) add(id);
+          }
+        }
+        state.studioElementRevision=state.studioModelRevision;
+        box.reset();
+      }
+    }
+    if (shared && !boxMode && !moving && ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       const auto mouse = ImGui::GetIO().MousePos;
       const float x = mouse.x - viewportPosition.x;
@@ -4184,9 +4274,55 @@ void ViewportPanel::render(
         scene.objects.push_back(object);
         const auto hit = eld::render::ScenePicker{}.pick(scene, x, y,
             eld::render::PickingProjection::ModelPreview);
+        const auto previous = state.studioSelectedMesh;
         state.studioSelectedMesh = hit
             ? object.model->meshes.at(hit->meshIndex).sourceMeshId
             : std::nullopt;
+        if (previous != state.studioSelectedMesh || !hit)
+          state.studioElements.clear();
+        if (hit && state.studioElementMode && state.studioSelectedMesh) {
+          const auto& mesh = object.model->meshes.at(hit->meshIndex);
+          std::optional<std::uint32_t> picked;
+          const auto triangle = hit->firstIndex / 3;
+          if (triangle < mesh.sourceFaceIds.size()) {
+            const auto face = mesh.sourceFaceIds[triangle];
+            if (state.studioElementKind == 2) picked = face;
+            else if (mesh.sourceVertexIds.size() == mesh.vertices.size()) {
+              const auto matrix = eld::render::buildModelMatrix(object.transform);
+              std::map<std::uint32_t, ImVec2> points;
+              for (std::size_t t=0;t<mesh.sourceFaceIds.size();++t) {
+                if (mesh.sourceFaceIds[t]!=face || t*3+2>=mesh.indices.size()) continue;
+                for (std::size_t j=0;j<3;++j) {
+                  const auto i=mesh.indices[t*3+j];
+                  const auto p=projectWorld(state,viewportPosition,matrix.transformPoint(mesh.vertices[i].position));
+                  if (p.valid) points.emplace(mesh.sourceVertexIds[i],p.screen);
+                }
+              }
+              float best=12.f;
+              if (state.studioElementKind==0) {
+                for (const auto& [id,p]:points) {
+                  const float d=std::hypot(mouse.x-p.x,mouse.y-p.y);
+                  if (d<best) {best=d;picked=id;}
+                }
+              } else for (const auto& edge:mesh.sourceEdges) {
+                if (!points.contains(edge.a)||!points.contains(edge.b)) continue;
+                const auto a=points.at(edge.a), b=points.at(edge.b);
+                const float dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+                if (len<.001f) continue;
+                const float t=std::clamp(((mouse.x-a.x)*dx+(mouse.y-a.y)*dy)/len,0.f,1.f);
+                const float d=std::hypot(mouse.x-a.x-t*dx,mouse.y-a.y-t*dy);
+                if (d<best) {best=d;picked=edge.id;}
+              }
+            }
+          }
+          auto& ids=state.studioElements;
+          if (!ImGui::GetIO().KeyShift && !ImGui::GetIO().KeyCtrl) ids.clear();
+          if (picked) {
+            const auto it=std::find(ids.begin(),ids.end(),*picked);
+            if (it==ids.end()) ids.push_back(*picked); else ids.erase(it);
+          }
+          state.studioElementRevision=state.studioModelRevision;
+        }
       }
     }
     if (shared) {
@@ -4505,6 +4641,39 @@ void ViewportPanel::renderViewport(
     SDL_SetRenderDrawColor(renderer, 80, 205, 240, 255);
     for (const auto& mesh : object.model->meshes) {
       if (mesh.sourceMeshId != state.studioSelectedMesh || !mesh.bounds) continue;
+      if (state.studioElementMode) {
+        const auto selected = [&](std::uint32_t id) {
+          return std::find(state.studioElements.begin(),state.studioElements.end(),id)!=state.studioElements.end();
+        };
+        const auto point = [&](std::size_t i) {
+          return projectModelPoint(mesh.vertices[i].position,state,modelMatrix,viewMatrix,projectionMatrix);
+        };
+        const auto line = [&](const auto& a,const auto& b) {
+          if (a.visible && b.visible) SDL_RenderLine(renderer,a.x,a.y,b.x,b.y);
+        };
+        SDL_SetRenderDrawColor(renderer,80,230,190,255);
+        if (state.studioElementKind==2) {
+          for (std::size_t i=0;i<mesh.sourceFaceIds.size() && i*3+2<mesh.indices.size();++i) {
+            if (!selected(mesh.sourceFaceIds[i])) continue;
+            const auto a=point(mesh.indices[i*3]), b=point(mesh.indices[i*3+1]), c=point(mesh.indices[i*3+2]);
+            line(a,b); line(b,c); line(c,a);
+          }
+        } else if (mesh.sourceVertexIds.size()==mesh.vertices.size()) {
+          std::map<std::uint32_t,std::size_t> indices;
+          for (std::size_t i=0;i<mesh.vertices.size();++i) indices.emplace(mesh.sourceVertexIds[i],i);
+          if (state.studioElementKind==0) {
+            for (const auto& [id,i]:indices) {
+              if (!selected(id)) continue;
+              const auto p=point(i);
+              if (p.visible) { SDL_FRect rect{p.x-3.f,p.y-3.f,6.f,6.f}; SDL_RenderFillRect(renderer,&rect); }
+            }
+          } else for (const auto& edge:mesh.sourceEdges) {
+            if (selected(edge.id) && indices.contains(edge.a) && indices.contains(edge.b))
+              line(point(indices.at(edge.a)),point(indices.at(edge.b)));
+          }
+        }
+        continue;
+      }
       const auto& b = *mesh.bounds;
       std::array<ModelDebugPoint, 8> corners;
       for (unsigned i=0; i<8; ++i) {

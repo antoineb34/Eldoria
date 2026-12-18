@@ -749,7 +749,24 @@ void CacheExplorer::renderUi() {
 
   studioPlayRequested_ |= actions.play;
 
-  if (studio_.workspace == Workspace::Modeling) {
+  static std::optional<CacheSelection> lastWorldSelection;
+  if (previousWorkspace != studio_.workspace) {
+    if (previousWorkspace == Workspace::World && state_.activeMap)
+      lastWorldSelection = state_.selection;
+    if (studio_.workspace == Workspace::World) {
+      state_.selection = lastWorldSelection.value_or(CacheSelection{});
+      lastSelectedKey_ = state_.selection.key;
+      handleSelectionChanged();
+      state_.studioSelectedMesh.reset();
+      state_.studioElements.clear();
+      state_.studioPendingMove.reset();
+      state_.studioDragPreview.reset();
+    }
+  }
+
+  if (studio_.workspace == Workspace::Modeling ||
+      studio_.workspace == Workspace::Materials ||
+      studio_.workspace == Workspace::Animation) {
     ImGui::Separator();
 
     state_.studioWorldCanvas = false;

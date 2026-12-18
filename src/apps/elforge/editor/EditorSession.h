@@ -9,6 +9,8 @@ namespace eld::studio {
 
 enum class Workspace {
     Modeling,
+    Materials,
+    Animation,
     World,
     Assets,
     Gameplay,
