@@ -67,9 +67,7 @@ public:
 
         bool open = storage_->GetBool(
             id,
-            category == InspectorCategory::Identity ||
-            category == InspectorCategory::Geometry ||
-            category == InspectorCategory::Appearance);
+            category == InspectorCategory::Identity);
 
         const auto origin = ImGui::GetCursorScreenPos();
 

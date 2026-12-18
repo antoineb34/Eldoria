@@ -34,6 +34,8 @@ struct CacheExplorerState;
 
 class ViewportPanel {
 public:
+  std::function<void()> explorerHeaderAction;
+
   void shutdown();
 
   void render(CacheExplorerState &state, float width, float height,

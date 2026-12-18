@@ -435,6 +435,35 @@ bool iconButton(
     };
 
     switch (icon) {
+        case Icon::AssetGrid:
+            for (float x : {-.75f,.12f}) {
+                for (float y : {-.75f,.12f}) {
+                    drawList->AddRect(
+                        p(x,y),p(x+.63f,y+.63f),
+                        color,1.f,0,1.4f);
+                }
+            }
+            break;
+
+        case Icon::AssetComposition:
+            drawList->AddRect(
+                p(-.3f,-.8f),p(.3f,-.25f),
+                color,1.f,0,1.4f);
+
+            line(0,-.25f,0,0);
+            line(-.48f,0,.48f,0);
+            line(-.48f,0,-.48f,.2f);
+            line(.48f,0,.48f,.2f);
+
+            drawList->AddRect(
+                p(-.8f,.2f),p(-.16f,.8f),
+                color,1.f,0,1.4f);
+
+            drawList->AddRect(
+                p(.16f,.2f),p(.8f,.8f),
+                color,1.f,0,1.4f);
+            break;
+
         case Icon::ByteRange:
             line(-.75f,-.65f,-.75f,.65f);
             line(-.75f,-.65f,-.4f,-.65f);

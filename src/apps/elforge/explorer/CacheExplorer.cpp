@@ -1,6 +1,10 @@
 #include "explorer/CacheExplorer.h"
 #include "studio/StudioToolbar.h"
 #include "graphics/appearance/LocationAppearanceBuilder.h"
+#include "graphics/appearance/NpcAppearanceBuilder.h"
+#include "graphics/appearance/ItemAppearanceBuilder.h"
+#include "graphics/appearance/PlayerAppearanceBuilder.h"
+#include "sprite/SpriteBuilder.h"
 #include "render/backend/software/SoftwareRenderer.h"
 
 #include "dump/AssetDumper.h"
@@ -114,6 +118,8 @@ void CacheExplorer::handleEvent(const SDL_Event &event) {
 
 void CacheExplorer::reloadCacheViews() {
   clearAssetThumbnails();
+  relationshipsPanel_.invalidate();
+  hexInspector_.invalidate();
   state_.previewAsset.reset();
   state_.placementPreview.reset();
   assets_.refreshDefinitions();
@@ -242,8 +248,8 @@ void CacheExplorer::clearAssetThumbnails() {
   thumbnails_.clear();
 }
 
-SDL_Texture* CacheExplorer::assetThumbnail(std::uint16_t id) {
-  if (const auto found = thumbnails_.find(id);
+SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
+  if (const auto found = thumbnails_.find(identity);
       found != thumbnails_.end())
     return found->second;
 
@@ -255,21 +261,115 @@ SDL_Texture* CacheExplorer::assetThumbnail(std::uint16_t id) {
   SDL_Texture* texture = nullptr;
 
   try {
-    const auto definition = assets_.locations.find(id);
+    using K = eld::asset::AssetKind;
+    const auto id = identity.id;
 
-    if (!definition) {
-      thumbnails_[id] = nullptr;
-      return nullptr;
+    const auto upload = [&](int width, int height,
+                            const void* pixels) -> SDL_Texture* {
+      if (width <= 0 || height <= 0 || !pixels)
+        return nullptr;
+
+      auto* result = SDL_CreateTexture(
+          thumbnailRenderer_, SDL_PIXELFORMAT_RGBA32,
+          SDL_TEXTUREACCESS_STATIC, width, height);
+
+      if (!result)
+        return nullptr;
+
+      if (!SDL_UpdateTexture(
+              result, nullptr, pixels, width * 4)) {
+        SDL_DestroyTexture(result);
+        return nullptr;
+      }
+
+      SDL_SetTextureBlendMode(result, SDL_BLENDMODE_BLEND);
+      SDL_SetTextureScaleMode(result, SDL_SCALEMODE_NEAREST);
+
+      return result;
+    };
+
+    if (identity.kind == K::Texture) {
+      if (const auto image = textureLibrary_.find(id)) {
+        texture = upload(
+            image->width, image->height, image->rgba.data());
+      }
+
+      thumbnails_[identity] = texture;
+      return texture;
     }
 
-    eld::graphics::LocationAppearanceBuilder builder(
-        assets_.models, modelLibrary_);
+    if (identity.kind == K::Sprite ||
+        identity.kind == K::TitleSprite) {
+      auto& store = identity.kind == K::TitleSprite
+          ? assets_.titleSprites : assets_.sprites;
 
-    const auto model = builder.build(
-        id, *definition, 10, 0);
+      if (const auto group = store.find(id, 0)) {
+        const auto image =
+            eld::graphics::SpriteBuilder{}.build(*group, 0);
+
+        texture = upload(
+            image.width, image.height, image.bytes().data());
+      }
+
+      thumbnails_[identity] = texture;
+      return texture;
+    }
+
+    std::shared_ptr<const eld::render::RenderModel> model;
+
+    switch (identity.kind) {
+      case K::Model:
+        model = modelLibrary_.get(id);
+        break;
+
+      case K::Location:
+        if (const auto definition = assets_.locations.find(id)) {
+          eld::graphics::LocationAppearanceBuilder builder(
+              assets_.models, modelLibrary_);
+
+          model = builder.build(id, *definition, 10, 0);
+
+          if (!model) {
+            if (const auto mesh = builder.buildPreview(
+                    *definition, assets_.models))
+              model = modelLibrary_.create(*mesh);
+          }
+        }
+        break;
+
+      case K::Npc:
+        if (const auto definition = assets_.npcs.find(id)) {
+          if (const auto mesh =
+                  eld::graphics::NpcAppearanceBuilder{}.build(
+                      *definition, assets_.models))
+            model = modelLibrary_.create(*mesh);
+        }
+        break;
+
+      case K::Item:
+        if (const auto definition = assets_.items.find(id)) {
+          if (const auto mesh =
+                  eld::graphics::ItemAppearanceBuilder{}.buildInventory(
+                      *definition, assets_.models))
+            model = modelLibrary_.create(*mesh);
+        }
+        break;
+
+      case K::IdentityKit:
+        if (const auto definition = assets_.identityKits.find(id)) {
+          if (const auto mesh =
+                  eld::graphics::PlayerAppearanceBuilder{}.buildKit(
+                      *definition, assets_.models))
+            model = modelLibrary_.create(*mesh);
+        }
+        break;
+
+      default:
+        break;
+    }
 
     if (!model || !model->bounds) {
-      thumbnails_[id] = nullptr;
+      thumbnails_[identity] = nullptr;
       return nullptr;
     }
 
@@ -343,7 +443,7 @@ SDL_Texture* CacheExplorer::assetThumbnail(std::uint16_t id) {
     texture = nullptr;
   }
 
-  thumbnails_[id] = texture;
+  thumbnails_[identity] = texture;
   return texture;
 }
 
@@ -429,12 +529,12 @@ void CacheExplorer::saveStudioSettings() const {
 }
 
 void CacheExplorer::renderUi() {
+  thumbnailBudget_ = 2;
+
   if (explorerMode_) {
     renderCacheExplorerUi();
     return;
   }
-  thumbnailBudget_ = 2;
-
   using eld::studio::Workspace;
   using eld::studio::Tool;
 
@@ -1586,7 +1686,8 @@ void CacheExplorer::renderUi() {
             draw->AddText(
                 ImVec2(position.x + 12, position.y + 50),
                 IM_COL32(140,150,160,255),
-                thumbnails_.contains(asset.id)
+                thumbnails_.contains({
+                    eld::asset::AssetKind::Location, asset.id})
                     ? "No preview"
                     : "Loading...");
           }

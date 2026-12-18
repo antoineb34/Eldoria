@@ -28,6 +28,9 @@ public:
     std::size_t count() const;
     std::optional<FrameReference> findFrame(std::uint16_t frameId) const;
 
+    std::optional<std::uint16_t>
+    owningFrameSet(std::uint16_t frameId) const;
+
     std::uint16_t create(const FrameSet& frameSet);
     // Allocate global IDs in frame order for a compiled set with provisional IDs.
     CreatedFrameSet createAllocatingIds(const FrameSet& frameSet);

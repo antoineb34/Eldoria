@@ -193,11 +193,19 @@ inline bool render(const CacheExplorerState& state) {
             return false;
 
         ui::InspectorCategories categories({
+            {C::Identity,I::Identity,"Identity"},
             {C::Geometry,I::Geometry,"Geometry"},
             {C::Materials,I::Materials,"Materials"},
             {C::Storage,I::Storage,"Native storage"},
             {C::Diagnostics,I::Diagnostics,"Diagnostics"}
         });
+
+        if (categories.section(C::Identity,"Identity")) {
+            PropertyTable table("ModelIdentity");
+            table.row("ID",state.selection.fileId);
+            table.row("Type","Model");
+            table.row("Name",state.selection.label);
+        }
 
         if (categories.section(C::Geometry,"Geometry")) {
             geometry(state);

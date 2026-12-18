@@ -2,6 +2,7 @@
 
 #include "views/model/UvViewPanel.h"
 #include "explorer/raw/HexInspector.h"
+#include "inspection/RelationshipsPanel.h"
 
 
 #include "explorer/catalog/AssetBrowser.h"
@@ -68,6 +69,11 @@ public:
   void renderUi();
   void renderCacheExplorerUi();
   HexInspector hexInspector_;
+  RelationshipsPanel relationshipsPanel_;
+  bool explorerRelationshipsOpen_ = true;
+  float explorerRelationshipsWidth_ = 126.f;
+  std::vector<CacheSelection> explorerHistory_;
+  std::size_t explorerHistoryIndex_ = 0;
   UvViewPanel uvViewPanel_;
   struct ExplorerTab {
     CacheSelection selection;
@@ -351,10 +357,16 @@ private:
   eld::graphics::ModelLibrary modelLibrary_;
 
   SDL_Renderer* thumbnailRenderer_ = nullptr;
-  std::map<std::uint16_t, SDL_Texture*> thumbnails_;
+  std::map<eld::asset::AssetIdentity, SDL_Texture*> thumbnails_;
   int thumbnailBudget_ = 0;
 
-  SDL_Texture* assetThumbnail(std::uint16_t id);
+  SDL_Texture* assetThumbnail(
+      eld::asset::AssetIdentity identity);
+
+  SDL_Texture* assetThumbnail(std::uint16_t id) {
+    return assetThumbnail({
+        eld::asset::AssetKind::Location, id});
+  }
   void clearAssetThumbnails();
 
   eld::studio::EditorSession studio_;

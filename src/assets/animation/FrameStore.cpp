@@ -177,6 +177,18 @@ std::optional<FrameReference> FrameStore::findFrame(std::uint16_t frameId) const
     return FrameReference(readLocked(found->second.fileId), found->second.index);
 }
 
+std::optional<std::uint16_t>
+FrameStore::owningFrameSet(std::uint16_t frameId) const {
+    const std::lock_guard lock(mutex_);
+    const auto& index = indexLocked();
+    const auto found = index.find(frameId);
+
+    if (found == index.end())
+        return std::nullopt;
+
+    return found->second.fileId;
+}
+
 void FrameStore::clearLocked() {
     ++revision_;
     frames_.reset();

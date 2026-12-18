@@ -40,7 +40,9 @@ enum class Icon {
     Gameplay,
     Appearance,
     ByteRange,
-    Structure
+    Structure,
+    AssetGrid,
+    AssetComposition
 };
 
 bool iconButton(

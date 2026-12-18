@@ -43,6 +43,7 @@ void CacheExplorer::renderCacheExplorerUi() {
             "Reload native cache", ImVec2(28, 24))) {
         cacheReloadRequested_ = true;
         hexInspector_.invalidate();
+        relationshipsPanel_.invalidate();
     }
 
     ImGui::SameLine();
@@ -213,6 +214,33 @@ void CacheExplorer::renderCacheExplorerUi() {
         lastAnimationUpdateMs_ = SDL_GetTicks();
     }
 
+    const auto recordVisit = [&]() {
+        if (state_.selection.key.empty()) return;
+        if (!explorerHistory_.empty() && explorerHistory_[explorerHistoryIndex_].key == state_.selection.key) return;
+        if (!explorerHistory_.empty()) explorerHistory_.resize(explorerHistoryIndex_+1);
+        explorerHistory_.push_back(state_.selection);
+        explorerHistoryIndex_ = explorerHistory_.size()-1;
+    };
+    recordVisit();
+    const bool canBack = !explorerHistory_.empty() && explorerHistoryIndex_ > 0;
+    const bool canForward = !explorerHistory_.empty() && explorerHistoryIndex_+1 < explorerHistory_.size();
+    const auto& io = ImGui::GetIO();
+    ImGui::BeginDisabled(!canBack);
+    const bool back = ui::iconButton("HistoryBack",ui::Icon::ChevronLeft,"Back (Alt+Left)",ImVec2(24,24));
+    ImGui::EndDisabled(); ImGui::SameLine();
+    ImGui::BeginDisabled(!canForward);
+    const bool forward = ui::iconButton("HistoryForward",ui::Icon::ChevronRight,"Forward (Alt+Right)",ImVec2(24,24));
+    ImGui::EndDisabled(); ImGui::SameLine();
+    if (canBack && (back || (!io.WantTextInput && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_LeftArrow,false)))) {
+        state_.selection = explorerHistory_[--explorerHistoryIndex_];
+    } else if (canForward && (forward || (!io.WantTextInput && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_RightArrow,false)))) {
+        state_.selection = explorerHistory_[++explorerHistoryIndex_];
+    }
+    if (state_.selection.key != lastSelectedKey_) {
+        lastSelectedKey_ = state_.selection.key;
+        handleSelectionChanged();
+        lastAnimationUpdateMs_ = SDL_GetTicks();
+    }
     ImGui::TextWrapped(
         "%s", state_.selection.label.c_str());
 
@@ -263,12 +291,164 @@ void CacheExplorer::renderCacheExplorerUi() {
     const float previewWidth = std::max(
         1.f, content.x - inspectorWidth - 5.f - gap * 2.f);
 
-        viewportPanel_.render(
-            state_, previewWidth, height,
-            midiPlayer_,
-            [this]() { renderAnimationControls(); });
+    std::optional<CacheSelection> relationshipNavigation;
 
-        ImGui::SameLine();
+    ImGui::PushStyleVar(
+        ImGuiStyleVar_WindowPadding,ImVec2(0,0));
+
+    ImGui::BeginChild(
+        "##ExplorerVisualWorkspace",
+        ImVec2(previewWidth,height),false,
+        ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoScrollWithMouse);
+
+    ImGui::PopStyleVar();
+
+    const bool nativeAsset =
+        assetnav::identity(state_.selection).has_value();
+
+    viewportPanel_.explorerHeaderAction = [this]() {
+        assetBrowser_.renderCompactAlias(
+            state_,assetCatalogPath());
+    };
+
+    viewportPanel_.render(
+        state_,previewWidth,height,
+        midiPlayer_,
+        [this]() { renderAnimationControls(); });
+
+    viewportPanel_.explorerHeaderAction = {};
+
+    // Overlay positions are based on the actual render canvas,
+    // not the inspector or the surrounding workspace.
+    const float canvasX = float(state_.viewportX);
+    const float canvasY = float(state_.viewportY);
+    const float canvasW = float(state_.viewportWidth);
+    const float canvasH = float(state_.viewportHeight);
+
+    if (nativeAsset && canvasW > 180.f && canvasH > 140.f) {
+        constexpr float margin = 0.f;
+        constexpr float handleWidth = 6.f;
+        constexpr float closedWidth = 14.f;
+
+        const float outerRight = canvasX + canvasW - margin;
+        const float right = outerRight;
+
+        const float top = canvasY + 42.f;
+
+        const float drawerHeight =
+            std::max(60.f,canvasH-50.f-margin);
+
+        const float maxWidth =
+            std::max(100.f,canvasW*.65f);
+
+        const float drawerWidth = explorerRelationshipsOpen_
+            ? std::clamp(explorerRelationshipsWidth_,
+                         100.f,maxWidth)
+            : closedWidth;
+
+        const ImVec2 drawerPosition{
+            right-drawerWidth,top
+        };
+
+        // Left edge is the resize handle.
+        // Moving it left increases width; right edge stays fixed.
+        if (explorerRelationshipsOpen_) {
+            ImGui::SetCursorScreenPos(ImVec2(
+                drawerPosition.x-handleWidth,top));
+
+            ImGui::InvisibleButton(
+                "##RelationshipWidthHandle",
+                ImVec2(handleWidth,drawerHeight));
+
+            if (ImGui::IsItemHovered() ||
+                ImGui::IsItemActive()) {
+
+                ImGui::SetMouseCursor(
+                    ImGuiMouseCursor_ResizeEW);
+
+                ImGui::GetWindowDrawList()->AddLine(
+                    ImVec2(drawerPosition.x-2.f,top),
+                    ImVec2(drawerPosition.x-2.f,
+                           top+drawerHeight),
+                    ImGui::GetColorU32(ImGuiCol_SeparatorActive),
+                    2.f);
+
+                if (ImGui::IsItemActive()) {
+                    explorerRelationshipsWidth_ =
+                        std::clamp(
+                            drawerWidth -
+                                ImGui::GetIO().MouseDelta.x,
+                            100.f,maxWidth);
+                }
+            }
+        }
+
+        if (explorerRelationshipsOpen_) {
+        ImGui::SetCursorScreenPos(drawerPosition);
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_WindowPadding,ImVec2(4,4));
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_ChildRounding,0.f);
+
+        ImGui::PushStyleColor(
+            ImGuiCol_ChildBg,ImVec4(.12f,.13f,.15f,.97f));
+
+        ImGui::BeginChild(
+            "##RelatedAssetsDrawer",
+            ImVec2(drawerWidth,
+                explorerRelationshipsOpen_
+                    ? drawerHeight : 34.f),
+            true,
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse);
+
+        relationshipNavigation = relationshipsPanel_.render(
+            assets_,state_,[this](eld::asset::AssetIdentity id) {
+                return assetThumbnail(id);
+            });
+        ImGui::EndChild();
+
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(
+            outerRight-closedWidth, top+(drawerHeight-48.f)*.5f));
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_WindowPadding, ImVec2(0,0));
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_ChildRounding, 4.f);
+
+        ImGui::PushStyleColor(
+            ImGuiCol_ChildBg, ImVec4(.19f,.20f,.22f,1.f));
+
+        ImGui::BeginChild(
+            "##RelationshipToggle",
+            ImVec2(14,48),false,
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse);
+
+        if (ui::iconButton(
+                "ToggleRelatedAssets",
+                explorerRelationshipsOpen_
+                    ? ui::Icon::ChevronRight
+                    : ui::Icon::ChevronLeft,
+                "Relationships", ImVec2(14,48)))
+            explorerRelationshipsOpen_ =
+                !explorerRelationshipsOpen_;
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+    }
+
+    ImGui::EndChild();
+
+    ImGui::SameLine();
         explorerInspectorWidth_ =
             ui::horizontalSplitter(
                 "##inspectionSplitter",
@@ -285,20 +465,22 @@ void CacheExplorer::renderCacheExplorerUi() {
 
     state_.viewerSelectedFace = -1;
 
-    if (ImGui::BeginTabBar("InspectionViews")) {
+
+
+    if (ImGui::BeginTabBar("ExplorerInspectionTabs")) {
+        if (ImGui::BeginTabItem("Inspector")) {
+            explorerBinaryVisible_ = false;
+            const auto size = ImGui::GetContentRegionAvail();
+            detailsPanel_.render(state_, size.x, size.y);
+            ImGui::EndTabItem();
+        }
+
         if (ImGui::BeginTabItem("Binary")) {
             explorerBinaryVisible_ = true;
 
             hexInspector_.render(
                 assets_.cache(),state_.selection);
 
-            ImGui::EndTabItem();
-        }
-
-        if (ImGui::BeginTabItem("Inspector")) {
-            explorerBinaryVisible_ = false;
-            const auto size = ImGui::GetContentRegionAvail();
-            detailsPanel_.render(state_, size.x, size.y);
             ImGui::EndTabItem();
         }
 
@@ -313,6 +495,9 @@ void CacheExplorer::renderCacheExplorerUi() {
     }
 
     ImGui::EndChild();
+
+    if (relationshipNavigation)
+        state_.selection = *relationshipNavigation;
 
     ImGui::EndChild();
     ImGui::End();

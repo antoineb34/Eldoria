@@ -2,6 +2,12 @@
 
 #include "explorer/catalog/AssetCatalog.h"
 #include "explorer/CacheExplorerState.h"
+#include "relationship/AssetIdentity.h"
+#include "ui/IconButton.h"
+#include "explorer/AssetNavigation.h"
+
+#include <optional>
+#include <algorithm>
 
 #include <imgui.h>
 #include <array>
@@ -21,22 +27,16 @@ public:
         try {
             catalog_.open(catalogPath);
 
+            if (state.readOnlyViewer) renderFamily();
             ImGui::SetNextItemWidth(-1);
             ImGui::InputTextWithHint(
                 "##AssetSearch", "Search name, alias or ID...",
                 query_.data(), query_.size());
 
-            const char* categories[] = {
-                "All assets", "NPCs", "Objects", "Items",
-                "Models", "Animations", "Textures",
-                "Sprites", "Regions", "Effects", "Floors"
-            };
+            if (!state.readOnlyViewer) renderCategories();
 
-            ImGui::SetNextItemWidth(-1);
-            ImGui::Combo("##AssetCategory", &category_,
-                         categories, IM_ARRAYSIZE(categories));
-
-            renderAlias(state);
+            if (!state.readOnlyViewer)
+                renderAlias(state);
 
             std::vector<const CacheTreeNode*> matches;
 
@@ -47,7 +47,7 @@ public:
             ImGui::TextDisabled("%zu assets", matches.size());
             ImGui::Separator();
 
-            ImGui::BeginChild("AssetResults");
+            ImGui::BeginChild("AssetResults", ImVec2(0, state.readOnlyViewer ? -(ImGui::GetFrameHeightWithSpacing()+4.f) : 0.f));
 
             ImGuiListClipper clipper;
             clipper.Begin(static_cast<int>(matches.size()));
@@ -75,12 +75,46 @@ public:
             }
 
             ImGui::EndChild();
+            if (state.readOnlyViewer) renderTextCategories();
 
         } catch (const std::exception& error) {
             ImGui::TextWrapped("%s", error.what());
         }
 
         ImGui::EndChild();
+    }
+
+    void renderCompactAlias(
+        CacheExplorerState& state,
+        const std::filesystem::path& catalogPath) {
+
+        if (!kind(state.selection) ||
+            state.selection.key.empty())
+            return;
+
+        try {
+            catalog_.open(catalogPath);
+
+            if (selectedKey_ != state.selection.key) {
+                selectedKey_ = state.selection.key;
+                const auto name = catalog_.alias(selectedKey_);
+                std::snprintf(alias_.data(), alias_.size(), "%s", name.c_str());
+                error_.clear();
+            }
+            ImGui::SetNextItemWidth(std::min(
+                100.f, ImGui::GetContentRegionAvail().x));
+            if (ImGui::InputTextWithHint("##InlineAlias", "Alias",
+                    alias_.data(), alias_.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                catalog_.rename(selectedKey_, alias_.data());
+                error_.clear();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Enter to save alias; Escape to cancel");
+        } catch (const std::exception& error) {
+            ImGui::TextDisabled("Alias unavailable");
+
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s",error.what());
+        }
     }
 
 private:
@@ -91,25 +125,242 @@ private:
     std::array<char, 256> alias_{};
     std::string selectedKey_;
     std::string error_;
-    int category_ = 0;
+    using Kind = eld::asset::AssetKind;
+    using Category = eld::asset::AssetCategory;
 
-    static int category(Type type) {
-        switch (type) {
-        case Type::Npc: return 1;
-        case Type::Location: return 2;
-        case Type::Item: return 3;
-        case Type::Model: return 4;
-        case Type::Animation:
-        case Type::Sequence: return 5;
-        case Type::Texture: return 6;
-        case Type::Sprite:
-        case Type::SpriteFrame:
-        case Type::Image: return 7;
-        case Type::MapRegion: return 8;
-        case Type::SpotAnimation: return 9;
-        case Type::Floor: return 10;
-        default: return -1;
+    std::optional<Kind> selectedKind_;
+    std::optional<Category> selectedCategory_;
+
+    struct Family {
+        Kind kind;
+        const char* label;
+    };
+
+    static constexpr Family Families[] = {
+        {Kind::Npc, "NPCs"},
+        {Kind::Location, "Locations"},
+        {Kind::Item, "Items"},
+        {Kind::SpotAnimation, "Spot animations"},
+        {Kind::Region, "Regions"},
+        {Kind::Widget, "Interfaces"},
+
+        {Kind::Model, "Models"},
+        {Kind::Texture, "Textures"},
+        {Kind::FrameSet, "Animation frame sets"},
+        {Kind::Sprite, "Sprites"},
+        {Kind::TitleSprite, "Title sprites"},
+        {Kind::Midi, "Audio"},
+        {Kind::Font, "Fonts"},
+
+        {Kind::Sequence, "Sequences"},
+        {Kind::IdentityKit, "Identity kits"},
+        {Kind::Floor, "Floors"},
+        {Kind::Parameter, "Parameters"},
+        {Kind::Varbit, "Varbits"},
+        {Kind::Varp, "Varps"},
+        {Kind::Message, "Messages"},
+        {Kind::MessageAnimation, "Message animations"}
+    };
+
+    // Translate existing cache-tree presentation types
+    // into shared semantic asset kinds.
+    template<class Node>
+    static std::optional<Kind> kind(const Node& node) {
+        switch (node.type) {
+            case Type::Npc: return Kind::Npc;
+            case Type::Location: return Kind::Location;
+            case Type::Item: return Kind::Item;
+            case Type::SpotAnimation: return Kind::SpotAnimation;
+            case Type::MapRegion: return Kind::Region;
+            case Type::Widget: return Kind::Widget;
+
+            case Type::Model: return Kind::Model;
+            case Type::Texture: return Kind::Texture;
+            case Type::Animation: return Kind::FrameSet;
+
+            case Type::Sprite:
+            case Type::SpriteFrame:
+            case Type::Image:
+                return node.archiveId == 1
+                    ? Kind::TitleSprite
+                    : Kind::Sprite;
+
+            case Type::Midi: return Kind::Midi;
+            case Type::Font: return Kind::Font;
+
+            case Type::Sequence: return Kind::Sequence;
+            case Type::IdentityKit: return Kind::IdentityKit;
+            case Type::Floor: return Kind::Floor;
+            case Type::Parameter: return Kind::Parameter;
+            case Type::Varbit: return Kind::Varbit;
+            case Type::Varp: return Kind::Varp;
+            case Type::Message: return Kind::Message;
+            case Type::MessageAnimation:
+                return Kind::MessageAnimation;
+
+            default:
+                return std::nullopt;
         }
+    }
+
+    bool accepts(Kind value) const {
+        if (selectedKind_)
+            return value == *selectedKind_;
+
+        if (selectedCategory_)
+            return eld::asset::category(value) ==
+                   *selectedCategory_;
+
+        return true;
+    }
+
+    void renderCategories() {
+        using I = ui::Icon;
+
+        const float width = std::clamp(
+            (ImGui::GetContentRegionAvail().x -
+             ImGui::GetStyle().ItemSpacing.x * 3.f) / 4.f,
+            18.f, 28.f);
+
+        const ImVec2 size(width,26.f);
+
+        if (ui::iconButton(
+                "AllAssets", I::AssetGrid,
+                "All assets", size,
+                !selectedCategory_)) {
+            selectedCategory_.reset();
+            selectedKind_.reset();
+        }
+
+        const auto group = [&](Category category,
+                               I icon,
+                               const char* label) {
+            ImGui::SameLine();
+
+            if (ui::iconButton(
+                    label,icon,label,size,
+                    selectedCategory_ == category)) {
+
+                selectedCategory_ = category;
+                selectedKind_.reset();
+            }
+        };
+
+        group(Category::GameAsset,
+              I::AssetComposition,"Game assets");
+
+        group(Category::Primitive,
+              I::Geometry,"Primitives");
+
+        group(Category::GameData,
+              I::Storage,"Game data");
+
+        renderFamily();
+    }
+
+    void renderTextCategories() {
+        const float available =
+            ImGui::GetContentRegionAvail().x;
+
+        const float spacing = 2.f;
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_ItemSpacing, ImVec2(spacing,2.f));
+
+        ImGui::PushStyleVar(
+            ImGuiStyleVar_FramePadding, ImVec2(2.f,3.f));
+
+        const bool compact = available < 205.f;
+
+        const char* labels[] = {
+            "All", "Game",
+            compact ? "Prim." : "Primitives", "Data"
+        };
+
+        const char* tooltips[] = {
+            "All assets", "Game assets",
+            "Primitives", "Game data"
+        };
+
+        const std::optional<Category> categories[] = {
+            std::nullopt,
+            Category::GameAsset,
+            Category::Primitive,
+            Category::GameData
+        };
+
+        float total = 0.f;
+        for (const auto* label : labels)
+            total += ImGui::CalcTextSize(label).x + 4.f;
+
+        const float extra = std::max(
+            0.f,(available-total-spacing*3.f)/4.f);
+
+        for (int i=0; i<4; ++i) {
+            if (i != 0)
+                ImGui::SameLine();
+
+            const bool active =
+                selectedCategory_ == categories[i];
+
+            ImGui::PushStyleColor(
+                ImGuiCol_Button,
+                active
+                    ? ImGui::GetStyleColorVec4(ImGuiCol_Header)
+                    : ImVec4(0,0,0,0));
+
+            const float width =
+                ImGui::CalcTextSize(labels[i]).x+4.f+extra;
+
+            if (ImGui::Button(labels[i],ImVec2(width,0))) {
+                selectedCategory_ = categories[i];
+                selectedKind_.reset();
+            }
+
+            ImGui::PopStyleColor();
+
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s",tooltips[i]);
+        }
+
+        ImGui::PopStyleVar(2);
+    }
+
+    void renderFamily() {
+        const char* preview = "All families";
+
+        if (selectedKind_) {
+            for (const auto& family : Families) {
+                if (family.kind == *selectedKind_) {
+                    preview = family.label;
+                    break;
+                }
+            }
+        }
+
+        ImGui::SetNextItemWidth(-1);
+
+        if (ImGui::BeginCombo("##AssetFamily",preview)) {
+            if (ImGui::Selectable(
+                    "All families",!selectedKind_))
+                selectedKind_.reset();
+
+            for (const auto& family : Families) {
+                if (selectedCategory_ &&
+                    eld::asset::category(family.kind) !=
+                        *selectedCategory_)
+                    continue;
+
+                if (ImGui::Selectable(
+                        family.label,
+                        selectedKind_ == family.kind))
+                    selectedKind_ = family.kind;
+            }
+
+            ImGui::EndCombo();
+        }
+
+        ImGui::Separator();
     }
 
     void collect(
@@ -117,10 +368,9 @@ private:
         const std::string& query,
         std::vector<const CacheTreeNode*>& result) const {
 
-        const int type = category(node.type);
+        const auto type = kind(node);
 
-        if (type >= 0 &&
-            (category_ == 0 || category_ == type)) {
+        if (type && accepts(*type)) {
 
             const auto text = AssetCatalog::normalize(
                 node.label + " " + node.name + " " +
@@ -139,7 +389,7 @@ private:
     void renderAlias(CacheExplorerState& state) {
         const auto& selection = state.selection;
 
-        if (category(selection.type) < 0 ||
+        if (!kind(selection) ||
             selection.key.empty())
             return;
 
@@ -189,20 +439,7 @@ private:
 
     static void select(CacheExplorerState& state,
                        const CacheTreeNode& node) {
-        auto& s = state.selection;
-
-        s.type = node.type;
-        s.label = node.label;
-        s.key = node.key;
-        s.name = node.name;
-        s.frameId = node.frameId;
-        s.definitionId = node.definitionId;
-        s.regionId = node.regionId;
-        s.terrainFileId = node.terrainFileId;
-        s.locationFileId = node.locationFileId;
-        s.indexId = node.indexId;
-        s.archiveId = node.archiveId;
-        s.fileId = node.fileId;
+        state.selection = assetnav::selection(node);
     }
 };
 

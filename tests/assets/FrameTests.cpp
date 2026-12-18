@@ -227,6 +227,8 @@ TEST_CASE("FrameStore stages publication, preserves old owners and checks global
     CHECK(&reference->frame() == &first->frames.front());
     CHECK(&reference->skeleton() == &first->skeleton);
     CHECK_FALSE(store.findFrame(0));
+    CHECK(store.owningFrameSet(5) == file);
+    CHECK_FALSE(store.owningFrameSet(0));
     CHECK_FALSE(store.find(5));
     CHECK(store.listIds() == std::vector<std::uint16_t>{file});
     CHECK(store.count() == 1);

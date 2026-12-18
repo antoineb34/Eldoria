@@ -901,6 +901,12 @@ void updateEditorNavigation(CacheExplorerState &state,
     return;
   }
 
+  if (state.readOnlyViewer &&
+      (!ImGui::IsWindowHovered() ||
+       ImGui::IsAnyItemActive())) {
+    return;
+  }
+
 
   if (state.readOnlyViewer &&
       ImGui::IsWindowHovered() &&
@@ -3832,6 +3838,21 @@ void ViewportPanel::render(
                           ImGuiWindowFlags_NoScrollWithMouse);
 
     renderWorkspaceHeader(state, viewKind);
+
+    if (state.readOnlyViewer && explorerHeaderAction) {
+      // Reserve the rightmost portion of the header
+      // for the compact alias action.
+      ImGui::SameLine();
+      const float remaining = ImGui::GetContentRegionAvail().x;
+
+      if (remaining >= 65.f) {
+        if (remaining > 100.f)
+          ImGui::SetCursorPosX(
+              ImGui::GetCursorPosX()+remaining-100.f);
+
+        explorerHeaderAction();
+      }
+    }
 
     ImGui::EndChild();
   }
