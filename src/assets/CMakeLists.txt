@@ -1,6 +1,7 @@
 add_library(eldoria_assets STATIC
     Assets.cpp
     relationship/AssetRelationships.cpp
+    relationship/AssetAppearance.cpp
     animation/FrameDecoder.cpp
     animation/FrameEncoder.cpp
     animation/FrameStore.cpp

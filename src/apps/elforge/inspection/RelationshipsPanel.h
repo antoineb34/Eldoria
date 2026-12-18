@@ -2,6 +2,7 @@
 
 #include "explorer/AssetNavigation.h"
 #include "relationship/AssetRelationships.h"
+#include "relationship/AssetAppearance.h"
 #include "Assets.h"
 #include "ui/IconButton.h"
 
@@ -25,6 +26,7 @@ class RelationshipsPanel {
 
     std::optional<eld::asset::AssetRelationshipsResult> result_;
     std::map<Identity,std::optional<CacheSelection>> navigation_;
+    std::optional<eld::asset::AssetAppearanceResult> appearance_;
 
     static const char* roleName(R role) {
         switch (role) {
@@ -155,6 +157,7 @@ class RelationshipsPanel {
 public:
     void invalidate() {
         result_.reset();
+        appearance_.reset();
         navigation_.clear();
         selected_.reset();
         filter_.reset();
@@ -184,6 +187,46 @@ public:
                 relationships(assets);
 
             result_ = relationships.direct(*source,true);
+
+            const eld::asset::AssetAppearance appearance(assets);
+
+            appearance_ = appearance.inspect(*source);
+
+            if (source->kind != K::Model &&
+                appearance_->status == S::Resolved) {
+
+                for (const auto& usage : appearance_->textures) {
+                    Reference reference{
+                        *source,
+                        usage.texture,
+                        R::Texture,
+                        eld::asset::ReferenceOrigin::Derived,
+                        std::nullopt,
+                        "componentModels.faces.textureId",
+                        usage.status,
+                        usage.diagnostic
+                    };
+
+                    for (const auto& component : usage.components) {
+                        if (!reference.diagnostic.empty())
+                            reference.diagnostic += "\n";
+
+                        reference.diagnostic +=
+                            "Model #"+
+                            std::to_string(component.target.id)+
+                            " / "+roleName(component.role);
+
+                        if (component.ordinal)
+                            reference.diagnostic +=
+                                " ["+
+                                std::to_string(*component.ordinal)+
+                                "]";
+                    }
+
+                    result_->references.push_back(
+                        std::move(reference));
+                }
+            }
         }
 
         const auto& result = *result_;
@@ -263,6 +306,7 @@ public:
             32.f, ImGui::GetContentRegionAvail().x);
 
         const float cardHeight = cardWidth;
+
 
         for (std::size_t i = 0;
              i < result.references.size(); ++i) {

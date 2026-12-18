@@ -1,5 +1,7 @@
 #pragma once
 
+#include "graphics/model/ModelAttributes.h"
+
 #include <array>
 #include <string>
 
@@ -64,9 +66,20 @@ void recolorList(PropertyTable& table,const T& values) {
         const auto label =
             "Recolor ["+std::to_string(i)+"]";
 
-        table.row(
+        const auto source =
+            eld::graphics::expandNativeColor(
+                values[i].source,0);
+
+        const auto destination =
+            eld::graphics::expandNativeColor(
+                values[i].destination,0);
+
+        table.colorPair(
             label.c_str(),
-            std::to_string(values[i].source)+" -> "+
+            ImVec4(source.x,source.y,source.z,1.f),
+            ImVec4(destination.x,destination.y,
+                   destination.z,1.f),
+            std::to_string(values[i].source),
             std::to_string(values[i].destination));
     }
 }
