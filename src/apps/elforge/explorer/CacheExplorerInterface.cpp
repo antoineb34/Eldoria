@@ -145,6 +145,15 @@ void CacheExplorer::renderCacheExplorerUi() {
     std::optional<std::size_t> closeTab;
     std::optional<std::size_t> activateTab;
 
+    const float previousSelectedCloseWidth =
+        ImGui::GetStyle().TabCloseButtonMinWidthSelected;
+
+    const float previousUnselectedCloseWidth =
+        ImGui::GetStyle().TabCloseButtonMinWidthUnselected;
+
+    ImGui::GetStyle().TabCloseButtonMinWidthSelected = -1.f;
+    ImGui::GetStyle().TabCloseButtonMinWidthUnselected = -1.f;
+
     if (ImGui::BeginTabBar(
             "ExplorerDocuments",
             ImGuiTabBarFlags_FittingPolicyScroll)) {
@@ -167,6 +176,8 @@ void CacheExplorer::renderCacheExplorerUi() {
                 ? ImGuiTabItemFlags_SetSelected
                 : ImGuiTabItemFlags_None;
 
+            ImGui::SetNextItemWidth(150.f);
+
             if (ImGui::BeginTabItem(
                     label.c_str(), &open, tabFlags)) {
 
@@ -184,6 +195,12 @@ void CacheExplorer::renderCacheExplorerUi() {
 
         ImGui::EndTabBar();
     }
+
+    ImGui::GetStyle().TabCloseButtonMinWidthSelected =
+        previousSelectedCloseWidth;
+
+    ImGui::GetStyle().TabCloseButtonMinWidthUnselected =
+        previousUnselectedCloseWidth;
 
     if (activateTab)
         state_.selection =
@@ -529,15 +546,62 @@ void CacheExplorer::renderCacheExplorerUi() {
 
     ui::PropertyTable::hoveredRecolor.reset();
 
+    static std::string propertyFocusAsset;
+
+    if (propertyFocusAsset != state_.selection.key) {
+        propertyFocusAsset = state_.selection.key;
+
+        ui::PropertyTable::focusedOpcode.reset();
+        ui::PropertyTable::scrollToFocusedProperty = false;
+        hexInspector_.requestedInspectorOpcode.reset();
+    }
+
+    const bool openNativeProperty =
+        hexInspector_.requestedInspectorOpcode.has_value();
+
+    if (openNativeProperty) {
+        ui::PropertyTable::focusedOpcode =
+            hexInspector_.requestedInspectorOpcode;
+
+        ui::PropertyTable::scrollToFocusedProperty = true;
+
+        hexInspector_.requestedInspectorOpcode.reset();
+    }
+
     if (ImGui::BeginTabBar("ExplorerInspectionTabs")) {
-        if (ImGui::BeginTabItem("Inspector")) {
+        if (ImGui::BeginTabItem(
+                "Inspector",nullptr,
+                openNativeProperty
+                    ? ImGuiTabItemFlags_SetSelected
+                    : ImGuiTabItemFlags_None)) {
             explorerBinaryVisible_ = false;
             const auto size = ImGui::GetContentRegionAvail();
             detailsPanel_.render(state_, size.x, size.y);
+
+            // Do not repeatedly force scrolling for unsupported fields.
+            ui::PropertyTable::scrollToFocusedProperty = false;
             ImGui::EndTabItem();
         }
 
-        if (ImGui::BeginTabItem("Binary")) {
+        bool locateNativeProperty = false;
+
+        if (ui::PropertyTable::requestedOpcode) {
+            ui::PropertyTable::focusedOpcode =
+                ui::PropertyTable::requestedOpcode;
+            locateNativeProperty =
+                hexInspector_.locateOpcode(
+                    assets_.cache(),
+                    state_.selection,
+                    *ui::PropertyTable::requestedOpcode);
+
+            ui::PropertyTable::requestedOpcode.reset();
+        }
+
+        if (ImGui::BeginTabItem(
+                "Binary",nullptr,
+                locateNativeProperty
+                    ? ImGuiTabItemFlags_SetSelected
+                    : ImGuiTabItemFlags_None)) {
             explorerBinaryVisible_ = true;
 
             hexInspector_.render(

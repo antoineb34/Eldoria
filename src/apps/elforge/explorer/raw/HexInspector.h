@@ -598,8 +598,69 @@ class HexInspector {
         return result;
     }
 
+private:
+    std::string structureFocusKey_;
+    int structureFocusPayload_ = -1;
+    int structureFocusFirst_ = -1;
+    int structureFocusLast_ = -1;
+
 public:
+    std::optional<unsigned> requestedInspectorOpcode;
+
+    bool locateOpcode(
+        const eld::cache::Cache& cache,
+        const CacheSelection& selection,
+        unsigned opcode) {
+
+        if (invalidated_ || key_ != selection.key)
+            load(cache,selection);
+
+        const auto prefix =
+            std::to_string(opcode)+" - ";
+
+        for (int i=0;
+             i<static_cast<int>(payloads_.size());++i) {
+
+            const auto& payload = payloads_[i];
+
+            if (payload.name != "Asset")
+                continue;
+
+            for (const auto& section :
+                    payload.layout.sections()) {
+
+                if (!section.name.starts_with(prefix))
+                    continue;
+
+                if (section.offset > payload.bytes.size() ||
+                    section.size >
+                        payload.bytes.size()-section.offset ||
+                    payload.bytes.size() >
+                        static_cast<std::size_t>(
+                            std::numeric_limits<int>::max()-16))
+                    return false;
+
+                activatePayload(i);
+
+                first_ = static_cast<int>(section.offset);
+                last_ = first_ +
+                    static_cast<int>(section.size);
+
+                cursor_ = first_;
+                jumpTo_ = first_;
+
+                byteSelection_.set(
+                    first_,last_,payload.bytes.size());
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     void invalidate() {
+        requestedInspectorOpcode.reset();
         invalidated_ = true;
         payloads_.clear();
         byteSelection_.reset();
@@ -1024,7 +1085,7 @@ public:
         }
 
         ImGui::Text(
-            "0x%X - 0x%X | %d B",
+            "0x%X - 0x%X | %d bytes",
             first_,last_,last_-first_);
 
         const int count = last_-first_;
@@ -1060,6 +1121,87 @@ public:
                     structureHeight_-ImGui::GetIO().MouseDelta.y,
                     60.f,600.f);
 
+
+
+
+            bool recognized = false;
+
+            for (const auto& section : sections) {
+                if (first_ < 0 || last_ <= first_)
+                    break;
+
+                if (section.offset > bytes.size() ||
+                    section.size > bytes.size()-section.offset)
+                    continue;
+
+                const auto begin =
+                    static_cast<std::size_t>(first_);
+
+                const auto end =
+                    static_cast<std::size_t>(last_);
+
+                if (begin < section.offset ||
+                    end > section.offset+section.size)
+                    continue;
+
+                recognized = true;
+
+
+
+                const auto separator =
+                    section.name.find(" - ");
+
+                const auto field =
+                    separator == std::string::npos
+                        ? std::string{}
+                        : section.name.substr(separator+3);
+
+                const bool textField =
+                    field == "Name" ||
+                    field == "Description" ||
+                    field.starts_with("Interaction ");
+
+                if (current.name == "Asset" &&
+                    textField &&
+                    section.size >= 2 &&
+                    bytes[section.offset+section.size-1] == 10) {
+
+                    std::string decoded;
+
+                    for (std::size_t i = section.offset+1;
+                         i < section.offset+section.size-1;
+                         ++i) {
+
+                        const auto ch = bytes[i];
+
+                        decoded += ch >= 32 && ch < 127
+                            ? static_cast<char>(ch)
+                            : '?';
+                    }
+
+                    ImGui::TextColored(
+                        ImVec4(.55f,.82f,.88f,1.f),
+                        "%s",decoded.c_str());
+
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s",decoded.c_str());
+
+                } else {
+
+                }
+
+                if (begin != section.offset ||
+                    end != section.offset+section.size)
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Partial native section selected");
+
+                break;
+            }
+
+
+
+
+
             ImGui::TextUnformatted("Native structure");
 
             ImGui::BeginChild(
@@ -1080,9 +1222,10 @@ public:
                 ImGui::PushID(static_cast<int>(i));
 
                 const bool selected =
-                    first_ == static_cast<int>(section.offset) &&
-                    last_ == static_cast<int>(
-                        section.offset + section.size);
+                    last_ > first_ &&
+                    first_ >= static_cast<int>(section.offset) &&
+                    last_ <= static_cast<int>(
+                        section.offset+section.size);
 
                 const bool intersects =
                     first_ < last_ &&
@@ -1098,10 +1241,55 @@ public:
 
                 const bool clicked = ImGui::Selectable(
                     section.name.c_str(),
-                    selected || intersects);
+                    selected || intersects,
+                    ImGuiSelectableFlags_AllowDoubleClick);
+
+                if (clicked &&
+                    current.name == "Asset" &&
+                    ImGui::IsMouseDoubleClicked(
+                        ImGuiMouseButton_Left) &&
+                    (selection.type == CacheTreeNodeType::Npc ||
+                     selection.type == CacheTreeNodeType::Location ||
+                     selection.type == CacheTreeNodeType::Item)) {
+
+                    const auto separator =
+                        section.name.find(" - ");
+
+                    if (separator != std::string::npos) {
+                        unsigned opcode = 0;
+
+                        const auto* begin =
+                            section.name.data();
+
+                        const auto* end =
+                            begin + separator;
+
+                        const auto parsed =
+                            std::from_chars(begin,end,opcode);
+
+                        if (parsed.ec == std::errc{} &&
+                            parsed.ptr == end &&
+                            opcode != 0)
+                            requestedInspectorOpcode = opcode;
+                    }
+                }
 
                 if (intersects)
                     ImGui::PopStyleColor();
+
+                if (selected &&
+                    (structureFocusKey_ != key_ ||
+                     structureFocusPayload_ != active_ ||
+                     structureFocusFirst_ != first_ ||
+                     structureFocusLast_ != last_)) {
+
+                    ImGui::SetScrollHereY(0.5f);
+
+                    structureFocusKey_ = key_;
+                    structureFocusPayload_ = active_;
+                    structureFocusFirst_ = first_;
+                    structureFocusLast_ = last_;
+                }
 
                 if (clicked) {
 
@@ -1165,7 +1353,7 @@ public:
 
                     std::snprintf(
                         label,sizeof(label),
-                        "Sector %u | DAT 0x%llX | %zu B",
+                        "Sector %u | DAT 0x%llX | %zu bytes",
                         sector.sectorId,
                         static_cast<unsigned long long>(
                             sector.physicalOffset),

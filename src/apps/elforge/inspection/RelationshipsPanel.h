@@ -2,6 +2,7 @@
 
 #include "explorer/AssetNavigation.h"
 #include "relationship/AssetRelationships.h"
+#include "relationship/ReverseAssetIndex.h"
 #include "relationship/AssetAppearance.h"
 #include "Assets.h"
 #include "ui/IconButton.h"
@@ -134,6 +135,49 @@ class RelationshipsPanel {
             target,std::move(selection)).first->second;
     }
 
+    eld::asset::ReverseAssetIndex reverseIndex_;
+    std::vector<Identity> reverseQueue_;
+    std::size_t reverseCursor_ = 0;
+    bool reversePrepared_ = false;
+    bool showIncoming_ = false;
+
+    void prepareReverse(const CacheTreeNode& root) {
+        std::set<Identity> identities;
+
+        const auto collect = [&](auto&& self,
+                                 const CacheTreeNode& node) -> void {
+            if (const auto id = assetnav::identity(node))
+                identities.insert(*id);
+
+            for (const auto& child : node.children)
+                self(self,child);
+        };
+
+        collect(collect,root);
+
+        reverseQueue_.assign(
+            identities.begin(),identities.end());
+
+        reversePrepared_ = true;
+    }
+
+    void advanceReverse(
+        const eld::asset::Assets& assets) {
+
+        const eld::asset::AssetRelationships relationships(assets);
+
+        // Incremental indexing avoids one enormous UI stall.
+        for (int budget = 0;
+             budget < 24 &&
+             reverseCursor_ < reverseQueue_.size();
+             ++budget) {
+
+            reverseIndex_.add(
+                relationships.direct(
+                    reverseQueue_[reverseCursor_++]));
+        }
+    }
+
     std::optional<std::size_t> selected_;
     std::optional<Identity> hoveredAsset_;
     std::optional<R> filter_;
@@ -162,6 +206,14 @@ public:
     }
 
     void invalidate() {
+        reverseIndex_.clear();
+        reverseQueue_.clear();
+        reverseCursor_ = 0;
+        reversePrepared_ = false;
+        resetDocument();
+    }
+
+    void resetDocument() {
         hoveredAsset_.reset();
         result_.reset();
         appearance_.reset();
@@ -191,7 +243,7 @@ public:
         }
 
         if (!result_ || result_->source != *source) {
-            invalidate();
+            resetDocument();
 
             const eld::asset::AssetRelationships
                 relationships(assets);
@@ -239,7 +291,69 @@ public:
             }
         }
 
-        const auto& result = *result_;
+        int direction = showIncoming_ ? 1 : 0;
+
+        ImGui::SetNextItemWidth(-1.f);
+
+        if (ImGui::Combo(
+                "##RelationshipDirection",
+                &direction,
+                "Uses\0Used by\0")) {
+
+            showIncoming_ = direction == 1;
+            filter_.reset();
+            selected_.reset();
+            resetScroll_ = true;
+        }
+
+        if (showIncoming_) {
+            if (!reversePrepared_)
+                prepareReverse(state.rootNode);
+
+            advanceReverse(assets);
+
+            if (reverseCursor_ < reverseQueue_.size()) {
+                const float progress =
+                    float(reverseCursor_) /
+                    float(reverseQueue_.size());
+
+                ImGui::ProgressBar(
+                    progress,ImVec2(-1.f,4.f),"");
+
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip(
+                        "Indexing %zu / %zu assets",
+                        reverseCursor_,reverseQueue_.size());
+            }
+        }
+
+        auto incoming = eld::asset::AssetRelationshipsResult{*source};
+
+        incoming.status = S::Resolved;
+        incoming.complete = false;
+
+        if (showIncoming_) {
+            for (const auto& native : reverseIndex_.usedBy(*source)) {
+                auto card = native;
+
+                // Presentation direction only. The shared index
+                // retains the actual native reference.
+                card.source = *source;
+                card.target = native.source;
+                card.status = S::Resolved;
+
+                card.diagnostic =
+                    "Incoming reference from "+
+                    std::string(eld::asset::assetKindName(
+                        native.source.kind))+
+                    " #"+std::to_string(native.source.id);
+
+                incoming.references.push_back(std::move(card));
+            }
+        }
+
+        const auto& result =
+            showIncoming_ ? incoming : *result_;
 
         if (result.status != S::Resolved) {
             ImGui::TextDisabled(
@@ -298,7 +412,24 @@ public:
             "%zu references",result.references.size());
 
         if (!result.complete)
-            ImGui::TextDisabled("Partial coverage");
+            {
+                ImGui::TextDisabled("Partial coverage");
+
+                if (ImGui::IsItemHovered()) {
+                    if (showIncoming_) {
+                        ImGui::SetTooltip(
+                            "%zu indexed assets\n"
+                            "%zu sources with incomplete coverage\n"
+                            "Unsupported fields are not indexed.",
+                            reverseIndex_.indexedCount(),
+                            reverseIndex_.incompleteCount());
+                    } else {
+                        ImGui::SetTooltip(
+                            "Some native reference fields "
+                            "are not yet interpreted.");
+                    }
+                }
+            }
 
         std::optional<CacheSelection> requested;
 
@@ -349,7 +480,7 @@ public:
             if (clicked) {
                 selected_ = i;
 
-                if (ref.target.kind == K::Sequence &&
+                if (!showIncoming_ && ref.target.kind == K::Sequence &&
                     ref.status == S::Resolved &&
                     !ImGui::IsMouseDoubleClicked(
                         ImGuiMouseButton_Left))
@@ -390,7 +521,8 @@ public:
                     (supportsThumbnail(ref.target.kind) ||
                      ref.target.kind == K::Sequence) &&
                     imageHeight > 12.f)
-                    preview = thumbnail(ref.target,hovered);
+                    if (!showIncoming_ || ref.target.kind != K::Sequence)
+                        preview = thumbnail(ref.target,hovered);
 
                 if (preview) {
                     const float w =
@@ -478,7 +610,7 @@ public:
 
             if (hovered) {
                 if (ref.status == S::Resolved)
-                    hoveredAsset_ = ref.target;
+                    if (!showIncoming_) hoveredAsset_ = ref.target;
 
                 ImGui::BeginTooltip();
 

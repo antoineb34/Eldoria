@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include "ui/IconButton.h"
+#include "ui/PropertyTable.h"
 
 namespace eld::elforge::ui {
 
@@ -68,6 +69,12 @@ public:
         bool open = storage_->GetBool(
             id,
             category == InspectorCategory::Identity);
+
+        if (PropertyTable::focusedOpcode &&
+            PropertyTable::scrollToFocusedProperty) {
+            open = true;
+            storage_->SetBool(id,true);
+        }
 
         const auto origin = ImGui::GetCursorScreenPos();
 

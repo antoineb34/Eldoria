@@ -290,10 +290,74 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::Bina
 
     }
 
+
+    const auto decodedValue = [&]() -> std::string {
+      const auto number = [](auto value) {
+        return std::to_string(value);
+      };
+
+      const auto optionalId = [&](const auto& value) {
+        return value ? number(*value) : std::string("None");
+      };
+
+      const auto flag = [](bool value) {
+        return std::string(value ? "True" : "False");
+      };
+
+      const auto ids = [&](const auto& values) {
+        std::string result;
+        for (const auto& value : values) {
+          if (!result.empty()) result += ", ";
+          result += number(value);
+        }
+        return result.empty() ? std::string("None") : result;
+      };
+
+      const auto recolors = [&](const auto& values) {
+        std::string result;
+        for (const auto& value : values) {
+          if (!result.empty()) result += ", ";
+          result += number(value.source);
+          result += " -> ";
+          result += number(value.destination);
+        }
+        return result.empty() ? std::string("None") : result;
+      };
+
+      switch (opcode) {
+      case 2: return location.name;
+      case 3: return location.description;
+      case 14: return number(location.width);
+      case 15: return number(location.length);
+      case 17: return flag(location.solid);
+      case 18: return flag(location.impenetrable);
+      case 21: return flag(location.contouredGround);
+      case 22: return flag(location.nonFlatShading);
+      case 23: return flag(location.modelClipped);
+      case 24: return optionalId(location.animationId);
+      case 28: return number(location.decorDisplacement);
+      case 29: return number(location.ambient);
+      case 39: return number(location.contrast);
+      case 40: return recolors(location.recolors);
+      case 62: return flag(location.rotated);
+      case 64: return flag(location.castsShadow);
+      case 65: return number(location.scaleX);
+      case 66: return number(location.scaleY);
+      case 67: return number(location.scaleZ);
+      case 70: return number(location.offsetX);
+      case 71: return number(location.offsetY);
+      case 72: return number(location.offsetZ);
+      case 73: return flag(location.obstructsGround);
+      case 74: return flag(location.hollow);
+      default: return {};
+      }
+    };
+
     if (layout)
       layout->opcode(
           opcode, opcodeName(opcode),
-          opcodeOffset, reader.position());
+          opcodeOffset, reader.position(),
+          decodedValue());
   }
 
   throw std::runtime_error("Location payload is missing terminator");

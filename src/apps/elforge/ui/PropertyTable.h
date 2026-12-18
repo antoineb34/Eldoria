@@ -28,6 +28,81 @@ inline bool propertySection(
 
 class PropertyTable {
 public:
+    inline static std::optional<unsigned>
+        requestedOpcode;
+
+    inline static std::optional<unsigned> focusedOpcode;
+    inline static bool scrollToFocusedProperty = false;
+
+
+    void nativeRow(
+        const char* label,
+        std::string_view value,
+        unsigned opcode) {
+
+        const bool focused =
+            focusedOpcode && *focusedOpcode == opcode;
+
+        if (focused)
+            ImGui::PushStyleColor(
+                ImGuiCol_Text,ImVec4(.55f,.85f,.95f,1.f));
+
+        suppressPropertyTooltip_ = true;
+        row(label,value);
+        suppressPropertyTooltip_ = false;
+
+        if (focused) {
+            ImGui::PopStyleColor();
+
+            if (active_) {
+                ImGui::TableSetBgColor(
+                    ImGuiTableBgTarget_RowBg0,
+                    IM_COL32(50,125,145,65));
+
+                if (scrollToFocusedProperty) {
+                    ImGui::SetScrollHereY(.5f);
+                    scrollToFocusedProperty = false;
+                }
+            }
+        }
+
+        if (active_ && ImGui::IsItemHovered()) {
+            const auto a = ImGui::GetItemRectMin();
+            const auto b = ImGui::GetItemRectMax();
+
+            auto* draw = ImGui::GetWindowDrawList();
+
+            draw->AddRectFilled(
+                ImVec2(a.x-2.f,a.y-1.f),
+                ImVec2(b.x+2.f,b.y+1.f),
+                IM_COL32(70,190,220,28),
+                3.f);
+
+            draw->AddLine(
+                ImVec2(a.x,b.y),
+                ImVec2(b.x,b.y),
+                IM_COL32(100,205,230,190),
+                1.f);
+
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+            if (ImGui::IsMouseClicked(
+                    ImGuiMouseButton_Left))
+                requestedOpcode = opcode;
+        }
+    }
+
+    template<class T>
+        requires std::is_arithmetic_v<T>
+    void nativeRow(
+        const char* label,T value,unsigned opcode) {
+
+        if constexpr (std::is_same_v<T,bool>)
+            nativeRow(label,value ? "Yes" : "No",opcode);
+        else
+            nativeRow(label,std::to_string(value),opcode);
+    }
+
     using RecolorPair =
         std::pair<std::uint16_t,std::uint16_t>;
 
@@ -95,7 +170,8 @@ public:
             "%s", text.empty() ? "-" : text.c_str());
 
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip(
+            if (!suppressPropertyTooltip_)
+                ImGui::SetTooltip(
                 "%s\nRight-click to copy",
                 text.c_str());
 
@@ -250,6 +326,7 @@ public:
     }
 
 private:
+    bool suppressPropertyTooltip_ = false;
     bool active_ = false;
     int rowIndex_ = 0;
 };

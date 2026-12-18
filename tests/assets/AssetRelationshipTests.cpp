@@ -330,3 +330,123 @@ TEST_CASE("Asset relationships distinguish missing and invalid targets",
     for (const auto& reference : spot.references)
         CHECK(reference.status == S::Resolved);
 }
+
+#include "relationship/ReverseAssetIndex.h"
+
+TEST_CASE("Reverse relationships preserve native reference identity",
+          "[asset-relationships][reverse-index]") {
+
+    using namespace eld::asset;
+
+    const AssetIdentity npc{AssetKind::Npc,6};
+    const AssetIdentity model{AssetKind::Model,393};
+    const AssetIdentity texture{AssetKind::Texture,393};
+
+    AssetRelationshipsResult result{npc};
+    result.status = ReferenceStatus::Resolved;
+    result.complete = true;
+
+    result.references.push_back({
+        npc,model,
+        ReferenceRole::BodyModel,
+        ReferenceOrigin::Native,
+        std::size_t{2},
+        "modelIds",
+        ReferenceStatus::Resolved,
+        {}
+    });
+
+    ReverseAssetIndex index;
+
+    index.add(result);
+    index.add(result);
+
+    REQUIRE(index.usedBy(model).size() == 1);
+
+    const auto& reference = index.usedBy(model).front();
+
+    CHECK(reference.source == npc);
+    CHECK(reference.target == model);
+    CHECK(reference.ordinal == 2);
+    CHECK(reference.field == "modelIds");
+    CHECK(reference.role == ReferenceRole::BodyModel);
+
+    CHECK(index.usedBy(texture).empty());
+    CHECK(index.indexedCount() == 1);
+    CHECK(index.incompleteCount() == 0);
+
+    index.clear();
+
+    CHECK(index.usedBy(model).empty());
+    CHECK(index.indexedCount() == 0);
+}
+
+TEST_CASE("Reverse index agrees with native NPC model dependencies",
+          "[asset-relationships][reverse-index][cache-fixture]") {
+
+    using namespace eld::asset;
+
+    const auto* path = std::getenv("ELDORIA_ASSET_TEST_CACHE");
+
+    if (!path || !*path)
+        SKIP("Native review cache required");
+
+    const Assets assets(path);
+    const AssetRelationships relationships(assets);
+
+    ReverseAssetIndex index;
+
+    std::map<AssetIdentity,std::size_t> expected;
+
+    for (const auto id : assets.npcs.listIds()) {
+        const auto result =
+            relationships.direct({AssetKind::Npc,id});
+
+        index.add(result);
+
+        REQUIRE(result.status == ReferenceStatus::Resolved);
+
+        for (const auto model : assets.npcs.read(id)->modelIds)
+            ++expected[{AssetKind::Model,model}];
+    }
+
+    REQUIRE_FALSE(expected.empty());
+
+    for (const auto& [target,count] : expected) {
+        std::size_t actual = 0;
+
+        for (const auto& reference : index.usedBy(target)) {
+            CHECK(reference.target == target);
+            CHECK(reference.source.kind == AssetKind::Npc);
+
+            if (reference.role == ReferenceRole::BodyModel)
+                ++actual;
+        }
+
+        CHECK(actual == count);
+    }
+}
+
+TEST_CASE("Reverse index reports incomplete sources",
+          "[asset-relationships][reverse-index]") {
+
+    using namespace eld::asset;
+
+    ReverseAssetIndex index;
+
+    AssetRelationshipsResult result{
+        {AssetKind::Npc,1}
+    };
+
+    result.status = ReferenceStatus::Resolved;
+    result.complete = false;
+
+    index.add(result);
+
+    CHECK(index.indexedCount() == 1);
+    CHECK(index.incompleteCount() == 1);
+
+    index.clear();
+
+    CHECK(index.incompleteCount() == 0);
+}

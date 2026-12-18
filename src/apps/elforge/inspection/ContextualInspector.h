@@ -257,13 +257,13 @@ inline bool render(const CacheExplorerState& state) {
         if (categories.section(C::Identity,"Identity")) {
             PropertyTable table("NpcIdentity");
             table.row("ID",state.selection.definitionId);
-            table.row("Name",npc.name);
-            table.row("Combat level",optionalId(npc.combatLevel));
-            table.row("Description",npc.description);
-            table.row("Rotation speed",npc.rotationSpeed);
-            table.row("Render priority",npc.renderPriority);
-            table.row("Head icon",optionalId(npc.headIconId));
-            table.row("Size",npc.size);
+            table.nativeRow("Name",npc.name,2);
+            table.nativeRow("Combat level",optionalId(npc.combatLevel),95);
+            table.nativeRow("Description",npc.description,3);
+            table.nativeRow("Rotation speed",npc.rotationSpeed,103);
+            table.nativeRow("Render priority",npc.renderPriority,99);
+            table.nativeRow("Head icon",optionalId(npc.headIconId),102);
+            table.nativeRow("Size",npc.size,12);
         }
 
         if (categories.section(C::Appearance,"Appearance")) {
@@ -272,14 +272,14 @@ inline bool render(const CacheExplorerState& state) {
                 referenceList(table,"Head models",npc.headModelIds);
                 referenceList(table,"Additional models",npc.additionalModelIds);
                 recolorList(table,npc.recolors);
-                table.row("Ambient",npc.ambient);
-                table.row("Contrast",npc.contrast);
-                table.row("Scale X",npc.scaleX);
-                table.row("Scale Y",npc.scaleY);
+                table.nativeRow("Ambient",npc.ambient,100);
+                table.nativeRow("Contrast",npc.contrast,101);
+                table.nativeRow("Scale X",npc.scaleX,97);
+                table.nativeRow("Scale Y",npc.scaleY,98);
 
                 for (std::size_t i=0;i<npc.modelIds.size();++i) {
                     const auto label="Model "+std::to_string(i+1);
-                    table.row(label.c_str(),npc.modelIds[i]);
+                    table.nativeRow(label.c_str(),npc.modelIds[i],1);
                 }
             }
 
@@ -288,17 +288,17 @@ inline bool render(const CacheExplorerState& state) {
 
         if (categories.section(C::Animation,"Animation references")) {
             PropertyTable table("NpcAnimation");
-            table.row("Idle sequence",optionalId(npc.idleAnimationId));
-            table.row("Turn around",optionalId(npc.turnAroundAnimationId));
-            table.row("Turn right",optionalId(npc.turnRightAnimationId));
-            table.row("Turn left",optionalId(npc.turnLeftAnimationId));
+            table.nativeRow("Idle sequence",optionalId(npc.idleAnimationId),13);
+            table.nativeRow("Turn around",optionalId(npc.turnAroundAnimationId),17);
+            table.nativeRow("Turn right",optionalId(npc.turnRightAnimationId),17);
+            table.nativeRow("Turn left",optionalId(npc.turnLeftAnimationId),17);
             table.row("Walk sequence",optionalId(npc.walkAnimationId));
         }
 
         if (categories.section(C::Gameplay,"Gameplay")) {
             PropertyTable table("NpcGameplay");
-            table.row("Minimap",npc.visibleOnMinimap);
-            table.row("Clickable",npc.clickable);
+            table.nativeRow("Minimap",npc.visibleOnMinimap,93);
+            table.nativeRow("Clickable",npc.clickable,107);
             actionSlots(table,"Action",npc.actions);
             table.row("Morph varbit",optionalId(npc.morphVarbitId));
             table.row("Morph varp",optionalId(npc.morphVarpId));
@@ -336,29 +336,29 @@ inline bool render(const CacheExplorerState& state) {
         if (categories.section(C::Identity,"Identity")) {
             PropertyTable table("LocIdentity");
             table.row("ID",state.selection.definitionId);
-            table.row("Description",loc.description);
-            table.row("Name",loc.name);
-            table.row("Width",loc.width);
-            table.row("Length",loc.length);
+            table.nativeRow("Description",loc.description,3);
+            table.nativeRow("Name",loc.name,2);
+            table.nativeRow("Width",loc.width,14);
+            table.nativeRow("Length",loc.length,15);
         }
 
         if (categories.section(C::Appearance,"Appearance")) {
             {
                 PropertyTable table("LocAppearance");
                 recolorList(table,loc.recolors);
-                table.row("Ambient",loc.ambient);
-                table.row("Contrast",loc.contrast);
-                table.row("Rotated",loc.rotated);
-                table.row("Non-flat shading",loc.nonFlatShading);
-                table.row("Casts shadow",loc.castsShadow);
-                table.row("Map scene",optionalId(loc.mapSceneId));
-                table.row("Map function",optionalId(loc.mapFunctionId));
-                table.row("Scale X",loc.scaleX);
-                table.row("Scale Y",loc.scaleY);
-                table.row("Scale Z",loc.scaleZ);
-                table.row("Offset X",loc.offsetX);
-                table.row("Offset Y",loc.offsetY);
-                table.row("Offset Z",loc.offsetZ);
+                table.nativeRow("Ambient",loc.ambient,29);
+                table.nativeRow("Contrast",loc.contrast,39);
+                table.nativeRow("Rotated",loc.rotated,62);
+                table.nativeRow("Non-flat shading",loc.nonFlatShading,22);
+                table.nativeRow("Casts shadow",loc.castsShadow,64);
+                table.nativeRow("Map scene",optionalId(loc.mapSceneId),68);
+                table.nativeRow("Map function",optionalId(loc.mapFunctionId),60);
+                table.nativeRow("Scale X",loc.scaleX,65);
+                table.nativeRow("Scale Y",loc.scaleY,66);
+                table.nativeRow("Scale Z",loc.scaleZ,67);
+                table.nativeRow("Offset X",loc.offsetX,70);
+                table.nativeRow("Offset Y",loc.offsetY,71);
+                table.nativeRow("Offset Z",loc.offsetZ,72);
 
                 for (std::size_t i=0;i<loc.models.size();++i) {
                     const auto label="Model "+std::to_string(i+1);
@@ -376,22 +376,22 @@ inline bool render(const CacheExplorerState& state) {
 
         if (categories.section(C::Animation,"Animation references")) {
             PropertyTable table("LocAnimation");
-            table.row("Sequence",optionalId(loc.animationId));
+            table.nativeRow("Sequence",optionalId(loc.animationId),24);
         }
 
         if (categories.section(C::Collision,"Collision")) {
             PropertyTable table("LocCollision");
-            table.row("Contoured ground",loc.contouredGround);
-            table.row("Model clipped",loc.modelClipped);
-            table.row("Obstructs ground",loc.obstructsGround);
-            table.row("Hollow",loc.hollow);
-            table.row("Surroundings",loc.surroundings);
-            table.row("Decoration displacement",loc.decorDisplacement);
+            table.nativeRow("Contoured ground",loc.contouredGround,21);
+            table.nativeRow("Model clipped",loc.modelClipped,23);
+            table.nativeRow("Obstructs ground",loc.obstructsGround,73);
+            table.nativeRow("Hollow",loc.hollow,74);
+            table.nativeRow("Surroundings",loc.surroundings,69);
+            table.nativeRow("Decoration displacement",loc.decorDisplacement,28);
             table.row("Support items",optionalId(loc.supportItems));
             table.row("Solid",loc.solid);
             table.row("Impenetrable",loc.impenetrable);
-            table.row("Width",loc.width);
-            table.row("Length",loc.length);
+            table.nativeRow("Width",loc.width,14);
+            table.nativeRow("Length",loc.length,15);
         }
 
         if (categories.section(C::Interaction,"Interaction")) {
@@ -428,34 +428,34 @@ inline bool render(const CacheExplorerState& state) {
         if (categories.section(C::Identity,"Identity")) {
             PropertyTable table("ItemIdentity");
             table.row("ID",state.selection.definitionId);
-            table.row("Description",item.description);
-            table.row("Name",item.name);
+            table.nativeRow("Description",item.description,3);
+            table.nativeRow("Name",item.name,2);
         }
 
         if (categories.section(C::Appearance,"Appearance")) {
             {
                 PropertyTable table("ItemAppearance");
-                table.row("Inventory model",optionalId(item.inventoryModelId));
+                table.nativeRow("Inventory model",optionalId(item.inventoryModelId),1);
                 referenceList(table,"Male models",item.maleModelIds);
                 referenceList(table,"Female models",item.femaleModelIds);
                 referenceList(table,"Male head models",item.maleHeadModelIds);
                 referenceList(table,"Female head models",item.femaleHeadModelIds);
                 recolorList(table,item.recolors);
 
-                table.row("Male model offset",item.maleModelOffset);
-                table.row("Female model offset",item.femaleModelOffset);
+                table.nativeRow("Male model offset",item.maleModelOffset,23);
+                table.nativeRow("Female model offset",item.femaleModelOffset,25);
 
-                table.row("Scale X",item.scaleX);
-                table.row("Scale Y",item.scaleY);
-                table.row("Scale Z",item.scaleZ);
-                table.row("Ambient",item.ambient);
-                table.row("Contrast",item.contrast);
-                table.row("Zoom",item.zoom);
-                table.row("Rotation X",item.rotationX);
-                table.row("Rotation Y",item.rotationY);
-                table.row("Rotation Z",item.rotationZ);
-                table.row("Offset X",item.offsetX);
-                table.row("Offset Y",item.offsetY);
+                table.nativeRow("Scale X",item.scaleX,110);
+                table.nativeRow("Scale Y",item.scaleY,111);
+                table.nativeRow("Scale Z",item.scaleZ,112);
+                table.nativeRow("Ambient",item.ambient,113);
+                table.nativeRow("Contrast",item.contrast,114);
+                table.nativeRow("Zoom",item.zoom,4);
+                table.nativeRow("Rotation X",item.rotationX,5);
+                table.nativeRow("Rotation Y",item.rotationY,6);
+                table.nativeRow("Rotation Z",item.rotationZ,95);
+                table.nativeRow("Offset X",item.offsetX,7);
+                table.nativeRow("Offset Y",item.offsetY,8);
             }
 
             geometry(state);
@@ -463,10 +463,10 @@ inline bool render(const CacheExplorerState& state) {
 
         if (categories.section(C::Gameplay,"Gameplay")) {
             PropertyTable table("ItemGameplay");
-            table.row("Team",item.team);
-            table.row("Opcode 10",optionalId(item.opcode10Value));
-            table.row("Note item",optionalId(item.noteItemId));
-            table.row("Note template",optionalId(item.noteTemplateId));
+            table.nativeRow("Team",item.team,115);
+            table.nativeRow("Opcode 10",optionalId(item.opcode10Value),10);
+            table.nativeRow("Note item",optionalId(item.noteItemId),97);
+            table.nativeRow("Note template",optionalId(item.noteTemplateId),98);
 
             const auto wear = [](const auto& slot) {
                 return slot
@@ -474,9 +474,9 @@ inline bool render(const CacheExplorerState& state) {
                     : std::string("None");
             };
 
-            table.row("Wear position",wear(item.wearPosition));
-            table.row("Wear position 2",wear(item.wearPosition2));
-            table.row("Wear position 3",wear(item.wearPosition3));
+            table.nativeRow("Wear position",wear(item.wearPosition),13);
+            table.nativeRow("Wear position 2",wear(item.wearPosition2),14);
+            table.nativeRow("Wear position 3",wear(item.wearPosition3),27);
 
             for (std::size_t i=0;i<item.stackVariants.size();++i) {
                 const auto& variant = item.stackVariants[i];
@@ -491,9 +491,9 @@ inline bool render(const CacheExplorerState& state) {
 
             actionSlots(table,"Inventory action",item.inventoryActions);
             actionSlots(table,"Ground action",item.groundActions);
-            table.row("Value",item.value);
-            table.row("Stackable",item.stackable);
-            table.row("Members only",item.membersOnly);
+            table.nativeRow("Value",item.value,12);
+            table.nativeRow("Stackable",item.stackable,11);
+            table.nativeRow("Members only",item.membersOnly,16);
 
 
         }

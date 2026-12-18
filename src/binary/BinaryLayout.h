@@ -13,6 +13,7 @@ struct BinarySection {
     std::string name;
     std::size_t offset;
     std::size_t size;
+    std::string decodedValue;
 };
 
 class BinaryLayout {
@@ -36,7 +37,8 @@ public:
         std::uint8_t code,
         std::string_view name,
         std::size_t begin,
-        std::size_t end) {
+        std::size_t end,
+        std::string_view decodedValue = {}) {
 
         if (end < begin)
             throw std::logic_error("Invalid opcode range");
@@ -46,6 +48,9 @@ public:
                 std::string(name),
             begin,
             end - begin);
+
+        if (end > begin)
+            sections_.back().decodedValue = decodedValue;
     }
 
     bool covers(std::size_t payloadSize) const noexcept {

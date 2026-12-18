@@ -307,10 +307,71 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload, eld::b
 
     }
 
+
+    const auto decodedValue = [&]() -> std::string {
+      const auto number = [](auto value) {
+        return std::to_string(value);
+      };
+
+      const auto optionalId = [&](const auto& value) {
+        return value ? number(*value) : std::string("None");
+      };
+
+      const auto flag = [](bool value) {
+        return std::string(value ? "True" : "False");
+      };
+
+      const auto ids = [&](const auto& values) {
+        std::string result;
+        for (const auto& value : values) {
+          if (!result.empty()) result += ", ";
+          result += number(value);
+        }
+        return result.empty() ? std::string("None") : result;
+      };
+
+      const auto recolors = [&](const auto& values) {
+        std::string result;
+        for (const auto& value : values) {
+          if (!result.empty()) result += ", ";
+          result += number(value.source);
+          result += " -> ";
+          result += number(value.destination);
+        }
+        return result.empty() ? std::string("None") : result;
+      };
+
+      switch (opcode) {
+      case 1: return optionalId(item.inventoryModelId);
+      case 2: return item.name;
+      case 3: return item.description;
+      case 4: return number(item.zoom);
+      case 5: return number(item.rotationX);
+      case 6: return number(item.rotationY);
+      case 7: return number(item.offsetX);
+      case 8: return number(item.offsetY);
+      case 11: return flag(item.stackable);
+      case 12: return number(item.value);
+      case 16: return flag(item.membersOnly);
+      case 40: return recolors(item.recolors);
+      case 95: return number(item.rotationZ);
+      case 97: return optionalId(item.noteItemId);
+      case 98: return optionalId(item.noteTemplateId);
+      case 110: return number(item.scaleX);
+      case 111: return number(item.scaleY);
+      case 112: return number(item.scaleZ);
+      case 113: return number(item.ambient);
+      case 114: return number(item.contrast);
+      case 115: return number(item.team);
+      default: return {};
+      }
+    };
+
     if (layout)
       layout->opcode(
           opcode, opcodeName(opcode),
-          opcodeOffset, reader.position());
+          opcodeOffset, reader.position(),
+          decodedValue());
   }
 
   throw std::runtime_error("Item payload is missing terminator");

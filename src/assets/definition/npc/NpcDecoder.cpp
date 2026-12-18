@@ -244,10 +244,67 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
 
     }
 
+
+    const auto decodedValue = [&]() -> std::string {
+      const auto number = [](auto value) {
+        return std::to_string(value);
+      };
+
+      const auto optionalId = [&](const auto& value) {
+        return value ? number(*value) : std::string("None");
+      };
+
+      const auto flag = [](bool value) {
+        return std::string(value ? "True" : "False");
+      };
+
+      const auto ids = [&](const auto& values) {
+        std::string result;
+        for (const auto& value : values) {
+          if (!result.empty()) result += ", ";
+          result += number(value);
+        }
+        return result.empty() ? std::string("None") : result;
+      };
+
+      const auto recolors = [&](const auto& values) {
+        std::string result;
+        for (const auto& value : values) {
+          if (!result.empty()) result += ", ";
+          result += number(value.source);
+          result += " -> ";
+          result += number(value.destination);
+        }
+        return result.empty() ? std::string("None") : result;
+      };
+
+      switch (opcode) {
+      case 1: return ids(npc.modelIds);
+      case 2: return npc.name;
+      case 3: return npc.description;
+      case 12: return number(npc.size);
+      case 13: return optionalId(npc.idleAnimationId);
+      case 40: return recolors(npc.recolors);
+      case 60: return ids(npc.headModelIds);
+      case 93: return flag(npc.visibleOnMinimap);
+      case 95: return optionalId(npc.combatLevel);
+      case 97: return number(npc.scaleX);
+      case 98: return number(npc.scaleY);
+      case 99: return flag(npc.renderPriority);
+      case 100: return number(npc.ambient);
+      case 101: return number(npc.contrast);
+      case 102: return optionalId(npc.headIconId);
+      case 103: return number(npc.rotationSpeed);
+      case 107: return flag(npc.clickable);
+      default: return {};
+      }
+    };
+
     if (layout)
       layout->opcode(
           opcode, opcodeName(opcode),
-          opcodeOffset, reader.position());
+          opcodeOffset, reader.position(),
+          decodedValue());
   }
 
   throw std::runtime_error("NPC payload is missing terminator");

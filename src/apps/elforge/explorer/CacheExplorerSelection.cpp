@@ -1,4 +1,5 @@
 #include "explorer/CacheExplorer.h"
+#include "viewport/ViewerCamera.h"
 
 #include <exception>
 #include <limits>
@@ -555,6 +556,14 @@ void CacheExplorer::handleSelectionChanged() {
 
     break;
   }
+  }
+
+  // Frame newly opened assets without changing their geometry.
+  // Animation playback does not trigger selection changes.
+  if (explorerMode_ && state_.activeRenderModel) {
+    const bool autoOrbit = state_.viewerAutoOrbit;
+    viewer::focusAsset(state_);
+    state_.viewerAutoOrbit = autoOrbit;
   }
 
   if (!explorerMode_ &&
