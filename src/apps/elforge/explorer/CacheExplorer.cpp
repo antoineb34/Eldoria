@@ -687,6 +687,60 @@ void CacheExplorer::saveStudioSettings() const {
   }
 }
 
+void CacheExplorer::renderStudioDocuments() {
+  using eld::studio::Workspace;
+  const auto isModel = [](const CacheSelection& s) {
+    return s.key.starts_with("forge/shared-model/");
+  };
+  auto current = state_.selection;
+  const bool modelEditor = studio_.workspace == Workspace::Modeling ||
+      studio_.workspace == Workspace::Materials || studio_.workspace == Workspace::Animation;
+  if (modelEditor && !sharedModelName_.empty()) {
+    current = {.type=CacheTreeNodeType::Model,.label=sharedModelName_,.key="forge/shared-model/"+sharedModelName_};
+  }
+  if (studio_.workspace == Workspace::World && current.type == CacheTreeNodeType::MapRegion && current.regionId >= 0 && current.key.empty())
+    current.key = "studio/region/" + std::to_string(current.regionId);
+  const bool valid = (modelEditor && isModel(current)) ||
+      (studio_.workspace == Workspace::Assets && (current.type == CacheTreeNodeType::Npc || current.type == CacheTreeNodeType::Location)) ||
+      (studio_.workspace == Workspace::World && current.type == CacheTreeNodeType::MapRegion);
+  if (valid && !current.key.empty() && std::none_of(studioDocuments_.begin(),studioDocuments_.end(),[&](const auto& d){return d.key==current.key;}))
+    studioDocuments_.push_back(current);
+  if (ui::iconButton("StudioCreateGlobal",ui::Icon::Plus,"Create new document",ImVec2(28,24))) ImGui::OpenPopup("StudioCreateGlobalMenu");
+  if (ImGui::BeginPopup("StudioCreateGlobalMenu")) {
+    if (ImGui::MenuItem("3D model")) { studio_.activate(Workspace::Modeling); studioNewModelRequested_=true; }
+    try {
+      if (ImGui::MenuItem("NPC")) { studio_.activate(Workspace::Assets); createStudioAsset(eld::forge::DefinitionFamily::Npc); }
+      if (ImGui::MenuItem("Location / scenery")) { studio_.activate(Workspace::Assets); createStudioAsset(eld::forge::DefinitionFamily::Location); }
+    } catch (const std::exception& e) { studioDefinitionStatus_=e.what(); }
+    if (ImGui::MenuItem("World region tools")) studio_.activate(Workspace::World);
+    ImGui::EndPopup();
+  }
+  ImGui::SameLine();
+  // Explorer is available from the application navigation bar.
+  if (ImGui::BeginTabBar("##GlobalStudioDocuments",ImGuiTabBarFlags_FittingPolicyScroll)) {
+    std::optional<CacheSelection> chosen;
+    for (const auto& d:studioDocuments_) {
+      const auto label=(d.label.empty()?d.key:d.label)+"###global-"+d.key;
+      if (ImGui::BeginTabItem(label.c_str(),nullptr,ImGuiTabItemFlags_None)) {
+        if (ImGui::IsItemClicked() && (!valid || d.key!=current.key)) chosen=d;
+        ImGui::EndTabItem();
+      } else if (ImGui::IsItemClicked()) chosen=d;
+    }
+    ImGui::EndTabBar();
+    if (chosen) {
+      if (isModel(*chosen)) {
+        studio_.activate(Workspace::Modeling);
+        studioRequestedModelDraft_=chosen->key.substr(std::string("forge/shared-model/").size());
+      } else {
+        studio_.activate(chosen->type==CacheTreeNodeType::MapRegion?Workspace::World:Workspace::Assets);
+        state_.selection=*chosen;
+        lastSelectedKey_=state_.selection.key;
+        try { handleSelectionChanged(); } catch (const std::exception& e) { studioDefinitionStatus_=e.what(); }
+      }
+    }
+  }
+}
+
 void CacheExplorer::renderUi() {
   thumbnailBudget_ = 2;
 
@@ -728,8 +782,26 @@ void CacheExplorer::renderUi() {
 
   const auto previousWorkspace = studio_.workspace;
 
-  const auto actions =
-      eld::studio::renderStudioToolbar(studio_, compactLayout_);
+  // Keep the full toolset available without occupying the resting canvas.
+  static bool advancedStudioControls = false;
+  if (ui::iconButton("StudioAdvanced", ui::Icon::Info,
+                     "Show or hide advanced Studio controls", ImVec2(28,24), advancedStudioControls))
+    advancedStudioControls = !advancedStudioControls;
+  ImGui::SameLine();
+  if (ImGui::Button("Workspace")) ImGui::OpenPopup("StudioWorkspaceMenu");
+  if (ImGui::BeginPopup("StudioWorkspaceMenu")) {
+    if (ImGui::MenuItem("Assets")) studio_.activate(Workspace::Assets);
+    if (ImGui::MenuItem("Modeling")) studio_.activate(Workspace::Modeling);
+    if (ImGui::MenuItem("Materials")) studio_.activate(Workspace::Materials);
+    if (ImGui::MenuItem("Animation")) studio_.activate(Workspace::Animation);
+    if (ImGui::MenuItem("World")) studio_.activate(Workspace::World);
+    if (ImGui::MenuItem("Gameplay")) studio_.activate(Workspace::Gameplay);
+    if (ImGui::MenuItem("Agents")) studio_.activate(Workspace::Agents);
+    ImGui::EndPopup();
+  }
+  eld::studio::ToolbarActions actions;
+  if (advancedStudioControls || studio_.workspace == Workspace::World)
+    actions = eld::studio::renderStudioToolbar(studio_, compactLayout_);
 
   if (previousWorkspace != studio_.workspace &&
       studio_.workspace == Workspace::Assets) {
@@ -763,6 +835,9 @@ void CacheExplorer::renderUi() {
       state_.studioDragPreview.reset();
     }
   }
+
+  renderStudioDocuments();
+  if (explorerMode_) { ImGui::End(); ImGui::PopStyleColor(7); ImGui::PopStyleVar(5); return; }
 
   if (studio_.workspace == Workspace::Modeling ||
       studio_.workspace == Workspace::Materials ||
@@ -1056,7 +1131,43 @@ void CacheExplorer::renderUi() {
 
   } else if (studio_.workspace == Workspace::Assets) {
 
+    using ui::Icon;
+    using ui::iconButton;
+    if (iconButton("AssetCanvasBrowser", Icon::AssetGrid,
+                   "Browse assets", ImVec2(32, 30), assetCanvasBrowser_))
+      assetCanvasBrowser_ = !assetCanvasBrowser_;
+    ImGui::SameLine();
+    if (iconButton("AssetCanvasInspector", Icon::Info,
+                   "Toggle asset properties", ImVec2(32, 30), assetCanvasInspector_))
+      assetCanvasInspector_ = !assetCanvasInspector_;
+    ImGui::SameLine();
+    if (iconButton("AssetCanvasFocus", Icon::Focus,
+                   "Hide panels / restore both", ImVec2(32, 30),
+                   !assetCanvasBrowser_ && !assetCanvasInspector_)) {
+      const bool hidden = !assetCanvasBrowser_ && !assetCanvasInspector_;
+      assetCanvasBrowser_ = assetCanvasInspector_ = hidden;
+    }
+    if (advancedStudioControls) {
+      ImGui::SameLine();
+      using ui::Icon;
+    using ui::iconButton;
+    if (iconButton("AssetCanvasBrowser", Icon::AssetGrid,
+                   "Browse assets", ImVec2(32, 30), assetCanvasBrowser_))
+      assetCanvasBrowser_ = !assetCanvasBrowser_;
+    ImGui::SameLine();
+    if (iconButton("AssetCanvasInspector", Icon::Info,
+                   "Toggle asset properties", ImVec2(32, 30), assetCanvasInspector_))
+      assetCanvasInspector_ = !assetCanvasInspector_;
+    ImGui::SameLine();
+    if (iconButton("AssetCanvasFocus", Icon::Focus,
+                   "Hide panels / restore both", ImVec2(32, 30),
+                   !assetCanvasBrowser_ && !assetCanvasInspector_)) {
+      const bool hidden = !assetCanvasBrowser_ && !assetCanvasInspector_;
+      assetCanvasBrowser_ = assetCanvasInspector_ = hidden;
+    }
+    ImGui::SameLine();
     renderStudioAssetActions();
+    }
 
   } else if (studio_.workspace == Workspace::Gameplay) {
 
@@ -1110,7 +1221,8 @@ void CacheExplorer::renderUi() {
   }
 
 
-  const bool showNavigation =
+  const bool definitionCanvas = studio_.workspace == Workspace::Assets;
+  const bool showNavigation = definitionCanvas ? assetCanvasBrowser_ :
       !world || !state_.activeMap ||
       studioRegionBrowser_ ||
       (!immersiveLayout_ &&
@@ -1128,7 +1240,7 @@ void CacheExplorer::renderUi() {
       available.x > 620.0f;
 
   const bool showInspector =
-      assetInspector ||
+      (assetInspector && assetCanvasInspector_) ||
       (world && !immersiveLayout_ &&
       (compactLayout_
           ? compactInspector_

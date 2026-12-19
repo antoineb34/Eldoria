@@ -1,6 +1,10 @@
 
 #include "studio/StudioToolbar.h"
 #include <imgui.h>
+#include "ui/IconButton.h"
+
+using eld::elforge::ui::Icon;
+using eld::elforge::ui::iconButton;
 
 namespace eld::studio {
 
@@ -29,27 +33,38 @@ ToolbarActions renderStudioToolbar(EditorSession& session, bool compact) {
     ImGui::TextUnformatted("ELFORGE");
     ImGui::SameLine(0, 24);
 
-    const auto workspace = [&](const char* label, Workspace value) {
-        if (tab(label, session.workspace == value))
-            session.activate(value);
+    const auto domain = [&](const char* label, StudioDomain value) {
+        if (tab(label, session.domain() == value))
+            session.activateDomain(value);
         ImGui::SameLine();
     };
-
-    workspace("Modeling", Workspace::Modeling);
-    workspace("Materials", Workspace::Materials);
-    workspace("Animation", Workspace::Animation);
-    workspace("World", Workspace::World);
-    workspace("Assets", Workspace::Assets);
-    workspace("Gameplay", Workspace::Gameplay);
-    workspace("Agents", Workspace::Agents);
+    domain("Assets", StudioDomain::Assets);
+    domain("World", StudioDomain::World);
+    domain("Game", StudioDomain::Game);
 
     ImGui::PushStyleColor(
         ImGuiCol_Button, ImVec4(.20f,.42f,.29f,1));
-    actions.play = ImGui::Button("Play");
+    actions.play = iconButton("PlayProject", Icon::Play, "Playtest project", ImVec2(32, ImGui::GetFrameHeight()));
     ImGui::PopStyleColor();
 
-    if (session.workspace != Workspace::World)
+    if (session.domain() != StudioDomain::World) {
+        ImGui::Separator();
+        const auto editor = [&](const char* label, Workspace value, Icon icon) {
+            if (iconButton(label, icon, label, ImVec2(32, ImGui::GetFrameHeight()), session.workspace == value)) session.activate(value);
+            ImGui::SameLine();
+        };
+        if (session.domain() == StudioDomain::Assets) {
+            editor("Definitions", Workspace::Assets, Icon::AssetComposition);
+            editor("Geometry", Workspace::Modeling, Icon::Geometry);
+            editor("Appearance", Workspace::Materials, Icon::Materials);
+            editor("Motion", Workspace::Animation, Icon::Animation);
+        } else {
+            editor("Gameplay", Workspace::Gameplay, Icon::Gameplay);
+            editor("Agents", Workspace::Agents, Icon::Diagnostics);
+        }
+        ImGui::NewLine();
         return actions;
+    }
 
     ImGui::Separator();
 
@@ -60,39 +75,34 @@ ToolbarActions renderStudioToolbar(EditorSession& session, bool compact) {
         !ImGui::GetIO().KeyAlt;
 
     const auto tool = [&](const char* label,
-                          Tool value,
+                          Icon icon, Tool value,
                           ImGuiKey key,
                           const char* hint) {
-        if ((!compact && tab(label, session.tool == value)) ||
+        if ((iconButton(label, icon, hint, ImVec2(32, ImGui::GetFrameHeight()), session.tool == value)) ||
             (shortcuts && ImGui::IsKeyPressed(key, false)))
             session.activate(value);
 
-        if (!compact) {
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", hint);
-
-            ImGui::SameLine();
-        }
+        ImGui::SameLine();
     };
 
-    tool("Select", Tool::Select, ImGuiKey_Q,
+    tool("Select", Icon::SelectAll, Tool::Select, ImGuiKey_Q,
          "Q - Select objects");
-    tool("Move", Tool::Move, ImGuiKey_W,
+    tool("Move", Icon::Move, Tool::Move, ImGuiKey_W,
          "W - Move objects");
-    tool("Rotate", Tool::Rotate, ImGuiKey_E,
+    tool("Rotate", Icon::Rotate, Tool::Rotate, ImGuiKey_E,
          "E - Rotate objects");
-    tool("Place", Tool::Place, ImGuiKey_P,
+    tool("Place", Icon::AssetComposition, Tool::Place, ImGuiKey_P,
          "P - Place assets");
-    tool("Sculpt", Tool::Sculpt, ImGuiKey_T,
+    tool("Sculpt", Icon::Structure, Tool::Sculpt, ImGuiKey_T,
          "T - Sculpt terrain");
-    tool("Paint", Tool::Paint, ImGuiKey_B,
+    tool("Paint", Icon::Surface, Tool::Paint, ImGuiKey_B,
          "B - Paint terrain");
-    tool("Erase", Tool::Erase, ImGuiKey_X,
+    tool("Erase", Icon::Erase, Tool::Erase, ImGuiKey_X,
          "X - Remove objects");
 
-    actions.undo = ImGui::Button("Undo");
+    actions.undo = iconButton("WorldUndo", Icon::Undo, "Undo world edit", ImVec2(32, ImGui::GetFrameHeight()));
     ImGui::SameLine();
-    actions.redo = ImGui::Button("Redo");
+    actions.redo = iconButton("WorldRedo", Icon::Redo, "Redo world edit", ImVec2(32, ImGui::GetFrameHeight()));
 
     return actions;
 }

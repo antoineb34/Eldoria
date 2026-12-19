@@ -35,6 +35,7 @@ struct CacheExplorerState;
 class ViewportPanel {
 public:
   std::function<void()> explorerHeaderAction;
+  std::function<void(ImVec2, ImVec2)> explorerCanvasAction;
 
   void shutdown();
 

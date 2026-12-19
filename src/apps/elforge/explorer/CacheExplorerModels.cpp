@@ -1,6 +1,7 @@
 #include <cmath>
 #include "explorer/CacheExplorer.h"
 #include "viewport/ViewerCamera.h"
+#include "ui/IconButton.h"
 
 #include <algorithm>
 #include <limits>
@@ -19,6 +20,8 @@ namespace eld::elforge {
 void CacheExplorer::renderSharedModelForge(bool docked) {
     using namespace eld::forge;
     using Json = nlohmann::json;
+    using ui::Icon;
+    using ui::iconButton;
     const bool animationWorkspace = studio_.workspace == eld::studio::Workspace::Animation;
     static std::string animationDocument;
     static std::optional<GeometryId> clipId;
@@ -153,6 +156,17 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                          {"target",encoded.at("target")},{"shared",true}});
                 attach(name);
             };
+            if (studioNewModelRequested_) {
+                open(NewModel{}); studioNewModelRequested_ = false;
+            }
+            if (studioRequestedNativeModel_) {
+                open(StoredModel{*studioRequestedNativeModel_}); studioRequestedNativeModel_.reset();
+            }
+            if (studioRequestedModelDraft_) {
+                const auto name = *studioRequestedModelDraft_;
+                if (workspace.modelRevision(name)) attach(name);
+                studioRequestedModelDraft_.reset();
+            }
             ImGui::TextDisabled("Shared Forge documents");
             if (ImGui::Button("New model")) open(NewModel{});
             ImGui::SameLine();
@@ -246,9 +260,9 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
 
                 ImGui::EndPopup();
             }
-            bool undo = ImGui::Button("Undo");
+            bool undo = iconButton("ModelUndo",Icon::Undo,"Undo model edit");
             ImGui::SameLine();
-            bool redo = ImGui::Button("Redo");
+            bool redo = iconButton("ModelRedo",Icon::Redo,"Redo model edit");
             bool policy = false;
 
             if (ImGui::CollapsingHeader("Session settings")) {
@@ -878,19 +892,18 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
             ImGui::TextDisabled("Drafts are shared with Forge collaborators.");
         } else {
             ImGui::PushID("ModelViewportTools");
-            if (ImGui::SmallButton("Frame model")) viewer::focusAsset(state_);
-            ImGui::SameLine();
-            ImGui::TextDisabled("F: focus");
+            if (iconButton("FrameModel",Icon::Focus,"Frame model [F]")) viewer::focusAsset(state_);
             const bool animationTools = studio_.workspace == eld::studio::Workspace::Animation;
             if (!animationTools) {
             const char* modes[] = {"Object", "Vertex", "Edge", "Face"};
             int mode = state_.studioElementMode ? state_.studioElementKind+1 : 0;
             const float spacing = ImGui::GetStyle().ItemSpacing.x;
             const float width = ImGui::GetContentRegionAvail().x;
-            if (width >= 240.f) {
+            if (width >= 190.f) {
                 for (int i=0;i<4;++i) {
                     if (i) ImGui::SameLine();
-                    if (ImGui::Selectable(modes[i],mode==i,0,ImVec2(std::min(72.f,(width-3*spacing)/4),ImGui::GetFrameHeight()))) mode=i;
+                    const Icon icons[]={Icon::Geometry,Icon::Vertices,Icon::Edges,Icon::Surface};
+                    if (iconButton(modes[i],icons[i],modes[i],ImVec2(30,28),mode==i)) mode=i;
                 }
             } else {
                 ImGui::SetNextItemWidth(-1.f);
@@ -958,7 +971,8 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
         if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
         if (libraryOpen && ImGui::IsItemActive()) libraryHeight=std::clamp(libraryHeight-ImGui::GetIO().MouseDelta.y,65.f,350.f);
         ImGui::Separator();
-        if (ImGui::SmallButton(animationWorkspace?(libraryOpen?"Hide timeline":"Show timeline"):(libraryOpen?"Hide asset library":"Show asset library"))) libraryOpen=!libraryOpen;
+        if (iconButton("ToggleBottomDock",Icon::Dock,animationWorkspace?"Toggle timeline":"Toggle asset library",ImVec2(30,24),libraryOpen)) libraryOpen=!libraryOpen;
+        ImGui::SameLine(); ImGui::TextUnformatted(animationWorkspace?"Timeline":"Asset library");
         if (libraryOpen && animationWorkspace) {
 
             ImGui::BeginChild("##TimelineDock",ImVec2(0,std::max(45.f,std::min(libraryHeight,ImGui::GetContentRegionAvail().y-ImGui::GetFrameHeightWithSpacing()*2))),true);

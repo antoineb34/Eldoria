@@ -1,4 +1,5 @@
 #include <set>
+#include "ui/IconButton.h"
 #include "publication/PublicationPlan.h"
 #include "live/LiveWorkspace.h"
 #include <nlohmann/json.hpp>
@@ -1045,7 +1046,7 @@ void CacheExplorer::renderStudioAssetActions() {
         }
     };
 
-    if (ImGui::Button("+ Create")) {
+    if (ui::iconButton("CanvasActionPlus", ui::Icon::Plus, "+ Create", ImVec2(32, 30))) {
         ImGui::OpenPopup("CreateStudioAsset");
     }
 
@@ -1076,7 +1077,7 @@ void CacheExplorer::renderStudioAssetActions() {
 
     ImGui::BeginDisabled(!duplicable);
 
-    if (ImGui::Button("Duplicate asset")) {
+    if (ui::iconButton("CanvasActionCopy", ui::Icon::Copy, "Duplicate asset", ImVec2(32, 30))) {
         perform([&] {
             createStudioAsset(
                 selection.type == CacheTreeNodeType::Npc
@@ -1091,7 +1092,7 @@ void CacheExplorer::renderStudioAssetActions() {
 
     ImGui::SameLine();
 
-    if (ImGui::Button("Open drafts")) {
+    if (ui::iconButton("CanvasActionStorage", ui::Icon::Storage, "Open drafts", ImVec2(32, 30))) {
         ImGui::OpenPopup("StudioOpenDrafts");
     }
 
@@ -1148,14 +1149,14 @@ void CacheExplorer::renderStudioAssetActions() {
 
     ImGui::SameLine();
 
-    if (ImGui::Button("Save drafts")) {
+    if (ui::iconButton("CanvasActionDownload", ui::Icon::Download, "Save drafts", ImVec2(32, 30))) {
         perform([&] { saveStudioAssetDrafts(); });
     }
 
     ImGui::SameLine();
 
 
-    if (ImGui::Button("Restore drafts"))
+    if (ui::iconButton("CanvasActionRestart", ui::Icon::Restart, "Restore drafts", ImVec2(32, 30)))
         ImGui::OpenPopup("RestoreStudioDrafts");
 
     if (ImGui::BeginPopupModal(
@@ -1189,7 +1190,7 @@ void CacheExplorer::renderStudioAssetActions() {
 
     ImGui::SameLine();
 
-    if (ImGui::Button("Publish"))
+    if (ui::iconButton("CanvasActionAssetComposition", ui::Icon::AssetComposition, "Publish", ImVec2(32, 30)))
         ImGui::OpenPopup("PublishStudioAssets");
 
     if (ImGui::BeginPopupModal(

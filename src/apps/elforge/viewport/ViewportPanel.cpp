@@ -4384,6 +4384,8 @@ void ViewportPanel::render(
     break;
   }
 
+  if (explorerCanvasAction) explorerCanvasAction(viewportPosition, viewportSize);
+
   // Absolute overlay children move ImGui's cursor. Restore the
   // canvas item so this child consumes the exact canvas height.
   ImGui::SetCursorScreenPos(viewportPosition);

@@ -230,6 +230,11 @@ private:
   void renderAnimationForge();
   void renderModelForge();
   void renderSharedModelForge(bool docked = false);
+  void renderStudioDocuments();
+  std::vector<CacheSelection> studioDocuments_;
+  std::optional<std::string> studioRequestedModelDraft_;
+  std::optional<std::uint16_t> studioRequestedNativeModel_;
+  bool studioNewModelRequested_ = false;
   std::string sharedModelName_;
   std::uint64_t sharedModelPreviewRevision_ = UINT64_MAX;
   void renderWorldForge();
@@ -393,6 +398,8 @@ private:
   eld::studio::EditorSession studio_;
   eld::studio::SceneHierarchy sceneHierarchy_;
   bool studioRegionBrowser_ = false;
+  bool assetCanvasBrowser_ = false;
+  bool assetCanvasInspector_ = false;
 
   bool explorerMode_ = false;
   static constexpr bool compactLayout_ = true;

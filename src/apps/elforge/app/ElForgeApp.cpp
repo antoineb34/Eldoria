@@ -336,6 +336,25 @@ int ElForgeApp::run() {
         );
 
         if (ImGui::BeginMainMenuBar()) {
+            ImGui::TextUnformatted("ELDORIA");
+            ImGui::SameLine(0, 16);
+            ImGui::BeginDisabled(play.active());
+            const auto modeButton = [&](const char* label, bool explorerMode, const char* hint) {
+                const bool active = !observation.isOpen() && explorer_.explorerMode() == explorerMode;
+                ImGui::PushStyleColor(ImGuiCol_Button, active ? ImVec4(.22f,.38f,.31f,1.f) : ImVec4(0,0,0,0));
+                const bool clicked = ImGui::Button(label);
+                ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", hint);
+                if (clicked) {
+                    if (observation.isOpen()) observation.toggle();
+                    explorer_.setExplorerMode(explorerMode);
+                }
+                ImGui::SameLine();
+            };
+            modeButton("Explorer", true, "Inspect native assets (F1)");
+            modeButton("Studio", false, "Create and edit assets and worlds (F2)");
+            ImGui::EndDisabled();
+            ImGui::Separator();
             if (ImGui::BeginMenu("Gameplay")) {
                 const auto selected = explorer_.selectedWorldTile();
                 const bool draftOpen = explorer_.hasWorldDraft();
@@ -395,12 +414,8 @@ int ElForgeApp::run() {
             }
 
             ImGui::Separator();
-            ImGui::TextUnformatted(
-                play.active()
-                    ? (playSnapshot ? "PROJECT PLAYTEST" : "PLAY MODE")
-                     : explorer_.explorerMode()
-                         ? "CACHE EXPLORER"
-                         : "STUDIO");
+            if (play.active())
+                ImGui::TextUnformatted(playSnapshot ? "PROJECT PLAYTEST" : "PLAY MODE");
 
             if (!playtestError.empty()) {
                 ImGui::SameLine();

@@ -704,6 +704,25 @@ bool iconButton(
                 color,1.5f);
             break;
 
+        case Icon::Undo:
+        case Icon::Redo: {
+            const float sign = icon == Icon::Undo ? 1.f : -1.f;
+            line(sign*.65f,.45f,sign*.65f,-.15f);
+            line(sign*.65f,-.15f,-sign*.65f,-.15f);
+            line(-sign*.65f,-.15f,-sign*.2f,-.6f);
+            line(-sign*.65f,-.15f,-sign*.2f,.3f);
+            break;
+        }
+        case Icon::Erase:
+            line(-.65f,.15f,.15f,-.65f); line(.15f,-.65f,.7f,-.1f);
+            line(.7f,-.1f,-.05f,.65f); line(-.05f,.65f,-.65f,.15f);
+            line(-.3f,-.2f,.3f,.4f); break;
+        case Icon::Plus:
+            line(-.65f,0,.65f,0); line(0,-.65f,0,.65f); break;
+        case Icon::Dock:
+            line(-.8f,-.6f,.8f,-.6f); line(.8f,-.6f,.8f,.6f);
+            line(.8f,.6f,-.8f,.6f); line(-.8f,.6f,-.8f,-.6f);
+            line(-.8f,.2f,.8f,.2f); break;
         case Icon::Play:
             drawPlay(drawList, center, radius, color);
             break;

@@ -17,6 +17,18 @@ enum class Workspace {
     Agents
 };
 
+// Navigation domains are independent of the legacy editor implementation.
+enum class StudioDomain { Assets, World, Game };
+
+constexpr StudioDomain domainOf(Workspace workspace) noexcept {
+    switch (workspace) {
+    case Workspace::World: return StudioDomain::World;
+    case Workspace::Gameplay:
+    case Workspace::Agents: return StudioDomain::Game;
+    default: return StudioDomain::Assets;
+    }
+}
+
 enum class Tool {
     Select,
     Move,
@@ -37,6 +49,20 @@ struct ObjectSelection {
 struct EditorSession {
     Workspace workspace = Workspace::Modeling;
     Tool tool = Tool::Select;
+    Workspace lastAssetEditor = Workspace::Modeling;
+    Workspace lastGameEditor = Workspace::Gameplay;
+
+    StudioDomain domain() const noexcept { return domainOf(workspace); }
+
+    void activateDomain(StudioDomain next) {
+        if (domain() == next) return;
+        switch (next) {
+        case StudioDomain::Assets: activate(lastAssetEditor); break;
+        case StudioDomain::World: activate(Workspace::World); break;
+        case StudioDomain::Game: activate(lastGameEditor); break;
+        }
+    }
+
 
     std::vector<ObjectSelection> selection;
     std::optional<std::uint16_t> activeRegion;
@@ -54,6 +80,8 @@ struct EditorSession {
             return;
 
         workspace = next;
+        if (domainOf(next) == StudioDomain::Assets) lastAssetEditor = next;
+        if (domainOf(next) == StudioDomain::Game) lastGameEditor = next;
         tool = Tool::Select;
         selection.clear();
     }

@@ -42,7 +42,8 @@ enum class Icon {
     ByteRange,
     Structure,
     AssetGrid,
-    AssetComposition
+    AssetComposition,
+    Undo, Redo, Erase, Plus, Dock
 };
 
 bool iconButton(

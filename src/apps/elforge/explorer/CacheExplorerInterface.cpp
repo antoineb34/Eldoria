@@ -25,21 +25,6 @@ void CacheExplorer::renderCacheExplorerUi() {
 
     ImGui::Begin("Cache Explorer", nullptr, flags);
 
-    // Application-level navigation.
-    ImGui::TextUnformatted("ELDORIA");
-    ImGui::SameLine();
-    ImGui::TextDisabled(" / Explorer");
-
-    ImGui::SameLine();
-
-    if (ImGui::Button("Studio [F1]")) {
-        setExplorerMode(false);
-        ImGui::End();
-        return;
-    }
-
-    ImGui::SameLine();
-
     if (ui::iconButton(
             "ReloadCache", ui::Icon::Restart,
             "Reload native cache", ImVec2(28, 24))) {
@@ -266,32 +251,13 @@ void CacheExplorer::renderCacheExplorerUi() {
     const auto type = state_.selection.type;
 
     const bool editable =
+        (type == CacheTreeNodeType::Model && state_.selection.fileId >= 0 && state_.selection.fileId <= 65535) ||
         (type == CacheTreeNodeType::Npc &&
          bool(state_.activeNpc)) ||
         (type == CacheTreeNodeType::Location &&
          bool(state_.activeLocation)) ||
         (type == CacheTreeNodeType::MapRegion &&
          bool(state_.activeMap));
-
-    if (editable) {
-        ImGui::SameLine();
-
-        if (ImGui::Button("Open in Studio")) {
-            const bool world =
-                type == CacheTreeNodeType::MapRegion;
-
-            setExplorerMode(false);
-
-            studio_.activate(
-                world
-                    ? eld::studio::Workspace::World
-                    : eld::studio::Workspace::Assets);
-
-            ImGui::EndChild();
-            ImGui::End();
-            return;
-        }
-    }
 
     ImGui::Separator();
 
@@ -331,12 +297,46 @@ void CacheExplorer::renderCacheExplorerUi() {
             state_,assetCatalogPath());
     };
 
+    bool openStudio = false;
+    if (editable) viewportPanel_.explorerCanvasAction = [&openStudio](ImVec2 origin, ImVec2 size) {
+        if (size.x < 60.f || size.y < 60.f) return;
+        const ImVec2 saved = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(ImVec2(origin.x+12.f, origin.y+size.y-50.f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,12.f);
+        ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.17f,.39f,.34f,1.f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.25f,.55f,.47f,1.f));
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        openStudio = ImGui::Button("##FloatingStudioEdit",ImVec2(38,38));
+        auto* draw = ImGui::GetWindowDrawList();
+        const ImU32 ink = IM_COL32(235,250,245,255);
+        const ImVec2 pts[] = {{pos.x+9,pos.y+25},{pos.x+23,pos.y+10},{pos.x+28,pos.y+15},{pos.x+14,pos.y+30},{pos.x+8,pos.y+31}};
+        for(int i=0;i<5;++i) draw->AddLine(pts[i],pts[(i+1)%5],ink,2.f);
+        draw->AddLine(ImVec2(pos.x+20,pos.y+13),ImVec2(pos.x+25,pos.y+18),ink,2.f);
+        if(ImGui::IsItemHovered()) ImGui::SetTooltip("Edit in Studio");
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
+        ImGui::SetCursorScreenPos(saved);
+    };
     viewportPanel_.render(
         state_,previewWidth,height,
         midiPlayer_,
         [this]() { renderAnimationControls(); });
 
     viewportPanel_.explorerHeaderAction = {};
+    viewportPanel_.explorerCanvasAction = {};
+        if (openStudio) {
+            const bool world = type == CacheTreeNodeType::MapRegion;
+            setExplorerMode(false);
+            if (type == CacheTreeNodeType::Model) {
+                studioRequestedNativeModel_ = static_cast<std::uint16_t>(state_.selection.fileId);
+                studio_.activate(eld::studio::Workspace::Modeling);
+            } else studio_.activate(world ? eld::studio::Workspace::World : eld::studio::Workspace::Assets);
+            ImGui::EndChild(); // visual workspace
+            ImGui::EndChild(); // document workspace
+            ImGui::End();
+            return;
+        }
+
 
     // Overlay positions are based on the actual render canvas,
     // not the inspector or the surrounding workspace.
@@ -522,6 +522,7 @@ void CacheExplorer::renderCacheExplorerUi() {
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(2);
     }
+
 
     ImGui::EndChild();
 
