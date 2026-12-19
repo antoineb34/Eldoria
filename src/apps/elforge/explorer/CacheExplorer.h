@@ -163,6 +163,8 @@ private:
   void renderImageForge();
   void renderDefinitionForge();
   void renderStudioAssetInspector();
+  void renderExplorerNpcEditor();
+  std::string explorerNpcEditKey_;
   void previewStudioDefinition();
 
   struct SharedDefinitionView {

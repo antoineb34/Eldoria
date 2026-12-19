@@ -259,6 +259,12 @@ void CacheExplorer::renderCacheExplorerUi() {
         (type == CacheTreeNodeType::MapRegion &&
          bool(state_.activeMap));
 
+    if (type == CacheTreeNodeType::Npc && explorerNpcEditKey_ == state_.selection.key) {
+        try {
+            syncStudioDefinition({eld::forge::DefinitionFamily::Npc,
+                static_cast<std::uint16_t>(state_.selection.definitionId), {}}, false);
+        } catch (const std::exception& e) { studioDefinitionStatus_ = e.what(); }
+    }
     ImGui::Separator();
 
 
@@ -298,7 +304,7 @@ void CacheExplorer::renderCacheExplorerUi() {
     };
 
     bool openStudio = false;
-    if (editable) viewportPanel_.explorerCanvasAction = [&openStudio](ImVec2 origin, ImVec2 size) {
+    if (editable) viewportPanel_.explorerCanvasAction = [&openStudio, this](ImVec2 origin, ImVec2 size) {
         if (size.x < 60.f || size.y < 60.f) return;
         const ImVec2 saved = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos(ImVec2(origin.x+12.f, origin.y+size.y-50.f));
@@ -312,7 +318,7 @@ void CacheExplorer::renderCacheExplorerUi() {
         const ImVec2 pts[] = {{pos.x+9,pos.y+25},{pos.x+23,pos.y+10},{pos.x+28,pos.y+15},{pos.x+14,pos.y+30},{pos.x+8,pos.y+31}};
         for(int i=0;i<5;++i) draw->AddLine(pts[i],pts[(i+1)%5],ink,2.f);
         draw->AddLine(ImVec2(pos.x+20,pos.y+13),ImVec2(pos.x+25,pos.y+18),ink,2.f);
-        if(ImGui::IsItemHovered()) ImGui::SetTooltip("Edit in Studio");
+        if(ImGui::IsItemHovered()) ImGui::SetTooltip(explorerNpcEditKey_ == state_.selection.key ? "Return to original inspection" : "Edit asset");
         ImGui::PopStyleColor(2);
         ImGui::PopStyleVar();
         ImGui::SetCursorScreenPos(saved);
@@ -324,6 +330,21 @@ void CacheExplorer::renderCacheExplorerUi() {
 
     viewportPanel_.explorerHeaderAction = {};
     viewportPanel_.explorerCanvasAction = {};
+        if (openStudio && type == CacheTreeNodeType::Npc) {
+            try {
+                if (explorerNpcEditKey_ == state_.selection.key) {
+                    explorerNpcEditKey_.clear();
+                    handleSelectionChanged();
+                } else if (!authoringHost_) {
+                    studioDefinitionStatus_ = "Start Forge authoring to edit NPCs";
+                } else if (syncStudioDefinition({eld::forge::DefinitionFamily::Npc,
+                    static_cast<std::uint16_t>(state_.selection.definitionId), {}}, true)) {
+                    explorerNpcEditKey_ = state_.selection.key;
+                    previewStudioDefinition();
+                }
+            } catch (const std::exception& e) { studioDefinitionStatus_ = e.what(); }
+            openStudio = false;
+        }
         if (openStudio) {
             const bool world = type == CacheTreeNodeType::MapRegion;
             setExplorerMode(false);
@@ -577,7 +598,13 @@ void CacheExplorer::renderCacheExplorerUi() {
                     : ImGuiTabItemFlags_None)) {
             explorerBinaryVisible_ = false;
             const auto size = ImGui::GetContentRegionAvail();
-            detailsPanel_.render(state_, size.x, size.y);
+            if (type == CacheTreeNodeType::Npc && explorerNpcEditKey_ == state_.selection.key)
+                renderExplorerNpcEditor();
+            else {
+                if (type == CacheTreeNodeType::Npc && !studioDefinitionStatus_.empty())
+                    ImGui::TextWrapped("%s", studioDefinitionStatus_.c_str());
+                detailsPanel_.render(state_, size.x, size.y);
+            }
 
             // Do not repeatedly force scrolling for unsupported fields.
             ui::PropertyTable::scrollToFocusedProperty = false;

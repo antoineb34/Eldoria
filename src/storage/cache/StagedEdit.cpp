@@ -85,6 +85,9 @@ void Cache::editStaged(
     }
     const auto root = fs::absolute(dataPath_).lexically_normal().parent_path();
     const ParentLock lock(root.parent_path());
+    if (fs::symlink_status(fs::canonical(root) / ".eldoria-immutable-base").type() != fs::file_type::not_found) {
+        throw std::logic_error("Cannot stage an immutable Eldoria base cache");
+    }
     if (!fs::is_directory(fs::symlink_status(root)) ||
         !fs::is_regular_file(fs::symlink_status(root / ".asset-pipeline-copy"))) {
         throw std::invalid_argument("Multi-record edits require a marked, isolated cache copy");

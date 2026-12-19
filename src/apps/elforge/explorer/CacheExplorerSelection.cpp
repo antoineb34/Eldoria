@@ -21,6 +21,8 @@
 namespace eld::elforge {
 
 void CacheExplorer::handleSelectionChanged() {
+  if (explorerNpcEditKey_ != state_.selection.key)
+    explorerNpcEditKey_.clear();
   resetAnimationView();
 
   state_.assetDumpStatus.clear();

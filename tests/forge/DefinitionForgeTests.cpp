@@ -285,3 +285,27 @@ TEST_CASE("Sequence authoring validates new frame references and preserves inher
     REQUIRE(edit.commit().id == 1);
     CHECK(sequence::SequenceStore(cache).read(1)->frames == bad.frames);
 }
+
+TEST_CASE("NPC override recipe reopens without changing immutable base", "[forge][definition-forge]") {
+    const Fixture fixture;
+    const auto before = fixture.nativeConfiguration();
+    REQUIRE(std::ofstream(fixture.root / ".eldoria-immutable-base"));
+    const auto cache = fixture.cache();
+    const DefinitionTarget target{DefinitionFamily::Npc, 0};
+    DefinitionSession draft(cache, target);
+    const auto original = draft.draft();
+    draft.execute(CommandReader{}.readDefinitionEdit(DefinitionFamily::Npc,
+        R"({"name":"Custom goblin","scaleX":150,"scaleY":140})"));
+    const auto path = fixture.root / "npc-override.json";
+    CommandWriter{}.save(path, draft.recipe());
+    DefinitionSession reopened(cache, target);
+    reopened.execute(CommandReader{}.load(path));
+    CHECK(reopened.draft() == draft.draft());
+    CHECK(reopened.draft() != original);
+    CHECK_THROWS_AS(reopened.commit(), ForgeError);
+    reopened.execute(DefinitionCommand{original, std::nullopt});
+    CHECK(reopened.draft() == original);
+    REQUIRE(reopened.undo());
+    CHECK(reopened.draft() == draft.draft());
+    CHECK(fixture.nativeConfiguration() == before);
+}

@@ -16,6 +16,13 @@
 namespace eld::cache {
 namespace {
 
+void requireMutableCache(const std::filesystem::path& dataPath) {
+    const auto root = std::filesystem::canonical(dataPath).parent_path();
+    if (std::filesystem::symlink_status(root / ".eldoria-immutable-base").type() != std::filesystem::file_type::not_found) {
+        throw std::logic_error("Cannot write an immutable Eldoria base cache");
+    }
+}
+
 class DataLock {
 public:
     DataLock(const std::filesystem::path& path, int mode)
@@ -137,6 +144,7 @@ std::uint16_t Store::create(
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheWrite, data.bytes.size());
     if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
+    requireMutableCache(dataPath_);
     return writer_.createFile(
         dataPath_,
         index_,
@@ -152,6 +160,7 @@ void Store::update(
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheWrite, data.bytes.size());
     if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
+    requireMutableCache(dataPath_);
     writer_.updateFile(
         dataPath_,
         index_,
@@ -164,6 +173,7 @@ File Store::replace(const File& expected, FileData data) {
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheWrite, data.bytes.size());
     if (stagedEdit_) Cache::requireStagedWrite(stagedEdit_);
     const DataLock lock(dataPath_, LOCK_EX);
+    requireMutableCache(dataPath_);
     const auto entry = reader_.findEntry(index_, expected.id());
     if (!entry || entry->firstSector != expected.entry().firstSector || entry->size != expected.entry().size) {
         throw WriteConflict();

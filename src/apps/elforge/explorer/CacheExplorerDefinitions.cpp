@@ -231,6 +231,98 @@ void CacheExplorer::previewStudioDefinition() {
     }
 }
 
+
+void CacheExplorer::renderExplorerNpcEditor() {
+    using namespace eld::forge;
+    const auto key = state_.selection.key;
+    if (!authoringHost_ || !sharedDefinitions_.contains(key) ||
+        !studioDefinitionDrafts_.contains(key) || !studioDefinitionDrafts_.at(key)) {
+        ImGui::TextDisabled("Shared draft unavailable");
+        return;
+    }
+    try {
+        // Refresh before accepting input. A busy service must not accept stale edits.
+        const auto target = studioDefinitionDrafts_.at(key)->target();
+        if (!syncStudioDefinition(target, false)) {
+            ImGui::TextDisabled("Forge busy; waiting for draft");
+            return;
+        }
+        const auto& session = *studioDefinitionDrafts_.at(key);
+        auto original = session;
+        original.rollback();
+        auto next = session.draft();
+        auto& npc = std::get<eld::npc::NpcDefinition>(next);
+        const auto& base = std::get<eld::npc::NpcDefinition>(original.draft());
+        bool changed = false;
+        ImGui::TextUnformatted("NPC draft");
+        ImGui::TextDisabled("%s", npc == base ? "Original values" : "Modified values");
+        const auto reset = [&](auto& value, const auto& baseline) {
+            if (value == baseline) return;
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset")) { value = baseline; changed = true; }
+        };
+        const auto number = [&](const char* label, auto& value, const auto& baseline, int low, int high) {
+            ImGui::PushID(label);
+            ImGui::TextUnformatted(label);
+            reset(value, baseline);
+            int v = static_cast<int>(value);
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputInt("##value", &v, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
+                value = static_cast<std::remove_reference_t<decltype(value)>>(std::clamp(v, low, high));
+                changed = true;
+            }
+            ImGui::PopID();
+        };
+        if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::PushID("name");
+            ImGui::TextUnformatted("Name"); reset(npc.name, base.name);
+            std::array<char,4096> name{};
+            if (npc.name.size() < name.size()) {
+                std::snprintf(name.data(), name.size(), "%s", npc.name.c_str());
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::InputText("##value", name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    npc.name = name.data(); changed = true;
+                }
+            }
+            ImGui::PopID();
+            ImGui::PushID("combat");
+            ImGui::TextUnformatted("Combat level (-1 = none)"); reset(npc.combatLevel, base.combatLevel);
+            int combat = npc.combatLevel ? int(*npc.combatLevel) : -1;
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputInt("##value", &combat, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
+                if (combat == -1) { npc.combatLevel.reset(); changed = true; }
+                else if (combat >= 0 && combat < 65535) { npc.combatLevel = static_cast<std::uint16_t>(combat); changed = true; }
+            }
+            ImGui::PopID();
+            number("Tile footprint", npc.size, base.size, 1, 127);
+            ImGui::PushID("minimap");
+            changed |= ImGui::Checkbox("Visible on minimap", &npc.visibleOnMinimap);
+            reset(npc.visibleOnMinimap, base.visibleOnMinimap);
+            ImGui::PopID();
+        }
+        if (ImGui::CollapsingHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen)) {
+            number("Horizontal scale (128 = native)", npc.scaleX, base.scaleX, 1, 65535);
+            number("Vertical scale (128 = native)", npc.scaleY, base.scaleY, 1, 65535);
+        }
+        if (ImGui::Button("Restore original values")) ImGui::OpenPopup("##restoreNpc");
+        if (ImGui::BeginPopup("##restoreNpc")) {
+            ImGui::TextUnformatted("Restore all original NPC fields?");
+            if (ImGui::Button("Restore")) { next = original.draft(); changed = true; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (changed) submitStudioDefinition(next);
+        else {
+            if (ImGui::SmallButton("Undo")) studioDefinitionHistory("undo");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Redo")) studioDefinitionHistory("redo");
+        }
+        ImGui::TextDisabled("Enter to apply. Shared draft only.");
+    } catch (const std::exception& e) { studioDefinitionStatus_ = e.what(); }
+    if (!studioDefinitionStatus_.empty()) ImGui::TextWrapped("%s", studioDefinitionStatus_.c_str());
+}
+
 void CacheExplorer::renderStudioAssetInspector() {
     using namespace eld::forge;
 

@@ -570,3 +570,22 @@ TEST_CASE("Disposable cache copies leave source files untouched", "[integration]
     CHECK(readBytes(source.dataPath()) == sourceBytes);
     CHECK(readBytes(source.indexPath(IndexId::Models)) == sourceIndex);
 }
+
+TEST_CASE("Immutable base rejects direct and staged writes even with a copy marker", "[cache][immutable-base]") {
+    const CacheFixture fixture;
+    auto store = fixture.open();
+    const auto id = store.create({OriginalPayload, CompressionType::None});
+    const auto expected = store.get(id);
+    const auto data = readBytes(fixture.dataPath);
+    const auto index = readBytes(fixture.indexPath);
+    std::ofstream(fixture.root() / ".asset-pipeline-copy").close();
+    std::ofstream(fixture.root() / ".eldoria-immutable-base").close();
+    CHECK_THROWS_AS(store.create({{11}, CompressionType::None}), std::logic_error);
+    CHECK_THROWS_AS(store.update(id, {{11}, CompressionType::None}), std::logic_error);
+    CHECK_THROWS_AS(store.replace(expected, {{11}, CompressionType::None}), std::logic_error);
+    bool entered = false;
+    CHECK_THROWS_AS(fixture.cache().editStaged([&](const Cache&) { entered = true; }, [](const Cache&) {}), std::logic_error);
+    CHECK_FALSE(entered);
+    CHECK(readBytes(fixture.dataPath) == data);
+    CHECK(readBytes(fixture.indexPath) == index);
+}

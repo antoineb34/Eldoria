@@ -22,6 +22,7 @@
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
 #include "definition/DefinitionSession.h"
+#include "definition/DefinitionFields.h"
 #include "diagnostics/Privacy.h"
 #include "diagnostics/Telemetry.h"
 #include "image/ImageSession.h"
@@ -578,7 +579,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         (std::holds_alternative<WorldTarget>(item.target) ||
          std::holds_alternative<DefinitionTarget>(item.target) ||
          std::holds_alternative<ModelTarget>(item.target)) &&
-        (op == "apply" || op == "undo" || op == "redo");
+        (op == "apply" || op == "undo" || op == "redo" || op == "reset_definition");
 
     if (item.owner != agent && !sharedEdit) {
         error(ErrorKind::Conflict,
@@ -765,8 +766,30 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         return result;
     }
 
-    if (op != "apply") error(ErrorKind::Recipe, "Unknown Forge draft operation");
-    const auto& commands = request.at("commands");
+    if (op != "apply" && op != "reset_definition") error(ErrorKind::Recipe, "Unknown Forge draft operation");
+    Json commands;
+    if (op == "reset_definition") {
+        const auto* target = std::get_if<DefinitionTarget>(&item.target);
+        if (!target || !target->id)
+            error(ErrorKind::Target, "Reset requires an existing native definition");
+        DefinitionSession original(source_, *target);
+        auto fields = definitionFields(original.draft());
+        if (request.contains("fields")) {
+            const auto& selected = request.at("fields");
+            if (!selected.is_array() || selected.empty())
+                error(ErrorKind::Recipe, "Expected nonempty reset field names");
+            auto subset = Json::object();
+            for (const auto& field : selected) {
+                const auto key = field.get<std::string>();
+                if (!fields.contains(key)) error(ErrorKind::Recipe, "Unknown definition field: " + key);
+                subset[key] = fields.at(key);
+            }
+            fields = std::move(subset);
+        }
+        commands = Json::array({Json{{"type", "definition.set"}, {"fields", std::move(fields)}}});
+    } else {
+        commands = request.at("commands");
+    }
     if (!commands.is_array() || commands.empty() || commands.size() > 128 ||
         item.activeCommandCount() + commands.size() > MaxCommands) {
         error(ErrorKind::Recipe, "Expected 1–128 commands and at most 4096 commands in a draft");
@@ -1047,7 +1070,7 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
         return {{"ok",true},{"plan",exportPlan()},{"source_snapshot",sourceSnapshot_}};
     }
     if (op == "inspect") return inspect(input);
-    if (op != "open" && op != "apply" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world" && op != "reservations" && op != "reserve_region") error(ErrorKind::Recipe, "Unknown live Forge operation");
+    if (op != "open" && op != "apply" && op != "reset_definition" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world" && op != "reservations" && op != "reserve_region") error(ErrorKind::Recipe, "Unknown live Forge operation");
     auto request = input;
     request.erase("session");
     request.erase("client");
@@ -1109,6 +1132,15 @@ Json Workspace::inspect(const Json& request) {
             result["regions"] = item.get<WorldInspection>().regions();
             result["built_regions"] = item.capture->builtRegions();
         }
+    } else if (query == "definition_original") {
+        const auto* target = std::get_if<DefinitionTarget>(&item.target);
+        if (!target || !target->id)
+            error(ErrorKind::Target, "Original requires an existing native definition");
+        DefinitionSession original(source_, *target);
+        const auto baseline = definitionFields(original.draft());
+        const auto current = definitionFields(item.get<DefinitionSession>().draft());
+        result = {{"original", baseline}, {"current", current},
+                  {"modified", baseline != current}, {"diff", Json::diff(baseline, current)}};
     } else if (query == "validate") {
         const diag::Scope profile(diag::Stage::Validation);
         if (std::holds_alternative<ModelTarget>(item.target)) result = validation(item.get<ModelSession>().validate());
