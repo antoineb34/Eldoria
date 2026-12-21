@@ -1652,7 +1652,7 @@ void CacheExplorer::renderNpcAnimationControls() {
   }
 
   renderAnimationPlayerHud();
-  if (!explorerMode_ && studio_.diagnostics)
+  if (!inspectingNativeDocument_ && studio_.diagnostics)
     renderManualNpcActionComposer();
   ImGui::Separator();
 }

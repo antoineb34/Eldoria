@@ -219,6 +219,11 @@ ModelTarget modelTarget(const Json& value, const std::string& type) {
         keys(value, {"type"});
         return NewModel{};
     }
+    if (type=="fit_model") {
+        keys(value,{"type","source","reference"});
+        return FittedModel{number<assets::model::ModelId>(value.at("source")),
+                           number<assets::model::ModelId>(value.at("reference"))};
+    }
     keys(value, {"type", "file", "replace"});
     ImportedModel imported{text(value.at("file")), std::nullopt};
     if (value.contains("replace")) {
@@ -536,7 +541,10 @@ ModelCommand modelCommand(const Json& value) {
         return RecolorFaces{selectionName(), vec3(value.at("color"))};
     }
     if (type == "retexture") {
-        return RetextureFaces{selectionName(), number<assets::image::TextureId>(value.at("texture"))};
+        const auto& texture=value.at("texture");
+        return RetextureFaces{selectionName(),texture.is_null()?std::nullopt:
+            std::optional<assets::image::TextureId>{number<assets::image::TextureId>(texture)},
+            value.value("prepare_native",false)};
     }
     if (type == "duplicate_mesh") {
         return DuplicateModelMesh{reference(value.at("mesh")), text(value.at("name"))};
@@ -589,7 +597,7 @@ CommandSequence CommandReader::read(std::string_view json) const {
         }
         const auto& recipeTarget = value.at("target");
         const auto assetType = text(recipeTarget.at("type"));
-        const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model";
+        const bool isModel = assetType == "model" || assetType == "new_model" || assetType == "import_model" || assetType == "fit_model";
         const bool isDefinition = assetType == "definition" || assetType == "new_definition" ||
                                   assetType == "duplicate_definition";
         const auto readDefinitionTarget = [&] {

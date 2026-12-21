@@ -43,7 +43,7 @@ enum class Icon {
     Structure,
     AssetGrid,
     AssetComposition,
-    Undo, Redo, Erase, Plus, Dock
+    Undo, Redo, Erase, Plus, Dock, Axes, Orbit, Home
 };
 
 bool iconButton(

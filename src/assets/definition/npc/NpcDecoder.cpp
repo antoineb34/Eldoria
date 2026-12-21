@@ -18,17 +18,24 @@ std::optional<std::uint16_t> readOptionalId(eld::binary::ByteReader &reader) {
 }
 
 void readMorphs(eld::binary::ByteReader &reader, NpcDefinition &npc,
-                bool hasFallback) {
+                bool hasFallback, eld::binary::BinaryLayout* layout) {
+  auto begin = reader.position();
   npc.morphVarbitId = readOptionalId(reader);
+  if (layout) layout->field("morphVarbitId",begin,reader.position());
 
+  begin = reader.position();
   npc.morphVarpId = readOptionalId(reader);
+  if (layout) layout->field("morphVarpId",begin,reader.position());
 
   std::optional<std::uint16_t> fallback;
 
   if (hasFallback) {
+    begin = reader.position();
     fallback = readOptionalId(reader);
+    if (layout) layout->field("morphIds",begin,reader.position());
   }
 
+  begin = reader.position();
   const std::uint8_t count = reader.readU8();
 
   npc.morphIds.reserve(static_cast<std::size_t>(count) + 2);
@@ -36,6 +43,7 @@ void readMorphs(eld::binary::ByteReader &reader, NpcDefinition &npc,
   for (std::uint16_t index = 0; index <= count; ++index) {
     npc.morphIds.push_back(readOptionalId(reader));
   }
+  if (layout) layout->field("morphIds",begin,reader.position());
 
   if (hasFallback) {
     npc.morphIds.push_back(fallback);
@@ -115,7 +123,10 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
       npc.modelIds.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin=reader.position();
+        const auto ordinal=npc.modelIds.size();
         npc.modelIds.push_back(reader.readU16());
+        if (layout) layout->field("modelIds/"+std::to_string(ordinal),begin,reader.position());
       }
 
       break;
@@ -138,18 +149,21 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
       break;
 
     case 14:
-      npc.walkAnimationId = readOptionalId(reader);
+    case 17: {
+      const auto readAnimation = [&](std::string_view name) {
+        const auto begin = reader.position();
+        const auto id = readOptionalId(reader);
+        if (layout) layout->field(name,begin,reader.position());
+        return id;
+      };
+      npc.walkAnimationId = readAnimation("walkAnimationId");
+      if (opcode == 17) {
+        npc.turnAroundAnimationId = readAnimation("turnAroundAnimationId");
+        npc.turnRightAnimationId = readAnimation("turnRightAnimationId");
+        npc.turnLeftAnimationId = readAnimation("turnLeftAnimationId");
+      }
       break;
-
-    case 17:
-      npc.walkAnimationId = readOptionalId(reader);
-
-      npc.turnAroundAnimationId = readOptionalId(reader);
-
-      npc.turnRightAnimationId = readOptionalId(reader);
-
-      npc.turnLeftAnimationId = readOptionalId(reader);
-      break;
+    }
 
     case 40: {
       const std::uint8_t count = reader.readU8();
@@ -157,7 +171,10 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
       npc.recolors.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin = reader.position();
+        const auto ordinal = npc.recolors.size();
         npc.recolors.push_back({reader.readU16(), reader.readU16()});
+        if (layout) layout->field("recolors/"+std::to_string(ordinal),begin,reader.position());
       }
 
       break;
@@ -169,7 +186,10 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
       npc.headModelIds.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin=reader.position();
+        const auto ordinal=npc.headModelIds.size();
         npc.headModelIds.push_back(reader.readU16());
+        if (layout) layout->field("headModelIds/"+std::to_string(ordinal),begin,reader.position());
       }
 
       break;
@@ -179,6 +199,7 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
     case 91:
     case 92:
       npc.additionalModelIds[opcode - 90] = readOptionalId(reader);
+      if (layout) layout->field("additionalModelIds/"+std::to_string(opcode-90),opcodeOffset+1,reader.position());
       break;
 
     case 93:
@@ -218,7 +239,7 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
       break;
 
     case 106:
-      readMorphs(reader, npc, false);
+      readMorphs(reader, npc, false, layout);
       break;
 
     case 107:
@@ -226,7 +247,8 @@ NpcDefinition NpcDecoder::decode(std::span<const std::uint8_t> payload, eld::bin
       break;
 
     case 118:
-      readMorphs(reader, npc, true);
+      if (layout) layout->field("hasMorphFallback",opcodeOffset,reader.position());
+      readMorphs(reader, npc, true, layout);
       break;
 
     default:

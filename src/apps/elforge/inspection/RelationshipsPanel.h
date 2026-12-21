@@ -8,6 +8,8 @@
 #include "ui/IconButton.h"
 
 #include <map>
+#include <array>
+#include <cctype>
 #include <algorithm>
 #include <functional>
 #include <cstdint>
@@ -180,7 +182,6 @@ class RelationshipsPanel {
 
     std::optional<std::size_t> selected_;
     std::optional<Identity> hoveredAsset_;
-    std::optional<R> filter_;
     bool resetScroll_ = true;
 
     static bool supportsThumbnail(K kind) {
@@ -201,6 +202,8 @@ class RelationshipsPanel {
     }
 
 public:
+    void clearHover() { hoveredAsset_.reset(); }
+
     std::optional<Identity> hoveredAsset() const {
         return hoveredAsset_;
     }
@@ -219,7 +222,6 @@ public:
         appearance_.reset();
         navigation_.clear();
         selected_.reset();
-        filter_.reset();
         resetScroll_ = true;
     }
 
@@ -291,21 +293,21 @@ public:
             }
         }
 
-        int direction = showIncoming_ ? 1 : 0;
-
-        ImGui::SetNextItemWidth(-1.f);
-
-        if (ImGui::Combo(
-                "##RelationshipDirection",
-                &direction,
-                "Uses\0Used by\0")) {
-
-            showIncoming_ = direction == 1;
-            filter_.reset();
-            selected_.reset();
-            resetScroll_ = true;
-        }
-
+        const auto direction=[&](bool incoming,const char* label,float width) {
+            if (showIncoming_==incoming)
+                ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_Header));
+            const bool selected=showIncoming_==incoming;
+            const bool clicked=ImGui::Button(label,ImVec2(width,0));
+            if (selected) ImGui::PopStyleColor();
+            if (clicked && !selected) {
+                showIncoming_=incoming;
+                selected_.reset(); resetScroll_=true;
+            }
+        };
+        const float half=std::max(1.f,(ImGui::GetContentRegionAvail().x-3.f)*.5f);
+        direction(false,"Uses",half);
+        ImGui::SameLine(0,3);
+        direction(true,"Used by",half);
         if (showIncoming_) {
             if (!reversePrepared_)
                 prepareReverse(state.rootNode);
@@ -330,7 +332,7 @@ public:
         auto incoming = eld::asset::AssetRelationshipsResult{*source};
 
         incoming.status = S::Resolved;
-        incoming.complete = false;
+        incoming.complete = reversePrepared_ && reverseCursor_==reverseQueue_.size() && reverseIndex_.incompleteCount()==0;
 
         if (showIncoming_) {
             for (const auto& native : reverseIndex_.usedBy(*source)) {
@@ -375,45 +377,15 @@ public:
             return std::nullopt;
         }
 
-        std::map<R,std::size_t> roles;
-
-        for (const auto& ref : result.references)
-            ++roles[ref.role];
-
-        ImGui::SetNextItemWidth(
-            ImGui::GetContentRegionAvail().x);
-
-        if (ImGui::BeginCombo(
-                "##RelationshipFilter",
-                filter_ ? roleName(*filter_) : "All")) {
-
-            if (ImGui::Selectable(
-                    "All relationships",!filter_)) {
-                filter_.reset();
-                resetScroll_ = true;
-            }
-
-            for (const auto& [role,count] : roles) {
-                const auto label =
-                    std::string(roleName(role)) +
-                    " (" + std::to_string(count) + ")";
-
-                if (ImGui::Selectable(
-                        label.c_str(),filter_ == role)) {
-                    filter_ = role;
-                    resetScroll_ = true;
-                }
-            }
-
-            ImGui::EndCombo();
-        }
-
-        ImGui::TextDisabled(
-            "%zu references",result.references.size());
+        // Group every relationship, without filtering away dependencies.
+        std::map<R,std::vector<std::size_t>> groups;
+        for (std::size_t i=0;i<result.references.size();++i)
+            groups[result.references[i].role].push_back(i);
+        ImGui::TextDisabled("%zu references",result.references.size());
 
         if (!result.complete)
             {
-                ImGui::TextDisabled("Partial coverage");
+                ImGui::TextDisabled(showIncoming_ && reverseCursor_<reverseQueue_.size() ? "Indexing…" : "Partial coverage");
 
                 if (ImGui::IsItemHovered()) {
                     if (showIncoming_) {
@@ -434,7 +406,7 @@ public:
         std::optional<CacheSelection> requested;
 
         ImGui::BeginChild(
-            "##RelationshipCarousel",
+            "##DependencyRows",
             ImVec2(0,0),false,
             ImGuiWindowFlags_AlwaysVerticalScrollbar);
 
@@ -446,16 +418,15 @@ public:
         const float cardWidth = std::max(
             32.f, ImGui::GetContentRegionAvail().x);
 
-        const float cardHeight = cardWidth;
+        const float cardHeight = 44.f;
 
-
-        for (std::size_t i = 0;
-             i < result.references.size(); ++i) {
-
-            const auto& ref = result.references[i];
-
-            if (filter_ && ref.role != *filter_)
-                continue;
+        for (const auto& [role,indices]:groups) {
+            ImGui::PushID(static_cast<int>(role));
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s (%zu)",roleName(role),indices.size());
+            ImGui::Separator();
+            for (const auto i:indices) {
+                const auto& ref=result.references[i];
 
             ImGui::PushID(static_cast<int>(i));
 
@@ -490,121 +461,38 @@ public:
             if (visible) {
                 auto* draw = ImGui::GetWindowDrawList();
 
-                draw->AddRectFilled(
-                    a,b,
-                    ImGui::GetColorU32(
-                        active ? ImGuiCol_Header :
-                        hovered ? ImGuiCol_FrameBgHovered :
-                                  ImGuiCol_FrameBg),
-                    5.f);
-
-                if (active || hovered) {
-                    draw->AddRect(
-                        a,b,
-                        ImGui::GetColorU32(
-                            active ? ImGuiCol_CheckMark :
-                                     ImGuiCol_Border),
-                        5.f);
-                }
-
-                const float lineHeight =
-                    ImGui::GetTextLineHeight();
-
-                const float imageHeight = cardHeight;
-
-                const ImVec2 imageA = a;
-                const ImVec2 imageB = b;
-
-                SDL_Texture* preview = nullptr;
-
-                if (ref.status == S::Resolved &&
-                    (supportsThumbnail(ref.target.kind) ||
-                     ref.target.kind == K::Sequence) &&
-                    imageHeight > 12.f)
-                    if (!showIncoming_ || ref.target.kind != K::Sequence)
-                        preview = thumbnail(ref.target,hovered);
-
+                if (hovered || active)
+                    draw->AddRectFilled(a,b,ImGui::GetColorU32(
+                        active?ImGuiCol_Header:ImGuiCol_HeaderHovered),3.f);
+                const ImVec2 imageA{a.x+2.f,a.y+2.f};
+                const ImVec2 imageB{a.x+42.f,b.y-2.f};
+                SDL_Texture* preview=nullptr;
+                if (ref.status==S::Resolved &&
+                    (supportsThumbnail(ref.target.kind) || ref.target.kind==K::Sequence) &&
+                    (!showIncoming_ || ref.target.kind!=K::Sequence))
+                    preview=thumbnail(ref.target,hovered);
                 if (preview) {
-                    const float w =
-                        static_cast<float>(preview->w);
-
-                    const float h =
-                        static_cast<float>(preview->h);
-
-                    const float scale = std::min(
-                        cardWidth/std::max(w,1.f),
-                        imageHeight/std::max(h,1.f));
-
-                    const float iw = w*scale;
-                    const float ih = h*scale;
-
-                    const ImVec2 p{
-                        a.x+(cardWidth-iw)*.5f,
-                        imageA.y+(imageHeight-ih)*.5f
-                    };
-
-                    draw->AddImage(
-                        (ImTextureID)(std::intptr_t)preview,
-                        p,ImVec2(p.x+iw,p.y+ih));
-
-                } else if (imageHeight > 12.f) {
-                    const std::string fallback =
-                        ref.status != S::Resolved
-                            ? std::string(statusName(ref.status))
-                            : std::string(eld::asset::assetKindName(
-                                  ref.target.kind));
-
-                    const auto text =
-                        ImGui::CalcTextSize(fallback.c_str());
-
-                    draw->PushClipRect(imageA,imageB,true);
-
-                    draw->AddText(
-                        ImVec2(
-                            a.x+(cardWidth-text.x)*.5f,
-                            imageA.y+
-                                (imageHeight-text.y)*.5f),
-                        ImGui::GetColorU32(
-                            ImGuiCol_TextDisabled),
-                        fallback.c_str());
-
-                    draw->PopClipRect();
+                    const float scale=std::min(40.f/std::max(1.f,float(preview->w)),
+                                               40.f/std::max(1.f,float(preview->h)));
+                    const float w=preview->w*scale,h=preview->h*scale;
+                    const ImVec2 pos{imageA.x+(40.f-w)*.5f,imageA.y+(40.f-h)*.5f};
+                    draw->AddImage((ImTextureID)(std::intptr_t)preview,pos,ImVec2(pos.x+w,pos.y+h));
                 }
-
-                // Overlay the labels on the image itself.
-                const float captionHeight =
-                    lineHeight*2.f+8.f;
-
-                const float captionTop =
-                    std::max(a.y,b.y-captionHeight);
-
-                draw->AddRectFilledMultiColor(
-                    ImVec2(a.x,captionTop-8.f),b,
-                    IM_COL32(0,0,0,0),
-                    IM_COL32(0,0,0,0),
-                    IM_COL32(0,0,0,230),
-                    IM_COL32(0,0,0,230));
-
-                const auto label =
-                    std::string(eld::asset::assetKindName(
-                        ref.target.kind)) +
-                    " #" + std::to_string(ref.target.id);
-
-                draw->PushClipRect(
-                    ImVec2(a.x+6.f,a.y),
-                    ImVec2(b.x-6.f,b.y),true);
-
-                draw->AddText(
-                    ImVec2(a.x+6.f,
-                        b.y-lineHeight*2.f-4.f),
-                    IM_COL32(245,245,245,255),
-                    label.c_str());
-
-                draw->AddText(
-                    ImVec2(a.x+6.f,b.y-lineHeight-2.f),
-                    IM_COL32(195,195,195,255),
-                    roleName(ref.role));
-
+                std::string label=std::string(eld::asset::assetKindName(ref.target.kind))+
+                    " #"+std::to_string(ref.target.id);
+                if (ref.status==S::Resolved &&
+                    (ref.target.kind==K::Npc || ref.target.kind==K::Item || ref.target.kind==K::Location)) {
+                    if (const auto& target=destination(assets,state.rootNode,ref.target);target)
+                        label=target->label;
+                }
+                const auto fontHeight=ImGui::GetTextLineHeight();
+                const float textX=preview?imageB.x+8.f:a.x+6.f;
+                draw->PushClipRect(ImVec2(textX,a.y),b,true);
+                const bool resolved=ref.status==S::Resolved;
+                draw->AddText(ImVec2(textX,resolved?a.y+(cardHeight-fontHeight)*.5f:a.y+4.f),
+                    ImGui::GetColorU32(ImGuiCol_Text),label.c_str());
+                if (!resolved)
+                    draw->AddText(ImVec2(textX,a.y+fontHeight+6.f),ImGui::GetColorU32(ImGuiCol_TextDisabled),statusName(ref.status));
                 draw->PopClipRect();
             }
 
@@ -662,6 +550,8 @@ public:
             ImGui::PopID();
         }
 
+            ImGui::PopID(); // relationship role
+        }
         ImGui::EndChild();
 
         return requested;

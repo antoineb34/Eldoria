@@ -81,7 +81,13 @@ struct CreateModelMaterial {
 };
 struct AssignModelMaterial { std::string selection; NamedGeometry material; };
 struct RecolorFaces { std::string selection; math::Vec3 color; };
-struct RetextureFaces { std::string selection; assets::image::TextureId texture; };
+// null removes the texture. prepareNative explicitly replaces RGB tint
+// and supplies a default UV basis on previously unmapped triangles.
+struct RetextureFaces {
+    std::string selection;
+    std::optional<assets::image::TextureId> texture;
+    bool prepareNative = false;
+};
 
 struct FlipFaceNormals { std::string selection; };
 struct RecalculateFaceNormals { std::string selection; };

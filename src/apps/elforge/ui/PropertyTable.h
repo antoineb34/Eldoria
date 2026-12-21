@@ -1,6 +1,9 @@
 #pragma once
 
 #include <optional>
+#include <algorithm>
+#include <cctype>
+#include <functional>
 #include <utility>
 #include <cstdint>
 #include <charconv>
@@ -10,6 +13,7 @@
 #include <type_traits>
 
 #include <imgui.h>
+#include "explorer/raw/NativePropertyLink.h"
 
 namespace eld::elforge::ui {
 
@@ -32,64 +36,109 @@ public:
         requestedOpcode;
 
     inline static std::optional<unsigned> focusedOpcode;
+    inline static std::optional<NativePropertyLink> requestedRange;
     inline static bool scrollToFocusedProperty = false;
 
+
+    inline static std::optional<std::uint16_t> hoveredModel;
+    inline static std::string_view filter;
+    inline static std::function<bool(unsigned)> modifiedOpcode;
+    static bool matches(std::string_view label, std::string_view value = {}) {
+        if (filter.empty()) return true;
+        const auto contains = [](std::string_view text) {
+            return std::search(text.begin(),text.end(),filter.begin(),filter.end(),
+                [](unsigned char a,unsigned char b){return std::tolower(a)==std::tolower(b);}) != text.end();
+        };
+        return contains(label) || contains(value);
+    }
+
+    inline static std::function<bool(PropertyTable&,const char*,unsigned)> nativeEditor;
+    inline static std::function<void(const char*,bool)> recolorEditor;
+
+    void editRow(const char* label, unsigned opcode, const std::function<void()>& draw,
+                 const std::vector<NativePropertyLink>* links = nullptr,
+                 const std::function<void()>& action = {},
+                 const std::function<void()>& hover = {}) {
+        if (!active_) return;
+        ImGui::PushID(rowIndex_++);
+        ImGui::TableNextRow(0,ImGui::GetFrameHeight()); ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
+        const bool modified = modifiedOpcode && modifiedOpcode(opcode);
+        ImGui::PushStyleColor(ImGuiCol_Text,modified ? ImVec4(.95f,.72f,.35f,1.f) :
+            ImGui::GetStyleColorVec4(links && links->empty() ? ImGuiCol_TextDisabled : ImGuiCol_Text));
+        ImGui::TextWrapped("%s",label);
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            if (hover) hover();
+            if (links && links->empty()) {
+                ImGui::SetTooltip("No corresponding bytes in the current encoding");
+            } else {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                if (links && links->size()==1) {
+                    const auto& link=links->front();
+                    ImGui::SetTooltip("%s: 0x%zX–0x%zX (%zu bytes)%s",link.payload.c_str(),
+                        link.range.offset,link.range.offset+link.range.size-1,link.range.size,
+                        modified?"\nChanged from original":"");
+                } else if (links) ImGui::SetTooltip("%zu separate encoded ranges",links->size());
+                else ImGui::SetTooltip("Locate native record");
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    if (!links) requestedOpcode=opcode;
+                    else if (links->size()==1) requestedRange=links->front();
+                    else ImGui::OpenPopup("##NativeRanges");
+                }
+            }
+        }
+        if (links && ImGui::BeginPopup("##NativeRanges")) {
+            for (std::size_t i=0;i<links->size();++i) {
+                const auto& link=(*links)[i];
+                ImGui::PushID(static_cast<int>(i));
+                const auto caption=link.label+" · "+std::to_string(link.range.offset)+
+                    " ("+std::to_string(link.range.size)+" bytes)";
+                if (ImGui::Selectable(caption.c_str())) requestedRange=link;
+                ImGui::PopID();
+            }
+            ImGui::EndPopup();
+        }
+        // Binary-to-property navigation scrolls the field into view without
+        // leaving a persistent row color (which looked like edit selection).
+        if (focusedOpcode && *focusedOpcode == opcode && scrollToFocusedProperty) {
+            ImGui::SetScrollHereY(.5f);
+            scrollToFocusedProperty = false;
+        }
+        ImGui::TableSetColumnIndex(1);
+        ImGui::AlignTextToFramePadding();
+        draw();
+        if (action) { ImGui::TableSetColumnIndex(2); action(); }
+        ImGui::PopID();
+    }
+
+    void controlRow(const char* label,const std::function<void()>& draw,
+                    const std::function<void()>& action = {}) {
+        if (!active_) return;
+        ImGui::PushID(rowIndex_++);
+        ImGui::TableNextRow(0,ImGui::GetFrameHeight());
+        ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextWrapped("%s",label);
+        ImGui::TableSetColumnIndex(1);
+        draw();
+        if (action) { ImGui::TableSetColumnIndex(2); action(); }
+        ImGui::PopID();
+    }
 
     void nativeRow(
         const char* label,
         std::string_view value,
         unsigned opcode) {
 
-        const bool focused =
-            focusedOpcode && *focusedOpcode == opcode;
-
-        if (focused)
-            ImGui::PushStyleColor(
-                ImGuiCol_Text,ImVec4(.55f,.85f,.95f,1.f));
-
-        suppressPropertyTooltip_ = true;
-        row(label,value);
-        suppressPropertyTooltip_ = false;
-
-        if (focused) {
-            ImGui::PopStyleColor();
-
-            if (active_) {
-                ImGui::TableSetBgColor(
-                    ImGuiTableBgTarget_RowBg0,
-                    IM_COL32(50,125,145,65));
-
-                if (scrollToFocusedProperty) {
-                    ImGui::SetScrollHereY(.5f);
-                    scrollToFocusedProperty = false;
-                }
-            }
-        }
-
-        if (active_ && ImGui::IsItemHovered()) {
-            const auto a = ImGui::GetItemRectMin();
-            const auto b = ImGui::GetItemRectMax();
-
-            auto* draw = ImGui::GetWindowDrawList();
-
-            draw->AddRectFilled(
-                ImVec2(a.x-2.f,a.y-1.f),
-                ImVec2(b.x+2.f,b.y+1.f),
-                IM_COL32(70,190,220,28),
-                3.f);
-
-            draw->AddLine(
-                ImVec2(a.x,b.y),
-                ImVec2(b.x,b.y),
-                IM_COL32(100,205,230,190),
-                1.f);
-
-            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-
-            if (ImGui::IsMouseClicked(
-                    ImGuiMouseButton_Left))
-                requestedOpcode = opcode;
-        }
+        if (!matches(label,value) && !(scrollToFocusedProperty && focusedOpcode == opcode)) { ++rowIndex_; return; }
+        if (nativeEditor && nativeEditor(*this,label,opcode)) return;
+        editRow(label,opcode,[&] {
+            const std::string text(value);
+            ImGui::TextWrapped("%s",text.empty() ? "-" : text.c_str());
+            if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+                ImGui::SetClipboardText(text.c_str());
+        });
     }
 
     template<class T>
@@ -114,7 +163,7 @@ public:
             ImVec2(6.f, 3.f));
 
         active_ = ImGui::BeginTable(
-            id, 2,
+            id, 3,
             ImGuiTableFlags_RowBg |
             ImGuiTableFlags_SizingStretchProp);
 
@@ -128,6 +177,7 @@ public:
                 "Value",
                 ImGuiTableColumnFlags_WidthStretch,
                 0.54f);
+            ImGui::TableSetupColumn("Action",ImGuiTableColumnFlags_WidthFixed,ImGui::GetFrameHeight());
         }
     }
 
@@ -145,14 +195,15 @@ public:
         const char* label,
         std::string_view value
     ) {
-        if (!active_)
-            return;
+        if (!active_) return;
+        if (!matches(label,value)) { ++rowIndex_; return; }
 
         ImGui::PushID(rowIndex_++);
 
-        ImGui::TableNextRow();
+        ImGui::TableNextRow(0,ImGui::GetFrameHeight());
 
         ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
 
         ImGui::PushStyleColor(
             ImGuiCol_Text,
@@ -165,6 +216,8 @@ public:
         ImGui::TableSetColumnIndex(1);
 
         const std::string text(value);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX()+ImGui::GetStyle().FramePadding.x);
+        ImGui::AlignTextToFramePadding();
 
         ImGui::TextWrapped(
             "%s", text.empty() ? "-" : text.c_str());
@@ -191,12 +244,13 @@ public:
         std::string_view sourceValue,
         std::string_view destinationValue
     ) {
-        if (!active_)
-            return;
+        if (!active_) return;
+        if (!matches(label,sourceValue) && !matches(label,destinationValue)) { ++rowIndex_; return; }
 
         ImGui::PushID(rowIndex_++);
-        ImGui::TableNextRow();
+        ImGui::TableNextRow(0,ImGui::GetFrameHeight());
         ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
 
         ImGui::TextDisabled("%s",label);
 
@@ -213,6 +267,7 @@ public:
         const float width =
             (available-arrowWidth-spacing*2.f)*.5f;
 
+        bool destinationClicked = false;
         const auto swatch = [&](
             const char* id,
             const ImVec4& color,
@@ -222,12 +277,13 @@ public:
 
             ImGui::BeginGroup();
 
-            ImGui::ColorButton(
+            const bool clicked = ImGui::ColorButton(
                 id,color,
                 ImGuiColorEditFlags_NoTooltip |
                 ImGuiColorEditFlags_NoDragDrop |
                 ImGuiColorEditFlags_NoAlpha,
                 ImVec2(width,22.f));
+            if (clicked && std::string_view(id)=="Destination") destinationClicked = true;
 
             if (ImGui::IsItemHovered()) {
                 unsigned from = 0;
@@ -313,6 +369,7 @@ public:
                 "%s > %s",from.c_str(),to.c_str());
         }
 
+        if (recolorEditor) recolorEditor(label,destinationClicked);
         ImGui::PopID();
     }
 

@@ -76,7 +76,7 @@ CacheExplorer::createPlaytestSnapshot(
             source,
             PlaytestSnapshot::Publisher{
                 [this](const auto& destination) {
-                    publishStudioAssetDrafts(destination);
+                    publishStudioAssetDrafts(destination,true);
                 }
             });
     }
@@ -134,7 +134,7 @@ void CacheExplorer::renderStudioProjectMenu() {
 
         if (authoringHost_) {
             ImGui::TextDisabled(
-                "Shared draft - automatic journal saving");
+                "Live recovery journal; asset tabs save explicitly");
 
             ImGui::Text("Revision %llu",
                 static_cast<unsigned long long>(
@@ -144,42 +144,29 @@ void CacheExplorer::renderStudioProjectMenu() {
         }
 
 
-        if (ImGui::MenuItem("Save project", "Ctrl+S")) {
+        if (ImGui::MenuItem("Save current asset", "Ctrl+S")) {
             try {
-                saveStudioAssetDrafts();
+                saveCurrentDocument();
                 worldForgeStatus_ = studioDefinitionStatus_;
             } catch (const std::exception& error) {
                 worldForgeStatus_ = error.what();
             }
         }
 
-        if (ImGui::Button("Publish project..."))
-            ImGui::OpenPopup("PublishUnifiedProject");
-
-        if (ImGui::BeginPopup("PublishUnifiedProject")) {
-            ImGui::TextWrapped(
-                "Publish the shared world and asset changes "
-                "into a new native cache.");
-
-            ImGui::InputText(
-                "Destination",
-                studioPublishPath_.data(),
-                studioPublishPath_.size());
-
-            if (ImGui::Button("Publish")) {
+        if (ImGui::Button("Restore checkpoint...")) ImGui::OpenPopup("RestoreProjectCheckpoint");
+        if (ImGui::BeginPopup("RestoreProjectCheckpoint")) {
+            ImGui::InputText("Directory",studioRestorePath_.data(),studioRestorePath_.size());
+            if (ImGui::Button("Restore")) {
                 try {
-                    publishStudioAssetDrafts(
-                        studioPublishPath_.data());
-
+                    restoreStudioAssetDrafts(studioRestorePath_.data());
+                    worldForgeStatus_=studioDefinitionStatus_;
                     ImGui::CloseCurrentPopup();
-                } catch (const std::exception& error) {
-                    worldForgeStatus_ = error.what();
-                }
+                } catch (const std::exception& error) { worldForgeStatus_=error.what(); }
             }
-
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
-
 
         if (ImGui::MenuItem("Playtest project", "F5"))
             studioPlayRequested_ = true;
@@ -242,8 +229,35 @@ void CacheExplorer::renderStudioProjectMenu() {
             saveStudioSettings();
         }
 
+        if (!worldForgeStatus_.empty()) ImGui::TextWrapped("%s",worldForgeStatus_.c_str());
         ImGui::EndPopup();
     }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!authoringHost_);
+    static bool omitUncommittedModels=false;
+    if (ImGui::Button("Publish cache…")) {
+        omitUncommittedModels=false;
+        ImGui::OpenPopup("PublishUnifiedProject");
+    }
+    ImGui::EndDisabled();
+    if (ImGui::BeginPopup("PublishUnifiedProject")) {
+        ImGui::TextWrapped("Export committed assets, definition edits and world changes into a new cache. Commit edited model drafts first.");
+        ImGui::TextDisabled("The original cache remains unchanged.");
+        ImGui::InputText("Destination",studioPublishPath_.data(),studioPublishPath_.size());
+        ImGui::Checkbox("Leave uncommitted models as drafts",&omitUncommittedModels);
+        if (ImGui::Button("Publish")) {
+            try {
+                publishStudioAssetDrafts(studioPublishPath_.data(),omitUncommittedModels);
+                worldForgeStatus_=studioDefinitionStatus_;
+                ImGui::CloseCurrentPopup();
+            } catch (const std::exception& error) { worldForgeStatus_=error.what(); }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        if (!worldForgeStatus_.empty()) ImGui::TextWrapped("%s",worldForgeStatus_.c_str());
+        ImGui::EndPopup();
+    }
+
 }
 
 void CacheExplorer::openSharedWorld()

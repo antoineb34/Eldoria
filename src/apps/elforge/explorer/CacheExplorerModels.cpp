@@ -2,6 +2,10 @@
 #include "explorer/CacheExplorer.h"
 #include "viewport/ViewerCamera.h"
 #include "ui/IconButton.h"
+#include "ui/PropertyTable.h"
+#include "ui/NativeIdPicker.h"
+#include "assets/model/ModelEncoder.h"
+#include "ui/InspectorCategories.h"
 
 #include <algorithm>
 #include <limits>
@@ -16,6 +20,39 @@
 #include "render/scene/Pose.h"
 
 namespace eld::elforge {
+
+void CacheExplorer::renderSharedDraftMenu() {
+    if (!authoringHost_) return;
+    try {
+        discoverSharedStudioAssets();
+        if (!authoringHost_->tryAccess([&](auto& workspace) {
+            const auto status=workspace.status();
+            if (ImGui::BeginMenu("Models")) {
+                for (const auto& [name,summary]:status.at("drafts").items()) {
+                    const auto revision=workspace.modelRevision(name);
+                    if (!revision || !revision->shared) continue;
+                    if (ImGui::MenuItem((name+(summary.value("delivered",false)?" (committed)":"")).c_str())) {
+                        studioNewModelRequested_=false;
+                        studioRequestedPrimitive_.reset();
+                        studioRequestedNativeModel_.reset();
+                        studioRequestedModelDraft_=name;
+                        studio_.activate(eld::studio::Workspace::Modeling);
+                    }
+                }
+                ImGui::EndMenu();
+            }
+        })) ImGui::TextDisabled("Forge busy");
+        if (ImGui::BeginMenu("Asset definitions")) {
+            for (const auto& selection:studioCreatedAssets_) {
+                if (ImGui::MenuItem((selection.label+"###"+selection.key).c_str()))
+                    state_.selection=selection;
+            }
+            ImGui::EndMenu();
+        }
+    } catch (const std::exception& error) {
+        ImGui::TextWrapped("%s",error.what());
+    }
+}
 
 void CacheExplorer::renderSharedModelForge(bool docked) {
     using namespace eld::forge;
@@ -42,71 +79,33 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
     static float rotation[3] = {0,0,0};
     static float scale[3] = {1,1,1};
 
-    static std::vector<std::string> documentTabs;
-    static std::vector<std::string> closedTabs;
-    static std::optional<std::string> requestedDocument;
     static std::optional<assets::model::ModelId> requestedModel;
-    static bool dockOpen[3]={true,true,true};
+    static bool dockOpen[3]={false,false,true};
     static float dockHeight[3]={110.f,110.f,150.f};
-    static int uvTextureId=0;
+    static int uvTextureId=-1;
     static int family=0;
     static int page=0;
     static int previousLibraryWorkspace=-1;
     const int libraryWorkspace=appearanceWorkspace?1:animationWorkspace?2:0;
     if (previousLibraryWorkspace!=libraryWorkspace) { family=appearanceWorkspace?1:0; page=0; previousLibraryWorkspace=libraryWorkspace; }
-    const bool embeddedUV=docked && appearanceWorkspace;
-    const int inspectorColumn=embeddedUV?3:2;
+    static bool modelBinaryRequested=false;
+    const bool modelBinary=docked && modelBinaryRequested;
+    const int inspectorColumn=2;
     struct TimelineRow { std::string label; std::vector<double> keys; };
     std::vector<TimelineRow> timelineRows;
     double timelineDuration=0.;
     bool& libraryOpen=dockOpen[libraryWorkspace];
     float& libraryHeight=dockHeight[libraryWorkspace];
-    static std::vector<std::string> availableDrafts;
-    static std::string lastSubmittedTab;
-    const bool syncTab=lastSubmittedTab!=sharedModelName_;
-    lastSubmittedTab=sharedModelName_;
-    if (docked) {
-        if (ImGui::BeginTabBar("##StudioDocumentStrip",ImGuiTabBarFlags_FittingPolicyScroll)) {
-            for (const auto& name : documentTabs) {
-                if (std::find(closedTabs.begin(),closedTabs.end(),name)!=closedTabs.end()) continue;
-                bool open=true;
-                ImGui::SetNextItemWidth(155.f);
-                const auto label=name+"###studio-tab-"+name;
-                if (ImGui::BeginTabItem(label.c_str(),&open, syncTab && name==sharedModelName_ ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None)) {
-                    if (name!=sharedModelName_ && ImGui::IsItemClicked()) requestedDocument=name;
-                    ImGui::EndTabItem();
-                } else if (ImGui::IsItemClicked() && name!=sharedModelName_) requestedDocument=name;
-                if (!open) {
-                    closedTabs.push_back(name);
-                    if (name==sharedModelName_) {
-                        requestedDocument=std::string{};
-                        for (const auto& candidate:documentTabs)
-                            if (std::find(closedTabs.begin(),closedTabs.end(),candidate)==closedTabs.end()) { requestedDocument=candidate; break; }
-                    }
-                }
-            }
-            if (ImGui::TabItemButton("+",ImGuiTabItemFlags_Trailing)) ImGui::OpenPopup("##ReopenDraft");
-            ImGui::EndTabBar();
-        }
-        if (ImGui::BeginPopup("##ReopenDraft")) {
-            for (const auto& name:availableDrafts)
-                if (ImGui::MenuItem(name.c_str())) {
-                    std::erase(closedTabs,name); requestedDocument=name;
-                }
-            ImGui::EndPopup();
-        }
-    }
     const float height = std::max(1.f, ImGui::GetContentRegionAvail().y - (docked ? (libraryOpen ? std::min(libraryHeight,ImGui::GetContentRegionAvail().y*.40f)+30.f : 30.f) : 0.f));
     const float panelHeight = std::max(1.f, height - ImGui::GetFrameHeightWithSpacing()*2.f - 4.f);
     bool inspectorPanel = false;
     if (docked) {
-        if (!ImGui::BeginTable(embeddedUV?"MaterialsLayout":"ModelingLayout", embeddedUV?4:3,
+        if (!ImGui::BeginTable(appearanceWorkspace?"MaterialsLayout":"ModelingLayout",3,
                 ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV |
                 ImGuiTableFlags_SizingStretchProp)) return;
-        ImGui::TableSetupColumn("Documents", ImGuiTableColumnFlags_WidthStretch, .22f);
-        ImGui::TableSetupColumn("Viewport", ImGuiTableColumnFlags_WidthStretch, embeddedUV?.30f:.54f);
-        if (embeddedUV) ImGui::TableSetupColumn("UV editor", ImGuiTableColumnFlags_WidthStretch, .30f);
-        ImGui::TableSetupColumn("Inspector", ImGuiTableColumnFlags_WidthStretch, .24f);
+        ImGui::TableSetupColumn("Scene", ImGuiTableColumnFlags_WidthStretch,appearanceWorkspace?.15f:.19f);
+        ImGui::TableSetupColumn("Viewport", ImGuiTableColumnFlags_WidthStretch,appearanceWorkspace?.45f:.55f);
+        ImGui::TableSetupColumn("Inspector", ImGuiTableColumnFlags_WidthStretch,appearanceWorkspace?.40f:.26f);
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::BeginChild("##ModelDocumentsScroll", ImVec2(0,panelHeight), false);
@@ -116,9 +115,45 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
     }
     std::shared_ptr<const render::RenderModel> preview;
     bool frame = false;
+    bool modelEditable=false;
     try {
         const bool accessed = authoringHost_->tryAccess([&](auto& workspace) {
             const auto status = workspace.status();
+            const auto change=status.at("change").template get<std::uint64_t>();
+            const auto project=status.at("project").template get<std::string>();
+            if (projectTexturePreviewChange_!=change || projectTexturePreviewProject_!=project) {
+                for (const auto& [id,texture]:projectTexturePreviews_)
+                    if (texture) SDL_DestroyTexture(texture);
+                projectTexturePreviews_.clear();
+                projectTexturePreviewChange_=change;
+                projectTexturePreviewProject_=project;
+            }
+            const auto projectTexture=[&](std::uint16_t id)->SDL_Texture* {
+                if (const auto it=projectTexturePreviews_.find(id);it!=projectTexturePreviews_.end())
+                    return it->second;
+                if (!thumbnailRenderer_) return nullptr;
+                std::shared_ptr<const eld::render::Texture> pixels;
+                try {
+                    const auto cache=workspace.projectCache();
+                    const eld::assets::image::TextureStore store(cache);
+                    eld::graphics::TextureLibrary library(store);
+                    pixels=library.find(id);
+                } catch (const std::exception&) {
+                    return nullptr;
+                }
+                if (!pixels) return nullptr;
+                auto* texture=SDL_CreateTexture(thumbnailRenderer_,SDL_PIXELFORMAT_RGBA32,
+                    SDL_TEXTUREACCESS_STATIC,pixels->width,pixels->height);
+                if (!texture) return nullptr;
+                if (!SDL_UpdateTexture(texture,nullptr,pixels->rgba.data(),pixels->width*4)) {
+                    SDL_DestroyTexture(texture);
+                    return nullptr;
+                }
+                SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(texture,SDL_SCALEMODE_NEAREST);
+                projectTexturePreviews_[id]=texture;
+                return texture;
+            };
             const auto& drafts = status.at("drafts");
             const auto session = workspace.localEditorSession();
             const auto request = [&](Json value) {
@@ -129,10 +164,25 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                 return result;
             };
             const auto attach = [&](const std::string& name) {
+                // Existing drafts created before explicit Save are retained as
+                // their initial checkpoint, not silently removed on Close.
+                if (drafts.contains(name)) {
+                    const auto& summary=drafts.at(name);
+                    if (!summary.value("document_managed",false) && !summary.value("delivered",false) &&
+                        summary.at("owner")==status.at("world_builder")) {
+                        const auto revision=workspace.modelRevision(name);
+                        if (revision) {
+                            request({{"op","save_document"},{"draft",name},{"revision",revision->revision},
+                                {"id","save-document-"+std::to_string(change)}});
+                            documentSaveStates_[name]={true,false,false,true};
+                        }
+                    }
+                }
                 state_.studioSelectedMesh.reset();
+                state_.studioGeometryAction=0;
+                state_.studioPendingMove.reset();
+                state_.sharedTransformDrag.reset();
                 sharedModelName_ = name;
-                if (std::find(documentTabs.begin(),documentTabs.end(),name)==documentTabs.end()) documentTabs.push_back(name);
-                std::erase(closedTabs,name);
                 state_.studioElements.clear();
                 sharedModelPreviewRevision_ = UINT64_MAX;
             };
@@ -149,68 +199,71 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                     }
                 }
                 for (unsigned i=1;;++i) {
-                    name = "studio-model-" + std::to_string(i);
+                    name = "studio-model-" + std::to_string(change)+"-"+std::to_string(i);
                     if (!drafts.contains(name)) break;
                 }
                 request({{"op","open"},{"draft",name},{"id","open-"+name},
-                         {"target",encoded.at("target")},{"shared",true}});
+                         {"target",encoded.at("target")},{"shared",true},{"document",true}});
                 attach(name);
             };
             if (studioNewModelRequested_) {
-                open(NewModel{}); studioNewModelRequested_ = false;
+                studioNewModelRequested_ = false;
+                auto primitive=std::exchange(studioRequestedPrimitive_,std::nullopt);
+                open(NewModel{});
+                if (primitive) {
+                    const auto revision=workspace.modelRevision(sharedModelName_);
+                    if (!revision) throw std::runtime_error("New model draft unavailable");
+                    const auto encoded=Json::parse(CommandWriter{}.write(CommandSequence{
+                        ModelTarget{NewModel{}},{ModelCommand{AddPrimitive{*primitive,"Mesh 1"}}}}));
+                    request({{"op","apply"},{"draft",sharedModelName_},{"revision",revision->revision},
+                        {"id","create-primitive-"+sharedModelName_},{"commands",encoded.at("commands")}});
+                }
             }
             if (studioRequestedNativeModel_) {
-                open(StoredModel{*studioRequestedNativeModel_}); studioRequestedNativeModel_.reset();
+                const auto native=std::exchange(studioRequestedNativeModel_,std::nullopt);
+                open(StoredModel{*native});
             }
             if (studioRequestedModelDraft_) {
                 const auto name = *studioRequestedModelDraft_;
-                if (workspace.modelRevision(name)) attach(name);
                 studioRequestedModelDraft_.reset();
+                const auto revision=workspace.modelRevision(name);
+                if (!revision || !revision->shared || !drafts.contains(name))
+                    throw std::runtime_error("Shared editable model draft is unavailable");
+                attach(name);
             }
-            ImGui::TextDisabled("Shared Forge documents");
-            if (ImGui::Button("New model")) open(NewModel{});
-            ImGui::SameLine();
-            if (ImGui::Button("Open selected model")) {
-                const auto& selected = state_.selection;
-                if (selected.type != CacheTreeNodeType::Model || selected.fileId < 0 ||
-                    selected.fileId > std::numeric_limits<assets::model::ModelId>::max())
-                    throw std::runtime_error("Select a native model first");
-                open(StoredModel{static_cast<assets::model::ModelId>(selected.fileId)});
-            }
-            availableDrafts.clear();
-            for (const auto& [name, summary] : drafts.items()) {
-                const auto rev=workspace.modelRevision(name);
-                if (rev && rev->shared && !summary.value("delivered",false)) availableDrafts.push_back(name);
-            }
-            if (requestedDocument) {
-                const auto name=*requestedDocument; requestedDocument.reset();
-                if (name.empty()) {
-                    sharedModelName_.clear(); state_.studioSelectedMesh.reset();
-                    state_.studioElements.clear(); sharedModelPreviewRevision_=UINT64_MAX;
-                } else if (std::find(availableDrafts.begin(),availableDrafts.end(),name)!=availableDrafts.end()) attach(name);
+            if (!docked) {
+                if (ImGui::Button("New model")) open(NewModel{});
+                ImGui::SameLine();
+                if (ImGui::Button("Open selected model")) {
+                    const auto& selected=state_.selection;
+                    if (selected.type!=CacheTreeNodeType::Model || selected.fileId<0 || selected.fileId>65535)
+                        throw std::runtime_error("Select a native model first");
+                    open(StoredModel{static_cast<assets::model::ModelId>(selected.fileId)});
+                }
             }
             if (requestedModel) {
                 const auto id=*requestedModel; requestedModel.reset(); open(StoredModel{id});
-            }
-            if (!sharedModelName_.empty()) {
-                std::erase(closedTabs,sharedModelName_);
-                if (std::find(documentTabs.begin(),documentTabs.end(),sharedModelName_)==documentTabs.end()) documentTabs.push_back(sharedModelName_);
             }
             if (sharedModelName_.empty()) return;
             const auto revision = workspace.modelRevision(sharedModelName_);
             if (!revision) throw std::runtime_error("Shared model no longer exists");
             const auto& document = workspace.modelInspection(sharedModelName_).draft().document;
-            ImGui::Text("Revision %llu | %zu meshes, %zu materials",
-                static_cast<unsigned long long>(revision->revision),document.meshes.size(),document.materials.size());
+            const bool frozen=drafts.contains(sharedModelName_) && drafts.at(sharedModelName_).value("delivered",false);
+            if (frozen) {
+                for (const auto& asset:workspace.publishedAssets()) if (asset.name==sharedModelName_)
+                    if (const auto* model=std::get_if<StoredModel>(&asset.identity))
+                        ImGui::Text("Committed model #%u",unsigned(model->id));
+            } else ImGui::TextDisabled("%s · r%llu",documentDraftStatus(sharedModelName_),static_cast<unsigned long long>(revision->revision));
             // Use the revision actually displayed, not a silently refreshed revision.
-            const bool stale = sharedModelPreviewRevision_ != revision->previewRevision;
+            bool stale = frozen || sharedModelPreviewRevision_ != revision->previewRevision;
+            modelEditable=!frozen;
             const auto send = [&](const char* op, Json extra = Json::object()) {
                 extra["op"] = op;
                 extra["draft"] = sharedModelName_;
                 extra["revision"] = revision->revision;
                 extra["id"] = std::string(op)+"-"+sharedModelName_+"-"+std::to_string(revision->revision);
                 request(std::move(extra));
-                modelForgeStatus_ = "Shared transaction saved";
+                modelForgeStatus_ = "Edit applied";
             };
             state_.studioModelRevision = revision->revision;
             state_.studioMoveAllowed = false;
@@ -280,7 +333,6 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
             else if (policy) send("history_policy",{{"policy","collaborative"}});
             ImGui::Spacing();
             ImGui::Separator();
-            ImGui::TextUnformatted("Hierarchy");
 
             const auto& currentDocument =
                 workspace.modelInspection(
@@ -293,7 +345,7 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
 
             if (selectedMesh && std::none_of(currentDocument.meshes.begin(),currentDocument.meshes.end(),
                     [&](const auto& mesh){return mesh.id==*selectedMesh;})) selectedMesh.reset();
-            if (!selectedMesh && currentDocument.meshes.size()==1) selectedMesh=currentDocument.meshes.front().id;
+            if (!selectedMesh && !currentDocument.meshes.empty()) selectedMesh=currentDocument.meshes.front().id;
             if (currentDocument.meshes.empty())
                 ImGui::TextDisabled("No geometry");
 
@@ -316,10 +368,50 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                 ImGui::BeginChild("##ModelInspectorScroll", ImVec2(0,panelHeight), false);
                 ImGui::PushItemWidth(-1.f);
                 inspectorPanel = true;
-                ImGui::TextUnformatted("Inspector");
+                if (ImGui::Selectable("Inspector",!modelBinary,0,ImVec2(90,0))) modelBinaryRequested=false;
+                ImGui::SameLine();
+                if (ImGui::Selectable("Binary",modelBinary,0,ImVec2(70,0))) modelBinaryRequested=true;
                 ImGui::Separator();
             }
-            if (animationWorkspace) {
+            if (!frozen) {
+                const auto current=workspace.modelRevision(sharedModelName_);
+                if (renderAssetCommit(workspace,sharedModelName_,revision->revision,
+                        !stale && current && current->revision==revision->revision &&
+                        !state_.sharedTransformDrag && !state_.studioPendingMove,modelForgeStatus_)) {
+                    stale=true;
+                    modelEditable=false;
+                }
+            } else ImGui::TextDisabled("Committed to project · read-only");
+            if (modelBinary) {
+                // Exactly the payload generated by the native compiler. Never
+                // fabricate byte offsets for an editable-only model document.
+                state_.studioElementMode=false;
+                const auto current=workspace.modelRevision(sharedModelName_);
+                if (current) {
+                    const CacheSelection binarySelection{.type=CacheTreeNodeType::Model,
+                        .label=sharedModelName_,.key="forge/shared-model/"+sharedModelName_};
+                    ImGui::TextDisabled("Compiled native model");
+                    static std::string failureKey, failureMessage;
+                    static std::uint64_t failureRevision=UINT64_MAX, failureChange=UINT64_MAX;
+                    try {
+                        if (failureKey==project+"/"+binarySelection.key && failureRevision==current->revision && failureChange==change && !failureMessage.empty())
+                            throw std::runtime_error(failureMessage);
+                        if (hexInspector_.needsDefinitionDraft(assets_.cache(),binarySelection,current->revision)) {
+                            const auto compiled=workspace.modelInspection(sharedModelName_).compileWithReport();
+                            hexInspector_.setDefinitionDraft(CacheTreeNodeType::Model,current->revision,
+                                assets::model::ModelEncoder{}.encode(compiled.model));
+                        }
+                        hexInspector_.render(assets_.cache(),binarySelection);
+                    } catch (const std::exception& error) {
+                        hexInspector_.clearDefinitionDraft();
+                        failureKey=project+"/"+binarySelection.key;
+                        failureRevision=current->revision;
+                        failureChange=change;
+                        failureMessage=error.what();
+                        ImGui::TextWrapped("Native encoding unavailable: %s",error.what());
+                    }
+                }
+            } else if (animationWorkspace) {
                 state_.studioMoveAllowed = false;
                 state_.studioElementMode = false;
                 const auto animRevision = workspace.modelRevision(sharedModelName_);
@@ -421,20 +513,28 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                         t.rotation.x == 0 && t.rotation.y == 0 && t.rotation.z == 0 &&
                         t.rotation.w == 1 && t.position.x == 0 && t.position.y == 0 && t.position.z == 0 && t.scale.x == 1 && t.scale.y == 1 && t.scale.z == 1;
                 }
-                state_.studioMoveAllowed = !stale && compatible && instances == 1;
+                state_.studioMoveAllowed = !appearanceWorkspace && !stale && compatible && instances == 1;
                 if (!compatible || instances != 1)
                     ImGui::TextWrapped("Gizmo unavailable: mesh has a transformed, skinned or shared node. Numeric edits remain available.");
 
                 ImGui::Spacing();
                 ImGui::Separator();
-                ImGui::TextUnformatted("Mesh inspector");
-                ImGui::TextUnformatted(selected->name.c_str());
-
-                ImGui::TextDisabled(
-                    "%zu vertices | %zu edges | %zu faces",
-                    selected->vertices.size(),
-                    selected->edges.size(),
-                    selected->faces.size());
+                using C=ui::InspectorCategory;
+                static std::uint32_t sections=(1u<<static_cast<unsigned>(C::Identity)) |
+                    (1u<<static_cast<unsigned>(C::Geometry)) | (1u<<static_cast<unsigned>(C::Appearance));
+                ui::InspectorCategories categories({
+                    {C::Identity,Icon::Identity,"Identity"},
+                    {C::Transform,Icon::Move,"Transform"},
+                    {C::Geometry,Icon::Geometry,"Geometry"},
+                    {C::Appearance,Icon::Appearance,"Appearance"}
+                },false,&sections);
+                if (categories.section(C::Identity,"Identity")) {
+                    ui::PropertyTable table("MeshIdentity");
+                    table.row("Name",selected->name);
+                    table.row("Vertices",selected->vertices.size());
+                    table.row("Edges",selected->edges.size());
+                    table.row("Faces",selected->faces.size());
+                }
 
                 const auto currentRevision =
                     workspace.modelRevision(sharedModelName_);
@@ -446,40 +546,32 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
 
                 std::optional<GeometryTransform> transform;
 
-                if (!appearanceWorkspace && ImGui::CollapsingHeader(
-                        "Transform")) {
+                if (!appearanceWorkspace && categories.section(C::Transform,"Transform")) {
 
-                    ImGui::TextUnformatted("Move");
-                    ImGui::SetNextItemWidth(-1);
-                    ImGui::DragFloat3(
-                        "##Translation",translation,.5f);
-
-                    if (ImGui::Button("Apply move",ImVec2(-1,0)))
-                        transform = TranslateGeometry{{
-                            translation[0],
-                            translation[1],
-                            translation[2]}};
-
-                    ImGui::TextUnformatted("Rotate");
-                    ImGui::SetNextItemWidth(-1);
-                    ImGui::DragFloat3(
-                        "##Rotation",rotation,1.f);
-
-                    if (ImGui::Button("Apply rotation",ImVec2(-1,0)))
-                        transform = RotateGeometry{{
-                            rotation[0],
-                            rotation[1],
-                            rotation[2]}};
-
-                    ImGui::TextUnformatted("Scale");
-                    ImGui::SetNextItemWidth(-1);
-                    ImGui::DragFloat3(
-                        "##Scale",scale,.05f,.01f,100.f);
-
-                    if (ImGui::Button("Apply scale",ImVec2(-1,0)))
-                        transform = ScaleGeometry{{
-                            scale[0],scale[1],scale[2]}};
-
+                    {
+                        ui::PropertyTable table("MeshTransform");
+                        table.controlRow("Move",[&] {
+                            ImGui::SetNextItemWidth(-1);
+                            ImGui::DragFloat3("##Translation",translation,.5f);
+                        },[&] {
+                            if (ImGui::SmallButton("OK")) transform=TranslateGeometry{{translation[0],translation[1],translation[2]}};
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Apply move");
+                        });
+                        table.controlRow("Rotate",[&] {
+                            ImGui::SetNextItemWidth(-1);
+                            ImGui::DragFloat3("##Rotation",rotation,1.f);
+                        },[&] {
+                            if (ImGui::SmallButton("OK")) transform=RotateGeometry{{rotation[0],rotation[1],rotation[2]}};
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Apply rotation");
+                        });
+                        table.controlRow("Scale",[&] {
+                            ImGui::SetNextItemWidth(-1);
+                            ImGui::DragFloat3("##Scale",scale,.05f,.01f,100.f);
+                        },[&] {
+                            if (ImGui::SmallButton("OK")) transform=ScaleGeometry{{scale[0],scale[1],scale[2]}};
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Apply scale");
+                        });
+                    }
                     if (ImGui::Button("Reset inputs")) {
                         for (int axis=0;axis<3;++axis) {
                             translation[axis] = 0;
@@ -503,29 +595,35 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                 if (elementDocument != sharedModelName_ || elementMesh != meshId) {
                     elementDocument = sharedModelName_; elementMesh = meshId;
                     elements.clear();
+                    uvTextureId=-1;
+                    for (const auto& face:selected->faces) {
+                        if (!face.material) continue;
+                        const auto material=std::find_if(currentDocument.materials.begin(),currentDocument.materials.end(),
+                            [&](const auto& m){return m.id==*face.material;});
+                        if (material==currentDocument.materials.end() || !material->baseColorTexture) continue;
+                        const auto texture=std::find_if(currentDocument.textures.begin(),currentDocument.textures.end(),
+                            [&](const auto& t){return t.id==*material->baseColorTexture;});
+                        if (texture!=currentDocument.textures.end())
+                            if (const auto* id=std::get_if<assets::image::TextureId>(&texture->source)) {
+                                uvTextureId=*id; break;
+                            }
+                    }
                 }
                 if (state_.studioElementRevision != revision->revision) {
                     elements.clear();
                     state_.studioElementRevision = revision->revision;
                 }
-                const int action = state_.studioGeometryAction;
+                const int action = stale ? 0 : state_.studioGeometryAction;
                 state_.studioGeometryAction = 0;
                 if (appearanceWorkspace) {
                     state_.studioElementMode = true;
+                    state_.studioBoxSelect=false;
                     if (elementKind != 2) { elementKind = 2; elements.clear(); }
-                    ImGui::TextUnformatted("Materials and UVs");
-                    ImGui::TextWrapped("Select faces in the viewport, then apply an appearance operation.");
-                    static char materialName[96] = "New material";
-                    static float materialColor[3] = {.7f,.7f,.7f};
-                    static float opacity = 1.f;
-                    ImGui::InputText("##MaterialName",materialName,sizeof(materialName));
-                    ImGui::ColorEdit3("##MaterialColor",materialColor);
-                    ImGui::SliderFloat("##Opacity",&opacity,0.f,1.f,"Opacity %.2f");
-                    if (ImGui::Button("Create material",ImVec2(-1,0)) && materialName[0])
-                        operation = CreateModelMaterial{materialName,{materialColor[0],materialColor[1],materialColor[2]},opacity};
+                    ImGui::TextDisabled("Select faces in the model or UV view.");
                 }
-                if (action || embeddedUV) ImGui::SetNextItemOpen(true,ImGuiCond_Always);
-                if (ImGui::CollapsingHeader(appearanceWorkspace ? "Face appearance" : "Geometry tools", ImGuiTreeNodeFlags_DefaultOpen)) {
+                const auto toolCategory=appearanceWorkspace?C::Appearance:C::Geometry;
+                if (action || appearanceWorkspace) sections|=1u<<static_cast<unsigned>(toolCategory);
+                if (categories.section(toolCategory,appearanceWorkspace?"Face appearance":"Geometry")) {
                     if (!state_.studioElementMode)
                         ImGui::TextDisabled("Choose Vertex, Edge or Face to pick elements.");
                     std::vector<GeometryId> ids;
@@ -534,7 +632,7 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                     if (elementKind == 2) for (const auto& e : selected->faces) ids.push_back(e.id);
                     std::erase_if(elements,[&](auto id){return std::find(ids.begin(),ids.end(),id)==ids.end();});
                     ImGui::Text("Selected: %zu / %zu",elements.size(),ids.size());
-                    if (ImGui::Button("All")) elements=ids;
+                    if (ImGui::Button(appearanceWorkspace?"All faces":"All")) elements=ids;
                     ImGui::SameLine();
                     if (ImGui::Button("Clear")) elements.clear();
                     if (ImGui::TreeNode("Element IDs")) {
@@ -554,6 +652,37 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                     }
                     ImGui::EndChild();
                     ImGui::TreePop();
+                    }
+                    if (appearanceWorkspace) {
+                        // Read candidates from the project overlay, including
+                        // textures published by other collaborators.
+                        auto chosen=uvTextureId>=0 && uvTextureId<=65535?
+                            std::optional<std::uint16_t>{static_cast<std::uint16_t>(uvTextureId)}:std::nullopt;
+                        const auto candidates=[&] {
+                            return eld::assets::image::TextureStore(workspace.projectCache()).listIds();
+                        };
+                        ImGui::SeparatorText("Texture");
+                        if (ui::nativeIdPicker("##faceTexture","Texture",candidates,chosen,true,[&](auto id) {
+                            if (auto* image=projectTexture(id)) {
+                                ImGui::BeginTooltip();
+                                ImGui::Image((ImTextureID)(std::intptr_t)image,ImVec2(96,96));
+                                ImGui::EndTooltip();
+                            }
+                        })) uvTextureId=chosen?int(*chosen):-1;
+                        ImGui::BeginDisabled(!chosen || ids.empty());
+                        ImGui::BeginDisabled(elements.empty());
+                        if (ImGui::Button("Apply to selected",ImVec2(-1,0)))
+                            operation=RetextureFaces{elementSelection,*chosen,true};
+                        ImGui::EndDisabled();
+                        if (ImGui::Button("Apply to whole mesh",ImVec2(-1,0))) {
+                            elements=ids;
+                            operation=RetextureFaces{elementSelection,*chosen,true};
+                        }
+                        ImGui::EndDisabled();
+                        ImGui::BeginDisabled(elements.empty());
+                        if (ImGui::Button("Remove texture",ImVec2(-1,0)))
+                            operation=RetextureFaces{elementSelection,std::nullopt};
+                        ImGui::EndDisabled();
                     }
                     ImGui::BeginDisabled(elements.empty());
                     if (elementKind == 2) {
@@ -582,39 +711,38 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                         if (ImGui::Button("Delete faces") || (action==5 && state_.studioElementMode && !elements.empty())) operation=DeleteFaces{elementSelection};
                         }
 
+                        // UV inspection / selection must work with zero
+                        // selected faces. Only mutation buttons are disabled.
+                        ImGui::EndDisabled();
                         static int uvAxis=1;
                         static float uvUnits=16.f, uvAngle=0.f;
                         static float uvOffset[2]={0,0}, uvScale[2]={1,1};
-                        if (embeddedUV) ImGui::SetNextItemOpen(true,ImGuiCond_Always);
+                        if (appearanceWorkspace) ImGui::SetNextItemOpen(true,ImGuiCond_Once);
                         if (ImGui::CollapsingHeader("UV mapping")) {
-                            ImGui::TextUnformatted("Projection axis");
                             if (appearanceWorkspace) {
                                 static float zoom=1.f;
                                 static ImVec2 pan(0,0), delta(0,0);
-                                static int uvTool=0;
+                                static int uvTool=3;
                                 static std::string dragDocument;
                                 static std::uint64_t dragRevision=0;
                                 static std::vector<GeometryId> dragFaces;
                                 static float amount=0.f;
                                 static bool dragging=false;
-                                static bool detachedUV=false;
-                                if (embeddedUV) {
-                                    ImGui::PopItemWidth(); ImGui::EndChild();
-                                    ImGui::TableSetColumnIndex(2);
-                                    ImGui::BeginChild("##EmbeddedUV",ImVec2(0,panelHeight),false);
-                                    ImGui::PushItemWidth(-1.f);
-                                    ImGui::TextUnformatted("UV editor");
-                                } else ImGui::Checkbox("Separate UV editor",&detachedUV);
-                                const bool separate=!embeddedUV && detachedUV;
-                                if (separate) ImGui::SetNextWindowSize(ImVec2(560,620),ImGuiCond_FirstUseEver);
-                                const bool visible=!separate || ImGui::Begin("UV Editor###StudioUVEditor",&detachedUV);
-                                if (visible) {
+                                // One inspector child owns every control and canvas.
+                                // Do not end and reopen it inside an active table row.
+                                static std::string uvDocument;
+                                static GeometryId uvMesh{};
+                                if (uvDocument!=sharedModelName_ || uvMesh!=meshId) {
+                                    uvDocument=sharedModelName_; uvMesh=meshId;
+                                    zoom=1.f; pan=ImVec2(0,0); dragging=false; uvTool=3;
+                                }
                                 ImGui::Combo("##UVTool",&uvTool,"Move\0Rotate\0Scale\0Select\0");
                                 if (ImGui::SmallButton("Reset UV view")) { zoom=1.f; pan=ImVec2(0,0); }
                                 const float width=std::max(32.f,ImGui::GetContentRegionAvail().x);
-                                const float height=(separate || embeddedUV) ? std::max(64.f,ImGui::GetContentRegionAvail().y-48.f) : std::clamp(width,180.f,420.f);
+                                const float height=std::clamp(width,180.f,420.f);
                                 const auto origin=ImGui::GetCursorScreenPos();
                                 ImGui::InvisibleButton("UVCanvas",ImVec2(width,height));
+                                ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
                                 const bool hovered=ImGui::IsItemHovered();
                                 const bool active=ImGui::IsItemActive();
                                 if (ImGui::BeginDragDropTarget()) {
@@ -622,7 +750,7 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                                         if (payload->DataSize==sizeof(std::uint16_t)) {
                                             const auto id=*static_cast<const std::uint16_t*>(payload->Data);
                                             uvTextureId=id;
-                                            if (!elements.empty()) operation=RetextureFaces{elementSelection,id};
+                                            if (!elements.empty()) operation=RetextureFaces{elementSelection,id,true};
                                             else modelForgeStatus_="Texture selected; select faces to apply it";
                                         }
                                     }
@@ -646,7 +774,13 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                                 if (ImGui::IsItemActivated()) {
                                     delta=ImVec2(0,0); amount=0.f;
                                     dragDocument=sharedModelName_; dragRevision=revision->revision; dragFaces=elements;
-                                    dragging=uvTool!=3 && !elements.empty();
+                                    const bool mapped=std::all_of(selected->faces.begin(),selected->faces.end(),[&](const auto& face){
+                                        if (std::find(elements.begin(),elements.end(),face.id)==elements.end()) return true;
+                                        return std::all_of(face.corners.begin(),face.corners.end(),[](const auto& corner){return corner.uv.has_value();});
+                                    });
+                                    dragging=uvTool!=3 && !elements.empty() && mapped;
+                                    if (uvTool!=3 && !elements.empty() && !mapped)
+                                        modelForgeStatus_="Selected faces need a texture or UV projection before transforming UVs";
                                     if (uvTool==3) {
                                         const float u=(io.MousePos.x-zero.x)/side;
                                         const float v=(io.MousePos.y-zero.y)/side;
@@ -679,7 +813,7 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                                 draw->PushClipRect(origin,end,true);
                                 draw->AddRectFilled(origin,end,IM_COL32(28,32,38,255));
                                 if (uvTextureId>=0 && uvTextureId<=65535)
-                                    if (auto* image=assetThumbnail({eld::asset::AssetKind::Texture,static_cast<std::uint16_t>(uvTextureId)})) {
+                                    if (auto* image=projectTexture(static_cast<std::uint16_t>(uvTextureId))) {
                                         const int x0=static_cast<int>(std::floor((origin.x-zero.x)/side));
                                         const int y0=static_cast<int>(std::floor((origin.y-zero.y)/side));
                                         for (int y=y0;y<y0+std::min(32,2+static_cast<int>(height/side));++y)
@@ -729,15 +863,9 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                                 ImGui::TextDisabled("Wheel: zoom | Middle drag: pan");
                                 ImGui::TextDisabled("Select tool: click polygon | Shift: add | Ctrl: toggle");
                                 ImGui::TextDisabled("Transform tools: drag | Esc: cancel");
-                                } else { dragging=false; }
-                                if (separate) ImGui::End();
-                                if (embeddedUV) {
-                                    ImGui::PopItemWidth(); ImGui::EndChild();
-                                    ImGui::TableSetColumnIndex(inspectorColumn);
-                                    ImGui::BeginChild("##ModelInspectorScroll",ImVec2(0,panelHeight),false);
-                                    ImGui::PushItemWidth(-1.f);
-                                }
                             }
+                            ImGui::BeginDisabled(elements.empty());
+                            ImGui::TextUnformatted("Projection axis");
                             ImGui::Combo("##Projection axis",&uvAxis,"X\0Y\0Z\0");
                             ImGui::TextUnformatted("Units per tile");
                             ImGui::DragFloat("##Units per tile",&uvUnits,.5f,.01f,10000.f);
@@ -749,8 +877,9 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                             ImGui::TextUnformatted("UV rotation");
                             ImGui::DragFloat("##UV rotation",&uvAngle,1.f);
                             if (ImGui::Button("Transform UVs")) operation=TransformFaceUvs{elementSelection,{uvOffset[0],uvOffset[1]},{uvScale[0],uvScale[1]},uvAngle};
+                            ImGui::EndDisabled();
                         }
-                        if (appearanceWorkspace) ImGui::SetNextItemOpen(true,ImGuiCond_Always);
+                        ImGui::BeginDisabled(elements.empty());
                         if (ImGui::CollapsingHeader("Materials")) {
                             for (const auto& material : currentDocument.materials) {
                                 ImGui::PushID(static_cast<int>(material.id));
@@ -760,14 +889,21 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                                 if (ImGui::Button(material.name.c_str())) operation=AssignModelMaterial{elementSelection,NamedGeometry{material.id}};
                                 ImGui::PopID();
                             }
-                            // Texture selection is shared with the UV canvas below.
-                            auto& textureId=uvTextureId;
-                            ImGui::TextUnformatted("Native texture ID");
-                            ImGui::InputInt("##Native texture ID",&textureId);
-                            if (appearanceWorkspace) ImGui::TextDisabled("Choose a texture in the library or drop it onto the UV canvas.");
-                            ImGui::BeginDisabled(textureId<0 || textureId>65535);
-                            if (ImGui::Button("Apply texture")) operation=RetextureFaces{elementSelection,static_cast<eld::assets::image::TextureId>(textureId)};
                             ImGui::EndDisabled();
+                            if (appearanceWorkspace && ImGui::TreeNode("New material")) {
+                                static char materialName[96]="New material";
+                                static float materialColor[3]={.7f,.7f,.7f};
+                                static float opacity=1.f;
+                                ImGui::InputText("Name",materialName,sizeof(materialName));
+                                ImGui::ColorEdit3("Color",materialColor);
+                                ImGui::SliderFloat("Opacity",&opacity,0.f,1.f);
+                                if (ImGui::Button("Create material") && materialName[0])
+                                    operation=CreateModelMaterial{materialName,{materialColor[0],materialColor[1],materialColor[2]},opacity};
+                                ImGui::TreePop();
+                            }
+                            ImGui::BeginDisabled(elements.empty());
+                            if (!appearanceWorkspace)
+                                ImGui::TextDisabled("Switch to Materials to edit textures and UVs.");
                         }
                     } else if (elementKind == 1) {
                         ImGui::TextUnformatted("Split fraction");
@@ -780,12 +916,18 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                     if (!appearanceWorkspace && ImGui::Button("Duplicate mesh")) operation=DuplicateModelMesh{NamedGeometry{meshId},selected->name+" copy "+std::to_string(revision->revision)};
                 }
                 ImGui::EndDisabled();
+                if (stale) { operation.reset(); transform.reset(); }
                 if (operation && !transform && appearanceWorkspace && elements.empty() &&
                     !std::holds_alternative<CreateModelMaterial>(*operation)) {
                     modelForgeStatus_ = "Select faces before applying an appearance operation";
                     operation.reset();
                 }
                 if (operation && !transform) {
+                    if (const auto* texture=std::get_if<RetextureFaces>(&*operation);
+                        texture && texture->texture &&
+                        !eld::assets::image::TextureStore(workspace.projectCache()).contains(*texture->texture)) {
+                        throw std::runtime_error("Selected texture does not exist in the project cache");
+                    }
                     const auto kind = elementKind==0 ? ElementKind::Vertex : elementKind==1 ? ElementKind::Edge : ElementKind::Face;
                     GeometryQuery query = AllGeometry{};
                     if (!elements.empty()) query=GeometryIds{elements};
@@ -796,6 +938,8 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
                     const auto encoded = Json::parse(CommandWriter{}.write(sequence));
                     send("apply",{{"commands",encoded.at("commands")}});
                     if (!appearanceWorkspace) elements.clear();
+                    else if (const auto updated=workspace.modelRevision(sharedModelName_))
+                        state_.studioElementRevision=updated->revision;
                 }
 
                 if (transform && (!state_.studioElementMode || !state_.studioElements.empty())) {
@@ -841,11 +985,10 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
 
             }
             const auto latest = workspace.modelRevision(sharedModelName_);
-            const bool show = ImGui::Button("Frame / refresh model", ImVec2(-1,0));
-            if (latest && (show || !state_.activeRenderModel ||
+            if (latest && (!state_.activeRenderModel ||
                     state_.selection.key != "forge/shared-model/"+sharedModelName_ ||
                     sharedModelPreviewRevision_ != latest->previewRevision)) {
-                frame = show || sharedModelPreviewRevision_ == UINT64_MAX;
+                frame = sharedModelPreviewRevision_ == UINT64_MAX;
                 preview = workspace.modelPreview(sharedModelName_);
                 sharedModelPreviewRevision_ = latest->previewRevision;
             }
@@ -855,9 +998,12 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
         (void)accessed;
         if (preview) {
             modelAnimationPreview_.reset();
-            state_.selection = {.type=CacheTreeNodeType::Model,.label=sharedModelName_,.key="forge/shared-model/"+sharedModelName_};
-            lastSelectedKey_ = state_.selection.key;
-            handleSelectionChanged();
+            const auto key="forge/shared-model/"+sharedModelName_;
+            if (state_.selection.key!=key) {
+                state_.selection = {.type=CacheTreeNodeType::Model,.label=sharedModelName_,.key=key};
+                lastSelectedKey_ = key;
+                handleSelectionChanged();
+            }
             state_.activeModel.reset();
             state_.activePose.reset();
             state_.activeRenderModel = std::move(preview);
@@ -887,74 +1033,26 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
         if (sharedModelName_.empty() || !state_.activeRenderModel ||
             state_.selection.key != "forge/shared-model/"+sharedModelName_) {
             ImGui::Spacing();
-            ImGui::SeparatorText("Model workspace");
-            ImGui::TextWrapped("Create a new model, reopen a shared draft, or select a native model in Explorer and open it here.");
+            state_.viewportWidth=state_.viewportHeight=0;
+            ImGui::SeparatorText("Model document");
+            ImGui::TextWrapped("Create a model or open a shared draft.");
             ImGui::TextDisabled("Drafts are shared with Forge collaborators.");
         } else {
-            ImGui::PushID("ModelViewportTools");
-            if (iconButton("FrameModel",Icon::Focus,"Frame model [F]")) viewer::focusAsset(state_);
-            const bool animationTools = studio_.workspace == eld::studio::Workspace::Animation;
-            if (!animationTools) {
-            const char* modes[] = {"Object", "Vertex", "Edge", "Face"};
-            int mode = state_.studioElementMode ? state_.studioElementKind+1 : 0;
-            const float spacing = ImGui::GetStyle().ItemSpacing.x;
-            const float width = ImGui::GetContentRegionAvail().x;
-            if (width >= 190.f) {
-                for (int i=0;i<4;++i) {
-                    if (i) ImGui::SameLine();
-                    const Icon icons[]={Icon::Geometry,Icon::Vertices,Icon::Edges,Icon::Surface};
-                    if (iconButton(modes[i],icons[i],modes[i],ImVec2(30,28),mode==i)) mode=i;
-                }
-            } else {
-                ImGui::SetNextItemWidth(-1.f);
-                ImGui::Combo("##Mode",&mode,modes,4);
+            const bool animationTools=studio_.workspace==eld::studio::Workspace::Animation;
+            state_.studioGeometryTools=!animationTools && !appearanceWorkspace && !modelBinary && modelEditable;
+            if (animationTools) {
+                state_.studioElementMode=false;
+                state_.studioBoxSelect=false;
+                state_.studioMoveAllowed=false;
             }
-            const int previousMode = state_.studioElementMode ? state_.studioElementKind+1 : 0;
-            if (mode != previousMode) {
-                state_.studioElementMode = mode != 0;
-                if (mode) state_.studioElementKind = mode-1;
-                state_.studioElements.clear();
-            }
-            if (state_.studioElementMode) {
-                ImGui::Text("%zu selected",state_.studioElements.size());
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Clear")) state_.studioElements.clear();
-            } else ImGui::TextDisabled("W Move  /  E Rotate  /  R Scale");
-            if (state_.studioElementMode) {
-                ImGui::Checkbox("Box (X-ray)",&state_.studioBoxSelect);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drag a rectangle over the selected mesh. Includes hidden geometry.");
-                ImGui::SameLine();
-                ImGui::BeginDisabled(state_.studioElements.empty());
-                if (ImGui::Button("Actions")) ImGui::OpenPopup("GeometryActions");
-                if (ImGui::BeginPopup("GeometryActions")) {
-                    const auto item=[&](const char* label,int id) {
-                        if (ImGui::MenuItem(label)) state_.studioGeometryAction=id;
-                    };
-                    if (state_.studioElementKind==2) {
-                        item("Extrude",1); item("Inset",2); item("Bevel",3);
-                        item("Subdivide",4); item("Delete faces",5);
-                    } else if (state_.studioElementKind==1) {
-                        item("Split edges",6); item("Dissolve edges",7);
-                    } else ImGui::TextDisabled("Use W / E / R to transform vertices.");
-                    ImGui::EndPopup();
-                }
-                ImGui::EndDisabled();
-            } else state_.studioBoxSelect=false;
-            } else {
-                state_.studioElementMode = false;
-                state_.studioBoxSelect = false;
-                state_.studioMoveAllowed = false;
-                ImGui::TextDisabled("Animation preview");
-            }
-            ImGui::PopID();
-            const auto size = ImGui::GetContentRegionAvail();
+            const auto size=ImGui::GetContentRegionAvail();
             // Until authoritative gizmos exist, do not expose local transforms.
             const bool gizmo = state_.showViewportGizmo;
             state_.showViewportGizmo = false;
-            viewportPanel_.render(state_, size.x, std::max(1.f,panelHeight-(animationTools ? 2.f : 4.f)*ImGui::GetFrameHeightWithSpacing()),
+            viewportPanel_.render(state_, size.x, std::max(1.f,panelHeight),
                                   midiPlayer_, []() {});
             state_.showViewportGizmo = gizmo;
-            if (!appearanceWorkspace && !animationTools && state_.studioElementMode && !state_.studioElements.empty()) {
+            if (modelEditable && !appearanceWorkspace && !animationTools && state_.studioElementMode && !state_.studioElements.empty()) {
                 if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right) &&
                     ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).x==0.f && ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).y==0.f) ImGui::OpenPopup("ViewportGeometryContext");
                 if (ImGui::BeginPopup("ViewportGeometryContext")) {
@@ -1043,7 +1141,7 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
             ImGui::EndChild();
         }
         ImGui::Separator();
-        ImGui::TextUnformatted(modelForgeStatus_.empty() ? "Ready" : modelForgeStatus_.c_str());
+        ImGui::TextWrapped("%s",modelForgeStatus_.empty() ? "Ready" : modelForgeStatus_.c_str());
         if (ImGui::IsItemHovered() && !modelForgeStatus_.empty())
             ImGui::SetTooltip("%s",modelForgeStatus_.c_str());
     }

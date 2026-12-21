@@ -9,6 +9,20 @@
 
 namespace eld::elforge::viewer {
 
+inline void resetCamera(CacheExplorerState& state) {
+    state.viewerAutoOrbit = false;
+    state.viewportCameraPivot = {};
+    state.viewportCameraDistance = 650.f;
+    state.camera.rotation = {.42f, -.55f, 0.f};
+    const auto pitch = state.camera.rotation.x;
+    const auto yaw = state.camera.rotation.y;
+    const eld::math::Vec3 forward{
+        std::cos(pitch)*std::sin(yaw),
+        -std::sin(pitch),
+        std::cos(pitch)*std::cos(yaw)};
+    state.camera.position = state.viewportCameraPivot - forward * state.viewportCameraDistance;
+}
+
 inline bool focusAsset(CacheExplorerState& state) {
     if (!state.activeRenderModel)
         return false;

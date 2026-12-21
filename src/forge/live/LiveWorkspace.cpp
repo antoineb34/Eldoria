@@ -1,4 +1,5 @@
 #include "live/LiveWorkspace.h"
+#include "live/DocumentLifecycle.h"
 
 #include <algorithm>
 #include <array>
@@ -215,6 +216,39 @@ struct Workspace::Draft {
     bool reservationsEnabled = false;
     Json reservations = Json::object();
 
+    // Editor working copies are journaled for crash recovery, but are not
+    // logically saved until an explicit document checkpoint. Legacy/agent
+    // drafts keep their existing live publication semantics.
+    struct Checkpoint {
+        Json recipe;
+        std::vector<std::size_t> transactions;
+        std::vector<std::string> authors;
+    };
+    DocumentLifecycle documentLifecycle;
+    std::optional<Checkpoint> documentCheckpoint;
+
+    bool assetDocument() const {
+        return std::holds_alternative<DefinitionTarget>(target) ||
+               std::holds_alternative<ModelTarget>(target);
+    }
+
+    void inheritDocumentState(const Draft& previous) {
+        documentLifecycle=previous.documentLifecycle;
+        documentCheckpoint=previous.documentCheckpoint;
+    }
+
+    void markDocumentEdit(const std::string& agent) {
+        documentLifecycle.edited(agent==owner);
+    }
+
+    void checkpointDocument() {
+        const Checkpoint next{activeRecipe(),
+            std::vector<std::size_t>(transactions.begin(),transactions.begin()+historyCursor),
+            std::vector<std::string>(transactionAuthors.begin(),transactionAuthors.begin()+historyCursor)};
+        documentCheckpoint=next;
+        documentLifecycle.saved();
+    }
+
     void requireRegionAccess(const std::string& agent) const {
         if (!reservationsEnabled || agent == owner) return;
         // Conservative whole-target guard until command write sets are authoritative.
@@ -261,6 +295,8 @@ struct Workspace::Draft {
                 {"reservations_enabled", reservationsEnabled},
                 {"reservations", reservations},
                 {"history_cursor", historyCursor},
+                {"document_managed", documentLifecycle.managed}, {"document_dirty", documentLifecycle.dirty && !delivered},
+                {"document_saved", documentCheckpoint.has_value()}, {"document_collaborator_edited", documentLifecycle.collaboratorEdited},
                 {"transaction_authors", transactionAuthors},
                 {"can_undo", historyCursor > 0},
                 {"can_redo", historyCursor < transactions.size()},
@@ -345,7 +381,11 @@ void Workspace::recover() {
                     (result.contains("assets") && result.at("assets") != saved.at("assets"))) {
                     throw std::runtime_error("Accepted Forge command differs during recovery");
                 }
-                agents_.at(name).activeDraft = request.at("draft").get<std::string>();
+                if (result.value("removed",false)) {
+                    const auto removed=request.at("draft").get<std::string>();
+                    for (auto& [_,participant]:agents_)
+                        if (participant.activeDraft==removed) participant.activeDraft.reset();
+                } else agents_.at(name).activeDraft = request.at("draft").get<std::string>();
                 ++change_;
             }
             const auto id = request.at("id").get<std::string>();
@@ -477,6 +517,7 @@ Json Workspace::deliver(const std::string& name, Draft& item, const Json& option
             current->transactions = previous->transactions;
             current->historyCursor = previous->historyCursor;
             current->transactionAuthors = previous->transactionAuthors;
+            current->inheritDocumentState(*previous);
             current->historyPolicy = previous->historyPolicy;
             current->reservationsEnabled = previous->reservationsEnabled;
             current->reservations = previous->reservations;
@@ -506,15 +547,14 @@ Json Workspace::exportPlan() const {
     auto steps = steps_;
 
     for (const auto& [name, item] : drafts_) {
-        if (!item->delivered &&
-            item->historyCursor > 0 &&
-            std::holds_alternative<DefinitionTarget>(
-                item->target)) {
-
-            steps.push_back({
-                {"name", name},
-                {"recipe", item->activeRecipe()}
-            });
+        if (item->delivered || !std::holds_alternative<DefinitionTarget>(item->target))
+            continue;
+        if (item->documentLifecycle.managed) {
+            if (item->documentCheckpoint && (!item->documentCheckpoint->recipe.at("commands").empty() ||
+                    !std::get<DefinitionTarget>(item->target).id))
+                steps.push_back({{"name",name},{"recipe",item->documentCheckpoint->recipe}});
+        } else if (item->historyCursor>0) {
+            steps.push_back({{"name",name},{"recipe",item->activeRecipe()}});
         }
     }
 
@@ -526,7 +566,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     const auto op = request.at("op").get<std::string>();
     const auto name = identifier(request.at("draft"));
     if (op == "open") {
-        if (drafts_.size() >= 32 || drafts_.contains(name)) error(ErrorKind::Conflict, "Forge draft name is unavailable");
+        if (drafts_.size() >= 32 || drafts_.contains(name) || discardedDocuments_.contains(name)) error(ErrorKind::Conflict, "Forge draft name is unavailable");
         auto input = recipe(request.at("target"));
         requireSelfContained(input);
         const bool world = input.at("target").at("type") == "world";
@@ -566,6 +606,9 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
             }
         }
         item->shared = shared;
+        item->documentLifecycle.open(request.value("document",false));
+        if (item->documentLifecycle.managed && !item->assetDocument())
+            error(ErrorKind::Target,"Document checkpoints require a model or definition draft");
         auto result = item->summary();
         diag::Operation::draft(item->journal.at("target"), item->revision, item->previewRevision);
         drafts_.emplace(name, std::move(item));
@@ -591,6 +634,39 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
             {"expected_revision",expected}, {"actual_revision",item.revision}};
     }
     if (item.delivered) error(ErrorKind::Conflict, "The delivered Forge draft is frozen");
+    if (op == "save_document" || op == "discard_document") {
+        if (!item.assetDocument() || item.owner!=agent)
+            error(ErrorKind::Target,"Document checkpoints require an owned model or definition draft");
+        if (op=="save_document") {
+            item.checkpointDocument();
+            ++item.revision;
+            return item.summary();
+        }
+        const auto action=item.documentLifecycle.discard(item.documentCheckpoint.has_value());
+        if (action==DocumentDiscard::Unmanaged)
+            error(ErrorKind::Conflict,"Legacy live drafts cannot be discarded; save a checkpoint first");
+        if (action==DocumentDiscard::CollaboratorConflict)
+            error(ErrorKind::Conflict,"A collaborator changed this document since its checkpoint; save before closing");
+        if (action==DocumentDiscard::Remove) {
+            const auto revision=item.revision+1;
+            discardedDocuments_.insert(name);
+            drafts_.erase(name);
+            return {{"revision",revision},{"removed",true}};
+        }
+        if (action==DocumentDiscard::Keep) return item.summary();
+        const auto& saved=*item.documentCheckpoint;
+        auto replacement=makeDraft(cache(),item.owner,saved.recipe,assets_,saved.transactions);
+        replacement->transactionAuthors=saved.authors;
+        replacement->shared=item.shared;
+        replacement->historyPolicy=item.historyPolicy;
+        replacement->revision=item.revision+1;
+        replacement->previewRevision=item.previewRevision+1;
+        replacement->inheritDocumentState(item);
+        replacement->documentLifecycle.saved();
+        auto result=replacement->summary();
+        drafts_.at(name).swap(replacement);
+        return result;
+    }
     if (op == "deliver") {
         auto result = deliver(name, item, request.value("options", Json::object()));
         result["revision"] = ++item.revision;
@@ -661,6 +737,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         replacement->transactions = item.transactions;
         replacement->historyCursor = item.historyCursor;
         replacement->transactionAuthors = item.transactionAuthors;
+        replacement->inheritDocumentState(item);
         replacement->historyPolicy = item.historyPolicy;
         replacement->reservationsEnabled = item.reservationsEnabled;
         replacement->reservations = item.reservations;
@@ -753,6 +830,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         replacement->transactions = item.transactions;
         replacement->historyCursor = cursor;
         replacement->transactionAuthors = item.transactionAuthors;
+        replacement->inheritDocumentState(item);
         replacement->historyPolicy = item.historyPolicy;
         replacement->reservationsEnabled = item.reservationsEnabled;
         replacement->reservations = item.reservations;
@@ -760,6 +838,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
         replacement->revision = item.revision + 1;
         replacement->previewRevision = item.previewRevision + 1;
         replacement->focus = nullptr;
+        replacement->markDocumentEdit(agent);
 
         auto result = replacement->summary();
         drafts_.at(name).swap(replacement);
@@ -901,6 +980,7 @@ Json Workspace::change(const std::string& agent, const Json& request, const Comm
     item.historyCursor = item.transactions.size();
     item.journal.swap(journal);
     item.focus.swap(focus);
+    item.markDocumentEdit(agent);
     ++item.revision;
     if (item.capture) item.capture->invalidate(changed);
     if (!item.capture || !changed.empty()) ++item.previewRevision;
@@ -1070,7 +1150,7 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
         return {{"ok",true},{"plan",exportPlan()},{"source_snapshot",sourceSnapshot_}};
     }
     if (op == "inspect") return inspect(input);
-    if (op != "open" && op != "apply" && op != "reset_definition" && op != "deliver" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world" && op != "reservations" && op != "reserve_region") error(ErrorKind::Recipe, "Unknown live Forge operation");
+    if (op != "open" && op != "apply" && op != "reset_definition" && op != "deliver" && op != "save_document" && op != "discard_document" && op != "undo" && op != "redo" && op != "history_policy" && op != "expand_world" && op != "reservations" && op != "reserve_region") error(ErrorKind::Recipe, "Unknown live Forge operation");
     auto request = input;
     request.erase("session");
     request.erase("client");
@@ -1099,7 +1179,11 @@ Json Workspace::dispatch(const Json& input, const CommandSequence* native) {
     result["duration_us"] = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count();
     save({{"action","change"},{"agent",agent},{"request",request},{"result",result}});
     if (success) {
-        agents_.at(agent).activeDraft = request.at("draft").get<std::string>();
+        if (result.value("removed",false)) {
+            const auto removed=request.at("draft").get<std::string>();
+            for (auto& [_,participant]:agents_)
+                if (participant.activeDraft==removed) participant.activeDraft.reset();
+        } else agents_.at(agent).activeDraft = request.at("draft").get<std::string>();
         ++change_;
         accepted_.emplace(key, Record{std::move(request), result});
     }
@@ -1123,7 +1207,9 @@ Json Workspace::inspect(const Json& request) {
             result["width"] = pixels.width;
             result["height"] = pixels.height;
         } else if (std::holds_alternative<DefinitionTarget>(item.target)) {
-            result["fields"] = Json::parse(item.get<DefinitionSession>().inspect());
+            const auto& session = item.get<DefinitionSession>();
+            result["fields"] = Json::parse(session.inspect());
+            result["modified"] = session.modified();
         } else if (std::holds_alternative<animation::FrameTarget>(item.target)) {
             auto ids = Json::array();
             for (const auto& frame : item.get<animation::FrameSession>().draft().frames) ids.push_back(frame.id);
@@ -1132,6 +1218,12 @@ Json Workspace::inspect(const Json& request) {
             result["regions"] = item.get<WorldInspection>().regions();
             result["built_regions"] = item.capture->builtRegions();
         }
+    } else if (query == "definition_native") {
+        if (!std::holds_alternative<DefinitionTarget>(item.target))
+            error(ErrorKind::Target, "Native definition encoding requires a definition draft");
+        const auto& session = item.get<DefinitionSession>();
+        result = {{"bytes", session.nativeEncoding()}, {"modified", session.modified()},
+                  {"revision", item.revision}, {"preview_revision", item.previewRevision}};
     } else if (query == "definition_original") {
         const auto* target = std::get_if<DefinitionTarget>(&item.target);
         if (!target || !target->id)
@@ -1291,7 +1383,7 @@ const DefinitionSession& Workspace::definitionInspection(
     return *std::get<std::unique_ptr<DefinitionSession>>(found->second->session);
 }
 
-std::optional<Workspace::WorldRevision>
+std::optional<Workspace::DefinitionRevision>
 Workspace::definitionRevision(
     const std::string& name) const {
 
@@ -1304,11 +1396,16 @@ Workspace::definitionRevision(
 
     const auto& item = *found->second;
 
-    return WorldRevision{
-        name,
-        item.revision,
-        item.previewRevision,
-        item.shared
+    const auto canChangeHistory = [&](std::size_t index) {
+        if (item.delivered) return false;
+        if (item.historyPolicy == "owner_only") return item.owner == options_.worldBuilder;
+        if (item.historyPolicy == "personal") return item.transactionAuthors.at(index) == options_.worldBuilder;
+        return true;
+    };
+    return DefinitionRevision{
+        name, item.revision, item.previewRevision, item.shared, item.delivered,
+        item.historyCursor > 0 && canChangeHistory(item.historyCursor-1),
+        item.historyCursor < item.transactions.size() && canChangeHistory(item.historyCursor)
     };
 }
 

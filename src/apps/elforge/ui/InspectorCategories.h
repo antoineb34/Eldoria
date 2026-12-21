@@ -1,6 +1,7 @@
 #pragma once
 
 #include <initializer_list>
+#include <cstdint>
 #include <algorithm>
 #include <vector>
 #include <imgui.h>
@@ -20,7 +21,8 @@ enum class InspectorCategory {
     Interaction,
     Collision,
     Storage,
-    Diagnostics
+    Diagnostics,
+    Transform
 };
 
 struct CategoryEntry {
@@ -31,20 +33,21 @@ struct CategoryEntry {
 
 class InspectorCategories {
 public:
+    inline static std::uint32_t explorerSections = 1u;
     explicit InspectorCategories(
-        std::initializer_list<CategoryEntry> entries
-    ) {
+        std::initializer_list<CategoryEntry> entries,
+        bool ownChild=true,std::uint32_t* sections=nullptr
+    ) : ownChild_(ownChild), sections_(sections?*sections:explorerSections) {
         entries_.assign(entries.begin(),entries.end());
 
-        ImGui::BeginChild(
+        if (ownChild_) ImGui::BeginChild(
             "##InspectorDrawers",
             ImVec2(0,0),false);
 
-        storage_ = ImGui::GetStateStorage();
     }
 
     ~InspectorCategories() {
-        ImGui::EndChild();
+        if (ownChild_) ImGui::EndChild();
     }
 
     InspectorCategories(const InspectorCategories&) = delete;
@@ -64,17 +67,10 @@ public:
 
         ImGui::PushID(static_cast<int>(category));
 
-        const auto id = ImGui::GetID("DrawerOpen");
-
-        bool open = storage_->GetBool(
-            id,
-            category == InspectorCategory::Identity);
-
-        if (PropertyTable::focusedOpcode &&
-            PropertyTable::scrollToFocusedProperty) {
-            open = true;
-            storage_->SetBool(id,true);
-        }
+        const auto bit = 1u << static_cast<unsigned>(category);
+        const bool reveal = !PropertyTable::filter.empty() ||
+            (PropertyTable::focusedOpcode && PropertyTable::scrollToFocusedProperty);
+        bool open = reveal || (sections_ & bit);
 
         const auto origin = ImGui::GetCursorScreenPos();
 
@@ -82,36 +78,28 @@ public:
             1.f,ImGui::GetContentRegionAvail().x);
 
         constexpr float height = 28.f;
-        constexpr float iconWidth = 28.f;
-
-        auto* draw = ImGui::GetWindowDrawList();
-
-        draw->AddRectFilled(
-            origin,
-            ImVec2(origin.x+width,origin.y+height),
-            ImGui::GetColorU32(
-                open ? ImGuiCol_Header : ImGuiCol_FrameBg),
-            3.f);
-
-        ImGui::SetCursorScreenPos(
-            ImVec2(origin.x+7.f,
-                   origin.y+(height-ImGui::GetTextLineHeight())*.5f));
-
-        ImGui::TextUnformatted(title);
-
-        ImGui::SetCursorScreenPos(
-            ImVec2(origin.x+width-iconWidth,origin.y));
-
-        if (iconButton(
-                "Drawer",entry->icon,entry->label,
-                ImVec2(iconWidth,height),open)) {
-
-            open = !open;
-            storage_->SetBool(id,open);
+        const bool clicked=ImGui::InvisibleButton("Drawer",ImVec2(width,height));
+        const bool hovered=ImGui::IsItemHovered();
+        if (clicked) {
+            open=!open;
+            if (open) sections_|=bit;
+            else sections_&=~bit;
+            if (reveal) open=true;
         }
-
-        ImGui::SetCursorScreenPos(origin);
-        ImGui::Dummy(ImVec2(width,height));
+        auto* draw=ImGui::GetWindowDrawList();
+        draw->AddRectFilled(origin,ImVec2(origin.x+width,origin.y+height),
+            ImGui::GetColorU32(hovered?ImGuiCol_HeaderHovered:open?ImGuiCol_Header:ImGuiCol_FrameBg),3.f);
+        draw->AddText(ImVec2(origin.x+7.f,origin.y+(height-ImGui::GetTextLineHeight())*.5f),
+            ImGui::GetColorU32(ImGuiCol_Text),title);
+        const ImVec2 c{origin.x+width-14.f,origin.y+height*.5f};
+        const auto color=ImGui::GetColorU32(ImGuiCol_Text);
+        if (open) {
+            draw->AddLine({c.x-4,c.y-2},{c.x,c.y+2},color,1.5f);
+            draw->AddLine({c.x,c.y+2},{c.x+4,c.y-2},color,1.5f);
+        } else {
+            draw->AddLine({c.x-2,c.y-4},{c.x+2,c.y},color,1.5f);
+            draw->AddLine({c.x+2,c.y},{c.x-2,c.y+4},color,1.5f);
+        }
 
         ImGui::PopID();
 
@@ -123,7 +111,9 @@ public:
 
 private:
     std::vector<CategoryEntry> entries_;
-    ImGuiStorage* storage_ = nullptr;
+    bool ownChild_;
+    std::uint32_t& sections_;
+
 
 };
 

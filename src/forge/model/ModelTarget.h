@@ -23,6 +23,12 @@ struct ImportedModel {
     bool operator==(const ImportedModel&) const = default;
 };
 
-using ModelTarget = std::variant<StoredModel, NewModel, ImportedModel>;
+struct FittedModel {
+    assets::model::ModelId source;
+    assets::model::ModelId reference;
+    bool operator==(const FittedModel&) const = default;
+};
+
+using ModelTarget = std::variant<StoredModel, NewModel, ImportedModel, FittedModel>;
 
 }

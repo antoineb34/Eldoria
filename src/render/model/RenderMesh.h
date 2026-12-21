@@ -54,6 +54,7 @@ struct RenderMesh {
     std::uint32_t jointCount = 0;
     // Editable document identity; absent for native cache previews.
     std::optional<std::uint32_t> sourceMeshId;
+    // Triangle-to-source-face mapping, also populated for native inspection.
     std::vector<std::uint32_t> sourceFaceIds;
     std::vector<std::uint32_t> sourceVertexIds;
     struct SourceEdge { std::uint32_t id, a, b; };

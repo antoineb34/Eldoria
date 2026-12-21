@@ -1,4 +1,16 @@
 #include <set>
+#include "model/ModelAttributes.h"
+#include <array>
+#include "ui/PropertyTable.h"
+#include "ui/NativeIdPicker.h"
+#include "ui/InspectorCategories.h"
+#include "authoring/definition/DefinitionProperties.h"
+#include "explorer/AssetNavigation.h"
+#include "definition/DefinitionFields.h"
+#include "appearance/PlayerAppearanceBuilder.h"
+#include "appearance/ItemAppearanceBuilder.h"
+#include "views/floor/FloorView.h"
+#include "views/spot_animation/SpotAnimationView.h"
 #include "ui/IconButton.h"
 #include "publication/PublicationPlan.h"
 #include "live/LiveWorkspace.h"
@@ -6,9 +18,11 @@
 #include <fstream>
 #include "explorer/CacheExplorer.h"
 #include "appearance/NpcAppearanceBuilder.h"
+#include "definition/npc/NpcStore.h"
 #include "appearance/LocationAppearanceBuilder.h"
 #include <cstdio>
 #include <type_traits>
+#include <utility>
 
 
 #include <algorithm>
@@ -168,13 +182,15 @@ void CacheExplorer::previewStudioDefinition() {
     const auto found =
         studioDefinitionDrafts_.find(state_.selection.key);
 
-    if (found == studioDefinitionDrafts_.end())
+    if (found == studioDefinitionDrafts_.end() || !found->second)
         return;
 
     const auto& draft = found->second->draft();
+    eld::assets::model::ModelStore projectModels(found->second->sourceCache());
 
     resetAnimationView();
     state_.activeModel.reset();
+    state_.activeRenderModel.reset();
     state_.activePose.reset();
 
     if (const auto* npc =
@@ -185,7 +201,7 @@ void CacheExplorer::previewStudioDefinition() {
 
         const eld::graphics::NpcAppearanceBuilder builder;
 
-        auto model = builder.build(*npc, assets_.models);
+        auto model = builder.build(*npc, projectModels);
 
         if (model) {
             state_.activeModel = *model;
@@ -211,7 +227,7 @@ void CacheExplorer::previewStudioDefinition() {
 
         auto model =
             eld::graphics::LocationAppearanceBuilder::
-                buildPreview(*object, assets_.models);
+                buildPreview(*object, projectModels);
 
         if (model) {
             state_.activeModel = *model;
@@ -221,106 +237,914 @@ void CacheExplorer::previewStudioDefinition() {
             animationSource_ =
                 eld::graphics::LocationAppearanceBuilder::
                     buildAnimationSource(
-                        *object, assets_.models);
+                        *object, projectModels);
 
             animationTargetKind_ =
                 AnimationTargetKind::Location;
 
             startAnimationView(object->animationId);
         }
+    } else if (const auto* item = std::get_if<eld::item::ItemDefinition>(&draft)) {
+        state_.activeItem = *item;
+        showItemInventoryView();
+        if (auto model=eld::graphics::ItemAppearanceBuilder{}.buildInventory(*item,projectModels)) {
+            state_.activeModel=*model;
+            state_.activeRenderModel=modelLibrary_.create(*model);
+        }
+    } else if (const auto* kit = std::get_if<eld::identity_kit::IdentityKitDefinition>(&draft)) {
+        state_.activeIdentityKit = *kit;
+        if (auto model = eld::graphics::PlayerAppearanceBuilder{}.buildKit(*kit,projectModels)) {
+            state_.activeModel = *model;
+            state_.activeRenderModel = modelLibrary_.create(*model);
+        }
+    } else if (const auto* floor = std::get_if<eld::floor::FloorDefinition>(&draft)) {
+        state_.activeFloor = *floor;
+        state_.activeTexture.reset();
+        state_.activeImage.reset();
+        if (floor->textureId) state_.activeTexture = textureLibrary_.find(*floor->textureId);
+        if (!state_.activeTexture && (floor->rgb || floor->secondaryRgb))
+            state_.activeImage = FloorView{}.build(*floor);
+    } else if (const auto* spot = std::get_if<eld::spot_animation::SpotAnimationDefinition>(&draft)) {
+        state_.activeSpotAnimation = CacheExplorerState::SpotAnimationSelection{
+            static_cast<std::uint16_t>(state_.selection.definitionId),*spot};
+        const SpotAnimationView view;
+        if (auto model = view.build(*spot,projectModels)) {
+            state_.activeModel = *model;
+            state_.activeRenderModel = modelLibrary_.create(*model);
+            animationSource_ = view.buildAnimationSource(*spot,projectModels);
+            if (animationSource_) {
+                animationTargetKind_ = AnimationTargetKind::SpotAnimation;
+                startAnimationView(spot->sequenceId);
+            }
+        }
+    } else if (const auto* sequence = std::get_if<eld::sequence::SequenceDefinition>(&draft)) {
+        state_.activeSequence = *sequence;
+    } else if (const auto* varp = std::get_if<eld::varp::VarpDefinition>(&draft)) {
+        state_.activeVarp = *varp;
+    } else if (const auto* varbit = std::get_if<eld::varbit::VarbitDefinition>(&draft)) {
+        state_.activeVarbit = *varbit;
+    } else if (const auto* parameter = std::get_if<eld::parameter::ParameterDefinition>(&draft)) {
+        state_.activeParameter = *parameter;
     }
 }
 
 
-void CacheExplorer::renderExplorerNpcEditor() {
-    using namespace eld::forge;
-    const auto key = state_.selection.key;
-    if (!authoringHost_ || !sharedDefinitions_.contains(key) ||
-        !studioDefinitionDrafts_.contains(key) || !studioDefinitionDrafts_.at(key)) {
-        ImGui::TextDisabled("Shared draft unavailable");
-        return;
-    }
+void CacheExplorer::updateExplorerNpcGizmo() {
+    const auto pending = std::exchange(state_.npcPendingScale, std::nullopt);
+    const auto& target = state_.npcScaleTarget;
+    if (!target || target->key != state_.selection.key) return;
+    const auto matches = [&](const auto& edit) {
+        return edit.key == target->key && edit.revision == target->revision;
+    };
     try {
-        // Refresh before accepting input. A busy service must not accept stale edits.
-        const auto target = studioDefinitionDrafts_.at(key)->target();
-        if (!syncStudioDefinition(target, false)) {
-            ImGui::TextDisabled("Forge busy; waiting for draft");
+        const auto* snapshot = explorerDefinitionSnapshot();
+        if (!snapshot) return;
+        auto next = snapshot->draft();
+        auto& npc = std::get<eld::npc::NpcDefinition>(next);
+        const auto apply = [&](const NpcScaleValues& v) {
+            npc.scaleX = v.horizontal;
+            npc.scaleY = v.vertical;
+        };
+        if (pending && matches(*pending)) {
+            apply(pending->values);
+            definitionTransientPreview_.reset();
+            if (pending->values != target->values) submitExplorerDefinition(next,target->revision);
             return;
         }
-        const auto& session = *studioDefinitionDrafts_.at(key);
-        auto original = session;
-        original.rollback();
-        auto next = session.draft();
-        auto& npc = std::get<eld::npc::NpcDefinition>(next);
-        const auto& base = std::get<eld::npc::NpcDefinition>(original.draft());
-        bool changed = false;
-        ImGui::TextUnformatted("NPC draft");
-        ImGui::TextDisabled("%s", npc == base ? "Original values" : "Modified values");
-        const auto reset = [&](auto& value, const auto& baseline) {
-            if (value == baseline) return;
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Reset")) { value = baseline; changed = true; }
-        };
-        const auto number = [&](const char* label, auto& value, const auto& baseline, int low, int high) {
-            ImGui::PushID(label);
-            ImGui::TextUnformatted(label);
-            reset(value, baseline);
-            int v = static_cast<int>(value);
-            ImGui::SetNextItemWidth(-1);
-            if (ImGui::InputInt("##value", &v, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
-                value = static_cast<std::remove_reference_t<decltype(value)>>(std::clamp(v, low, high));
-                changed = true;
-            }
-            ImGui::PopID();
-        };
-        if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::PushID("name");
-            ImGui::TextUnformatted("Name"); reset(npc.name, base.name);
-            std::array<char,4096> name{};
-            if (npc.name.size() < name.size()) {
-                std::snprintf(name.data(), name.size(), "%s", npc.name.c_str());
-                ImGui::SetNextItemWidth(-1);
-                if (ImGui::InputText("##value", name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
-                    npc.name = name.data(); changed = true;
+        if (state_.npcScalePreview && matches(*state_.npcScalePreview)) {
+            apply(state_.npcScalePreview->values);
+            const eld::graphics::NpcAppearanceBuilder builder;
+            if (auto model = builder.build(npc, assets_.models))
+                definitionTransientPreview_ = modelLibrary_.create(*model);
+        }
+    } catch (const std::exception& error) {
+        definitionTransientPreview_.reset();
+        state_.npcScalePreview.reset();
+        studioDefinitionStatus_ = error.what();
+    }
+}
+
+// Browsing a cache does not consume Forge's limited live draft slots. A
+// read-only codec snapshot is promoted to a shared draft only on a real edit.
+const eld::forge::DefinitionSession* CacheExplorer::explorerDefinitionSnapshot() const {
+    if (!editableDefinitionFamily(state_.selection.type)) return nullptr;
+    const auto& key = state_.selection.key;
+    if (sharedDefinitions_.contains(key)) {
+        if (auto it=studioDefinitionDrafts_.find(key); it!=studioDefinitionDrafts_.end())
+            return it->second.get();
+    }
+    return explorerOriginalKey_ == key ? explorerOriginalDefinition_.get() : nullptr;
+}
+
+void CacheExplorer::prepareExplorerDefinition() {
+    using namespace eld::forge;
+    const auto family=editableDefinitionFamily(state_.selection.type);
+    if (!family) return;
+    if (state_.selection.definitionId<0 && state_.selection.key.starts_with("studio/draft/")) {
+        if (const auto* snapshot=explorerDefinitionSnapshot(); snapshot && authoringHost_) {
+            const auto target=snapshot->target();
+            try { syncStudioDefinition(target,false); }
+            catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
+        }
+        return;
+    }
+    if (state_.selection.definitionId<0 || state_.selection.definitionId>65535) return;
+    const DefinitionTarget target{*family,static_cast<std::uint16_t>(state_.selection.definitionId),{}};
+    const auto key=state_.selection.key;
+    try {
+        if (!sharedDefinitions_.contains(key) &&
+            (explorerOriginalKey_!=key || !explorerOriginalDefinition_)) {
+            explorerOriginalDefinition_=std::make_unique<DefinitionSession>(assets_.cache(),target);
+            explorerOriginalKey_=key;
+        }
+        if (authoringHost_) syncStudioDefinition(target,false);
+    } catch (const std::exception& error) {
+        studioDefinitionStatus_=error.what();
+    }
+}
+
+void CacheExplorer::submitExplorerDefinition(const eld::forge::DefinitionDraft& value,
+                                             std::uint64_t expectedRevision) {
+    const auto key=state_.selection.key;
+    const auto* snapshot=explorerDefinitionSnapshot();
+    if (!snapshot || !authoringHost_) throw std::runtime_error("Connect the shared Forge authoring host to edit");
+    if (snapshot->draft()==value) return;
+    if (expectedRevision==UINT64_MAX) {
+        const auto before=snapshot->draft();
+        const auto target=snapshot->target();
+        if (!syncStudioDefinition(target,true))
+            throw std::runtime_error("Forge is busy; retry the edit");
+        if (studioDefinitionDrafts_.at(key)->draft()!=before)
+            throw std::runtime_error("A collaborator already changed this definition; review the new draft");
+    } else if (!sharedDefinitions_.contains(key) || sharedDefinitions_.at(key).revision!=expectedRevision) {
+        throw std::runtime_error("Draft revision changed; retry the edit");
+    }
+    submitStudioDefinition(value);
+}
+
+// Both human authoring and agent clients use the same revision-checked
+// Forge delivery transaction. No direct writes to the original cache.
+bool CacheExplorer::renderAssetCommit(eld::forge::live::Workspace& workspace,
+        const std::string& name,std::uint64_t revision,bool enabled,std::string& status) {
+    const auto scope=name+"@"+std::to_string(revision);
+    ImGui::PushID(scope.c_str());
+    const auto caption="Commit asset##"+std::to_string(revision);
+    const auto documentState=documentSaveStates_.find(name);
+    const bool owned=documentState!=documentSaveStates_.end() && documentState->second.owned;
+    ImGui::BeginDisabled(!enabled || !owned);
+    if (ImGui::Button("Save")) {
+        try {
+            const auto result=workspace.run({{"op","save_document"},{"session",workspace.localEditorSession()},
+                {"draft",name},{"revision",revision},{"id","save-document-"+std::to_string(workspace.status().at("change").get<std::uint64_t>())}});
+            if (!result.value("ok",false))
+                throw std::runtime_error(result.value("message","Save rejected"));
+            documentSaveStates_[name]={true,false,false,true};
+            status="Document saved";
+            enabled=false; // displayed revision changes; do not commit old revision.
+        } catch (const std::exception& error) { status=error.what(); }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Save this working document without committing or publishing the cache.");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!enabled);
+    if (ImGui::Button(caption.c_str())) ImGui::OpenPopup("##CommitAsset");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Validate and commit this draft to the project cache. Original cache is unchanged.");
+    bool committed=false;
+    if (ImGui::BeginPopup("##CommitAsset")) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+380.f);
+        ImGui::TextWrapped("Commit this revision to the project? This assigns a native ID and seals the draft. Publish cache separately to export the project.");
+        ImGui::PopTextWrapPos();
+        ImGui::BeginDisabled(!enabled);
+        if (ImGui::Button("Commit")) {
+            try {
+                const auto result=workspace.run({{"op","deliver"},{"session",workspace.localEditorSession()},
+                    {"draft",name},{"revision",revision},{"id","deliver-"+name+"-"+std::to_string(revision)}});
+                if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Commit rejected"));
+                status="Committed to project";
+                for (const auto& asset:workspace.publishedAssets()) if (asset.name==name) {
+                    if (const auto* model=std::get_if<eld::forge::StoredModel>(&asset.identity))
+                        status+=" · Model #"+std::to_string(model->id);
+                    if (const auto* definition=std::get_if<eld::forge::DefinitionTarget>(&asset.identity); definition && definition->id)
+                        status+=" · ID "+std::to_string(*definition->id);
                 }
+                committed=true;
+                ImGui::CloseCurrentPopup();
+            } catch (const std::exception& error) {
+                status=error.what();
             }
-            ImGui::PopID();
-            ImGui::PushID("combat");
-            ImGui::TextUnformatted("Combat level (-1 = none)"); reset(npc.combatLevel, base.combatLevel);
-            int combat = npc.combatLevel ? int(*npc.combatLevel) : -1;
-            ImGui::SetNextItemWidth(-1);
-            if (ImGui::InputInt("##value", &combat, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
-                if (combat == -1) { npc.combatLevel.reset(); changed = true; }
-                else if (combat >= 0 && combat < 65535) { npc.combatLevel = static_cast<std::uint16_t>(combat); changed = true; }
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    return committed;
+}
+
+void CacheExplorer::renderExplorerDefinitionEditor() {
+    using namespace eld::forge;
+    using Json=nlohmann::json;
+    using ui::PropertyTable;
+    using G=DefinitionPropertyGroup;
+    using C=ui::InspectorCategory;
+    using I=ui::Icon;
+    const auto* snapshot=explorerDefinitionSnapshot();
+    if (!snapshot) return;
+    const auto key=state_.selection.key;
+    const auto binding=sharedDefinitions_.find(key);
+    const bool shared=binding!=sharedDefinitions_.end();
+    const auto revision=shared ? binding->second.revision : UINT64_MAX;
+    const bool scaling=state_.npcScalePreview && state_.npcScalePreview->key==key;
+    const bool unavailable=!authoringHost_ || pendingDefinitionTransaction_ || scaling ||
+        (shared && (!binding->second.fresh || binding->second.delivered));
+    const auto identity=key+"@"+std::to_string(revision);
+    struct IdScope {
+        explicit IdScope(const std::string& id) { ImGui::PushID(id.c_str()); }
+        ~IdScope() { ImGui::PopID(); }
+    } scope(key);
+    const auto fields=definitionFields(snapshot->draft());
+    const auto original=definitionFields(snapshot->original());
+    Json changes=Json::object();
+    bool restore=false;
+    std::optional<std::size_t> recolorRequest;
+    const auto family=snapshot->target().family;
+    const auto properties=definitionProperties(family);
+    // Model references are typed values, not JSON text. Fixed optional slots
+    // are cleared rather than erased; variable arrays support add/remove.
+    const auto modelField=[](const std::string& field) {
+        return field=="modelIds" || field=="headModelIds" || field=="additionalModelIds" ||
+            field=="models" || field=="inventoryModelId" || field=="modelId" ||
+            field=="maleModelIds" || field=="femaleModelIds" ||
+            field=="maleHeadModelIds" || field=="femaleHeadModelIds";
+    };
+    const auto fixedModelField=[&](const std::string& field) {
+        return field=="additionalModelIds" || (field=="headModelIds" && family==DefinitionFamily::IdentityKit) ||
+            field.starts_with("male") || field.starts_with("female");
+    };
+    std::optional<std::pair<std::string,std::size_t>> modelRequest;
+    if (!unavailable && newDefinitionModelPrompt_==key) {
+        if (family==DefinitionFamily::Npc) modelRequest={{"modelIds",0}};
+        if (family==DefinitionFamily::Location) modelRequest={{"models",0}};
+        newDefinitionModelPrompt_.reset();
+    }
+    const auto preview=[&](const Json& edits) {
+        try {
+            auto draft=snapshot->draft();
+            applyDefinitionCommand(draft,parseDefinitionFields(family,edits));
+            std::optional<eld::assets::model::Model> model;
+            eld::assets::model::ModelStore projectModels(snapshot->sourceCache());
+            if (const auto* npc=std::get_if<eld::npc::NpcDefinition>(&draft))
+                model=eld::graphics::NpcAppearanceBuilder{}.build(*npc,projectModels);
+            else if (const auto* location=std::get_if<eld::location::LocationDefinition>(&draft))
+                model=eld::graphics::LocationAppearanceBuilder::buildPreview(*location,projectModels);
+            else if (const auto* item=std::get_if<eld::item::ItemDefinition>(&draft)) {
+                if (itemViewMode_==ItemViewMode::Inventory)
+                    model=eld::graphics::ItemAppearanceBuilder{}.buildInventory(*item,projectModels);
             }
-            ImGui::PopID();
-            number("Tile footprint", npc.size, base.size, 1, 127);
-            ImGui::PushID("minimap");
-            changed |= ImGui::Checkbox("Visible on minimap", &npc.visibleOnMinimap);
-            reset(npc.visibleOnMinimap, base.visibleOnMinimap);
-            ImGui::PopID();
+            if (model) definitionTransientPreview_=modelLibrary_.create(*model);
+        } catch (...) { /* Invalid intermediate input is never committed. */ }
+    };
+    if (!authoringHost_) ImGui::TextDisabled("Connect Forge to edit");
+    else if (pendingDefinitionTransaction_) ImGui::TextDisabled("Waiting for Forge");
+    else if (shared && binding->second.delivered) ImGui::TextDisabled("Delivered to project");
+    else if (shared && !binding->second.fresh) ImGui::TextDisabled("Waiting for latest revision");
+    else if (shared) ImGui::TextDisabled("%s · r%llu",documentDraftStatus(binding->second.name),(unsigned long long)revision);
+    else ImGui::TextDisabled("Native asset · edits create a shared draft");
+
+    if (!studioDefinitionStatus_.empty())
+        ImGui::TextWrapped("%s",studioDefinitionStatus_.c_str());
+
+    std::optional<std::uint16_t> committedId;
+    if (shared) {
+        bool committed=false;
+        if (authoringHost_) {
+            try {
+                if (!authoringHost_->tryAccess([&](auto& workspace) {
+                    const auto current=workspace.definitionRevision(binding->second.name);
+                    if (current && current->delivered) {
+                        for (const auto& asset:workspace.publishedAssets())
+                            if (asset.name==binding->second.name)
+                                if (const auto* target=std::get_if<DefinitionTarget>(&asset.identity)) committedId=target->id;
+                    } else committed=renderAssetCommit(workspace,binding->second.name,revision,
+                        !unavailable && current && current->revision==revision,studioDefinitionStatus_);
+                })) ImGui::TextDisabled("Forge busy");
+            } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
         }
-        if (ImGui::CollapsingHeader("Appearance", ImGuiTreeNodeFlags_DefaultOpen)) {
-            number("Horizontal scale (128 = native)", npc.scaleX, base.scaleX, 1, 65535);
-            number("Vertical scale (128 = native)", npc.scaleY, base.scaleY, 1, 65535);
-        }
-        if (ImGui::Button("Restore original values")) ImGui::OpenPopup("##restoreNpc");
-        if (ImGui::BeginPopup("##restoreNpc")) {
-            ImGui::TextUnformatted("Restore all original NPC fields?");
-            if (ImGui::Button("Restore")) { next = original.draft(); changed = true; ImGui::CloseCurrentPopup(); }
+        if (committed) return;
+        IdScope historyScope(identity+"/history");
+        ImGui::BeginDisabled(unavailable || !binding->second.canUndo);
+        const bool undo=ui::iconButton("Undo",I::Undo,"Undo edit [Ctrl+Z]",ImVec2(24,23));
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(unavailable || !binding->second.canRedo);
+        const bool redo=ui::iconButton("Redo",I::Redo,"Redo edit [Ctrl+Shift+Z]",ImVec2(24,23));
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(unavailable || !snapshot->modified());
+        if (ImGui::Button("Restore original")) ImGui::OpenPopup("##restore");
+        if (ImGui::BeginPopup("##restore")) {
+            ImGui::TextUnformatted("Restore all original definition values?");
+            if (ImGui::Button("Restore")) { restore=true; ImGui::CloseCurrentPopup(); }
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
-        if (changed) submitStudioDefinition(next);
-        else {
-            if (ImGui::SmallButton("Undo")) studioDefinitionHistory("undo");
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Redo")) studioDefinitionHistory("redo");
+        ImGui::EndDisabled();
+        const auto& io=ImGui::GetIO();
+        const bool shortcuts=!unavailable && !io.WantTextInput && !ImGui::IsAnyItemActive() &&
+            ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && io.KeyCtrl;
+        if (undo || (shortcuts && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z,false))) {
+            try { studioDefinitionHistory("undo"); } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); } return;
         }
-        ImGui::TextDisabled("Enter to apply. Shared draft only.");
-    } catch (const std::exception& e) { studioDefinitionStatus_ = e.what(); }
-    if (!studioDefinitionStatus_.empty()) ImGui::TextWrapped("%s", studioDefinitionStatus_.c_str());
+        if (redo || (shortcuts && (ImGui::IsKeyPressed(ImGuiKey_Y,false) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z,false))))) {
+            try { studioDefinitionHistory("redo"); } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); } return;
+        }
+    }
+
+    const auto hexOpcode=[&](const DefinitionProperty& property) {
+        if (PropertyTable::focusedOpcode && PropertyTable::scrollToFocusedProperty &&
+            std::find(property.opcodes.begin(),property.opcodes.end(),*PropertyTable::focusedOpcode)!=property.opcodes.end())
+            return *PropertyTable::focusedOpcode;
+        return hexInspector_.propertyOpcode(assets_.cache(),state_.selection,property.opcodes);
+    };
+
+    // Existing decoded colors, not an invented palette. Textured faces are
+    // excluded because a native color swap does not recolor the texture.
+    std::set<std::uint16_t> sourceColors;
+    if (state_.activeModel && (family!=DefinitionFamily::Item || itemViewMode_==ItemViewMode::Inventory))
+        for (const auto& face:state_.activeModel->faces)
+        if (!face.textureId) sourceColors.insert(face.provenance ? face.provenance->originalColor : face.color);
+
+    const auto recolors=fields.contains("recolors") ? fields.at("recolors") : Json::array();
+    const auto unusedColor=[&]() -> std::optional<std::uint16_t> {
+        for (const auto color:sourceColors)
+            if (std::none_of(recolors.begin(),recolors.end(),[&](const Json& entry){return entry.at("source")==color;}))
+                return color;
+        return std::nullopt;
+    };
+    const auto swatch=[](unsigned code) {
+        const auto c=eld::graphics::expandNativeColor(static_cast<std::uint16_t>(code),0);
+        return ImVec4(c.x,c.y,c.z,1.f);
+    };
+
+    const auto colorButton=[&](const char* id,unsigned code,float width) {
+        const auto color=swatch(code);
+        const bool pressed=ImGui::ColorButton(id,color,ImGuiColorEditFlags_NoTooltip,ImVec2(width,ImGui::GetFrameHeight()));
+        const auto number=std::to_string(code);
+        const auto size=ImGui::CalcTextSize(number.c_str());
+        const auto min=ImGui::GetItemRectMin(), max=ImGui::GetItemRectMax();
+        if (size.x+4.f<=max.x-min.x) {
+            const auto ink=.299f*color.x+.587f*color.y+.114f*color.z>.5f ? IM_COL32(15,15,15,255) : IM_COL32(255,255,255,255);
+            ImGui::GetWindowDrawList()->AddText(ImVec2((min.x+max.x-size.x)*.5f,(min.y+max.y-size.y)*.5f),ink,number.c_str());
+        }
+        return pressed;
+    };
+    {
+        ui::InspectorCategories categories({
+            {C::Identity,I::Identity,"Identity"}, {C::Appearance,I::Appearance,"Appearance"},
+            {C::Animation,I::Animation,"Animation"}, {C::Gameplay,I::Gameplay,"Gameplay"}
+        });
+        const auto group=[&](G group,C category,const char* title) {
+            if (std::none_of(properties.begin(),properties.end(),[&](const auto& p){return p.group==group;})) return;
+            if (!categories.section(category,title)) return;
+            PropertyTable table(title);
+            if (group==G::Identity) {
+                if (committedId) table.row("ID",*committedId);
+                else if (state_.selection.definitionId>=0) table.row("ID",state_.selection.definitionId);
+                else table.row("ID","Assigned on commit");
+            }
+            for (const auto& property:properties) {
+                if (property.group!=group) continue;
+                const std::string field(property.field);
+                if (!fields.contains(field)) continue;
+                const auto& value=fields.at(field);
+                const auto& base=original.at(field);
+                const auto label=propertyLabel(field);
+                const bool focused=PropertyTable::scrollToFocusedProperty && PropertyTable::focusedOpcode &&
+                    std::find(property.opcodes.begin(),property.opcodes.end(),*PropertyTable::focusedOpcode)!=property.opcodes.end();
+                if (!modelField(field) && !PropertyTable::matches(label,value.dump()) && !focused) continue;
+                if (modelField(field) && !PropertyTable::matches(label,value.dump()) && !focused &&
+                    !(family==DefinitionFamily::Npc && (field=="modelIds" || field=="headModelIds"))) continue;
+                const auto opcode=hexOpcode(property);
+                const auto links=hexInspector_.propertyLinks(assets_.cache(),state_.selection,field,property.opcodes);
+                IdScope fieldId(identity+"/"+field);
+                // Row tint indicates a changed typed field, not merely a byte offset.
+                struct Modified {
+                    explicit Modified(bool changed) { PropertyTable::modifiedOpcode=[changed](unsigned){return changed;}; }
+                    ~Modified() { PropertyTable::modifiedOpcode={}; }
+                } modified(value!=base);
+
+                if (modelField(field)) {
+                    const bool array=value.is_array();
+                    const bool fixed=fixedModelField(field);
+                    const auto drawModel=[&](std::size_t index,const Json& entry,const std::string& name) {
+                        const auto model=field=="models" ? entry.at("id") : entry;
+                        const auto caption=model.is_null()?"Choose model…":("Model #"+model.dump());
+                        std::string rowName=name;
+                        if (family==DefinitionFamily::Npc && field=="modelIds")
+                            rowName="Model "+std::to_string(index+1);
+                        else if (family==DefinitionFamily::Npc && field=="headModelIds")
+                            rowName="Dialogue head "+std::to_string(index+1);
+                        if (!PropertyTable::matches(rowName,caption) && !PropertyTable::matches(label,value.dump()) && !focused) return;
+                        const auto hover=[&] { if (!model.is_null()) PropertyTable::hoveredModel=model.get<std::uint16_t>(); };
+                        const auto path=field+"/"+std::to_string(index);
+                        const auto rowLinks=array?hexInspector_.propertyLinks(assets_.cache(),state_.selection,
+                            path+(field=="models"?"/id":""),{}):links;
+                        const bool rowChanged=array?(index>=base.size() || base[index]!=entry):value!=base;
+                        PropertyTable::modifiedOpcode=[rowChanged](unsigned){return rowChanged;};
+                        table.editRow(rowName.c_str(),opcode,[&] {
+                            ImGui::BeginDisabled(unavailable);
+                            ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign,ImVec2(0,.5f));
+                            if (ImGui::Button(caption.c_str(),ImVec2(-1,0))) modelRequest={{field,index}};
+                            ImGui::PopStyleVar();
+                            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                                hover();
+                                if (family==DefinitionFamily::Npc && field=="headModelIds")
+                                    ImGui::SetTooltip("Dialogue head model; not part of the full-body preview");
+                                else if (family==DefinitionFamily::Npc && field=="modelIds")
+                                    ImGui::SetTooltip("Native body model slot. Anatomical role is not encoded in the cache.");
+                            }
+                            ImGui::EndDisabled();
+                            if (!model.is_null() && authoringHost_ && ImGui::BeginPopupContextItem("##ComponentActions")) {
+                                ImGui::TextDisabled("Shared model");
+                                if (ImGui::MenuItem("Edit geometry"))
+                                    requestComponentEditor(model.get<std::uint16_t>(),eld::studio::Workspace::Modeling);
+                                if (ImGui::MenuItem("Edit textures and UVs"))
+                                    requestComponentEditor(model.get<std::uint16_t>(),eld::studio::Workspace::Materials);
+                                ImGui::EndPopup();
+                            }
+                        },&rowLinks,[&] {
+                            if (model.is_null()) return;
+                            ImGui::BeginDisabled(unavailable);
+                            if (ui::iconButton("RemoveModel",I::Erase,"Remove model reference",ImVec2(22,22))) {
+                                auto edited=value;
+                                if (!array || fixed) {
+                                    if (array) edited[index]=nullptr;
+                                    else edited=nullptr;
+                                } else edited.erase(index);
+                                try {
+                                    (void)parseDefinitionFields(family,Json{{field,edited}});
+                                    changes[field]=std::move(edited);
+                                } catch (const std::exception& error) {studioDefinitionStatus_=error.what();}
+                            }
+                            ImGui::EndDisabled();
+                        },hover);
+                        // Preserve access to every typed location model role.
+                        if (field=="models") {
+                            const auto role=entry.at("type");
+                            const auto roleLinks=hexInspector_.propertyLinks(assets_.cache(),state_.selection,path+"/type",{});
+                            table.editRow("  Location type",opcode,[&] {
+                                ImGui::BeginDisabled(unavailable || role.is_null());
+                                int type=role.is_null()?10:role.get<int>();
+                                ImGui::SetNextItemWidth(-1);
+                                if (ImGui::InputInt("##type",&type,0,0,ImGuiInputTextFlags_EnterReturnsTrue)) {
+                                    auto edited=value;
+                                    if (type>=0 && type<=255) { edited[index]["type"]=type; changes[field]=std::move(edited); }
+                                }
+                                ImGui::EndDisabled();
+                                if (role.is_null() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                                    ImGui::SetTooltip("Untyped location list. Convert all entries together using the type control below.");
+                            },&roleLinks);
+                        }
+                    };
+                    if (array) {
+                        for (std::size_t i=0;i<value.size();++i)
+                            drawModel(i,value[i],label+" "+std::to_string(i+1));
+                        if (!fixed && (PropertyTable::matches(label,value.dump()) || focused)) {
+                            PropertyTable::modifiedOpcode={};
+                            const std::vector<NativePropertyLink> noBytes;
+                            table.editRow(label.c_str(),opcode,[&] {
+                                ImGui::BeginDisabled(unavailable || value.size()>=255);
+                                if (ImGui::Button(value.empty()?"Choose model…":"+ Add model",ImVec2(-1,0))) modelRequest={{field,value.size()}};
+                                ImGui::EndDisabled();
+                            },&noBytes);
+                        }
+                        if (field=="models" && !value.empty()) {
+                            const bool typed=std::all_of(value.begin(),value.end(),[](const auto& entry){return !entry.at("type").is_null();});
+                            table.controlRow("Typed models",[&] {
+                                bool enabled=typed;
+                                ImGui::BeginDisabled(unavailable);
+                                if (ImGui::Checkbox("##typed",&enabled)) {
+                                    auto edited=value;
+                                    for (auto& entry:edited) entry["type"]=enabled?Json(10):Json(nullptr);
+                                    changes[field]=std::move(edited);
+                                }
+                                ImGui::EndDisabled();
+                            });
+                        }
+                    } else drawModel(0,value,label);
+                    continue;
+                }
+
+                if (field=="recolors") {
+                    for (std::size_t i=0;i<value.size();++i) {
+                        const auto from=value[i].at("source").get<unsigned>();
+                        const auto to=value[i].at("destination").get<unsigned>();
+                        const auto name="Recolor ["+std::to_string(i)+"]";
+                        const bool pairChanged=i>=base.size() || value[i]!=base[i];
+                        PropertyTable::modifiedOpcode=[pairChanged](unsigned){return pairChanged;};
+                        const auto pairLinks=hexInspector_.propertyLinks(assets_.cache(),state_.selection,
+                            "recolors/"+std::to_string(i),{});
+                        table.editRow(name.c_str(),opcode,[&] {
+                            ImGui::BeginDisabled(unavailable);
+                            const float width=std::max(16.f,(ImGui::GetContentRegionAvail().x-6.f)*.5f);
+                            const bool pickSource=colorButton("##source",from,width);
+                            if (ImGui::IsItemHovered()) { PropertyTable::hoveredRecolor=PropertyTable::RecolorPair{static_cast<std::uint16_t>(from),static_cast<std::uint16_t>(to)}; ImGui::SetTooltip("Source %u",from); }
+                            ImGui::SameLine(0,6);
+                            const bool pickDestination=colorButton("##destination",to,width);
+                            if (ImGui::IsItemHovered()) { PropertyTable::hoveredRecolor=PropertyTable::RecolorPair{static_cast<std::uint16_t>(from),static_cast<std::uint16_t>(to)}; ImGui::SetTooltip("Destination %u",to); }
+                            if (pickSource || pickDestination) recolorRequest=i;
+                            ImGui::EndDisabled();
+                        },&pairLinks,[&] {
+                            ImGui::BeginDisabled(unavailable);
+                            if (ui::iconButton("RemoveRecolor",I::Erase,"Remove this recolor",ImVec2(22,22))) {
+                                auto edited=recolors;
+                                edited.erase(i);
+                                changes["recolors"]=std::move(edited);
+                            }
+                            ImGui::EndDisabled();
+                        });
+                    }
+                    PropertyTable::modifiedOpcode={};
+                    const std::vector<NativePropertyLink> noBytes;
+                    table.editRow("Add recolor",opcode,[&] {
+                        const auto unused=unusedColor();
+                        ImGui::BeginDisabled(unavailable || !unused || value.size()>=255);
+                        if (ImGui::Button("+ Color",ImVec2(-1,0))) recolorRequest=value.size();
+                        ImGui::EndDisabled();
+                        if (!unused) {
+                            const char* model=family==DefinitionFamily::Npc?"modelIds":
+                                family==DefinitionFamily::Location?"models":
+                                family==DefinitionFamily::Item?"inventoryModelId":nullptr;
+                            if (!state_.activeModel && model && fields.contains(model)) {
+                                ImGui::BeginDisabled(unavailable);
+                                if (ImGui::Button("Choose model…",ImVec2(-1,0))) modelRequest={{model,0}};
+                                ImGui::EndDisabled();
+                            } else ImGui::TextDisabled("No unused face colors");
+                        }
+                    },&noBytes);
+                    continue;
+                }
+
+                // Use the same typed definition field transaction as numeric edits,
+                // but browse real native assets instead of memorizing numeric IDs.
+                const bool textureReference=field=="textureId";
+                const bool sequenceReference=field=="sequenceId" || field=="animationId" ||
+                    field=="idleAnimationId" || field=="walkAnimationId" || field=="turnAroundAnimationId" ||
+                    field=="turnRightAnimationId" || field=="turnLeftAnimationId";
+                if (textureReference || sequenceReference) {
+                    auto selected=value.is_null()?std::optional<std::uint16_t>{}:
+                        std::optional<std::uint16_t>{value.get<std::uint16_t>()};
+                    table.editRow(label.c_str(),opcode,[&] {
+                        ImGui::BeginDisabled(unavailable);
+                        try {
+                            const auto ids=[&] {
+                                std::vector<std::uint16_t> result;
+                                if (authoringHost_ && authoringHost_->tryAccess([&](auto& workspace) {
+                                    const auto cache=workspace.projectCache();
+                                    result=textureReference?eld::assets::image::TextureStore(cache).listIds():
+                                        eld::sequence::SequenceStore(cache).listIds();
+                                })) return result;
+                                return textureReference?assets_.textures.listIds():assets_.sequences.listIds();
+                            };
+                            const auto thumb=[&](std::uint16_t id) {
+                                using K=eld::asset::AssetKind;
+                                auto* image=textureReference?assetThumbnail({K::Texture,id}):animationThumbnail(id,true);
+                                if (image) {
+                                    ImGui::BeginTooltip();
+                                    ImGui::Image((ImTextureID)(std::intptr_t)image,ImVec2(96,96));
+                                    ImGui::EndTooltip();
+                                }
+                            };
+                            if (ui::nativeIdPicker("##asset",textureReference?"Texture":"Sequence",ids,selected,true,thumb)) {
+                                Json edited=selected?Json(*selected):Json(nullptr);
+                                (void)parseDefinitionFields(family,Json{{field,edited}});
+                                changes[field]=std::move(edited);
+                            }
+                        } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
+                        ImGui::EndDisabled();
+                    },&links,[&] {
+                        if (sequenceReference && selected && animationSource_ &&
+                            ui::iconButton("PreviewSequence",I::Play,"Preview animation",ImVec2(22,22))) {
+                            clearNpcActionView();
+                            startAnimationView(selected);
+                        }
+                    });
+                    continue;
+                }
+
+                table.editRow(label.c_str(),opcode,[&] {
+                    ImGui::BeginDisabled(unavailable);
+                    ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(0,0,0,0));
+                    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(0,0,0,0));
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,0);
+                    const float resetWidth=0.f;
+                    ImGui::SetNextItemWidth(std::max(10.f,ImGui::GetContentRegionAvail().x-resetWidth));
+                    try {
+                        if (value.is_boolean()) {
+                            bool edited=value.get<bool>();
+                            if (ImGui::Checkbox("##value",&edited)) changes[field]=edited;
+                        } else if (value.is_array() || value.is_object()) {
+                            const auto caption=std::to_string(value.size())+" entries##value";
+                            if (ImGui::Button(caption.c_str(),ImVec2(std::max(1.f,ImGui::GetContentRegionAvail().x-resetWidth),0))) {
+                                const auto text=value.dump(2);
+                                explorerFieldBuffer_.identity=identity+"/"+field;
+                                explorerFieldBuffer_.text.assign(std::max<std::size_t>(65536,text.size()+8192),0);
+                                std::copy(text.begin(),text.end(),explorerFieldBuffer_.text.begin());
+                                explorerFieldBuffer_.error.clear();
+                                ImGui::OpenPopup("##structured");
+                            }
+                            if (ImGui::BeginPopup("##structured")) {
+                                if (explorerFieldBuffer_.identity==identity+"/"+field && !unavailable) {
+                                    ImGui::TextUnformatted(label.c_str());
+                                    ImGui::InputTextMultiline("##entries",explorerFieldBuffer_.text.data(),explorerFieldBuffer_.text.size(),ImVec2(360,180));
+                                    if (!explorerFieldBuffer_.error.empty()) ImGui::TextWrapped("%s",explorerFieldBuffer_.error.c_str());
+                                    if (ImGui::Button("Apply")) {
+                                        try {
+                                            auto edited=Json::parse(explorerFieldBuffer_.text.data());
+                                            (void)parseDefinitionFields(family,Json{{field,edited}});
+                                            changes[field]=std::move(edited);
+                                            ImGui::CloseCurrentPopup();
+                                        } catch (const std::exception& error) { explorerFieldBuffer_.error=error.what(); }
+                                    }
+                                    ImGui::SameLine();
+                                    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+                                } else ImGui::CloseCurrentPopup();
+                                ImGui::EndPopup();
+                            }
+                        } else {
+                            const bool text=value.is_string();
+                            std::string display=text ? value.get<std::string>() : value.dump();
+                            if (scaling && field=="scaleX") display=std::to_string(state_.npcScalePreview->values.horizontal);
+                            if (scaling && field=="scaleY") display=std::to_string(state_.npcScalePreview->values.vertical);
+                            std::vector<char> buffer(std::max<std::size_t>(1024,display.size()+128),0);
+                            std::copy(display.begin(),display.end(),buffer.begin());
+                            const bool entered=ImGui::InputText("##value",buffer.data(),buffer.size(),ImGuiInputTextFlags_EnterReturnsTrue);
+                            if (ImGui::IsItemActive()) {
+                                ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(),ImGui::GetItemRectMax(),
+                                    ImGui::GetColorU32(ImGuiCol_SeparatorActive),2.f);
+                                if (!scaling && (field=="scaleX" || field=="scaleY")) {
+                                    const auto edited=Json::parse(buffer.data(),nullptr,false);
+                                    if (edited.is_number_integer()) preview(Json{{field,edited}});
+                                }
+                            }
+                            if (ImGui::BeginPopupContextItem("##ValueActions")) {
+                                bool nullable=false;
+                                try { (void)parseDefinitionFields(family,Json{{field,nullptr}}); nullable=true; } catch (...) {}
+                                if (nullable && ImGui::MenuItem("Unset value")) changes[field]=nullptr;
+                                if (ImGui::MenuItem("Restore original")) changes[field]=base;
+                                ImGui::EndPopup();
+                            }
+                            if (entered) {
+                                auto edited=text ? Json(std::string(buffer.data())) : Json::parse(buffer.data());
+                                (void)parseDefinitionFields(family,Json{{field,edited}});
+                                changes[field]=std::move(edited);
+                            }
+                        }
+                    } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(2);
+                    ImGui::EndDisabled();
+                },&links,[&] {
+                    ImGui::BeginDisabled(unavailable);
+                    if (value!=base && ui::iconButton("ResetField",I::Undo,"Restore original field",ImVec2(22,22)))
+                        changes[field]=base;
+                    ImGui::EndDisabled();
+                });
+            }
+        };
+        group(G::Identity,C::Identity,"Identity");
+        group(G::Appearance,C::Appearance,"Appearance");
+        group(G::Animation,C::Animation,"Animation");
+        group(G::Gameplay,C::Gameplay,"Gameplay");
+    }
+
+    {
+        IdScope modelScope(identity+"/models");
+        auto& picker=explorerModelPicker_;
+        if (modelRequest && !unavailable) {
+            picker.identity=identity;
+            picker.field=modelRequest->first; picker.index=modelRequest->second;
+            picker.search.fill(0); picker.npcSearch.fill(0);
+            picker.sourceNpc.reset();
+            ImGui::OpenPopup("##ChooseModel");
+        }
+        if (ImGui::BeginPopup("##ChooseModel")) {
+            if (unavailable || picker.identity!=identity || !fields.contains(picker.field))
+                ImGui::CloseCurrentPopup();
+            else {
+                ImGui::Text("Choose model · %s",propertyLabel(picker.field).c_str());
+                const auto& fieldValue=fields.at(picker.field);
+                if (ImGui::Button(picker.sourceNpc?"Change source NPC…":"From NPC…")) {
+                    picker.npcSearch.fill(0);
+                    ImGui::OpenPopup("##SourceNpc");
+                }
+                if (picker.sourceNpc) {
+                    ImGui::SameLine();
+                    if (ImGui::Button("All models")) {picker.sourceNpc.reset();}
+                }
+                if (ImGui::BeginPopup("##SourceNpc")) {
+                    ImGui::SetNextItemWidth(300);
+                    ImGui::InputTextWithHint("##npcsearch","NPC name or ID…",picker.npcSearch.data(),picker.npcSearch.size());
+                    const auto query=AssetCatalog::normalize(picker.npcSearch.data());
+                    std::vector<const CacheTreeNode*> matches;
+                    const auto collect=[&](const auto& self,const CacheTreeNode& node)->void {
+                        if (node.type==CacheTreeNodeType::Npc && node.definitionId>=0 &&
+                            AssetCatalog::normalize(node.label).find(query)!=std::string::npos) matches.push_back(&node);
+                        for (const auto& child:node.children) self(self,child);
+                    };
+                    collect(collect,state_.rootNode);
+                    ImGui::BeginChild("##NPCs",ImVec2(300,230),true);
+                    ImGuiListClipper clipper; clipper.Begin(static_cast<int>(matches.size()));
+                    while (clipper.Step()) for (int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i) {
+                        const auto* node=matches[i];
+                        ImGui::PushID(node->definitionId);
+                        if (ImGui::Selectable(node->label.c_str())) {
+                            picker.sourceNpc=static_cast<std::uint16_t>(node->definitionId);
+                            picker.search.fill(0);
+                            ImGui::CloseCurrentPopup();
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::EndChild();
+                    ImGui::EndPopup();
+                }
+                ImGui::SetNextItemWidth(340);
+                ImGui::InputTextWithHint("##search","Model ID, alias or slot…",picker.search.data(),picker.search.size());
+                try {
+                    // Committed additions are in the project overlay, not the
+                    // immutable native browser. Copy the cache handle under lock.
+                    auto cache=snapshot->sourceCache();
+                    std::set<std::uint16_t> committedModels;
+                    if (authoringHost_) authoringHost_->tryAccess([&](auto& workspace){
+                        cache=workspace.projectCache();
+                        for (const auto& asset:workspace.publishedAssets())
+                            if (const auto* model=std::get_if<StoredModel>(&asset.identity)) committedModels.insert(model->id);
+                    });
+                    eld::assets::model::ModelStore store(cache);
+                    auto ids=store.listIds();
+                    std::map<std::uint16_t,std::string> donorLabels;
+                    if (picker.sourceNpc) {
+                        const auto npc=eld::npc::NpcStore(cache).read(*picker.sourceNpc);
+                        ImGui::Text("NPC %u · %s",unsigned(*picker.sourceNpc),npc->name.c_str());
+                        ids=npc->modelIds;
+                        for (std::size_t i=0;i<npc->modelIds.size();++i)
+                            donorLabels.try_emplace(npc->modelIds[i],"Model "+std::to_string(i+1));
+                        for (const auto id:npc->headModelIds) {
+                            if (!donorLabels.contains(id)) donorLabels[id]="Dialogue head";
+                            if (std::find(ids.begin(),ids.end(),id)==ids.end()) ids.push_back(id);
+                        }
+                        std::set<std::uint16_t> seen;
+                        std::erase_if(ids,[&](auto id){return !seen.insert(id).second;});
+                    }
+                    studioModelCatalog_.open(assetCatalogPath());
+                    std::map<std::uint16_t,std::string> aliases;
+                    const auto collect=[&](const auto& self,const CacheTreeNode& node)->void {
+                        if (node.type==CacheTreeNodeType::Model && node.fileId>=0 && node.fileId<=65535) {
+                            auto alias=studioModelCatalog_.alias(node.key);
+                            if (!alias.empty()) aliases.emplace(static_cast<std::uint16_t>(node.fileId),std::move(alias));
+                        }
+                        for (const auto& child:node.children) self(self,child);
+                    };
+                    collect(collect,state_.rootNode);
+                    const auto query=AssetCatalog::normalize(picker.search.data());
+                    std::erase_if(ids,[&](auto id){
+                        const auto it=aliases.find(id);
+                        const auto part=donorLabels.find(id);
+                        return std::to_string(id).find(query)==std::string::npos &&
+                            (it==aliases.end() || AssetCatalog::normalize(it->second).find(query)==std::string::npos) &&
+                            (part==donorLabels.end() || AssetCatalog::normalize(part->second).find(query)==std::string::npos);
+                    });
+                    ImGui::TextDisabled("%zu models",ids.size());
+                    ImGui::BeginChild("##ModelResults",ImVec2(340,260),true);
+                    ImGuiListClipper clipper; clipper.Begin(static_cast<int>(ids.size()),40.f+ImGui::GetStyle().ItemSpacing.y);
+                    while (clipper.Step()) for (int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i) {
+                        const auto id=ids[i];
+                        const auto alias=aliases.find(id);
+                        const auto part=donorLabels.find(id);
+                        const auto title=(part==donorLabels.end()?"":part->second+" · ")+
+                            "Model #"+std::to_string(id)+(alias==aliases.end()?"":" · "+alias->second)+
+                            (committedModels.contains(id)?" · project":"");
+                        ImGui::PushID(static_cast<int>(id));
+                        if (!committedModels.contains(id) && assets_.models.contains(id)) {
+                            if (auto* image=assetThumbnail({eld::asset::AssetKind::Model,id}))
+                                ImGui::Image(reinterpret_cast<ImTextureID>(image),ImVec2(40,40));
+                            else ImGui::Dummy(ImVec2(40,40));
+                        } else ImGui::Dummy(ImVec2(40,40));
+                        ImGui::SameLine();
+                        const bool choose=ImGui::Selectable(title.c_str(),false,0,ImVec2(0,40));
+                        ImGui::PopID();
+                        if (choose) {
+                            auto edited=fields.at(picker.field);
+                            if (edited.is_array()) {
+                                Json entry=id;
+                                if (picker.field=="models") {
+                                    const auto type=picker.index<edited.size()?edited[picker.index].at("type"):
+                                        (edited.empty()?Json(10):edited.front().at("type"));
+                                    entry=Json{{"id",id},{"type",type}};
+                                }
+                                if (picker.index==edited.size() && !fixedModelField(picker.field)) edited.push_back(entry);
+                                else if (picker.index<edited.size()) edited[picker.index]=entry;
+                                else continue;
+                            } else edited=id;
+                            changes[picker.field]=std::move(edited);
+                            ImGui::CloseCurrentPopup();
+                        }
+                    }
+                    ImGui::EndChild();
+                } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
+                if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+    }
+
+    IdScope recolorScope(identity+"/recolor");
+    const auto pickedColor=std::exchange(state_.viewerPickedColor,std::nullopt);
+    if (pickedColor && unavailable) studioDefinitionStatus_="Forge busy; pick the color again when the draft is ready.";
+    if (pickedColor && !unavailable) {
+        auto existing=std::find_if(recolors.begin(),recolors.end(),[&](const auto& pair) {
+            return pair.at("source")==*pickedColor;
+        });
+        if (existing!=recolors.end() || recolors.size()<255)
+            recolorRequest=static_cast<std::size_t>(existing-recolors.begin());
+        else studioDefinitionStatus_="Native recolor list is full";
+    }
+    if (recolorRequest && !unavailable) {
+        auto& picker=explorerRecolorBuffer_;
+        picker.index=*recolorRequest;
+        if (picker.index<recolors.size()) {
+            picker.source=recolors[picker.index].at("source").get<int>();
+            picker.destination=recolors[picker.index].at("destination").get<int>();
+        } else {
+            picker.source=pickedColor.value_or(unusedColor().value_or(0));
+            picker.destination=picker.source;
+        }
+        const auto color=swatch(picker.destination);
+        picker.rgb={color.x,color.y,color.z};
+        picker.error.clear();
+        ImGui::OpenPopup("##RecolorEditor");
+    }
+    if (ImGui::BeginPopup("##RecolorEditor")) {
+        auto& picker=explorerRecolorBuffer_;
+        if (unavailable || picker.index>recolors.size()) ImGui::CloseCurrentPopup();
+        else {
+            ImGui::TextUnformatted("Source color");
+            if (ImGui::BeginCombo("##source",std::to_string(picker.source).c_str())) {
+                for (auto color:sourceColors) {
+                    ImGui::PushID(static_cast<int>(color));
+                    const auto code=std::to_string(color);
+                    ImGui::ColorButton("##swatch",swatch(color),ImGuiColorEditFlags_NoTooltip,ImVec2(18,18));
+                    ImGui::SameLine();
+                    if (ImGui::Selectable(code.c_str(),picker.source==color)) picker.source=color;
+                    if (ImGui::IsItemHovered()) PropertyTable::hoveredRecolor=PropertyTable::RecolorPair{color,color};
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::InputInt("Native source",&picker.source,0,0);
+            if (ImGui::ColorPicker3("Destination",picker.rgb.data(),ImGuiColorEditFlags_NoSidePreview)) {
+                float best=std::numeric_limits<float>::infinity();
+                for (unsigned i=0;i<65536;++i) {
+                    const auto c=swatch(i);
+                    const float r=c.x-picker.rgb[0],g=c.y-picker.rgb[1],b=c.z-picker.rgb[2];
+                    const float distance=r*r+g*g+b*b;
+                    if (distance<best) {best=distance;picker.destination=static_cast<int>(i);}
+                }
+            }
+            if (ImGui::InputInt("Native destination",&picker.destination,0,0) && picker.destination>=0 && picker.destination<=65535) {
+                const auto c=swatch(picker.destination); picker.rgb={c.x,c.y,c.z};
+            }
+            const bool valid=picker.source>=0 && picker.source<=65535 && picker.destination>=0 && picker.destination<=65535;
+            auto edited=recolors;
+            if (valid) {
+                const auto pair=Json{{"source",picker.source},{"destination",picker.destination}};
+                if (picker.index==edited.size()) edited.push_back(pair); else edited[picker.index]=pair;
+                preview(Json{{"recolors",edited}});
+            }
+            const bool duplicate=valid && std::count_if(edited.begin(),edited.end(),[&](const auto& entry){return entry.at("source")==picker.source;})>1;
+            ImGui::BeginDisabled(!valid || duplicate);
+            if (ImGui::Button("Apply")) { changes["recolors"]=edited; ImGui::CloseCurrentPopup(); }
+            ImGui::EndDisabled();
+            if (duplicate) ImGui::TextDisabled("This source already has a recolor");
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    if (!unavailable && (restore || !changes.empty())) {
+        try {
+            auto candidate=restore ? snapshot->original() : snapshot->draft();
+            if (!restore) applyDefinitionCommand(candidate,parseDefinitionFields(family,changes));
+            definitionTransientPreview_.reset();
+            submitExplorerDefinition(candidate,revision);
+        } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
+    }
 }
 
 void CacheExplorer::renderStudioAssetInspector() {
@@ -412,6 +1236,12 @@ void CacheExplorer::renderStudioAssetInspector() {
         sharedDefinitions_.contains(selection.key);
 
     if (shared) {
+        const auto& binding = sharedDefinitions_.at(selection.key);
+        if (binding.delivered || !binding.fresh || pendingDefinitionTransaction_) {
+            ImGui::TextDisabled("%s",binding.delivered ? "Delivered to project" : "Waiting for Forge");
+            if (!studioDefinitionStatus_.empty()) ImGui::TextWrapped("%s",studioDefinitionStatus_.c_str());
+            return;
+        }
         ImGui::TextDisabled(
             "Shared draft | revision %llu",
             static_cast<unsigned long long>(
@@ -421,6 +1251,10 @@ void CacheExplorer::renderStudioAssetInspector() {
     }
     ImGui::Separator();
 
+    struct StudioRevisionScope {
+        explicit StudioRevisionScope(const std::string& id) { ImGui::PushID(id.c_str()); }
+        ~StudioRevisionScope() { ImGui::PopID(); }
+    } revisionScope(selection.key + (shared ? "@" + std::to_string(sharedDefinitions_.at(selection.key).revision) : ""));
     auto next = session->draft();
     bool changed = false;
 
@@ -720,6 +1554,7 @@ void CacheExplorer::renderStudioAssetInspector() {
     ImGui::TextDisabled("Enter to apply text and numbers");
     ImGui::SeparatorText("Draft history");
 
+    ImGui::BeginDisabled(shared && !sharedDefinitions_.at(selection.key).canUndo);
     if (ImGui::Button("Undo")) perform([&] {
         if (shared)
             studioDefinitionHistory("undo");
@@ -727,14 +1562,17 @@ void CacheExplorer::renderStudioAssetInspector() {
             previewStudioDefinition();
     });
 
+    ImGui::EndDisabled();
     ImGui::SameLine();
-
+    ImGui::BeginDisabled(shared && !sharedDefinitions_.at(selection.key).canRedo);
     if (ImGui::Button("Redo")) perform([&] {
         if (shared)
             studioDefinitionHistory("redo");
         else if (session->redo())
             previewStudioDefinition();
     });
+
+    ImGui::EndDisabled();
 
     if (ImGui::Button("Preview draft", ImVec2(-1, 0)))
         perform([&] { previewStudioDefinition(); });
@@ -1359,7 +2197,7 @@ void CacheExplorer::saveStudioAssetDrafts() {
 
         if (!localChanges) {
             studioDefinitionStatus_ =
-                "Shared project transactions are already saved";
+                "Use Save on the current asset document";
             return;
         }
     }
@@ -1509,7 +2347,7 @@ void CacheExplorer::restoreStudioAssetDrafts(
 
 
 void CacheExplorer::publishStudioAssetDrafts(
-    const std::filesystem::path& destination) {
+    const std::filesystem::path& destination,bool omitUncommittedModels) {
 
     using namespace eld::forge;
     using nlohmann::json;
@@ -1544,6 +2382,12 @@ void CacheExplorer::publishStudioAssetDrafts(
         if (!authoringHost_->tryAccess(
                 [&](auto& workspace) {
 
+            const auto status=workspace.status();
+            for (const auto& [name,summary]:status.at("drafts").items())
+                if (!omitUncommittedModels && workspace.modelRevision(name) && !summary.value("delivered",false) &&
+                    summary.value("history_cursor",0)>0 &&
+                    (!summary.value("document_managed",false) || summary.value("document_saved",false)))
+                    throw std::runtime_error("Commit model draft '"+name+"' before publishing (uncommitted models are not exported).");
             const auto result = workspace.run({
                 {"op", "export-plan"},
                 {"session", workspace.localEditorSession()}
@@ -1702,6 +2546,7 @@ void CacheExplorer::publishStudioAssetDrafts(
             "Project published: " + output.string();
 
         worldForgeStatus_ = studioDefinitionStatus_;
+        cacheReloadStatus_ = studioDefinitionStatus_;
 
     } catch (...) {
         fs::remove_all(staging);
@@ -1721,6 +2566,8 @@ bool CacheExplorer::syncStudioDefinition(
         return false;
 
     const auto key = state_.selection.key;
+    if (auto found = sharedDefinitions_.find(key); found != sharedDefinitions_.end())
+        found->second.fresh = false;
     bool refreshed = false;
 
     const bool accessed = authoringHost_->tryAccess(
@@ -1752,7 +2599,7 @@ bool CacheExplorer::syncStudioDefinition(
             for (const auto& [candidate, summary] :
                     status.at("drafts").items()) {
 
-                if (summary.at("target") ==
+                if (summary.value("shared",false) && summary.at("target") ==
                         encoded.at("target")) {
                     resolved = candidate;
                     break;
@@ -1763,6 +2610,7 @@ bool CacheExplorer::syncStudioDefinition(
 
                 if (!open)
                     return;
+                resolved=name+"-"+std::to_string(status.at("change").template get<std::uint64_t>());
 
                 const auto result = workspace.run({
                     {"op", "open"},
@@ -1770,7 +2618,7 @@ bool CacheExplorer::syncStudioDefinition(
                     {"draft", resolved},
                     {"id", "open-" + resolved},
                     {"target", encoded.at("target")},
-                    {"shared", true}
+                    {"shared", true}, {"document",true}
                 });
 
                 if (!result.value("ok", false))
@@ -1788,12 +2636,21 @@ bool CacheExplorer::syncStudioDefinition(
 
         auto& view = binding->second;
 
-        const auto revision =
-            workspace.definitionRevision(view.name);
-
-        if (!revision)
-            throw std::runtime_error(
-                "Shared definition no longer exists");
+        auto revision = workspace.definitionRevision(view.name);
+        if (revision && !revision->delivered) {
+            const auto status=workspace.status();
+            const auto& summary=status.at("drafts").at(view.name);
+            if (!summary.value("document_managed",false) && summary.at("owner")==status.at("world_builder")) {
+                const auto result=workspace.run({{"op","save_document"},{"session",workspace.localEditorSession()},
+                    {"draft",view.name},{"revision",revision->revision},
+                    {"id","save-document-"+std::to_string(status.at("change").template get<std::uint64_t>())}});
+                if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Cannot checkpoint legacy draft"));
+                documentSaveStates_[view.name]={true,false,false,true};
+                revision=workspace.definitionRevision(view.name);
+            }
+        }
+        if (!revision || !revision->shared)
+            throw std::runtime_error("Shared definition unavailable (a private draft is not editable here)");
 
         if (view.previewRevision != revision->previewRevision ||
             !studioDefinitionDrafts_[key]) {
@@ -1814,11 +2671,15 @@ bool CacheExplorer::syncStudioDefinition(
 
         view.revision = revision->revision;
         view.previewRevision = revision->previewRevision;
+        view.fresh = true;
+        view.delivered = revision->delivered;
+        view.canUndo = revision->canUndo;
+        view.canRedo = revision->canRedo;
     });
 
     if (!accessed) {
-        studioDefinitionStatus_ =
-            "Forge busy; waiting for shared draft";
+        if (auto found = sharedDefinitions_.find(key); found != sharedDefinitions_.end())
+            found->second.fresh = false;
         return false;
     }
 
@@ -1828,87 +2689,81 @@ bool CacheExplorer::syncStudioDefinition(
     return sharedDefinitions_.contains(key);
 }
 
-void CacheExplorer::submitStudioDefinition(
-    const eld::forge::DefinitionDraft& value) {
-
-    using namespace eld::forge;
-
-    const auto key = state_.selection.key;
-    auto& view = sharedDefinitions_.at(key);
-
-    const auto target =
-        studioDefinitionDrafts_.at(key)->target();
-
-    const auto expected = view.revision;
-
-    CommandSequence sequence{
-        target,
-        {DefinitionCommand{value, std::nullopt}}
-    };
-
-    const bool accessed = authoringHost_->tryAccess(
-        [&](auto& workspace) {
-
-        const auto result = workspace.applyDefinition(
-            workspace.localEditorSession(),
-            view.name,
-            expected,
-            "edit-" + view.name + "-" +
-                std::to_string(expected),
-            sequence);
-
-        if (!result.value("ok", false))
-            throw std::runtime_error(
-                result.value("message",
-                    "Definition transaction rejected"));
-    });
-
-    if (!accessed)
-        throw std::runtime_error(
-            "Forge busy; retry the edit");
-
-    syncStudioDefinition(target, false);
-
-    studioDefinitionStatus_ =
-        "Shared definition transaction saved";
+void CacheExplorer::flushDefinitionTransaction(bool blocking) {
+    if (!pendingDefinitionTransaction_ || !authoringHost_) return;
+    const auto transaction = *pendingDefinitionTransaction_;
+    bool refreshed = false;
+    bool accessed = false;
+    try {
+        const auto execute = [&](auto& workspace) {
+            const auto result = transaction.operation == DefinitionTransaction::Operation::Replace
+                ? workspace.applyDefinition(workspace.localEditorSession(), transaction.name,
+                    transaction.expectedRevision, transaction.requestId(),
+                    eld::forge::CommandSequence{transaction.target,
+                        {eld::forge::DefinitionCommand{*transaction.value, std::nullopt}}})
+                : workspace.run({
+                    {"op", transaction.operationName()}, {"session", workspace.localEditorSession()},
+                    {"draft", transaction.name}, {"revision", transaction.expectedRevision},
+                    {"id", transaction.requestId()}});
+            if (!result.value("ok", false))
+                throw std::runtime_error(result.value("message", "Definition transaction rejected"));
+            // Snapshot the accepted revision under the same lock. A second
+            // tryAccess would let a successful transaction look uncommitted.
+            const auto revision = workspace.definitionRevision(transaction.name);
+            if (!revision) throw std::runtime_error("Accepted draft is unavailable");
+            studioDefinitionDrafts_[transaction.key] = std::make_unique<eld::forge::DefinitionSession>(
+                workspace.definitionInspection(transaction.name));
+            sharedDefinitions_[transaction.key] = SharedDefinitionView{
+                transaction.name, revision->revision, revision->previewRevision, true,
+                revision->delivered, revision->canUndo, revision->canRedo};
+            refreshed = transaction.key == state_.selection.key;
+        };
+        if (blocking) {
+            authoringHost_->access(execute);
+            accessed = true;
+        } else accessed = authoringHost_->tryAccess(execute);
+        if (!accessed) return; // No request was executed. Keep its original revision.
+        pendingDefinitionTransaction_.reset();
+        studioDefinitionStatus_.clear();
+        if (refreshed) previewStudioDefinition();
+    } catch (const std::exception& error) {
+        // Never automatically rebase or retry a rejected/uncertain transaction.
+        pendingDefinitionTransaction_.reset();
+        if (auto view = sharedDefinitions_.find(transaction.key); view != sharedDefinitions_.end())
+            view->second.fresh = false;
+        studioDefinitionStatus_ = error.what();
+        if (blocking) SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+            "Definition transaction %s: %s", transaction.requestId().c_str(), error.what());
+    }
 }
 
-void CacheExplorer::studioDefinitionHistory(
-    const char* operation) {
-
+void CacheExplorer::submitStudioDefinition(const eld::forge::DefinitionDraft& value) {
     const auto key = state_.selection.key;
-    auto& view = sharedDefinitions_.at(key);
+    const auto& view = sharedDefinitions_.at(key);
+    if (pendingDefinitionTransaction_)
+        throw std::runtime_error("An edit is waiting for Forge");
+    if (view.delivered) throw std::runtime_error("Delivered definition is sealed");
+    if (studioDefinitionDrafts_.at(key)->draft() == value) return;
+    pendingDefinitionTransaction_ = DefinitionTransaction{
+        key, view.name, view.revision, studioDefinitionDrafts_.at(key)->target(),
+        DefinitionTransaction::Operation::Replace, value};
+    flushDefinitionTransaction();
+}
 
-    const auto target =
-        studioDefinitionDrafts_.at(key)->target();
-
-    const bool accessed = authoringHost_->tryAccess(
-        [&](auto& workspace) {
-
-        const auto result = workspace.run({
-            {"op", operation},
-            {"session", workspace.localEditorSession()},
-            {"draft", view.name},
-            {"revision", view.revision},
-            {"id", std::string(operation) + "-" +
-                view.name + "-" +
-                std::to_string(view.revision)}
-        });
-
-        if (!result.value("ok", false))
-            throw std::runtime_error(
-                result.value("message",
-                    "History transaction rejected"));
-    });
-
-    if (!accessed)
-        throw std::runtime_error(
-            "Forge busy; retry history operation");
-
-    syncStudioDefinition(target, false);
-
-    studioDefinitionStatus_ =
-        std::string(operation) + " saved";
+void CacheExplorer::studioDefinitionHistory(const char* operation) {
+    const auto key = state_.selection.key;
+    const auto& view = sharedDefinitions_.at(key);
+    if (pendingDefinitionTransaction_) throw std::runtime_error("An edit is waiting for Forge");
+    if (view.delivered || !view.fresh) return;
+    const bool undo = std::string_view(operation) == "undo";
+    if (!undo && std::string_view(operation) != "redo")
+        throw std::invalid_argument("Unknown definition history operation");
+    if ((undo && !view.canUndo) || (!undo && !view.canRedo)) return;
+    pendingDefinitionTransaction_ = DefinitionTransaction{
+        key, view.name, view.revision, studioDefinitionDrafts_.at(key)->target(),
+        undo ? DefinitionTransaction::Operation::Undo : DefinitionTransaction::Operation::Redo,
+        std::nullopt};
+    flushDefinitionTransaction();
 }
 
 
@@ -1927,7 +2782,7 @@ void CacheExplorer::discoverSharedStudioAssets() {
         for (const auto& [name, summary] :
                 status.at("drafts").items()) {
 
-            if (summary.value("delivered", false))
+            if (!summary.value("shared",false))
                 continue;
 
             if (!workspace.definitionRevision(name))
@@ -1943,6 +2798,15 @@ void CacheExplorer::discoverSharedStudioAssets() {
                 continue;
 
             std::string key = "studio/draft/" + name;
+            std::optional<CacheSelection> nativeSelection;
+            if (target.id && !summary.value("delivered",false)) {
+                const auto kind=target.family==DefinitionFamily::Npc
+                    ? eld::asset::AssetKind::Npc : eld::asset::AssetKind::Location;
+                if (const auto* node=assetnav::find(state_.rootNode,{kind,*target.id})) {
+                    nativeSelection=assetnav::selection(*node);
+                    key=nativeSelection->key;
+                }
+            }
 
             // Reuse an existing presentation binding.
             for (const auto& [candidate, binding] :
@@ -1959,19 +2823,22 @@ void CacheExplorer::discoverSharedStudioAssets() {
 
             auto& binding = sharedDefinitions_[key];
 
-            if (!studioDefinitionDrafts_[key] ||
+            const bool preserveActive = key==state_.selection.key &&
+                studioDefinitionDrafts_.contains(key) && studioDefinitionDrafts_.at(key);
+            if (!preserveActive && (!studioDefinitionDrafts_[key] ||
                 binding.previewRevision !=
-                    revision->previewRevision) {
+                    revision->previewRevision)) {
 
                 studioDefinitionDrafts_[key] =
                     std::make_unique<DefinitionSession>(
                         authoritative);
             }
 
-            binding = SharedDefinitionView{
+            if (!preserveActive) binding = SharedDefinitionView{
                 name,
                 revision->revision,
-                revision->previewRevision
+                revision->previewRevision, true,
+                revision->delivered, revision->canUndo, revision->canRedo
             };
 
             const auto found = std::find_if(
@@ -1984,7 +2851,7 @@ void CacheExplorer::discoverSharedStudioAssets() {
             if (found != studioCreatedAssets_.end())
                 continue;
 
-            CacheSelection selection;
+            CacheSelection selection=nativeSelection.value_or(CacheSelection{});
 
             selection.type =
                 target.family == DefinitionFamily::Npc
@@ -1992,7 +2859,7 @@ void CacheExplorer::discoverSharedStudioAssets() {
                     : CacheTreeNodeType::Location;
 
             selection.key = key;
-            selection.label = name;
+            if (!nativeSelection) selection.label = name+(summary.value("delivered",false)?" (committed)":"");
 
             if (target.id)
                 selection.definitionId = *target.id;
@@ -2022,8 +2889,8 @@ void CacheExplorer::createSharedStudioAsset(
 
         // Names remain unique across service restarts.
         do {
-            name = "studio-asset-" +
-                std::to_string(++studioDraftSerial_);
+            name = "studio-asset-" + std::to_string(status.at("change").template get<std::uint64_t>())+
+                "-" + std::to_string(++studioDraftSerial_);
         } while (status.at("drafts").contains(name));
 
         const auto encoded = json::parse(
@@ -2036,7 +2903,7 @@ void CacheExplorer::createSharedStudioAsset(
             {"draft", name},
             {"id", "open-" + name},
             {"target", encoded.at("target")},
-            {"shared", true}
+            {"shared", true}, {"document",true}
         });
 
         if (!result.value("ok", false))
@@ -2089,9 +2956,11 @@ void CacheExplorer::createSharedStudioAsset(
     }
 
     submitStudioDefinition(next);
+    if (!target.copyFrom && !target.id)
+        newDefinitionModelPrompt_=key;
 
     studioDefinitionStatus_ =
-        "Shared asset created and saved";
+        "New asset (unsaved)";
 }
 
 

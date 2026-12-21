@@ -1,5 +1,6 @@
 #include "views/spot_animation/SpotAnimationView.h"
 #include "explorer/CacheExplorer.h"
+#include "ui/InspectorCategories.h"
 #include "studio/StudioToolbar.h"
 #include "graphics/appearance/LocationAppearanceBuilder.h"
 #include "graphics/appearance/NpcAppearanceBuilder.h"
@@ -38,6 +39,14 @@ CacheExplorer::CacheExplorer(const std::filesystem::path& cache, const std::file
 }
 
 void CacheExplorer::shutdown() {
+  // A normal window close closes its asset documents too. If a collaborator
+  // or busy workspace prevents discard, preserve the recovery journal.
+  for (const auto& tab:explorerTabs_)
+    if (!discardClosingDocument(tab.selection))
+      SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Unsaved document preserved for recovery: %s",tab.selection.key.c_str());
+  if (std::none_of(explorerTabs_.begin(),explorerTabs_.end(),[&](const auto& tab){return tab.selection.key==state_.selection.key;}))
+    (void)discardClosingDocument(state_.selection);
+  pendingDefinitionTransaction_.reset();
   saveStudioSettings();
   clearAssetThumbnails();
   thumbnailRenderer_ = nullptr;
@@ -118,6 +127,8 @@ void CacheExplorer::handleEvent(const SDL_Event &event) {
 }
 
 void CacheExplorer::reloadCacheViews() {
+  explorerOriginalDefinition_.reset();
+  explorerOriginalKey_.clear();
   clearAssetThumbnails();
   relationshipsPanel_.invalidate();
   hexInspector_.invalidate();
@@ -141,6 +152,7 @@ void CacheExplorer::reloadCacheViews() {
 }
 
 void CacheExplorer::update() {
+  flushDefinitionTransaction();
   if (std::exchange(cacheReloadRequested_, false)) {
     try {
       reloadCacheViews();
@@ -225,18 +237,27 @@ void CacheExplorer::prepareViewport(SDL_Renderer *renderer) {
     clearAssetThumbnails();
     thumbnailRenderer_ = renderer;
   }
+  const auto savedModel = state_.activeRenderModel;
+  if (inspectingNativeDocument_ && definitionTransientPreview_)
+    state_.activeRenderModel = definitionTransientPreview_;
   viewportPanel_.prepareViewport(
       renderer,
       state_);
+  state_.activeRenderModel = savedModel;
 }
 
 void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
+  if (state_.viewportWidth<=0 || state_.viewportHeight<=0) return;
+  const auto savedModel = state_.activeRenderModel;
+  if (inspectingNativeDocument_ && definitionTransientPreview_)
+    state_.activeRenderModel = definitionTransientPreview_;
   viewportPanel_.renderViewport(
       renderer,
       state_,
       modelLibrary_,
       assets_.widgets,
       assets_.sprites);
+  state_.activeRenderModel = savedModel;
 }
 
 
@@ -248,6 +269,10 @@ void CacheExplorer::clearAssetThumbnails() {
       SDL_DestroyTexture(texture);
   }
   thumbnails_.clear();
+  for (const auto& [id,texture]:projectTexturePreviews_)
+    if (texture) SDL_DestroyTexture(texture);
+  projectTexturePreviews_.clear();
+  projectTexturePreviewChange_=UINT64_MAX;
 }
 
 
@@ -649,8 +674,25 @@ void CacheExplorer::loadStudioSettings() {
 
     studio_.inspector = showInspector;
     studio_.assetLibrary = showLibrary;
-
-
+    bool previousCompactLayout = true;
+    if (!(input >> previousCompactLayout)) return; // Retain compatibility with the old layout file.
+    ExplorerPreferences prefs;
+    if (prefs.read(input)) {
+      explorerNavigationWidth_ = prefs.navigation;
+      explorerInspectorWidth_ = prefs.inspector;
+      explorerRelationshipsWidth_ = prefs.relationships;
+      explorerNavigationOpen_ = prefs.showNavigation;
+      explorerInspectorOpen_ = prefs.showInspector;
+      explorerRelationshipsOpen_ = prefs.showRelationships;
+      state_.showEditorGrid = prefs.grid;
+      state_.viewerAutoOrbit = prefs.orbit;
+      ui::InspectorCategories::explorerSections = prefs.sections;
+      auto options = viewportPanel_.modelOptions();
+      options.showSolid = prefs.solid; options.showWireframe = prefs.wire;
+      options.showVertices = prefs.vertices; options.showFaceNormals = prefs.normals;
+      options.showBounds = prefs.bounds; // Legacy saved axes flag is intentionally ignored.
+      viewportPanel_.setModelOptions(options);
+    }
   }
 }
 
@@ -675,6 +717,14 @@ void CacheExplorer::saveStudioSettings() const {
            << studio_.inspector << ' '
            << studio_.assetLibrary << '\n'
            << compactLayout_ << '\n';
+    const auto& options = viewportPanel_.modelOptions();
+    ExplorerPreferences{
+      explorerNavigationWidth_, explorerInspectorWidth_, explorerRelationshipsWidth_,
+      explorerNavigationOpen_, explorerInspectorOpen_, explorerRelationshipsOpen_,
+      state_.showEditorGrid, state_.viewerAutoOrbit, ui::InspectorCategories::explorerSections,
+      options.showSolid, options.showWireframe, options.showVertices,
+      options.showFaceNormals, options.showBounds, false
+    }.write(output);
 
     output.close();
 
@@ -687,190 +737,31 @@ void CacheExplorer::saveStudioSettings() const {
   }
 }
 
-void CacheExplorer::renderStudioDocuments() {
-  using eld::studio::Workspace;
-  const auto isModel = [](const CacheSelection& s) {
-    return s.key.starts_with("forge/shared-model/");
-  };
-  auto current = state_.selection;
-  const bool modelEditor = studio_.workspace == Workspace::Modeling ||
-      studio_.workspace == Workspace::Materials || studio_.workspace == Workspace::Animation;
-  if (modelEditor && !sharedModelName_.empty()) {
-    current = {.type=CacheTreeNodeType::Model,.label=sharedModelName_,.key="forge/shared-model/"+sharedModelName_};
-  }
-  if (studio_.workspace == Workspace::World && current.type == CacheTreeNodeType::MapRegion && current.regionId >= 0 && current.key.empty())
-    current.key = "studio/region/" + std::to_string(current.regionId);
-  const bool valid = (modelEditor && isModel(current)) ||
-      (studio_.workspace == Workspace::Assets && (current.type == CacheTreeNodeType::Npc || current.type == CacheTreeNodeType::Location)) ||
-      (studio_.workspace == Workspace::World && current.type == CacheTreeNodeType::MapRegion);
-  if (valid && !current.key.empty() && std::none_of(studioDocuments_.begin(),studioDocuments_.end(),[&](const auto& d){return d.key==current.key;}))
-    studioDocuments_.push_back(current);
-  if (ui::iconButton("StudioCreateGlobal",ui::Icon::Plus,"Create new document",ImVec2(28,24))) ImGui::OpenPopup("StudioCreateGlobalMenu");
-  if (ImGui::BeginPopup("StudioCreateGlobalMenu")) {
-    if (ImGui::MenuItem("3D model")) { studio_.activate(Workspace::Modeling); studioNewModelRequested_=true; }
-    try {
-      if (ImGui::MenuItem("NPC")) { studio_.activate(Workspace::Assets); createStudioAsset(eld::forge::DefinitionFamily::Npc); }
-      if (ImGui::MenuItem("Location / scenery")) { studio_.activate(Workspace::Assets); createStudioAsset(eld::forge::DefinitionFamily::Location); }
-    } catch (const std::exception& e) { studioDefinitionStatus_=e.what(); }
-    if (ImGui::MenuItem("World region tools")) studio_.activate(Workspace::World);
-    ImGui::EndPopup();
-  }
-  ImGui::SameLine();
-  // Explorer is available from the application navigation bar.
-  if (ImGui::BeginTabBar("##GlobalStudioDocuments",ImGuiTabBarFlags_FittingPolicyScroll)) {
-    std::optional<CacheSelection> chosen;
-    for (const auto& d:studioDocuments_) {
-      const auto label=(d.label.empty()?d.key:d.label)+"###global-"+d.key;
-      if (ImGui::BeginTabItem(label.c_str(),nullptr,ImGuiTabItemFlags_None)) {
-        if (ImGui::IsItemClicked() && (!valid || d.key!=current.key)) chosen=d;
-        ImGui::EndTabItem();
-      } else if (ImGui::IsItemClicked()) chosen=d;
-    }
-    ImGui::EndTabBar();
-    if (chosen) {
-      if (isModel(*chosen)) {
-        studio_.activate(Workspace::Modeling);
-        studioRequestedModelDraft_=chosen->key.substr(std::string("forge/shared-model/").size());
-      } else {
-        studio_.activate(chosen->type==CacheTreeNodeType::MapRegion?Workspace::World:Workspace::Assets);
-        state_.selection=*chosen;
-        lastSelectedKey_=state_.selection.key;
-        try { handleSelectionChanged(); } catch (const std::exception& e) { studioDefinitionStatus_=e.what(); }
-      }
-    }
-  }
-}
-
 void CacheExplorer::renderUi() {
   thumbnailBudget_ = 2;
-
-  if (explorerMode_) {
-    renderCacheExplorerUi();
-    return;
-  }
-  using eld::studio::Workspace;
-  using eld::studio::Tool;
-
-  auto* viewport = ImGui::GetMainViewport();
-
-  ImGui::SetNextWindowPos(viewport->WorkPos);
-  ImGui::SetNextWindowSize(viewport->WorkSize);
-
-  constexpr auto flags =
-      ImGuiWindowFlags_NoTitleBar |
-      ImGuiWindowFlags_NoResize |
-      ImGuiWindowFlags_NoMove |
-      ImGuiWindowFlags_NoCollapse |
-      ImGuiWindowFlags_NoBringToFrontOnFocus;
-
-
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, compactLayout_ ? ImVec2(4, 4) : ImVec2(10, 10));
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, compactLayout_ ? ImVec2(7, 4) : ImVec2(10, 6));
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, compactLayout_ ? ImVec2(4, 4) : ImVec2(7, 7));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.08f,.09f,.11f,1));
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(.12f,.14f,.17f,1));
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.18f,.21f,.25f,1));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.25f,.30f,.35f,1));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.27f,.42f,.34f,1));
-  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(.27f,.42f,.34f,1));
-  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(.24f,.27f,.31f,1));
-
-  ImGui::Begin("ElForge Studio", nullptr, flags);
-
-  const auto previousWorkspace = studio_.workspace;
-
-  // Keep the full toolset available without occupying the resting canvas.
-  static bool advancedStudioControls = false;
-  if (ui::iconButton("StudioAdvanced", ui::Icon::Info,
-                     "Show or hide advanced Studio controls", ImVec2(28,24), advancedStudioControls))
-    advancedStudioControls = !advancedStudioControls;
-  ImGui::SameLine();
-  if (ImGui::Button("Workspace")) ImGui::OpenPopup("StudioWorkspaceMenu");
-  if (ImGui::BeginPopup("StudioWorkspaceMenu")) {
-    if (ImGui::MenuItem("Assets")) studio_.activate(Workspace::Assets);
-    if (ImGui::MenuItem("Modeling")) studio_.activate(Workspace::Modeling);
-    if (ImGui::MenuItem("Materials")) studio_.activate(Workspace::Materials);
-    if (ImGui::MenuItem("Animation")) studio_.activate(Workspace::Animation);
-    if (ImGui::MenuItem("World")) studio_.activate(Workspace::World);
-    if (ImGui::MenuItem("Gameplay")) studio_.activate(Workspace::Gameplay);
-    if (ImGui::MenuItem("Agents")) studio_.activate(Workspace::Agents);
-    ImGui::EndPopup();
-  }
-  eld::studio::ToolbarActions actions;
-  if (advancedStudioControls || studio_.workspace == Workspace::World)
-    actions = eld::studio::renderStudioToolbar(studio_, compactLayout_);
-
-  if (previousWorkspace != studio_.workspace &&
-      studio_.workspace == Workspace::Assets) {
-
-    const auto found =
-        studioDefinitionDrafts_.find(state_.selection.key);
-
-    if (found != studioDefinitionDrafts_.end() &&
-        found->second) {
-      try {
-        previewStudioDefinition();
-      } catch (const std::exception& error) {
-        studioDefinitionStatus_ = error.what();
-      }
-    }
-  }
-
-  studioPlayRequested_ |= actions.play;
-
-  static std::optional<CacheSelection> lastWorldSelection;
-  if (previousWorkspace != studio_.workspace) {
-    if (previousWorkspace == Workspace::World && state_.activeMap)
-      lastWorldSelection = state_.selection;
-    if (studio_.workspace == Workspace::World) {
-      state_.selection = lastWorldSelection.value_or(CacheSelection{});
-      lastSelectedKey_ = state_.selection.key;
-      handleSelectionChanged();
-      state_.studioSelectedMesh.reset();
-      state_.studioElements.clear();
-      state_.studioPendingMove.reset();
-      state_.studioDragPreview.reset();
-    }
-  }
-
-  renderStudioDocuments();
-  if (explorerMode_) { ImGui::End(); ImGui::PopStyleColor(7); ImGui::PopStyleVar(5); return; }
-
-  if (studio_.workspace == Workspace::Modeling ||
-      studio_.workspace == Workspace::Materials ||
-      studio_.workspace == Workspace::Animation) {
-    ImGui::Separator();
-
-    state_.studioWorldCanvas = false;
-    state_.compactWorldCanvas = false;
-    state_.worldEditor.enabled = false;
-    if (authoringHost_) {
-      renderSharedModelForge(true);
-    } else {
-      ImGui::TextWrapped("Start Studio with --host-authoring to enable shared model documents.");
-    }
-
-    ImGui::End();
-    ImGui::PopStyleColor(7);
-    ImGui::PopStyleVar(5);
-    return;
-  }
-
-  renderStudioProjectMenu();
-
-  if (ImGui::GetIO().KeyCtrl &&
+  if (ImGui::GetIO().KeyCtrl && !ImGui::GetIO().WantTextInput &&
       ImGui::IsKeyPressed(ImGuiKey_S, false)) {
     try {
-      saveStudioAssetDrafts();
+      saveCurrentDocument();
       worldForgeStatus_ = studioDefinitionStatus_;
     } catch (const std::exception& error) {
       studioDefinitionStatus_ = error.what();
       worldForgeStatus_ = error.what();
     }
   }
+
+  renderCacheExplorerUi();
+  // Specialized legacy tools are auxiliary dialogs, not a separate workspace.
+  renderImageForge();
+  renderDefinitionForge();
+  renderAnimationForge();
+}
+
+void CacheExplorer::renderWorldDocumentUi() {
+  using eld::studio::Workspace;
+  using eld::studio::Tool;
+  const auto actions = eld::studio::renderWorldToolbar(studio_);
+  studioPlayRequested_ |= actions.play;
 
   if (studio_.workspace == Workspace::World) {
 
@@ -950,14 +841,6 @@ void CacheExplorer::renderUi() {
   }
 
   if (studio_.workspace == Workspace::World) {
-
-    if (ImGui::SmallButton("Open region")) {
-      studioRegionBrowser_ = true;
-      compactHierarchy_ = true;
-      immersiveLayout_ = false;
-    }
-
-    ImGui::SameLine();
 
     if (state_.activeMap) {
       studio_.activeRegion =
@@ -1129,61 +1012,7 @@ void CacheExplorer::renderUi() {
 
     updateWorldEditor();
 
-  } else if (studio_.workspace == Workspace::Assets) {
-
-    using ui::Icon;
-    using ui::iconButton;
-    if (iconButton("AssetCanvasBrowser", Icon::AssetGrid,
-                   "Browse assets", ImVec2(32, 30), assetCanvasBrowser_))
-      assetCanvasBrowser_ = !assetCanvasBrowser_;
-    ImGui::SameLine();
-    if (iconButton("AssetCanvasInspector", Icon::Info,
-                   "Toggle asset properties", ImVec2(32, 30), assetCanvasInspector_))
-      assetCanvasInspector_ = !assetCanvasInspector_;
-    ImGui::SameLine();
-    if (iconButton("AssetCanvasFocus", Icon::Focus,
-                   "Hide panels / restore both", ImVec2(32, 30),
-                   !assetCanvasBrowser_ && !assetCanvasInspector_)) {
-      const bool hidden = !assetCanvasBrowser_ && !assetCanvasInspector_;
-      assetCanvasBrowser_ = assetCanvasInspector_ = hidden;
-    }
-    if (advancedStudioControls) {
-      ImGui::SameLine();
-      using ui::Icon;
-    using ui::iconButton;
-    if (iconButton("AssetCanvasBrowser", Icon::AssetGrid,
-                   "Browse assets", ImVec2(32, 30), assetCanvasBrowser_))
-      assetCanvasBrowser_ = !assetCanvasBrowser_;
-    ImGui::SameLine();
-    if (iconButton("AssetCanvasInspector", Icon::Info,
-                   "Toggle asset properties", ImVec2(32, 30), assetCanvasInspector_))
-      assetCanvasInspector_ = !assetCanvasInspector_;
-    ImGui::SameLine();
-    if (iconButton("AssetCanvasFocus", Icon::Focus,
-                   "Hide panels / restore both", ImVec2(32, 30),
-                   !assetCanvasBrowser_ && !assetCanvasInspector_)) {
-      const bool hidden = !assetCanvasBrowser_ && !assetCanvasInspector_;
-      assetCanvasBrowser_ = assetCanvasInspector_ = hidden;
-    }
-    ImGui::SameLine();
-    renderStudioAssetActions();
-    }
-
-  } else if (studio_.workspace == Workspace::Gameplay) {
-
-    ImGui::TextDisabled(
-        "Gameplay assets and definitions");
-
-    if (ImGui::Button("Edit definitions"))
-      definitionForgeOpen_ = true;
-
-  } else {
-    ImGui::TextUnformatted("Agent collaboration");
-    ImGui::TextDisabled(
-        "F8 opens the live observation workspace.");
   }
-
-
 
   if (!worldForgeStatus_.empty() &&
       studio_.workspace == Workspace::World)
@@ -1221,12 +1050,8 @@ void CacheExplorer::renderUi() {
   }
 
 
-  const bool definitionCanvas = studio_.workspace == Workspace::Assets;
-  const bool showNavigation = definitionCanvas ? assetCanvasBrowser_ :
-      !world || !state_.activeMap ||
-      studioRegionBrowser_ ||
-      (!immersiveLayout_ &&
-       (!compactLayout_ || compactHierarchy_));
+  const bool showNavigation=state_.activeMap && !immersiveLayout_ &&
+      (!compactLayout_ || compactHierarchy_);
 
   const float navigationWidth = showNavigation
       ? std::clamp(
@@ -1235,17 +1060,9 @@ void CacheExplorer::renderUi() {
           compactLayout_ ? 220.0f : 380.0f)
       : 0.0f;
 
-  const bool assetInspector =
-      studio_.workspace == Workspace::Assets &&
-      available.x > 620.0f;
-
-  const bool showInspector =
-      (assetInspector && assetCanvasInspector_) ||
-      (world && !immersiveLayout_ &&
-      (compactLayout_
-          ? compactInspector_
-          : studio_.inspector) &&
-      available.x > 620.0f);
+  const bool showInspector = !immersiveLayout_ &&
+      (compactLayout_ ? compactInspector_ : studio_.inspector) &&
+      available.x > 620.f;
 
   const float inspectorWidth = showInspector
       ? std::clamp(
@@ -1254,16 +1071,9 @@ void CacheExplorer::renderUi() {
           compactLayout_ ? 260.0f : 420.0f)
       : 0.0f;
 
-  const bool showToolRail =
-      world && compactLayout_ &&
-      !immersiveLayout_ && state_.activeMap;
-
-  const float railWidth = showToolRail ? 38.0f : 0.0f;
-
   const float canvasWidth = std::max(
       120.0f,
       available.x
-      - (showToolRail ? railWidth + spacing : 0.0f)
       - (showNavigation ? navigationWidth + spacing : 0.0f)
       - (showInspector ? inspectorWidth + spacing : 0.0f));
 
@@ -1286,17 +1096,11 @@ void CacheExplorer::renderUi() {
       available.y -
       (showLibrary ? libraryHeight + spacing : 0.0f));
 
-  if (showNavigation && world &&
-      state_.activeMap && !studioRegionBrowser_) {
+  if (showNavigation) {
     ImGui::BeginChild(
         "StudioSceneHierarchy",
         ImVec2(navigationWidth, height),
         true);
-
-    if (ImGui::Button("Open region...", ImVec2(-1, 0)))
-      studioRegionBrowser_ = true;
-
-    ImGui::Spacing();
 
     std::vector<eld::studio::SceneObject> objects;
 
@@ -1360,97 +1164,10 @@ void CacheExplorer::renderUi() {
 
     ImGui::EndChild();
 
-  } else if (showNavigation && world) {
-    ImGui::BeginChild(
-        "StudioRegionBrowser",
-        ImVec2(navigationWidth, height),
-        true);
-
-    ImGui::TextUnformatted("OPEN WORLD REGION");
-
-    if (state_.activeMap &&
-        ImGui::Button("Return to scene", ImVec2(-1, 0)))
-      studioRegionBrowser_ = false;
-
-    ImGui::Separator();
-
-    const auto previousRegion = state_.activeMap
-        ? std::optional<std::uint16_t>(
-            state_.activeMap->indexEntry.regionId)
-        : std::nullopt;
-
-    const auto remaining = ImGui::GetContentRegionAvail();
-
-    treePanel_.render(
-        state_, remaining.x, remaining.y);
-
-    if (state_.activeMap &&
-        previousRegion != state_.activeMap->indexEntry.regionId)
-      studioRegionBrowser_ = false;
-
-    ImGui::EndChild();
-
-  } else if (showNavigation) {
-    if (studio_.workspace == Workspace::Assets)
-      assetBrowser_.render(
-          state_, assetCatalogPath(), navigationWidth, height);
-    else
-      treePanel_.render(state_, navigationWidth, height);
   }
-
 
   if (showNavigation)
     ImGui::SameLine();
-
-  if (showToolRail) {
-    ImGui::BeginChild(
-        "CompactWorldTools",
-        ImVec2(railWidth, height), true);
-
-    const auto tool = [&](const char* label,
-                          Tool value,
-                          const char* hint) {
-      const bool active = studio_.tool == value;
-
-      if (active)
-        ImGui::PushStyleColor(
-            ImGuiCol_Button,
-            ImVec4(.25f,.45f,.34f,1));
-
-      if (ImGui::Button(label, ImVec2(-1, 30))) {
-        studio_.activate(value);
-        state_.studioTool = value;
-        state_.objectDrag.reset();
-        state_.paintStroke.reset();
-        state_.worldEditor.gesture.cancel();
-
-        if (value == Tool::Sculpt ||
-            value == Tool::Paint)
-          compactInspector_ = true;
-
-        if (value == Tool::Place &&
-            !studio_.placementAsset)
-          compactLibrary_ = true;
-      }
-
-      if (active)
-        ImGui::PopStyleColor();
-
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", hint);
-    };
-
-    tool("Q", Tool::Select, "Select [Q]");
-    tool("W", Tool::Move, "Move [W]");
-    tool("E", Tool::Rotate, "Rotate [E]");
-    tool("P", Tool::Place, "Place [P]");
-    tool("T", Tool::Sculpt, "Sculpt [T]");
-    tool("B", Tool::Paint, "Paint [B]");
-    tool("X", Tool::Erase, "Erase [X]");
-
-    ImGui::EndChild();
-    ImGui::SameLine();
-  }
 
   state_.compactWorldCanvas =
       world && compactLayout_;
@@ -1470,9 +1187,7 @@ void CacheExplorer::renderUi() {
     ImGui::TextUnformatted("Inspector");
     ImGui::Separator();
 
-    if (assetInspector) {
-      renderStudioAssetInspector();
-    } else if (!state_.activeMap) {
+    if (!state_.activeMap) {
       ImGui::TextDisabled("No world region selected.");
     } else {
       ImGui::Text("Region %u",
@@ -2051,21 +1766,6 @@ void CacheExplorer::renderUi() {
     ImGui::EndChild();
     ImGui::EndChild();
   }
-
-  ImGui::End();
-  ImGui::PopStyleColor(7);
-  ImGui::PopStyleVar(5);
-
-  if (studio_.workspace == Workspace::Assets) {
-    renderImageForge();
-    renderDefinitionForge();
-    renderAnimationForge();
-    renderModelForge();
-  }
-
-  if (studio_.workspace == Workspace::Gameplay)
-    renderDefinitionForge();
-
 
 }
 

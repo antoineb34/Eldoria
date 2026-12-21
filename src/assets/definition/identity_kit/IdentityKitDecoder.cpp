@@ -78,7 +78,10 @@ IdentityKitDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::B
       kit.modelIds.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin=reader.position();
+        const auto ordinal=kit.modelIds.size();
         kit.modelIds.push_back(reader.readU16());
+        if (layout) layout->field("modelIds/"+std::to_string(ordinal),begin,reader.position());
       }
 
       break;
@@ -103,6 +106,7 @@ IdentityKitDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::B
 
       if (opcode >= 60 && opcode < 65) {
         kit.headModelIds[opcode - 60] = reader.readU16();
+        if (layout) layout->field("headModelIds/"+std::to_string(opcode-60),opcodeOffset+1,reader.position());
 
         break;
       }

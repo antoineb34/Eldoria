@@ -1,6 +1,8 @@
 #pragma once
 
 #include <functional>
+#include <cstdint>
+#include <vector>
 
 #include "cache/Cache.h"
 #include "command/CommandSequence.h"
@@ -23,8 +25,10 @@ class DefinitionSession {
 public:
     DefinitionSession(const cache::Cache& cache, DefinitionTarget target);
 
+    const cache::Cache& sourceCache() const { return cache_; }
     DefinitionTarget target() const { return target_; }
     const DefinitionDraft& draft() const { return draft_; }
+    const DefinitionDraft& original() const { return original_; }
 
     void replace(DefinitionDraft draft);
     void execute(const DefinitionCommand& command);
@@ -32,6 +36,9 @@ public:
     std::string inspect() const;
     std::string compare() const;
     CommandSequence recipe() const;
+    // Authoritative native encoding shared by CLI inspection and graphical clients.
+    std::vector<std::uint8_t> nativeEncoding() const;
+    bool modified() const { return draft_ != original_; }
     DefinitionPreview preview() const;
     Validation validate() const;
     bool undo();

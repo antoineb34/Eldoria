@@ -145,6 +145,8 @@ Json modelTarget(const ModelTarget& model) {
         }
         return result;
     }
+    if (const auto* fit=std::get_if<FittedModel>(&model))
+        return {{"type","fit_model"},{"source",fit->source},{"reference",fit->reference}};
     return {{"type", "new_model"}};
 }
 
@@ -360,7 +362,10 @@ Json modelCommand(const ModelCommand& command) {
         } else if constexpr (std::is_same_v<T, RecolorFaces>) {
             return {{"type", "recolor"}, {"selection", value.selection}, {"color", vector(value.color)}};
         } else if constexpr (std::is_same_v<T, RetextureFaces>) {
-            return {{"type", "retexture"}, {"selection", value.selection}, {"texture", value.texture}};
+            Json result={{"type","retexture"},{"selection",value.selection},
+                {"texture",value.texture?Json(*value.texture):Json(nullptr)}};
+            if (value.prepareNative) result["prepare_native"]=true;
+            return result;
         } else if constexpr (std::is_same_v<T, FlipFaceNormals>) {
             return {{"type", "flip_normals"}, {"selection", value.selection}};
         } else if constexpr (std::is_same_v<T, RecalculateFaceNormals>) {

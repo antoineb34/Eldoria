@@ -1,6 +1,7 @@
 #include "ui/IconButton.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace eld::elforge::ui {
 
@@ -183,114 +184,33 @@ void drawDownload(
 }
 
 
-void drawMove(
-    ImDrawList* d,
-    ImVec2 c,
-    float r,
-    ImU32 color
-) {
-    d->AddLine(
-        ImVec2(c.x - r * 0.62f, c.y),
-        ImVec2(c.x + r * 0.62f, c.y),
-        color,
-        1.8f
-    );
-
-    d->AddLine(
-        ImVec2(c.x, c.y - r * 0.62f),
-        ImVec2(c.x, c.y + r * 0.62f),
-        color,
-        1.8f
-    );
-
-    d->AddTriangleFilled(
-        ImVec2(c.x + r * 0.72f, c.y),
-        ImVec2(c.x + r * 0.40f, c.y - r * 0.20f),
-        ImVec2(c.x + r * 0.40f, c.y + r * 0.20f),
-        color
-    );
-
-    d->AddTriangleFilled(
-        ImVec2(c.x, c.y - r * 0.72f),
-        ImVec2(c.x - r * 0.20f, c.y - r * 0.40f),
-        ImVec2(c.x + r * 0.20f, c.y - r * 0.40f),
-        color
-    );
+void drawMove(ImDrawList* d,ImVec2 c,float r,ImU32 color) {
+    const auto p=[&](float x,float y){return ImVec2(c.x+x*r,c.y+y*r);};
+    const auto line=[&](float x,float y,float a,float b){d->AddLine(p(x,y),p(a,b),color,1.55f);};
+    line(-.80f,0,.80f,0); line(0,-.80f,0,.80f);
+    for (float sign:{-1.f,1.f}) {
+        line(sign*.80f,0,sign*.49f,-.29f); line(sign*.80f,0,sign*.49f,.29f);
+        line(0,sign*.80f,-.29f,sign*.49f); line(0,sign*.80f,.29f,sign*.49f);
+    }
 }
 
-
-void drawRotate(
-    ImDrawList* d,
-    ImVec2 c,
-    float r,
-    ImU32 color
-) {
-    d->PathArcTo(
-        c,
-        r * 0.58f,
-        -2.50f,
-        2.25f,
-        18
-    );
-
-    d->PathStroke(
-        color,
-        false,
-        2.0f
-    );
-
-    d->AddTriangleFilled(
-        ImVec2(c.x - r * 0.66f, c.y - r * 0.08f),
-        ImVec2(c.x - r * 0.28f, c.y - r * 0.48f),
-        ImVec2(c.x - r * 0.14f, c.y + r * 0.02f),
-        color
-    );
+void drawRotate(ImDrawList* d,ImVec2 c,float r,ImU32 color) {
+    d->PathArcTo(c,r*.70f,-1.45f,3.72f,28);
+    d->PathStroke(color,0,1.55f);
+    // Open arrowhead, tangent to the rotation path.
+    const auto p=[&](float x,float y){return ImVec2(c.x+x*r,c.y+y*r);};
+    d->AddLine(p(-.59f,-.38f),p(-.87f,-.20f),color,1.55f);
+    d->AddLine(p(-.59f,-.38f),p(-.44f,-.02f),color,1.55f);
+    d->AddCircleFilled(c,std::max(1.f,r*.10f),color,12);
 }
 
-
-void drawScale(
-    ImDrawList* d,
-    ImVec2 c,
-    float r,
-    ImU32 color
-) {
-    d->AddLine(
-        ImVec2(c.x - r * 0.46f, c.y + r * 0.46f),
-        ImVec2(c.x + r * 0.46f, c.y - r * 0.46f),
-        color,
-        2.0f
-    );
-
-    const float box = r * 0.20f;
-
-    d->AddRect(
-        ImVec2(
-            c.x + r * 0.46f - box,
-            c.y - r * 0.46f - box
-        ),
-        ImVec2(
-            c.x + r * 0.46f + box,
-            c.y - r * 0.46f + box
-        ),
-        color,
-        1.0f,
-        0,
-        1.8f
-    );
-
-    d->AddRectFilled(
-        ImVec2(
-            c.x - r * 0.46f - box,
-            c.y + r * 0.46f - box
-        ),
-        ImVec2(
-            c.x - r * 0.46f + box,
-            c.y + r * 0.46f + box
-        ),
-        color
-    );
+void drawScale(ImDrawList* d,ImVec2 c,float r,ImU32 color) {
+    const auto p=[&](float x,float y){return ImVec2(c.x+x*r,c.y+y*r);};
+    d->AddRect(p(-.77f,-.10f),p(.10f,.77f),color,0,0,1.55f);
+    d->AddLine(p(-.20f,.20f),p(.78f,-.78f),color,1.55f);
+    d->AddLine(p(.78f,-.78f),p(.23f,-.78f),color,1.55f);
+    d->AddLine(p(.78f,-.78f),p(.78f,-.23f),color,1.55f);
 }
-
 
 void drawGrid(
     ImDrawList* d,
@@ -411,9 +331,7 @@ bool iconButton(
         (minimum.y + maximum.y) * 0.5f
     };
 
-    const float radius = std::min(
-        10.f,
-        std::min(size.x, size.y) * .40f);
+    const float radius = std::min(10.f,std::max(3.f,(std::min(maximum.x-minimum.x,maximum.y-minimum.y)-5.f)*.5f));
 
     ImDrawList* drawList =
         ImGui::GetWindowDrawList();
@@ -435,6 +353,25 @@ bool iconButton(
     };
 
     switch (icon) {
+        case Icon::Axes:
+            line(0,.72f,0,-.75f); line(0,.30f,.78f,-.14f); line(0,.30f,-.78f,-.14f);
+            line(0,-.75f,-.20f,-.48f); line(0,-.75f,.20f,-.48f);
+            line(.78f,-.14f,.45f,-.17f); line(.78f,-.14f,.64f,.16f);
+            line(-.78f,-.14f,-.45f,-.17f); line(-.78f,-.14f,-.64f,.16f);
+            break;
+        case Icon::Orbit: {
+            drawList->AddCircle(center,radius*.36f,color,24,1.45f);
+            const auto a=p(-.85f,.36f), m=p(0,.66f), c=p(.85f,-.36f);
+            drawList->AddBezierQuadratic(a,m,c,color,1.45f,24);
+            line(.85f,-.36f,.42f,-.37f); line(.85f,-.36f,.73f,.04f);
+            break;
+        }
+        case Icon::Home:
+            line(-.82f,-.08f,0,-.79f); line(0,-.79f,.82f,-.08f);
+            line(-.60f,-.24f,-.60f,.73f); line(-.60f,.73f,.60f,.73f);
+            line(.60f,.73f,.60f,-.24f);
+            line(-.16f,.73f,-.16f,.15f); line(-.16f,.15f,.16f,.15f); line(.16f,.15f,.16f,.73f);
+            break;
         case Icon::AssetGrid:
             for (float x : {-.75f,.12f}) {
                 for (float y : {-.75f,.12f}) {

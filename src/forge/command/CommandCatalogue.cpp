@@ -75,7 +75,7 @@ constexpr Signature Signatures[] = {
     {"model","create_material",R"({"name":"paint","color":[0.1,0.5,0.2]})",R"({"opacity":1})"},
     {"model","assign_material",R"({"selection":"faces","material":"paint"})"},
     {"model","recolor",R"({"selection":"faces","color":[0.1,0.5,0.2]})"},
-    {"model","retexture",R"({"selection":"faces","texture":1})","{}","Texture must resolve to a native ID when compiling"},
+    {"model","retexture",R"({"selection":"faces","texture":1,"prepare_native":true})","{}","Texture must resolve to a native ID; null removes it; prepare_native replaces tint and initializes unmapped native triangles"},
     {"model","duplicate_mesh",R"({"mesh":"mesh","name":"other"})"},
     {"model","merge_meshes",R"({"destination":"mesh","source":"other"})"},
     {"model","separate_faces",R"({"selection":"faces","name":"detail"})"},
@@ -275,11 +275,15 @@ std::string CommandCatalogue::json() const {
     action("live status","inspect",{},"agents, drafts, revisions and operations");
     action("live events","inspect",{"cursor"},"bounded revision and operation events");
     action("live leave","session",{},"disconnected agent","Retain the token to reconnect");
-    action("live open","draft",{"draft","target_type","[key=JSON...]"},"draft at revision zero; world targets optionally accept shared=true");
+    action("live open","draft",{"draft","target_type","[key=JSON...]"},"draft at revision zero; model/definition may opt into document=true and shared=true");
     action("live apply","draft",{"draft","revision","command","[key=JSON...]"},"revision, changed regions or conflict",
            "The typed command catalogue above supplies the command fields");
     action("live batch","draft",{"draft","revision","commands_file"},"one atomic draft revision");
-    action("live inspect","inspect",{"draft","[query]","[key=JSON...]"},"draft state or validation at its current revision");
+    action("live save_document","draft",{"draft","revision"},"explicit saved checkpoint and new revision",
+           "Owner-only; saves working content without delivery or cache publication");
+    action("live discard_document","draft",{"draft","revision"},"restored checkpoint or removed unsaved draft",
+           "Owner-only; refuses to remove edits from collaborators since last Save");
+    action("live inspect","inspect",{"draft","[query]","[key=JSON...]"},"draft state or validation at its current revision; definition_native returns verified encoded bytes; definition_original compares fields");
     action("live capture","capture",{"draft","png","[key=JSON...]"},"PNG and capture metadata, or operation ID");
     action("live pick","inspect",{"draft","x","y","[key=JSON...]"},"terrain or placement hit");
     action("live wait","inspect",{"operation","[png]"},"operation state or result");
@@ -291,10 +295,16 @@ std::string CommandCatalogue::json() const {
 
     return Json{{"format","eldoria.forge.catalogue"},{"version",1},
         {"targets", {{"image",{"texture","sprite","title","new","import"}},
-                     {"model",{"model","new_model","import_model"}},
+                     {"model",{"model","new_model","import_model","fit_model"}},
                      {"frame_set",{"frame_set"}},
                      {"definition",{"definition","new_definition","duplicate_definition"}},
                      {"world",{"world"}}}},
+        {"target_details",{{"fit_model",{
+            {"required",{"source","reference"}},
+            {"source","Native donor model ID or model publication reference"},
+            {"reference","Native component ID whose XYZ bounds will be matched"},
+            {"result","New model. No source model is updated; coordinates snap to native integer grid."}
+        }}}},
         {"definition_fields", std::move(definitions)}, {"commands", std::move(commands)},
         {"actions",std::move(actions)},
         {"unsupported", {"native rotation/scale compilation from generic clips", "JPEG background publication",

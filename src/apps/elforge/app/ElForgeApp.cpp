@@ -132,7 +132,7 @@ int ElForgeApp::run() {
     explorer_.attachAuthoringHost(authoringHost.get());
 
     // Start in the read-only asset Explorer.
-    explorer_.setExplorerMode(true);
+    explorer_.setDocumentInspection(true);
 
     std::string workspace;
     auto project = options_.project;
@@ -222,14 +222,10 @@ int ElForgeApp::run() {
             if (!play.active() &&
                 event.type == SDL_EVENT_KEY_DOWN &&
                 !event.key.repeat &&
-                (event.key.key == SDLK_F1 ||
-                 event.key.key == SDLK_F2)) {
+                event.key.key == SDLK_F1) {
 
                 if (observation.isOpen())
                     observation.toggle();
-
-                explorer_.setExplorerMode(
-                    event.key.key == SDLK_F1);
 
                 continue;
             }
@@ -339,20 +335,10 @@ int ElForgeApp::run() {
             ImGui::TextUnformatted("ELDORIA");
             ImGui::SameLine(0, 16);
             ImGui::BeginDisabled(play.active());
-            const auto modeButton = [&](const char* label, bool explorerMode, const char* hint) {
-                const bool active = !observation.isOpen() && explorer_.explorerMode() == explorerMode;
-                ImGui::PushStyleColor(ImGuiCol_Button, active ? ImVec4(.22f,.38f,.31f,1.f) : ImVec4(0,0,0,0));
-                const bool clicked = ImGui::Button(label);
-                ImGui::PopStyleColor();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", hint);
-                if (clicked) {
-                    if (observation.isOpen()) observation.toggle();
-                    explorer_.setExplorerMode(explorerMode);
-                }
-                ImGui::SameLine();
-            };
-            modeButton("Explorer", true, "Inspect native assets (F1)");
-            modeButton("Studio", false, "Create and edit assets and worlds (F2)");
+            if (observation.isOpen()) {
+                if (ImGui::Button("Editor")) observation.toggle();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Return to editor (F1)");
+            }
             ImGui::EndDisabled();
             ImGui::Separator();
             if (ImGui::BeginMenu("Gameplay")) {

@@ -97,3 +97,23 @@ if(BUILD_TESTING)
         LABELS "unit;binary-inspection"
     )
 endif()
+
+if(BUILD_TESTING)
+    add_executable(eldoria_npc_scale_gesture_tests
+        tests/elforge/NpcScaleGestureTests.cpp)
+    target_compile_features(eldoria_npc_scale_gesture_tests PRIVATE cxx_std_20)
+    target_include_directories(eldoria_npc_scale_gesture_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/apps/elforge)
+    add_test(NAME eldoria_npc_scale_gesture COMMAND eldoria_npc_scale_gesture_tests)
+    set_tests_properties(eldoria_npc_scale_gesture PROPERTIES LABELS "unit;elforge")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(eldoria_editor_foundation_tests tests/elforge/EditorFoundationTests.cpp)
+    target_compile_features(eldoria_editor_foundation_tests PRIVATE cxx_std_20)
+    target_include_directories(eldoria_editor_foundation_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/apps/elforge
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME eldoria_editor_foundation COMMAND eldoria_editor_foundation_tests)
+    set_tests_properties(eldoria_editor_foundation PROPERTIES LABELS "unit;elforge")
+endif()

@@ -20,22 +20,23 @@ class AssetBrowser {
 public:
     void render(CacheExplorerState& state,
                 const std::filesystem::path& catalogPath,
-                float width, float height) {
+                float width, float height, bool compactBrowser = false) {
         ImGui::BeginChild("AssetCatalogBrowser",
                           ImVec2(width, height), true);
 
+        const bool browseStyle=compactBrowser || state.readOnlyViewer;
         try {
             catalog_.open(catalogPath);
 
-            if (state.readOnlyViewer) renderFamily();
+            if (browseStyle) renderFamily();
             ImGui::SetNextItemWidth(-1);
             ImGui::InputTextWithHint(
                 "##AssetSearch", "Search name, alias or ID...",
                 query_.data(), query_.size());
 
-            if (!state.readOnlyViewer) renderCategories();
+            if (!browseStyle) renderCategories();
 
-            if (!state.readOnlyViewer)
+            if (!browseStyle)
                 renderAlias(state);
 
             std::vector<const CacheTreeNode*> matches;
@@ -47,7 +48,7 @@ public:
             ImGui::TextDisabled("%zu assets", matches.size());
             ImGui::Separator();
 
-            ImGui::BeginChild("AssetResults", ImVec2(0, state.readOnlyViewer ? -(ImGui::GetFrameHeightWithSpacing()+4.f) : 0.f));
+            ImGui::BeginChild("AssetResults", ImVec2(0, browseStyle ? -(ImGui::GetFrameHeightWithSpacing()+4.f) : 0.f));
 
             ImGuiListClipper clipper;
             clipper.Begin(static_cast<int>(matches.size()));
@@ -75,7 +76,7 @@ public:
             }
 
             ImGui::EndChild();
-            if (state.readOnlyViewer) renderTextCategories();
+            if (browseStyle) renderTextCategories();
 
         } catch (const std::exception& error) {
             ImGui::TextWrapped("%s", error.what());

@@ -107,13 +107,14 @@ renderInterfaceWorkspace(
 
 
 void ViewportWorkspaceRouter::
-renderModelWorkspace(
+renderModelToolbar(
     CacheExplorerState& state
 ) {
-    modelViewPanel_.renderWorkspace(
-        state,
-        static_cast<bool>(state.activeRenderModel)
-    );
+    modelViewPanel_.renderToolbar(state);
+}
+
+void ViewportWorkspaceRouter::renderModelDisplayToolbar(CacheExplorerState& state) {
+    modelViewPanel_.renderDisplayToolbar(state);
 }
 
 

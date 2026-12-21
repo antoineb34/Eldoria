@@ -11,8 +11,15 @@
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
 #include "definition/DefinitionSession.h"
+#include "definition/DefinitionFields.h"
+#include "authoring/definition/DefinitionProperties.h"
+#include "explorer/raw/NativePropertyLink.h"
+#include <set>
+#include "live/LiveWorkspace.h"
+#include <nlohmann/json.hpp>
 #include "definition/item/ItemStore.h"
 #include "definition/npc/NpcStore.h"
+#include "definition/npc/NpcDecoder.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/spot_animation/SpotAnimationStore.h"
 #include "definition/sequence/SequenceStore.h"
@@ -294,8 +301,16 @@ TEST_CASE("NPC override recipe reopens without changing immutable base", "[forge
     const DefinitionTarget target{DefinitionFamily::Npc, 0};
     DefinitionSession draft(cache, target);
     const auto original = draft.draft();
+    const auto initialBytes = draft.nativeEncoding();
+    CHECK_FALSE(draft.modified());
     draft.execute(CommandReader{}.readDefinitionEdit(DefinitionFamily::Npc,
         R"({"name":"Custom goblin","scaleX":150,"scaleY":140})"));
+    CHECK(draft.modified());
+    const auto encoded = draft.nativeEncoding();
+    CHECK(encoded != initialBytes);
+    CHECK(eld::npc::NpcDecoder{}.decode(encoded) ==
+        std::get<eld::npc::NpcDefinition>(draft.draft()));
+    CHECK(draft.preview().nativeBytes == encoded.size());
     const auto path = fixture.root / "npc-override.json";
     CommandWriter{}.save(path, draft.recipe());
     DefinitionSession reopened(cache, target);
@@ -308,4 +323,217 @@ TEST_CASE("NPC override recipe reopens without changing immutable base", "[forge
     REQUIRE(reopened.undo());
     CHECK(reopened.draft() == draft.draft());
     CHECK(fixture.nativeConfiguration() == before);
+}
+
+TEST_CASE("Human and agent definition edits share one recoverable revision history", "[forge][definition-forge][shared-authoring]") {
+    using nlohmann::json;
+    const Fixture fixture;
+    const auto before = fixture.nativeConfiguration();
+    const DefinitionTarget target{DefinitionFamily::Npc, std::uint16_t{0}, {}};
+    const LiveServiceOptions options{
+        fixture.root, fixture.root/"live-state", fixture.root/"forge.sock", "editor", {}};
+    const auto encodedTarget = json::parse(CommandWriter{}.write(CommandSequence{target,{}})).at("target");
+    const auto name = "shared-npc";
+    std::uint64_t finalRevision = 0;
+    {
+        live::Workspace workspace(options);
+        const auto editor = workspace.localEditorSession();
+        const auto agent = workspace.run({{"op","join"},{"agent","agent"}}).at("session").get<std::string>();
+        REQUIRE(workspace.run({{"op","open"},{"session",editor},{"id","open-npc"},{"draft",name},
+            {"target",encodedTarget},{"shared",true}}).at("ok").get<bool>());
+        const auto initial = workspace.definitionRevision(name);
+        REQUIRE(initial);
+        const auto revision = initial->revision;
+        auto edited = workspace.definitionInspection(name).draft();
+        std::get<npc::NpcDefinition>(edited).scaleX = 160;
+        const auto native = workspace.applyDefinition(editor,name,revision,"human-scale",
+            CommandSequence{target,{DefinitionCommand{edited,std::nullopt}}});
+        REQUIRE(native.at("ok").get<bool>());
+        const auto humanRevision = workspace.definitionRevision(name)->revision;
+
+        auto agentEdit = json{{"op","apply"},{"session",agent},{"draft",name},
+            {"revision",revision},{"id","agent-stale"},{"commands",json::array({
+                {{"type","definition.set"},{"fields",{{"name","Agent guard"}}}}
+            })}};
+        const auto rejected = workspace.run(agentEdit);
+        CHECK_FALSE(rejected.at("ok").get<bool>());
+        CHECK(rejected.at("category") == "conflict");
+        CHECK(workspace.definitionRevision(name)->revision == humanRevision);
+
+        agentEdit["id"] = "agent-edit";
+        agentEdit["revision"] = humanRevision;
+        REQUIRE(workspace.run(agentEdit).at("ok").get<bool>());
+        const auto current = workspace.definitionRevision(name)->revision;
+        const auto& draft = std::get<npc::NpcDefinition>(workspace.definitionInspection(name).draft());
+        CHECK(draft.scaleX == 160);
+        CHECK(draft.name == "Agent guard");
+        CHECK_FALSE(workspace.definitionRevision(name)->canUndo); // personal history, agent owns latest
+        const auto inspection = workspace.run({{"op","inspect"},{"session",agent},{"draft",name},
+            {"query","definition_native"}}).at("result");
+        CHECK(inspection.at("revision") == current);
+        CHECK(inspection.at("modified").get<bool>());
+        const auto bytes = inspection.at("bytes").get<std::vector<std::uint8_t>>();
+        CHECK(bytes == workspace.definitionInspection(name).nativeEncoding());
+        CHECK(npc::NpcDecoder{}.decode(bytes) == draft);
+
+        REQUIRE(workspace.run({{"op","undo"},{"session",agent},{"draft",name},
+            {"revision",current},{"id","agent-undo"}}).at("ok").get<bool>());
+        CHECK(std::get<npc::NpcDefinition>(workspace.definitionInspection(name).draft()).scaleX == 160);
+        CHECK(workspace.definitionRevision(name)->canUndo); // human transaction is at the cursor
+        REQUIRE(workspace.run({{"op","redo"},{"session",agent},{"draft",name},
+            {"revision",workspace.definitionRevision(name)->revision},{"id","agent-redo"}}).at("ok").get<bool>());
+        finalRevision = workspace.definitionRevision(name)->revision;
+        CHECK(fixture.nativeConfiguration() == before);
+    }
+    {
+        live::Workspace recovered(options);
+        const auto revision = recovered.definitionRevision(name);
+        REQUIRE(revision);
+        CHECK(revision->revision == finalRevision);
+        const auto& draft = std::get<npc::NpcDefinition>(recovered.definitionInspection(name).draft());
+        CHECK(draft.name == "Agent guard");
+        CHECK(draft.scaleX == 160);
+        CHECK(recovered.definitionInspection(name).modified());
+        CHECK(fixture.nativeConfiguration() == before);
+    }
+}
+
+TEST_CASE("Explorer property metadata covers the shared Forge definition schema", "[forge][elforge][definition]") {
+    using namespace eld::forge;
+    using namespace eld::elforge;
+    for (const auto family : {DefinitionFamily::Npc, DefinitionFamily::Location,
+        DefinitionFamily::Item, DefinitionFamily::Floor, DefinitionFamily::IdentityKit,
+        DefinitionFamily::Parameter, DefinitionFamily::Sequence, DefinitionFamily::SpotAnimation,
+        DefinitionFamily::Varbit, DefinitionFamily::Varp}) {
+        const auto fields = definitionFields(emptyDefinition(family));
+        std::set<std::string> mapped;
+        for (const auto& property : definitionProperties(family)) {
+            const std::string field(property.field);
+            INFO(field);
+            CHECK(fields.contains(field));
+            CHECK(mapped.insert(field).second);
+            CHECK(property.opcodes.size() > 0);
+            CHECK_FALSE(propertyLabel(field).empty());
+        }
+        CHECK(mapped.size() == fields.size());
+    }
+    CHECK(definitionProperties(DefinitionFamily::Message).empty());
+    CHECK(definitionProperties(DefinitionFamily::MessageAnimation).empty());
+}
+
+TEST_CASE("Definition byte links select exact decoded fields and never invented defaults", "[forge][elforge][definition]") {
+    using namespace eld::elforge;
+    const std::vector<std::uint8_t> bytes{
+        17,0,1,0,2,0,3,0,4,
+        40,2,0,10,0,20,0,30,0,40,
+        30,'A',10,32,'B',10,
+        97,0,128,0
+    };
+    eld::binary::BinaryLayout layout;
+    (void)eld::npc::NpcDecoder{}.decode(bytes,&layout);
+    REQUIRE(layout.covers(bytes.size()));
+    const auto walk=definitionFieldRanges(layout,"walkAnimationId",{14,17},bytes.size());
+    REQUIRE(walk.size()==1);
+    CHECK(walk[0].offset==1);
+    CHECK(walk[0].size==2);
+    const auto turn=definitionFieldRanges(layout,"turnRightAnimationId",{17},bytes.size());
+    REQUIRE(turn.size()==1);
+    CHECK(turn[0].offset==5);
+    CHECK(turn[0].size==2);
+    const auto recolor=definitionFieldRanges(layout,"recolors/1",{},bytes.size());
+    REQUIRE(recolor.size()==1);
+    CHECK(recolor[0].offset==15);
+    CHECK(recolor[0].size==4);
+    CHECK(definitionFieldRanges(layout,"recolors/2",{},bytes.size()).empty());
+    const auto actions=definitionFieldRanges(layout,"actions",{30,31,32,33,34},bytes.size());
+    REQUIRE(actions.size()==2);
+    CHECK(actions[0].offset==20);
+    CHECK(actions[1].offset==23);
+    const auto scale=definitionFieldRanges(layout,"scaleX",{97},bytes.size());
+    REQUIRE(scale.size()==1);
+    CHECK(scale[0].offset==26);
+    CHECK(scale[0].size==2);
+    CHECK(definitionFieldRanges(layout,"scaleY",{98},bytes.size()).empty());
+}
+
+TEST_CASE("Typed model selection and recolor removal replay through the definition command schema", "[forge][definition-forge]") {
+    using namespace eld::forge;
+    using nlohmann::json;
+    auto draft=emptyDefinition(DefinitionFamily::Npc);
+    applyDefinitionCommand(draft,parseDefinitionFields(DefinitionFamily::Npc,json{
+        {"modelIds",json::array({42,43})},
+        {"recolors",json::array({json{{"source",5},{"destination",10}},json{{"source",6},{"destination",11}}})}
+    }));
+    CHECK(std::get<eld::npc::NpcDefinition>(draft).modelIds.size()==2);
+    auto fields=definitionFields(draft);
+    auto recolors=fields.at("recolors");
+    recolors.erase(0);
+    applyDefinitionCommand(draft,parseDefinitionFields(DefinitionFamily::Npc,json{{"recolors",recolors}}));
+    REQUIRE(std::get<eld::npc::NpcDefinition>(draft).recolors.size()==1);
+    CHECK(std::get<eld::npc::NpcDefinition>(draft).recolors.front().source==6);
+    applyDefinitionCommand(draft,parseDefinitionFields(DefinitionFamily::Npc,json{{"recolors",json::array()}}));
+    CHECK(std::get<eld::npc::NpcDefinition>(draft).recolors.empty());
+    applyDefinitionCommand(draft,parseDefinitionFields(DefinitionFamily::Npc,json{{"modelIds",json::array({43})}}));
+    REQUIRE(std::get<eld::npc::NpcDefinition>(draft).modelIds.size()==1);
+    CHECK(std::get<eld::npc::NpcDefinition>(draft).modelIds.front()==43);
+}
+
+TEST_CASE("Model component links select individual IDs rather than the entire native list", "[forge][elforge][definition]") {
+    using eld::elforge::definitionFieldRanges;
+    const std::vector<std::uint8_t> bytes{1,2,0,5,0,6,60,1,0,9,91,0,7,0};
+    eld::binary::BinaryLayout layout;
+    (void)eld::npc::NpcDecoder{}.decode(bytes,&layout);
+    REQUIRE(layout.covers(bytes.size()));
+    const auto body=definitionFieldRanges(layout,"modelIds/1",{},bytes.size());
+    REQUIRE(body.size()==1);
+    CHECK(body[0].offset==4);
+    CHECK(body[0].size==2);
+    const auto extra=definitionFieldRanges(layout,"additionalModelIds/1",{},bytes.size());
+    REQUIRE(extra.size()==1);
+    CHECK(extra[0].offset==11);
+    CHECK(extra[0].size==2);
+    CHECK(definitionFieldRanges(layout,"additionalModelIds/0",{},bytes.size()).empty());
+}
+
+TEST_CASE("Document definition export includes only explicitly saved edits", "[forge][definition-forge][document-save]") {
+    using nlohmann::json;
+    const Fixture fixture;
+    const auto before=fixture.nativeConfiguration();
+    const LiveServiceOptions options{fixture.root,fixture.root/"document-state",fixture.root/"document.sock","editor",{}};
+    const DefinitionTarget target{DefinitionFamily::Npc,std::uint16_t{0},{}};
+    const auto encodedTarget=json::parse(CommandWriter{}.write(CommandSequence{target,{}})).at("target");
+    {
+        live::Workspace workspace(options);
+        const auto editor=workspace.localEditorSession();
+        const auto run=[&](json request) {
+            const auto result=workspace.run(request);
+            INFO(result.dump());
+            REQUIRE(result.at("ok")==true);
+            return result;
+        };
+        run({{"op","open"},{"session",editor},{"draft","npc-document"},{"id","open-npc-document"},
+            {"document",true},{"shared",true},{"target",encodedTarget}});
+        const auto change=[&](std::uint64_t revision,const char* id,unsigned scale) {
+            run({{"op","apply"},{"session",editor},{"draft","npc-document"},{"id",id},{"revision",revision},
+                {"commands",json::array({{{"type","definition.set"},{"fields",{{"scaleX",scale}}}}})}});
+        };
+        const auto exportSteps=[&] {
+            return run({{"op","export-plan"},{"session",editor}}).at("plan").at("steps");
+        };
+        change(0,"unsaved",160);
+        CHECK(exportSteps().empty());
+        run({{"op","save_document"},{"session",editor},{"draft","npc-document"},{"id","save-npc"},{"revision",std::uint64_t{1}}});
+        const auto saved=exportSteps();
+        REQUIRE(saved.size()==1);
+        change(2,"unsaved-again",180);
+        CHECK(exportSteps()==saved);
+        run({{"op","discard_document"},{"session",editor},{"draft","npc-document"},{"id","discard-npc"},{"revision",std::uint64_t{3}}});
+        CHECK(std::get<npc::NpcDefinition>(workspace.definitionInspection("npc-document").draft()).scaleX==160);
+    }
+    {
+        live::Workspace recovered(options);
+        CHECK(std::get<npc::NpcDefinition>(recovered.definitionInspection("npc-document").draft()).scaleX==160);
+        CHECK(recovered.status().at("drafts").at("npc-document").at("document_dirty")==false);
+    }
+    CHECK(fixture.nativeConfiguration()==before);
 }

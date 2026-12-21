@@ -42,13 +42,20 @@ VarbitDefinition VarbitDecoder::decode(std::span<const std::uint8_t> payload, el
                        opcodeOffset, reader.position());
       return varbit;
 
-    case 1:
+    case 1: {
+      auto begin = reader.position();
       varbit.varpId = reader.readU16();
+      if (layout) layout->field("varpId",begin,reader.position());
 
+      begin = reader.position();
       varbit.leastSignificantBit = reader.readU8();
+      if (layout) layout->field("leastSignificantBit",begin,reader.position());
 
+      begin = reader.position();
       varbit.mostSignificantBit = reader.readU8();
+      if (layout) layout->field("mostSignificantBit",begin,reader.position());
       break;
+    }
 
     case 2:
       varbit.tracked = true;

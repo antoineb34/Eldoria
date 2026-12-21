@@ -247,7 +247,9 @@ std::string buildModelDebugText(const CacheExplorerState &state,
 
 void AssetDetailsPanel::render(CacheExplorerState &state, float width,
                                float height) {
-  ImGui::BeginChild("AssetDetailsPanel", ImVec2(width, height), true);
+  // Stable per-asset scroll and widget state; drafts do not own UI state.
+  const auto childId = "AssetDetailsPanel###details-" + state.selection.key;
+  ImGui::BeginChild(childId.c_str(), ImVec2(width, height), !state.readOnlyViewer);
 
 
   if (state.selection.key.empty()) {
@@ -256,15 +258,10 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     return;
   }
 
-  ImGui::TextWrapped(
-      "%s", state.selection.label.c_str());
-
-  ImGui::TextDisabled(
-      "%s | %s",
-      getNodeTypeName(state.selection.type),
-      state.readOnlyViewer ? "Read-only" : "Studio");
-
-  ImGui::Separator();
+  if (!state.readOnlyViewer) {
+    ImGui::TextWrapped("%s", state.selection.label.c_str());
+    ImGui::Separator();
+  }
 
   // Explorer uses contextual categories.
   // Studio retains its existing inspection behavior.

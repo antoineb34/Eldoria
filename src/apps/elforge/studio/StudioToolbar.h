@@ -10,6 +10,6 @@ struct ToolbarActions {
     bool redo = false;
 };
 
-ToolbarActions renderStudioToolbar(EditorSession& session, bool compact = false);
+ToolbarActions renderWorldToolbar(EditorSession& session);
 
 }

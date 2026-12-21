@@ -132,20 +132,25 @@ CommandSequence DefinitionSession::recipe() const {
     return {target_, {DefinitionCommand{draft_, std::nullopt}}};
 }
 
+std::vector<std::uint8_t> DefinitionSession::nativeEncoding() const {
+    std::vector<std::uint8_t> result;
+    dispatch(target_.family, [&]<class Family> {
+        using Definition = typename std::tuple_element_t<0, Family>::DefinitionType;
+        using Encoder = std::tuple_element_t<1, Family>;
+        using Decoder = std::tuple_element_t<2, Family>;
+        const auto& value = std::get<Definition>(draft_);
+        auto encoded = Encoder{}.encode(value);
+        if (Decoder{}.decode(encoded) != value)
+            throw std::invalid_argument("Definition cannot round-trip through its native codec");
+        result.assign(encoded.begin(), encoded.end());
+    });
+    return result;
+}
+
 DefinitionPreview DefinitionSession::preview() const {
     DefinitionPreview result;
     try {
-        dispatch(target_.family, [&]<class Family> {
-            using Definition = typename std::tuple_element_t<0, Family>::DefinitionType;
-            using Encoder = std::tuple_element_t<1, Family>;
-            using Decoder = std::tuple_element_t<2, Family>;
-            const auto& value = std::get<Definition>(draft_);
-            const auto encoded = Encoder{}.encode(value);
-            if (Decoder{}.decode(encoded) != value) {
-                throw std::invalid_argument("Definition cannot round-trip through its native codec");
-            }
-            result.nativeBytes = encoded.size();
-        });
+        result.nativeBytes = nativeEncoding().size();
     } catch (const std::exception& error) {
         result.native.errors.push_back({ErrorKind::Compilation, error.what()});
     }

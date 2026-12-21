@@ -17,8 +17,15 @@
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
 #include "graphics/model/ModelLibrary.h"
+#include "graphics/appearance/ComponentFit.h"
+#include "graphics/model/ModelDocumentBuilder.h"
+#include "forge/model/ModelOperations.h"
+#include "assets/model/ModelEncoder.h"
+#include "assets/model/ModelDecoder.h"
 #include "model/ModelSession.h"
+#include "assets/model/ModelStore.h"
 #include "live/LiveWorkspace.h"
+#include "live/DocumentLifecycle.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/scene/Pose.h"
 
@@ -575,4 +582,224 @@ TEST_CASE("Shared model drafts replay collaborative history", "[model-forge][sha
         CHECK(recovered.modelInspection("model").draft().document.meshes.at(0).faces.size() == 10);
     }
     CHECK(fixture.snapshot() == before);
+}
+
+TEST_CASE("Committed model is selectable in the project overlay and exports only after delivery", "[model-forge][shared-model]") {
+    using namespace eld::forge;
+    using Json=nlohmann::json;
+    const CacheFixture fixture;
+    const auto before=fixture.snapshot();
+    const LiveServiceOptions options{fixture.root,fixture.root/"live",fixture.root/"socket","editor",{}};
+    native::ModelId assigned{};
+    {
+        live::Workspace workspace(options);
+        const auto editor=workspace.localEditorSession();
+        const auto run=[&](Json request) {
+            request["session"]=editor;
+            const auto result=workspace.run(request);
+            INFO(result.dump());
+            REQUIRE(result.at("ok")==true);
+            return result;
+        };
+        run({{"op","open"},{"id","open-model"},{"draft","model"},{"shared",true},{"target",{{"type","new_model"}}}});
+        const auto command=Json::parse(Watchpost).at("commands").at(0);
+        run({{"op","apply"},{"id","cube"},{"draft","model"},{"revision",0},{"commands",Json::array({command})}});
+        CHECK(run({{"op","export-plan"}}).at("plan").at("steps").empty());
+        const auto receipt=run({{"op","deliver"},{"id","commit-model"},{"draft","model"},{"revision",1}});
+        assigned=receipt.at("assets").at(0).at("ids").at(0).get<native::ModelId>();
+        REQUIRE(workspace.publishedAssets().size()==1);
+        CHECK(std::get<StoredModel>(workspace.publishedAssets().front().identity).id==assigned);
+        CHECK(native::ModelStore(workspace.projectCache()).contains(assigned));
+        CHECK_FALSE(native::ModelStore(eld::cache::Cache(fixture.root)).contains(assigned));
+        CHECK(workspace.status().at("drafts").at("model").at("delivered")==true);
+        CHECK(run({{"op","export-plan"}}).at("plan").at("steps").size()==1);
+    }
+    {
+        live::Workspace recovered(options);
+        CHECK(native::ModelStore(recovered.projectCache()).contains(assigned));
+        CHECK(recovered.status().at("drafts").at("model").at("delivered")==true);
+    }
+    CHECK(fixture.snapshot()==before);
+}
+
+TEST_CASE("Fitted component copies match native bounds without modifying the donor or reference", "[model-forge][shared-model]") {
+    using namespace eld::forge;
+    using Json=nlohmann::json;
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    native::Model donor,reference;
+    donor.vertices={{-4,-8,-2,3},{4,-8,-2,3},{0,0,-2,3},{0,-4,6,3}};
+    donor.faces={{0,1,2,4270},{0,3,1,4270},{1,3,2,4270},{2,3,0,4270}};
+    reference=donor;
+    for (auto& v:reference.vertices) {
+        v.x=v.x*2+24; v.y=v.y*3-72; v.z=v.z+6;
+    }
+    native::ModelStore store(cache);
+    const auto sourceId=store.create(donor),referenceId=store.create(reference);
+    const auto before=fixture.snapshot();
+    const auto target=ModelTarget{FittedModel{sourceId,referenceId}};
+    const auto recipe=CommandSequence{target,{}};
+    const auto encoded=CommandWriter{}.write(recipe);
+    CHECK(CommandWriter{}.write(CommandReader{}.read(encoded))==encoded);
+
+    auto fitted=eld::graphics::fitNativeComponent(donor,reference);
+    CHECK(fitted.faces==donor.faces);
+    CHECK(fitted.vertices.front().skin==donor.vertices.front().skin);
+    const auto expected=eld::graphics::componentBounds(reference);
+    REQUIRE(expected);
+    REQUIRE(eld::graphics::componentBounds(fitted));
+    CHECK(eld::graphics::componentBounds(fitted)->min==expected->min);
+    CHECK(eld::graphics::componentBounds(fitted)->max==expected->max);
+    auto flat=donor;
+    for (auto& v:flat.vertices) v.x=0;
+    CHECK_THROWS_AS(eld::graphics::fitNativeComponent(flat,reference),std::invalid_argument);
+
+    const LiveServiceOptions options{fixture.root,fixture.root/"live-fit",fixture.root/"fit.sock","editor",{}};
+    native::ModelId newId{};
+    {
+        live::Workspace workspace(options);
+        const auto session=workspace.localEditorSession();
+        const auto open=workspace.run({{"op","open"},{"session",session},{"draft","fitted"},{"id","fit-open"},
+            {"shared",true},{"target",Json::parse(encoded).at("target")}});
+        INFO(open.dump());
+        REQUIRE(open.at("ok")==true);
+        const auto revision=workspace.modelRevision("fitted");
+        REQUIRE(revision);
+        const auto done=workspace.run({{"op","deliver"},{"session",session},{"draft","fitted"},{"id","fit-deliver"},
+            {"revision",revision->revision}});
+        INFO(done.dump());
+        REQUIRE(done.at("ok")==true);
+        newId=done.at("assets").back().at("ids").at(0).get<native::ModelId>();
+        CHECK(newId!=sourceId);
+        CHECK(newId!=referenceId);
+        const auto project=native::ModelStore(workspace.projectCache()).read(newId);
+        REQUIRE(eld::graphics::componentBounds(*project));
+        CHECK(eld::graphics::componentBounds(*project)->min==expected->min);
+        CHECK(eld::graphics::componentBounds(*project)->max==expected->max);
+        CHECK_FALSE(store.contains(newId));
+    }
+    {
+        live::Workspace recovered(options);
+        REQUIRE(native::ModelStore(recovered.projectCache()).contains(newId));
+    }
+    CHECK(*store.read(sourceId)==donor);
+    CHECK(*store.read(referenceId)==reference);
+    CHECK(fixture.snapshot()==before);
+}
+
+
+TEST_CASE("Native-ready face texture edits use real encodings and preserve unselected faces", "[forge][model-forge]") {
+    native::Model original;
+    original.vertices={{0,0,0},{16,0,0},{0,0,16},{16,0,16}};
+    original.faces={{.a=0,.b=1,.c=2,.color=1234},{.a=1,.b=3,.c=2,.color=1234}};
+    ModelDraft draft{eld::graphics::ModelDocumentBuilder{}.build(original)};
+    const auto& mesh=draft.document.meshes.front();
+    const auto face=mesh.faces.front().id;
+    apply(draft,SelectGeometry{"one",mesh.id,ElementKind::Face,GeometryIds{{face}}});
+
+    const CommandSequence commands{ModelTarget{NewModel{}},{
+        ModelCommand{RetextureFaces{"one",7,true}},
+        ModelCommand{RetextureFaces{"one",std::nullopt}}
+    }};
+    const auto encoded=CommandWriter{}.write(commands);
+    const auto replay=CommandReader{}.read(encoded);
+    CHECK(CommandWriter{}.write(replay)==encoded);
+    const auto& retexture=std::get<RetextureFaces>(std::get<ModelCommand>(replay.commands.front()));
+    CHECK(retexture.texture==7);
+    CHECK(retexture.prepareNative);
+    const auto& remove=std::get<RetextureFaces>(std::get<ModelCommand>(replay.commands.back()));
+    CHECK_FALSE(remove.texture.has_value());
+
+    apply(draft,retexture);
+    draft.document.validate();
+    eld::graphics::ModelCompileOptions options;
+    options.textures.emplace(draft.document.textures.back().id,eld::graphics::NativeTextureBinding{7,true});
+    const auto applied=eld::graphics::ModelCompiler{}.compile(draft.document,options);
+    REQUIRE(applied.faces.size()==2);
+    CHECK(applied.faces[0].textureId==7);
+    CHECK_FALSE(applied.faces[1].textureId.has_value());
+    CHECK(applied.faces[1].color==1234);
+    const auto payload=native::ModelEncoder{}.encode(applied);
+    eld::binary::BinaryLayout layout;
+    const auto decoded=native::ModelDecoder{}.decode(payload,&layout);
+    CHECK(layout.covers(payload.size()));
+    CHECK(decoded.faces[0].textureId==7);
+
+    apply(draft,remove);
+    const auto removed=eld::graphics::ModelCompiler{}.compile(draft.document,options);
+    CHECK_FALSE(removed.faces[0].textureId.has_value());
+    CHECK_FALSE(removed.faces[1].textureId.has_value());
+    CHECK(removed.faces[1].color==1234);
+}
+
+TEST_CASE("Editor model document checkpoints restore saved content without erasing collaborators", "[model-forge][shared-model][document-save]") {
+    using Json=nlohmann::json;
+    const CacheFixture fixture;
+    const auto before=fixture.snapshot();
+    const LiveServiceOptions options{fixture.root,fixture.root/"document-state",fixture.root/"document.sock","editor",{}};
+    {
+        live::Workspace workspace(options);
+        const auto human=workspace.localEditorSession();
+        const auto agent=workspace.run({{"op","join"},{"agent","agent"}}).at("session").get<std::string>();
+        const auto run=[&](Json request) {
+            const auto result=workspace.run(request);
+            INFO(result.dump());
+            REQUIRE(result.at("ok")==true);
+            return result;
+        };
+        run({{"op","open"},{"session",human},{"draft","working"},{"id","open-working"},
+            {"shared",true},{"document",true},{"target",{{"type","new_model"}}}});
+        CHECK(workspace.status().at("drafts").at("working").at("document_dirty")==true);
+        const auto commands=Json::parse(Watchpost).at("commands");
+        run({{"op","apply"},{"session",human},{"draft","working"},{"id","cube"},
+            {"revision",std::uint64_t{0}},{"commands",Json::array({commands.at(0)})}});
+        const auto originalFaces=workspace.modelInspection("working").draft().document.meshes.at(0).faces.size();
+        run({{"op","save_document"},{"session",human},{"draft","working"},{"id","save-working"},{"revision",std::uint64_t{1}}});
+        CHECK(workspace.status().at("drafts").at("working").at("document_dirty")==false);
+        run({{"op","apply"},{"session",human},{"draft","working"},{"id","extrude"},
+            {"revision",std::uint64_t{2}},{"commands",Json::array({commands.at(1),commands.at(2)})}});
+        CHECK(workspace.modelInspection("working").draft().document.meshes.at(0).faces.size()>originalFaces);
+        run({{"op","discard_document"},{"session",human},{"draft","working"},{"id","discard-unsaved"},{"revision",std::uint64_t{3}}});
+        CHECK(workspace.modelInspection("working").draft().document.meshes.at(0).faces.size()==originalFaces);
+        CHECK(workspace.status().at("drafts").at("working").at("document_dirty")==false);
+
+        run({{"op","apply"},{"session",agent},{"draft","working"},{"id","agent-extrude"},
+            {"revision",std::uint64_t{4}},{"commands",Json::array({commands.at(1),commands.at(2)})}});
+        CHECK_FALSE(workspace.run({{"op","discard_document"},{"session",human},{"draft","working"},
+            {"id","preserve-agent"},{"revision",std::uint64_t{5}}}).at("ok").get<bool>());
+        CHECK(workspace.modelInspection("working").draft().document.meshes.at(0).faces.size()>originalFaces);
+        run({{"op","save_document"},{"session",human},{"draft","working"},{"id","save-agent"},{"revision",std::uint64_t{5}}});
+        run({{"op","open"},{"session",human},{"draft","throwaway"},{"id","open-throwaway"},
+            {"shared",true},{"document",true},{"target",{{"type","new_model"}}}});
+        const auto removed=run({{"op","discard_document"},{"session",human},{"draft","throwaway"},
+            {"id","discard-new"},{"revision",std::uint64_t{0}}});
+        CHECK(removed.at("removed")==true);
+        CHECK_FALSE(workspace.modelRevision("throwaway").has_value());
+    }
+    {
+        live::Workspace recovered(options);
+        CHECK_FALSE(recovered.modelRevision("throwaway").has_value());
+        REQUIRE(recovered.modelRevision("working"));
+        CHECK(recovered.modelRevision("working")->revision==6);
+        CHECK(recovered.status().at("drafts").at("working").at("document_dirty")==false);
+        CHECK(recovered.modelInspection("working").draft().document.meshes.at(0).faces.size()==10);
+    }
+    CHECK(fixture.snapshot()==before);
+}
+
+TEST_CASE("Document lifecycle distinguishes crash recovery from explicit Save", "[forge][document-save]") {
+    using namespace eld::forge::live;
+    DocumentLifecycle state;
+    CHECK(state.discard(false)==DocumentDiscard::Unmanaged);
+    state.open(true);
+    CHECK(state.discard(false)==DocumentDiscard::Remove);
+    state.edited(true);
+    state.saved();
+    CHECK(state.discard(true)==DocumentDiscard::Keep);
+    state.edited(true);
+    CHECK(state.discard(true)==DocumentDiscard::Restore);
+    state.edited(false);
+    CHECK(state.discard(true)==DocumentDiscard::CollaboratorConflict);
+    state.saved();
+    CHECK(state.discard(true)==DocumentDiscard::Keep);
 }

@@ -100,3 +100,38 @@ preparation, software captures, service commands and reference decoding run
 off the UI thread. SDL textures are uploaded on the UI thread. Camera
 previews use a bounded resolution and service requests are rate limited.
 No cache publication or ownership transfer is available in Studio.
+
+### Explorer NPC appearance gizmo
+
+The Scale tool (R) in an editable Explorer NPC viewport uses the shared
+model transform gesture for handle projection, picking, drag factors and
+release/cancel behaviour. Its target is a revisioned definition draft, not
+editable mesh geometry. Horizontal handles both control native opcode 97
+(X/Z); the vertical handle controls opcode 98 (Y). The appearance builder
+generates a transient model during a drag, and the inspector displays the
+same provisional values. Release submits one shared definition transaction;
+Escape, an invalidated selection, or a changed revision discards the
+gesture. No native cache file or shared model geometry is written by this
+operation.
+
+Modeling retains its existing mesh/element move, rotate and scale tools.
+World placement retains tile movement and quarter-turn rotation; native
+placement records do not have an arbitrary per-instance scaling field.
+
+For editable NPC inspector rows, clicking the label locates the original
+opcode and opens Binary, while activating a value locates the opcode
+without switching away from Inspector. A missing original opcode is an
+explicit no-source-bytes state, not a selection of the previous field.
+
+### Model viewport toolbar
+
+Explorer, Modeling and animation previews share a single compact toolbar
+above the render canvas. Transform controls are contextual: the NPC Scale
+tool edits the definition draft, while model Move/Rotate/Scale use the
+existing geometry gesture. Display and camera controls occur only once.
+The width-limited row keeps excess actions (and Modeling's view presets,
+background and preview-rotation speed) in an overflow menu. The toolbar
+occupies layout space rather than overlaying the pickable render surface.
+Animation playback/timeline controls and world placement tools remain in
+their own workspaces. This is UI presentation only and changes no Forge
+commands or revision semantics.

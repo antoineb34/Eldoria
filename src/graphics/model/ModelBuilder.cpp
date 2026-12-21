@@ -281,6 +281,7 @@ std::shared_ptr<const RenderModel> ModelBuilder::build(
 
     mesh.vertices.reserve(source.faces.size() * 3);
     mesh.indices.reserve(source.faces.size() * 3);
+    mesh.sourceFaceIds.reserve(source.faces.size());
 
     for (
         std::size_t faceIndex = 0;
@@ -375,6 +376,7 @@ std::shared_ptr<const RenderModel> ModelBuilder::build(
             );
         }
 
+        mesh.sourceFaceIds.push_back(static_cast<std::uint32_t>(faceIndex));
         appendSection(
             mesh,
             firstIndex,

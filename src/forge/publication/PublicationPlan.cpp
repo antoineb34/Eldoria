@@ -129,6 +129,7 @@ std::string_view targetReference(const Json& target, std::string_view field) {
     if (type == "world" && field == "regions") return "region";
     if (type == "sprite" && field == "member") return "sprite";
     if (type == "import_model" && field == "replace") return "model";
+    if (type=="fit_model" && (field=="source" || field=="reference")) return "model";
     if ((type == "definition" && field == "id") || (type == "duplicate_definition" && field == "source_id")) {
         return target.at("family").get_ref<const std::string&>();
     }

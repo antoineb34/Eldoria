@@ -8,66 +8,8 @@ using eld::elforge::ui::iconButton;
 
 namespace eld::studio {
 
-namespace {
-
-bool tab(const char* label, bool active) {
-    if (active) {
-        ImGui::PushStyleColor(
-            ImGuiCol_Button, ImVec4(.22f,.38f,.31f,1));
-    }
-
-    const bool clicked = ImGui::Button(label);
-
-    if (active)
-        ImGui::PopStyleColor();
-
-    return clicked;
-}
-
-}
-
-ToolbarActions renderStudioToolbar(EditorSession& session, bool compact) {
+ToolbarActions renderWorldToolbar(EditorSession& session) {
     ToolbarActions actions;
-
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("ELFORGE");
-    ImGui::SameLine(0, 24);
-
-    const auto domain = [&](const char* label, StudioDomain value) {
-        if (tab(label, session.domain() == value))
-            session.activateDomain(value);
-        ImGui::SameLine();
-    };
-    domain("Assets", StudioDomain::Assets);
-    domain("World", StudioDomain::World);
-    domain("Game", StudioDomain::Game);
-
-    ImGui::PushStyleColor(
-        ImGuiCol_Button, ImVec4(.20f,.42f,.29f,1));
-    actions.play = iconButton("PlayProject", Icon::Play, "Playtest project", ImVec2(32, ImGui::GetFrameHeight()));
-    ImGui::PopStyleColor();
-
-    if (session.domain() != StudioDomain::World) {
-        ImGui::Separator();
-        const auto editor = [&](const char* label, Workspace value, Icon icon) {
-            if (iconButton(label, icon, label, ImVec2(32, ImGui::GetFrameHeight()), session.workspace == value)) session.activate(value);
-            ImGui::SameLine();
-        };
-        if (session.domain() == StudioDomain::Assets) {
-            editor("Definitions", Workspace::Assets, Icon::AssetComposition);
-            editor("Geometry", Workspace::Modeling, Icon::Geometry);
-            editor("Appearance", Workspace::Materials, Icon::Materials);
-            editor("Motion", Workspace::Animation, Icon::Animation);
-        } else {
-            editor("Gameplay", Workspace::Gameplay, Icon::Gameplay);
-            editor("Agents", Workspace::Agents, Icon::Diagnostics);
-        }
-        ImGui::NewLine();
-        return actions;
-    }
-
-    ImGui::Separator();
-
     const bool shortcuts =
         !ImGui::GetIO().WantTextInput &&
         !ImGui::IsAnyItemActive() &&

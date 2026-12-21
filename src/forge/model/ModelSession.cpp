@@ -10,6 +10,7 @@
 #include "graphics/model/format/GlbReader.h"
 #include "graphics/model/format/ObjReader.h"
 #include "model/ModelOperations.h"
+#include "graphics/appearance/ComponentFit.h"
 
 namespace eld::forge {
 namespace {
@@ -68,6 +69,9 @@ ModelSession::ModelSession(const cache::Cache& cache, ModelTarget target)
         }
         if (const auto* imported = std::get_if<ImportedModel>(&target_)) {
             draft_.document = importModel(imported->file);
+        } else if (const auto* fitted=std::get_if<FittedModel>(&target_)) {
+            const auto model=graphics::fitNativeComponent(*models_.read(fitted->source),*models_.read(fitted->reference));
+            draft_.document=graphics::ModelDocumentBuilder{}.build(model);
         } else if (expected_) {
             draft_.document = graphics::ModelDocumentBuilder{}.build(*expected_);
         }

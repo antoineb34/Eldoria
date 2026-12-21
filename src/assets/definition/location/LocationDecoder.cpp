@@ -21,13 +21,20 @@ std::optional<std::uint16_t> readOptionalId(eld::binary::ByteReader &reader) {
 }
 
 void readMorphs(eld::binary::ByteReader &reader, LocationDefinition &location,
-                bool hasFallback) {
+                bool hasFallback, eld::binary::BinaryLayout* layout) {
+  auto begin = reader.position();
   location.morphVarbitId = readOptionalId(reader);
+  if (layout) layout->field("morphVarbitId",begin,reader.position());
 
+  begin = reader.position();
   location.morphVarpId = readOptionalId(reader);
+  if (layout) layout->field("morphVarpId",begin,reader.position());
 
+  begin = reader.position();
   location.morphFallbackId = hasFallback ? readOptionalId(reader) : std::nullopt;
+  if (layout && hasFallback) layout->field("morphFallbackId",begin,reader.position());
 
+  begin = reader.position();
   const auto count = reader.readU8();
 
   location.morphIds.clear();
@@ -36,6 +43,7 @@ void readMorphs(eld::binary::ByteReader &reader, LocationDefinition &location,
   for (std::uint16_t index = 0; index <= count; ++index) {
     location.morphIds.push_back(readOptionalId(reader));
   }
+  if (layout) layout->field("morphIds",begin,reader.position());
 }
 
 } // namespace
@@ -123,7 +131,16 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::Bina
       location.models.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
-        location.models.push_back({reader.readU16(), reader.readU8()});
+        const auto begin=reader.position();
+        const auto id=reader.readU16();
+        const auto typeOffset=reader.position();
+        const auto type=reader.readU8();
+        location.models.push_back({id,type});
+        if (layout) {
+          const auto field="models/"+std::to_string(index);
+          layout->field(field+"/id",begin,typeOffset);
+          layout->field(field+"/type",typeOffset,reader.position());
+        }
       }
 
       break;
@@ -144,7 +161,9 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::Bina
       location.models.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin=reader.position();
         location.models.push_back({reader.readU16(), std::nullopt});
+        if (layout) layout->field("models/"+std::to_string(index)+"/id",begin,reader.position());
       }
 
       break;
@@ -204,7 +223,10 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::Bina
       location.recolors.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin = reader.position();
+        const auto ordinal = location.recolors.size();
         location.recolors.push_back({reader.readU16(), reader.readU16()});
+        if (layout) layout->field("recolors/"+std::to_string(ordinal),begin,reader.position());
       }
 
       break;
@@ -267,11 +289,11 @@ LocationDecoder::decode(std::span<const std::uint8_t> payload, eld::binary::Bina
       break;
 
     case 77:
-      readMorphs(reader, location, false);
+      readMorphs(reader, location, false, layout);
       break;
 
     case 92:
-      readMorphs(reader, location, true);
+      readMorphs(reader, location, true, layout);
       break;
 
     default:

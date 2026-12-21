@@ -38,6 +38,8 @@ public:
   std::function<void(ImVec2, ImVec2)> explorerCanvasAction;
 
   void shutdown();
+  const ModelViewOptions& modelOptions() const { return workspaceRouter_.modelOptions(); }
+  void setModelOptions(const ModelViewOptions& options) { workspaceRouter_.setModelOptions(options); }
 
   void render(CacheExplorerState &state, float width, float height,
               eld::audio::MidiPlayer &midiPlayer,

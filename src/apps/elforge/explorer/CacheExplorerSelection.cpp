@@ -1,4 +1,5 @@
 #include "explorer/CacheExplorer.h"
+#include "authoring/definition/DefinitionProperties.h"
 #include "viewport/ViewerCamera.h"
 
 #include <exception>
@@ -20,9 +21,49 @@
 
 namespace eld::elforge {
 
+void CacheExplorer::rememberExplorerDocument() {
+  if (explorerDisplayedKey_.empty()) return;
+  explorerDocumentViews_[explorerDisplayedKey_] = {
+    state_.camera.position, state_.camera.rotation, state_.viewportCameraPivot,
+    state_.viewportCameraDistance, state_.viewerAutoOrbit, state_.mapPlane,
+    state_.mapYaw, state_.mapPitch, state_.mapDistance
+  };
+}
+
+void CacheExplorer::restoreExplorerDocument() {
+  explorerDisplayedKey_ = state_.selection.key;
+  if (const auto it = explorerDocumentViews_.find(explorerDisplayedKey_);
+      it != explorerDocumentViews_.end()) {
+    const auto& saved = it->second;
+    state_.camera.position = saved.position;
+    state_.camera.rotation = saved.rotation;
+    state_.viewportCameraPivot = saved.pivot;
+    state_.viewportCameraDistance = saved.distance;
+    state_.viewerAutoOrbit = saved.orbit;
+    state_.mapPlane = saved.plane;
+    state_.mapYaw = saved.mapYaw;
+    state_.mapPitch = saved.mapPitch;
+    state_.mapDistance = saved.mapDistance;
+    state_.mapViewportDirty = true;
+  }
+}
+
 void CacheExplorer::handleSelectionChanged() {
-  if (explorerNpcEditKey_ != state_.selection.key)
-    explorerNpcEditKey_.clear();
+  if (inspectingNativeDocument_) rememberExplorerDocument();
+  state_.sharedTransformDrag.reset();
+  state_.studioGeometryAction=0;
+  state_.viewerHighlightedFaces.clear();
+  state_.studioDragPreview.reset();
+  state_.npcScalePreview.reset();
+  state_.npcPendingScale.reset();
+  definitionTransientPreview_.reset();
+  state_.viewerPickedColor.reset();
+  state_.viewerColorPick=false;
+  if (explorerOriginalKey_ != state_.selection.key) {
+    explorerOriginalDefinition_.reset();
+    explorerOriginalKey_.clear();
+    studioDefinitionStatus_.clear();
+  }
   resetAnimationView();
 
   state_.assetDumpStatus.clear();
@@ -560,15 +601,23 @@ void CacheExplorer::handleSelectionChanged() {
   }
   }
 
+  if (inspectingNativeDocument_ && editableDefinitionFamily(state_.selection.type) &&
+      sharedDefinitions_.contains(state_.selection.key)) {
+    try { previewStudioDefinition(); }
+    catch (const std::exception& error) { studioDefinitionStatus_ = error.what(); }
+  }
+
   // Frame newly opened assets without changing their geometry.
   // Animation playback does not trigger selection changes.
-  if (explorerMode_ && state_.activeRenderModel) {
+  if (inspectingNativeDocument_ && state_.activeRenderModel) {
     const bool autoOrbit = state_.viewerAutoOrbit;
     viewer::focusAsset(state_);
     state_.viewerAutoOrbit = autoOrbit;
   }
 
-  if (!explorerMode_ &&
+  if (inspectingNativeDocument_) restoreExplorerDocument();
+
+  if (!inspectingNativeDocument_ &&
       studio_.workspace == eld::studio::Workspace::Assets) {
 
     const auto found =

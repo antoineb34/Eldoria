@@ -2,6 +2,8 @@
 
 #include "views/model/UvViewPanel.h"
 #include "explorer/raw/HexInspector.h"
+#include "authoring/definition/DefinitionTransaction.h"
+#include "explorer/ExplorerPreferences.h"
 #include "inspection/RelationshipsPanel.h"
 
 
@@ -16,6 +18,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -95,33 +98,67 @@ public:
   };
 
   std::vector<ExplorerTab> explorerTabs_;
+  struct DocumentSaveState {
+      bool managed=false, dirty=false, collaboratorEdited=false, owned=false;
+  };
+  std::map<std::string,DocumentSaveState> documentSaveStates_;
+  std::optional<std::string> documentDraftName(const CacheSelection& selection) const;
+  const char* documentDraftStatus(const std::string& name) const;
+  void refreshDocumentSaveStates();
+  void saveCurrentDocument();
+  bool discardClosingDocument(const CacheSelection& selection);
   bool explorerBinaryVisible_ = false;
+  bool explorerNavigationOpen_ = true;
+  bool explorerInspectorOpen_ = true;
+  std::array<char,128> explorerPropertySearch_{};
+  struct ExplorerDocumentView {
+    eld::math::Vec3 position, rotation, pivot;
+    float distance;
+    bool orbit;
+    std::size_t plane;
+    float mapYaw, mapPitch, mapDistance;
+  };
+  std::map<std::string, ExplorerDocumentView> explorerDocumentViews_;
+  std::string explorerDisplayedKey_;
+  void rememberExplorerDocument();
+  void restoreExplorerDocument();
   bool explorerInspectorExpanded_ = false;
   float explorerNavigationWidth_ = 240.f;
   float explorerInspectorWidth_ = 420.f;
 
 
-  void setExplorerMode(bool enabled) {
-    if (explorerMode_ == enabled)
+  void setDocumentInspection(bool enabled) {
+    if (inspectingNativeDocument_ == enabled)
       return;
 
+    if (inspectingNativeDocument_) {
+      rememberExplorerDocument();
+      explorerDisplayedKey_.clear();
+    }
     cancelStudioTool();
-    explorerMode_ = enabled;
+    inspectingNativeDocument_ = enabled;
     state_.studioPendingMove.reset();
     state_.studioDragPreview.reset();
+    state_.sharedTransformDrag.reset();
     state_.studioMoveAllowed = false;
+    state_.studioGeometryAction = 0;
+    state_.studioGeometryTools = false;
+    state_.npcScaleCanStart = false;
+    state_.npcScaleTarget.reset();
+    state_.npcScalePreview.reset();
+    state_.npcPendingScale.reset();
+    state_.npcScaleTool = false;
+    definitionTransientPreview_.reset();
+    state_.viewerColorPick = false;
+    state_.viewerPickedColor.reset();
+    state_.explorerGeometryRequest.reset();
     state_.readOnlyViewer = enabled;
     sharedRenderedRegion_.reset();
-    cacheReloadRequested_ = true;
     state_.worldEditor.draftOpen = false;
     state_.studioWorldCanvas = false;
     state_.compactWorldCanvas = false;
     state_.worldEditor.enabled = false;
     state_.mapViewportDirty = true;
-  }
-
-  bool explorerMode() const {
-    return explorerMode_;
   }
 
   bool consumePlayRequest() {
@@ -163,16 +200,48 @@ private:
   void renderImageForge();
   void renderDefinitionForge();
   void renderStudioAssetInspector();
-  void renderExplorerNpcEditor();
-  std::string explorerNpcEditKey_;
+  void renderExplorerDefinitionEditor();
+  void prepareExplorerDefinition();
+  bool renderAssetCommit(eld::forge::live::Workspace& workspace,const std::string& name,
+                         std::uint64_t revision,bool enabled,std::string& status);
+  std::optional<std::string> newDefinitionModelPrompt_;
+  struct DefinitionModelPickerState {
+    std::string identity, field;
+    std::size_t index=0;
+    std::array<char,96> search{},npcSearch{};
+    std::optional<std::uint16_t> sourceNpc;
+  } explorerModelPicker_;
+  const eld::forge::DefinitionSession* explorerDefinitionSnapshot() const;
+  void submitExplorerDefinition(const eld::forge::DefinitionDraft& value, std::uint64_t expectedRevision);
+  std::unique_ptr<eld::forge::DefinitionSession> explorerOriginalDefinition_;
+  std::string explorerOriginalKey_;
+  struct ExplorerFieldBuffer {
+    std::string identity;
+    std::vector<char> text;
+    std::string error;
+  } explorerFieldBuffer_;
+  struct ExplorerRecolorBuffer {
+    std::size_t index = 0;
+    int source = 0, destination = 0;
+    std::array<float,3> rgb{};
+    std::string error;
+  } explorerRecolorBuffer_;
+  void updateExplorerNpcGizmo();
+  std::shared_ptr<const eld::render::RenderModel> definitionTransientPreview_;
   void previewStudioDefinition();
 
   struct SharedDefinitionView {
       std::string name;
       std::uint64_t revision = 0;
       std::uint64_t previewRevision = 0;
+      bool fresh = false;
+      bool delivered = false;
+      bool canUndo = false;
+      bool canRedo = false;
   };
 
+  std::optional<DefinitionTransaction> pendingDefinitionTransaction_;
+  void flushDefinitionTransaction(bool blocking = false);
   std::map<std::string, SharedDefinitionView>
       sharedDefinitions_;
 
@@ -199,7 +268,7 @@ private:
       const std::filesystem::path& directory);
 
   void publishStudioAssetDrafts(
-      const std::filesystem::path& destination);
+      const std::filesystem::path& destination,bool omitUncommittedModels=false);
 
   std::array<char, 1024> studioRestorePath_{};
   std::array<char, 1024> studioPublishPath_{};
@@ -232,11 +301,21 @@ private:
   void renderAnimationForge();
   void renderModelForge();
   void renderSharedModelForge(bool docked = false);
-  void renderStudioDocuments();
-  std::vector<CacheSelection> studioDocuments_;
+  void renderWorldDocumentUi();
+  void renderSharedDraftMenu();
+  std::set<std::string> editableRegionDocuments_;
   std::optional<std::string> studioRequestedModelDraft_;
+  // Both native inspector and viewport route edits through the same shared model document.
+  void requestComponentEditor(std::uint16_t model, eld::studio::Workspace workspace) {
+    studioNewModelRequested_=false;
+    studioRequestedPrimitive_.reset();
+    studioRequestedModelDraft_.reset();
+    studioRequestedNativeModel_=model;
+    studio_.activate(workspace);
+  }
   std::optional<std::uint16_t> studioRequestedNativeModel_;
   bool studioNewModelRequested_ = false;
+  std::optional<eld::forge::PrimitiveKind> studioRequestedPrimitive_;
   std::string sharedModelName_;
   std::uint64_t sharedModelPreviewRevision_ = UINT64_MAX;
   void renderWorldForge();
@@ -386,6 +465,10 @@ private:
 
   SDL_Renderer* thumbnailRenderer_ = nullptr;
   std::map<eld::asset::AssetIdentity, SDL_Texture*> thumbnails_;
+  // Overlay textures are separate from immutable native thumbnails.
+  std::map<std::uint16_t,SDL_Texture*> projectTexturePreviews_;
+  std::uint64_t projectTexturePreviewChange_ = UINT64_MAX;
+  std::string projectTexturePreviewProject_;
   int thumbnailBudget_ = 0;
 
   SDL_Texture* assetThumbnail(
@@ -399,11 +482,10 @@ private:
 
   eld::studio::EditorSession studio_;
   eld::studio::SceneHierarchy sceneHierarchy_;
-  bool studioRegionBrowser_ = false;
   bool assetCanvasBrowser_ = false;
   bool assetCanvasInspector_ = false;
 
-  bool explorerMode_ = false;
+  bool inspectingNativeDocument_ = false;
   static constexpr bool compactLayout_ = true;
   bool immersiveLayout_ = false;
   bool compactHierarchy_ = false;

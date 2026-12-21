@@ -15,6 +15,7 @@
 #include "inspection/AnimationInspector.h"
 #include "views/map/MapViewState.h"
 #include "authoring/terrain/TerrainStrokeGesture.h"
+#include "authoring/transform/NpcScaleGesture.h"
 
 #include "midi/MidiData.h"
 #include "views/animation/AnimationViewState.h"
@@ -129,6 +130,37 @@ struct CacheExplorerState {
   std::shared_ptr<const eld::render::RenderModel> studioDragPreview;
   std::uint64_t studioModelRevision = 0;
   bool studioMoveAllowed = false;
+  // Explorer appearance gesture: separate from the shared-model geometry draft.
+  struct NpcScaleTarget {
+    std::string key;
+    std::uint64_t revision;
+    NpcScaleValues values;
+    bool operator==(const NpcScaleTarget&) const = default;
+  };
+  std::optional<NpcScaleTarget> npcScaleTarget;
+  std::optional<NpcScaleTarget> npcScalePreview;
+  std::optional<NpcScaleTarget> npcPendingScale;
+  // Shared selection gesture state belongs to this editor instance.
+  struct SharedTransformDrag {
+    ModelMove move;
+    struct ScreenVector { float x, y; };
+    ScreenVector mouse, direction;
+    eld::math::Vec3 axis, worldAxis, center;
+    float unitsPerPixel;
+    float angle = 0.f;
+    std::optional<eld::math::Vec3> previousRadial;
+    std::optional<NpcScaleTarget> npc;
+    bool uniform = false;
+  };
+  std::optional<SharedTransformDrag> sharedTransformDrag;
+  bool studioGeometryTools = false;
+  bool explorerGeometryAvailable = false;
+  bool explorerRecolorAvailable = false;
+  bool viewerColorPick = false;
+  std::optional<std::uint16_t> viewerPickedColor;
+  std::optional<ViewportGizmoMode> explorerGeometryRequest;
+  bool npcScaleTool = false;
+  bool npcScaleCanStart = false;
   bool readOnlyViewer = false;
   bool viewerAutoOrbit = false;
   int viewerSelectedFace = -1;

@@ -22,7 +22,7 @@ using namespace std::chrono_literals;
         "Usage: forge live [--socket PATH] [--id ID] [--async] "
         "serve CACHE STATE WORLD_BUILDER [PROJECT] | join AGENT [--token-only] | status | leave | events CURSOR | "
         "open DRAFT TARGET [key=JSON] | apply DRAFT REVISION COMMAND [key=JSON] | batch DRAFT REVISION FILE | "
-        "undo DRAFT REVISION | redo DRAFT REVISION | history_policy DRAFT REVISION policy=JSON | expand_world DRAFT REVISION regions=JSON | reservations DRAFT REVISION enabled=JSON | reserve_region DRAFT REVISION region=JSON assignee=JSON | inspect DRAFT [QUERY [key=JSON]] | deliver DRAFT REVISION [key=JSON] | capture DRAFT PNG [key=JSON] | "
+        "undo DRAFT REVISION | redo DRAFT REVISION | save_document DRAFT REVISION | discard_document DRAFT REVISION | history_policy DRAFT REVISION policy=JSON | expand_world DRAFT REVISION regions=JSON | reservations DRAFT REVISION enabled=JSON | reserve_region DRAFT REVISION region=JSON assignee=JSON | inspect DRAFT [QUERY [key=JSON]] | deliver DRAFT REVISION [key=JSON] | capture DRAFT PNG [key=JSON] | "
         "pick DRAFT X Y [key=JSON] | wait OPERATION [PNG] | export DRAFT RECIPE [--symbolic] | export-plan PLAN | annotate KIND CODE [TARGET]");
 }
 
@@ -126,20 +126,21 @@ int runLiveCommands(std::span<char*> arguments) {
     } else {
         if (arguments.empty()) usage();
         request["draft"] = args(0);
-        if (action == "open" || action == "apply" || action == "batch" || action == "deliver" || action == "undo" || action == "redo" || action == "history_policy" || action == "expand_world" || action == "reservations" || action == "reserve_region") {
+        if (action == "open" || action == "apply" || action == "batch" || action == "deliver" || action == "undo" || action == "redo" || action == "save_document" || action == "discard_document" || action == "history_policy" || action == "expand_world" || action == "reservations" || action == "reserve_region") {
             request["id"] = id.empty() ? requestId() : id;
             if (arguments.size() < 2) usage();
             if (action == "open") {
                 request["target"] = fields(arguments.subspan(2));
                 request["target"]["type"] = args(1);
-                if (request["target"].contains("shared")) {
-                    request["shared"] = request["target"].at("shared");
-                    request["target"].erase("shared");
+                for (const char* key:{"shared","document"}) if (request["target"].contains(key)) {
+                    request[key] = request["target"].at(key);
+                    request["target"].erase(key);
                 }
             } else {
                 request["revision"] = queryNumber<std::uint64_t>(arguments[1]);
                 if (action == "deliver") request["options"] = fields(arguments.subspan(2));
-                else if (action == "undo" || action == "redo") { require(2); }
+                else if (action == "undo" || action == "redo" || action == "save_document" ||
+                         action == "discard_document") { require(2); }
                 else if (action == "history_policy" || action == "expand_world" || action == "reservations" || action == "reserve_region") {
                     const auto options = fields(arguments.subspan(2));
                     for (const auto& [key, value] : options.items()) {

@@ -73,7 +73,7 @@ std::string enumText(std::string_view key, std::string_view value) {
     if (key == "ref") return label(value);
     constexpr std::string_view enumKeys = "type family kind archive view style model_preview projection falloff operation axis mode shape";
     constexpr std::string_view values =
-        "world model new_model image new image_file frame_set definition new_definition region "
+        "world model new_model fit_model image new image_file frame_set definition new_definition region "
         "sprite texture media title location floor item npc sequence spot_animation message "
         "message_animation parameter varbit varp identity_kit frame "
         "tile path regions placements summary validate orbit front back left right top bottom iso isometric "

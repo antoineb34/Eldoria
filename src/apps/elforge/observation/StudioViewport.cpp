@@ -16,7 +16,7 @@ using namespace std::chrono_literals;
 constexpr auto CanvasBackground = IM_COL32(24,33,41,255);
 
 bool isModel(const LiveDraft& draft) {
-    return draft.family == "model" || draft.family == "new_model" || draft.family == "import_model";
+    return draft.family == "model" || draft.family == "new_model" || draft.family == "import_model" || draft.family == "fit_model";
 }
 
 bool isImage(const LiveDraft& draft) {

@@ -46,9 +46,8 @@ public:
         const ImVec2& controlsSize
     );
 
-    void renderModelWorkspace(
-        CacheExplorerState& state
-    );
+    void renderModelToolbar(CacheExplorerState& state);
+    void renderModelDisplayToolbar(CacheExplorerState& state);
 
     void renderTextureWorkspace(
         CacheExplorerState& state,
@@ -61,6 +60,7 @@ public:
 
     const ModelViewOptions&
     modelOptions() const;
+    void setModelOptions(const ModelViewOptions& options) { modelViewPanel_.setOptions(options); }
 
     const TextureViewOptions&
     textureOptions() const;

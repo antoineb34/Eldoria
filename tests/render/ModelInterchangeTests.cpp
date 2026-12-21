@@ -327,6 +327,8 @@ TEST_CASE("GLB compiler preserves indexed geometry, scene transforms, materials 
         eld::graphics::TextureLibrary textures(source);
         const auto rendered = eld::graphics::ModelBuilder(textures).build(model);
         REQUIRE(rendered->bounds);
+        REQUIRE(rendered->meshes.size() == 1);
+        CHECK((rendered->meshes[0].sourceFaceIds == std::vector<std::uint32_t>{0,1}));
         CHECK(rendered->bounds->maximum.x == 4);
         CHECK(rendered->bounds->maximum.y == 4);
         CHECK(rendered->meshes[0].vertices[0].normal.z == 1.0f);

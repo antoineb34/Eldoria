@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 
 #include "capture/SceneCapture.h"
 #include "live/LiveService.h"
@@ -28,6 +29,9 @@ public:
     ~Workspace();
 
     nlohmann::json status() const;
+    // Use only under the workspace lock; a copy is a read-only project snapshot.
+    cache::Cache projectCache() const { return cache(); }
+    const std::vector<PublishedAsset>& publishedAssets() const { return assets_; }
     std::string localEditorSession();
 
     struct WorldRevision {
@@ -54,7 +58,16 @@ public:
     const DefinitionSession& definitionInspection(
         const std::string& draft) const;
 
-    std::optional<WorldRevision> definitionRevision(
+    struct DefinitionRevision {
+        std::string name;
+        std::uint64_t revision;
+        std::uint64_t previewRevision;
+        bool shared;
+        bool delivered;
+        bool canUndo;
+        bool canRedo;
+    };
+    std::optional<DefinitionRevision> definitionRevision(
         const std::string& draft) const;
 
     // Access only while the workspace lock is held.
@@ -99,6 +112,7 @@ private:
     Json steps_ = Json::array();
     std::map<std::string, Agent> agents_;
     std::map<std::string, std::unique_ptr<Draft>, std::less<>> drafts_;
+    std::set<std::string,std::less<>> discardedDocuments_;
     std::map<std::pair<std::string, std::string>, Record> accepted_;
     std::optional<std::string> world_;
     std::uint64_t change_ = 0;

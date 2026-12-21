@@ -1,7 +1,12 @@
 #pragma once
 
+#include <initializer_list>
+
 #include "explorer/CacheSelection.h"
 #include "explorer/raw/BinarySelection.h"
+#include "explorer/raw/NativePropertyLink.h"
+#include "explorer/raw/BinaryLayoutDiff.h"
+#include <map>
 #include "explorer/raw/BinaryExport.h"
 #include <limits>
 #include <charconv>
@@ -60,6 +65,10 @@ class HexInspector {
     std::vector<Payload> payloads_;
     std::string key_;
     std::string status_;
+    std::optional<std::uint64_t> draftRevision_;
+    BinaryLayoutDiff definitionDiff_;
+    struct SavedSelection { std::string payload; int first, last; std::optional<std::uint64_t> revision; };
+    std::map<std::string,SavedSelection> savedSelections_;
 
     int active_ = 0;
     int first_ = 0;
@@ -412,87 +421,7 @@ class HexInspector {
             auto& definition = payloads_.back();
 
             try {
-                switch (selection.type) {
-                    case CacheTreeNodeType::Npc:
-                        eld::npc::NpcDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Location:
-                        eld::location::LocationDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Item:
-                        eld::item::ItemDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Floor:
-                        eld::floor::FloorDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::IdentityKit:
-                        eld::identity_kit::IdentityKitDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Parameter:
-                        eld::parameter::ParameterDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Sequence:
-                        eld::sequence::SequenceDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::SpotAnimation:
-                        eld::spot_animation::SpotAnimationDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Varbit:
-                        eld::varbit::VarbitDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Varp:
-                        eld::varp::VarpDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::Message:
-                        eld::message::MessageDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    case CacheTreeNodeType::MessageAnimation:
-                        eld::message_animation::MessageAnimationDecoder{}.decode(
-                            definition.bytes,
-                            &definition.layout);
-                        break;
-
-                    default:
-                        break;
-                }
-                if (!definition.layout.covers(
-                        definition.bytes.size())) {
-                    throw std::runtime_error(
-                        "Native definition layout does not cover the record");
-                }
+                decodeDefinitionLayout(selection.type,definition);
             } catch (const std::exception& error) {
                 definition.layout.clear();
                 status_ = error.what();
@@ -501,11 +430,100 @@ class HexInspector {
         }
     }
 
+    static void decodeDefinitionLayout(CacheTreeNodeType type, Payload& definition) {
+        switch (type) {
+            case CacheTreeNodeType::Model:
+                eld::assets::model::ModelDecoder{}.decode(definition.bytes,&definition.layout);
+                break;
+            case CacheTreeNodeType::Npc:
+                eld::npc::NpcDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Location:
+                eld::location::LocationDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Item:
+                eld::item::ItemDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Floor:
+                eld::floor::FloorDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::IdentityKit:
+                eld::identity_kit::IdentityKitDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Parameter:
+                eld::parameter::ParameterDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Sequence:
+                eld::sequence::SequenceDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::SpotAnimation:
+                eld::spot_animation::SpotAnimationDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Varbit:
+                eld::varbit::VarbitDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Varp:
+                eld::varp::VarpDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::Message:
+                eld::message::MessageDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            case CacheTreeNodeType::MessageAnimation:
+                eld::message_animation::MessageAnimationDecoder{}.decode(
+                    definition.bytes,
+                    &definition.layout);
+                break;
+
+            default:
+                break;
+        }
+        if (!definition.layout.covers(definition.bytes.size()))
+            throw std::runtime_error("Native definition layout does not cover the record");
+    }
+
     void load(
         const eld::cache::Cache& cache,
         const CacheSelection& selection) {
 
+        if (!key_.empty() && !payloads_.empty() && active_ >= 0 &&
+            active_ < static_cast<int>(payloads_.size()))
+            savedSelections_[key_] = {payloads_[active_].name,first_,last_,draftRevision_};
         key_ = selection.key;
+        draftRevision_.reset();
+        definitionDiff_ = {};
         payloads_.clear();
         status_.clear();
         active_ = first_ = last_ = 0;
@@ -541,6 +559,20 @@ class HexInspector {
                 if (payloads_[i].name == "Asset" ||
                     payloads_[i].name == "Terrain / Asset") {
                     active_=i;
+                    break;
+                }
+            }
+            if (const auto found = savedSelections_.find(key_); found != savedSelections_.end()) {
+                for (int i=0; i<static_cast<int>(payloads_.size()); ++i) {
+                    if (payloads_[i].name != found->second.payload) continue;
+                    activatePayload(i);
+                    const auto size = payloads_[i].bytes.size();
+                    if (found->second.first >= 0 && found->second.last >= found->second.first &&
+                        static_cast<std::size_t>(found->second.last) <= size) {
+                        first_=found->second.first; last_=found->second.last;
+                        cursor_=first_; jumpTo_=first_;
+                        byteSelection_.set(first_,last_,size);
+                    }
                     break;
                 }
             }
@@ -607,6 +639,129 @@ private:
 public:
     std::optional<unsigned> requestedInspectorOpcode;
 
+    bool needsDefinitionDraft(const eld::cache::Cache& cache,
+                       const CacheSelection& selection, std::uint64_t revision) {
+        if (invalidated_ || key_ != selection.key) load(cache,selection);
+        return draftRevision_ != revision;
+    }
+
+    void setDefinitionDraft(CacheTreeNodeType type, std::uint64_t revision, std::vector<std::uint8_t> encoded) {
+        const auto original = std::find_if(payloads_.begin(),payloads_.end(),
+            [](const Payload& p) { return p.name == "Asset"; });
+        Payload next;
+        next.name = "Draft encoding";
+        next.bytes = std::move(encoded);
+        decodeDefinitionLayout(type,next);
+        definitionDiff_ = original==payloads_.end() ? BinaryLayoutDiff{} :
+            compareBinaryLayouts(original->bytes,original->layout,next.bytes,next.layout);
+        const auto old = std::find_if(payloads_.begin(),payloads_.end(),
+            [](const Payload& p) { return p.name == "Draft encoding"; });
+        if (old != payloads_.end()) {
+            const int index = static_cast<int>(old-payloads_.begin());
+            // A replacement may have shifted offsets. Clear a draft range
+            // rather than silently selecting an unrelated field.
+            *old = std::move(next);
+            if (active_ == index) activatePayload(index);
+        } else {
+            payloads_.push_back(std::move(next));
+            if (payloads_.size()==1) activatePayload(0);
+            const auto saved = savedSelections_.find(key_);
+            if (saved != savedSelections_.end() && saved->second.payload == "Draft encoding") {
+                activatePayload(static_cast<int>(payloads_.size()-1));
+                const auto size = payloads_.back().bytes.size();
+                if (saved->second.revision == revision && saved->second.first >= 0 &&
+                    saved->second.last >= saved->second.first && static_cast<std::size_t>(saved->second.last) <= size) {
+                    first_=saved->second.first; last_=saved->second.last;
+                    cursor_=first_; jumpTo_=first_;
+                    byteSelection_.set(first_,last_,size);
+                }
+            }
+        }
+        draftRevision_ = revision;
+    }
+
+    void clearDefinitionDraft() {
+        const auto old = std::find_if(payloads_.begin(),payloads_.end(),
+            [](const Payload& p) { return p.name == "Draft encoding"; });
+        if (old != payloads_.end()) {
+            const int index = static_cast<int>(old-payloads_.begin());
+            if (active_ == index) {
+                const auto original = std::find_if(payloads_.begin(),payloads_.end(),
+                    [](const Payload& p) { return p.name == "Asset"; });
+                activatePayload(original == payloads_.end() ? 0 :
+                    static_cast<int>(original-payloads_.begin()));
+            }
+            payloads_.erase(old);
+            if (payloads_.empty()) {
+                active_=first_=last_=cursor_=0;
+                jumpTo_=-1;
+                byteSelection_.reset();
+            } else if (active_>=static_cast<int>(payloads_.size())) activatePayload(0);
+        }
+        draftRevision_.reset();
+        definitionDiff_={};
+    }
+
+    std::vector<NativePropertyLink> propertyLinks(
+        const eld::cache::Cache& cache, const CacheSelection& selection,
+        std::string_view field, std::initializer_list<unsigned> codes) {
+        if (invalidated_ || key_ != selection.key) load(cache,selection);
+        const auto current = std::find_if(payloads_.begin(),payloads_.end(),
+            [](const Payload& p){return p.name=="Draft encoding";});
+        const auto source = current!=payloads_.end() ? current :
+            std::find_if(payloads_.begin(),payloads_.end(),
+                [](const Payload& p){return p.name=="Asset";});
+        if (source==payloads_.end()) return {};
+        std::vector<NativePropertyLink> links;
+        for (const auto& fieldRange:definitionFieldRanges(source->layout,field,codes,source->bytes.size()))
+            links.push_back({key_,source->name,
+                source->name=="Draft encoding"?draftRevision_:std::nullopt,
+                fieldRange.name,{fieldRange.offset,fieldRange.size}});
+        return links;
+    }
+
+    bool locateProperty(const eld::cache::Cache& cache, const CacheSelection& selection,
+                        const NativePropertyLink& link) {
+        if (invalidated_ || key_ != selection.key) load(cache,selection);
+        if (link.assetKey==key_ &&
+            (link.payload!="Draft encoding" || link.revision==draftRevision_)) {
+            for (std::size_t i=0;i<payloads_.size();++i) {
+                const auto& payload=payloads_[i];
+                if (payload.name!=link.payload || !link.range.fits(payload.bytes.size()) ||
+                    !link.range.size || payload.bytes.size()>static_cast<std::size_t>(std::numeric_limits<int>::max()-16))
+                    continue;
+                activatePayload(static_cast<int>(i));
+                first_=static_cast<int>(link.range.offset);
+                last_=first_+static_cast<int>(link.range.size);
+                cursor_=jumpTo_=first_;
+                byteSelection_.set(first_,last_,payload.bytes.size());
+                status_.clear();
+                return true;
+            }
+        }
+        first_=last_=cursor_=0;
+        jumpTo_=-1;
+        byteSelection_.reset();
+        status_="Byte range changed; select the property again.";
+        return false;
+    }
+
+    unsigned propertyOpcode(const eld::cache::Cache& cache, const CacheSelection& selection,
+                            std::initializer_list<unsigned> codes) {
+        if (invalidated_ || key_ != selection.key) load(cache,selection);
+        const auto contains = [&](const Payload& payload,unsigned code) {
+            const auto prefix = std::to_string(code)+" - ";
+            return std::any_of(payload.layout.sections().begin(),payload.layout.sections().end(),
+                [&](const auto& section){return section.name.starts_with(prefix);});
+        };
+        if (!payloads_.empty() && (payloads_[active_].name=="Asset" || payloads_[active_].name=="Draft encoding"))
+            for (auto code:codes) if (contains(payloads_[active_],code)) return code;
+        for (const auto& payload:payloads_)
+            if (payload.name=="Asset" || payload.name=="Draft encoding")
+                for (auto code:codes) if (contains(payload,code)) return code;
+        return codes.size() ? *codes.begin() : 0;
+    }
+
     bool locateOpcode(
         const eld::cache::Cache& cache,
         const CacheSelection& selection,
@@ -615,15 +770,17 @@ public:
         if (invalidated_ || key_ != selection.key)
             load(cache,selection);
 
+        const bool draft = !payloads_.empty() && payloads_[active_].name == "Draft encoding";
         const auto prefix =
             std::to_string(opcode)+" - ";
 
+        for (bool useDraft : {draft,!draft}) {
         for (int i=0;
              i<static_cast<int>(payloads_.size());++i) {
 
             const auto& payload = payloads_[i];
 
-            if (payload.name != "Asset")
+            if (payload.name != (useDraft ? "Draft encoding" : "Asset"))
                 continue;
 
             for (const auto& section :
@@ -651,17 +808,29 @@ public:
 
                 byteSelection_.set(
                     first_,last_,payload.bytes.size());
+                status_.clear();
 
                 return true;
             }
         }
 
+        }
+        // A default or newly authored field can have no original opcode.
+        // Do not leave the previous property's bytes highlighted.
+        first_ = last_ = cursor_ = 0;
+        jumpTo_ = -1;
+        byteSelection_.reset();
+        status_ = "Opcode " + std::to_string(opcode) +
+            (draft ? " has no corresponding bytes in the draft encoding."
+                   : " has no corresponding bytes in the original asset.");
         return false;
     }
 
     void invalidate() {
         requestedInspectorOpcode.reset();
         invalidated_ = true;
+        draftRevision_.reset();
+        definitionDiff_ = {};
         payloads_.clear();
         byteSelection_.reset();
     }
@@ -725,6 +894,14 @@ public:
         const auto& current = payloads_[active_];
 
         ImGui::TextDisabled("%zu bytes",bytes.size());
+        const bool definitionBytes = current.name == "Asset" || current.name == "Draft encoding";
+        const auto& modified = current.name == "Draft encoding" ? definitionDiff_.draft : definitionDiff_.original;
+        if (definitionBytes && definitionDiff_.comparable) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(.95f,.72f,.35f,1.f),"Changed bytes");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(
+                "Compared by native record, including inserted or resized records.");
+        }
 
         if (current.physical) {
             ImGui::SameLine();
@@ -1003,9 +1180,11 @@ public:
                         current.focus->contains(
                             static_cast<std::size_t>(position));
 
-                    if (selected || provenance)
-                        ImGui::PushStyleColor(
-                            ImGuiCol_Text,ImVec4(1,1,1,1));
+                    const bool changed = definitionBytes && definitionDiff_.comparable &&
+                        static_cast<std::size_t>(position)<modified.size() && modified[position];
+                    if (selected || provenance || changed)
+                        ImGui::PushStyleColor(ImGuiCol_Text,
+                            changed && !selected ? ImVec4(.95f,.72f,.35f,1.f) : ImVec4(1,1,1,1));
 
                     if (provenance && !selected)
                         ImGui::PushStyleColor(
@@ -1021,7 +1200,7 @@ public:
                     if (provenance && !selected)
                         ImGui::PopStyleColor();
 
-                    if (selected || provenance)
+                    if (selected || provenance || changed)
                         ImGui::PopStyleColor();
 
                     const bool hovered =

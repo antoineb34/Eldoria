@@ -117,6 +117,38 @@ path. `--async` returns an operation ID for captures, picking,
 validation and delivery. Retrieve its result with
 `forge live wait OPERATION [PNG]`.
 
+### Shared definition authoring (Explorer and agents)
+
+Use `forge live status` to discover a shared definition draft by its target.
+Do not create a second independent draft for the same native asset. Use the
+current revision from `forge live inspect DRAFT summary` when submitting a
+field edit. For example, if the current revision is 3:
+
+```sh
+forge live inspect definition-npc-9 definition_original
+forge live inspect definition-npc-9 definition_native
+forge live apply definition-npc-9 3 definition.set 'fields={"scaleX":160,"scaleY":160}'
+```
+
+The native query returns round-trip-verified encoded bytes and the revision
+that produced them. It is a draft encoding, not an address in the source
+cache. The original cache remains immutable. The graphical inspector calls
+the same revision-checked Forge apply and history operations; its local
+snapshot and drag previews are temporary presentation data. NPC scale
+uses 128 as its baseline, with the X/Z axes sharing one native field;
+uniform scale changes both fields in a single transaction. Mesh move,
+rotate and scale use native geometry coordinates. Camera orbit, viewport
+layout and selection are presentation preferences, not authoring changes.
+
+If a revision is rejected, inspect the new revision and make a deliberate
+new edit; do not automatically rebase a replacement or a gesture. A busy
+host queues one unchanged editor transaction, which is submitted only
+against its original expected revision. Accepted transactions are
+journaled and recoverable under the same live state directory. Undo and
+redo respect the draft's history policy (personal by default). Delivery
+seals the draft; explicit publication still follows the existing project
+workflow.
+
 In Live Studio, use the wheel to zoom, drag to orbit and middle-drag
 to pan. Hover a pane and use WASD and Q/E to move its free camera.
 **Follow camera** uses the most recent terrain or placement anchor.
@@ -157,3 +189,23 @@ Use `forge diagnostics summary` or press **F9** in ElForge live mode to
 inspect the diagnostic stream. The [Forge diagnostics guide](forge-diagnostics.md)
 covers the event schema, filtering, agent annotations, retention and
 portable exports.
+
+
+## Explicit asset document checkpoints
+
+Model and definition clients can opt into editor-style working copies:
+```sh
+forge live open working-model new_model shared=true document=true
+forge live save_document working-model REVISION
+forge live discard_document working-model REVISION
+```
+
+Apply commands normally between Save operations. The recovery journal
+records all accepted operations, but managed definitions are exported
+only from their saved checkpoint. Discard removes an unsaved new document
+or restores its checkpoint; a removed draft name cannot be reused.
+Save and discard are owner-only and revision checked. Discard rejects
+collaborator edits since the checkpoint instead of silently erasing them.
+Existing live drafts keep their semantics until their owner explicitly
+saves a document checkpoint. Deliver remains an independent explicit
+asset publication operation.

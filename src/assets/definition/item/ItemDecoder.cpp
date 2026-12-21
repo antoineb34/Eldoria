@@ -182,22 +182,38 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload, eld::b
 
     case 23:
       item.maleModelIds[0] = readOptionalId(reader);
+      if (layout) layout->field("maleModelIds/0",opcodeOffset+1,reader.position());
+      if (layout) layout->field("maleModelIds",opcodeOffset+1,reader.position());
 
-      item.maleModelOffset = reader.readI8();
+      {
+        const auto begin = reader.position();
+        item.maleModelOffset = reader.readI8();
+        if (layout) layout->field("maleModelOffset",begin,reader.position());
+      }
       break;
 
     case 24:
       item.maleModelIds[1] = readOptionalId(reader);
+      if (layout) layout->field("maleModelIds/1",opcodeOffset+1,reader.position());
+      if (layout) layout->field("maleModelIds",opcodeOffset+1,reader.position());
       break;
 
     case 25:
       item.femaleModelIds[0] = readOptionalId(reader);
+      if (layout) layout->field("femaleModelIds/0",opcodeOffset+1,reader.position());
+      if (layout) layout->field("femaleModelIds",opcodeOffset+1,reader.position());
 
-      item.femaleModelOffset = reader.readI8();
+      {
+        const auto begin = reader.position();
+        item.femaleModelOffset = reader.readI8();
+        if (layout) layout->field("femaleModelOffset",begin,reader.position());
+      }
       break;
 
     case 26:
       item.femaleModelIds[1] = readOptionalId(reader);
+      if (layout) layout->field("femaleModelIds/1",opcodeOffset+1,reader.position());
+      if (layout) layout->field("femaleModelIds",opcodeOffset+1,reader.position());
       break;
 
     case 27:
@@ -210,7 +226,10 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload, eld::b
       item.recolors.reserve(count);
 
       for (std::uint8_t index = 0; index < count; ++index) {
+        const auto begin = reader.position();
+        const auto ordinal = item.recolors.size();
         item.recolors.push_back({reader.readU16(), reader.readU16()});
+        if (layout) layout->field("recolors/"+std::to_string(ordinal),begin,reader.position());
       }
 
       break;
@@ -218,26 +237,34 @@ ItemDefinition ItemDecoder::decode(std::span<const std::uint8_t> payload, eld::b
 
     case 78:
       item.maleModelIds[2] = readOptionalId(reader);
+      if (layout) layout->field("maleModelIds/2",opcodeOffset+1,reader.position());
+      if (layout) layout->field("maleModelIds",opcodeOffset+1,reader.position());
       break;
 
     case 79:
       item.femaleModelIds[2] = readOptionalId(reader);
+      if (layout) layout->field("femaleModelIds/2",opcodeOffset+1,reader.position());
+      if (layout) layout->field("femaleModelIds",opcodeOffset+1,reader.position());
       break;
 
     case 90:
       item.maleHeadModelIds[0] = readOptionalId(reader);
+      if (layout) layout->field("maleHeadModelIds/0",opcodeOffset+1,reader.position());
       break;
 
     case 91:
       item.femaleHeadModelIds[0] = readOptionalId(reader);
+      if (layout) layout->field("femaleHeadModelIds/0",opcodeOffset+1,reader.position());
       break;
 
     case 92:
       item.maleHeadModelIds[1] = readOptionalId(reader);
+      if (layout) layout->field("maleHeadModelIds/1",opcodeOffset+1,reader.position());
       break;
 
     case 93:
       item.femaleHeadModelIds[1] = readOptionalId(reader);
+      if (layout) layout->field("femaleHeadModelIds/1",opcodeOffset+1,reader.position());
       break;
 
     case 95:
