@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <stdexcept>
@@ -38,6 +39,12 @@ public:
     Archive read(const eld::cache::File& file) const;
     Archive read(
         std::span<const std::uint8_t> bytes
+    ) const;
+
+    // Reject excess aggregate member bytes before expanding any member.
+    Archive read(
+        std::span<const std::uint8_t> bytes,
+        std::size_t maxDecodedMemberBytes
     ) const;
 
     Archive read(

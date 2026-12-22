@@ -36,7 +36,6 @@ struct Pane {
     std::chrono::steady_clock::time_point requestedAt;
     bool dirty = true;
     bool paused = false;
-    bool pinned = false;
     bool followCamera = true;
     bool grid = false;
     float imageZoom = 1.f;
@@ -47,6 +46,7 @@ struct Pane {
     int frameNumber = 0;
 
     void cancel();
+    void invalidate();
     void select(std::size_t next);
     void prepare(SDL_Renderer* renderer, const DraftObservation& snapshot,
                  const std::shared_ptr<LiveObservation>& live);
@@ -63,7 +63,7 @@ bool isWorld(const StudioDraft& draft);
 Canvas imageCanvas(const char* id, SDL_Texture* texture, std::uint32_t width, std::uint32_t height,
                    ImVec2 available, float zoom = 1.f, ImVec2 pan = {}, bool grid = false, bool alpha = false);
 void moveImage(const Canvas& canvas, float& zoom, ImVec2& pan);
-void renderPane(Pane& pane, const std::vector<Channel>& channels, ImVec2 size, bool compact, bool canPin,
+void renderPane(Pane& pane, const Channel& channel, ImVec2 size,
                 const std::shared_ptr<LiveObservation>& live);
 
 }

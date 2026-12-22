@@ -101,18 +101,18 @@ players while existing players retain their resolved frames.
 ## Native editing and preview
 
 The Forge operations in `src/forge/animation` edit a mutable `FrameSet`
-draft. Create and duplicate commands take explicit global frame IDs. Slot
+draft. Create and duplicate commands take explicit frame IDs. New sets can use
+provisional IDs until commit. Slot
 insertion and removal update frame transforms in order. A recipe executes
 as one undoable `FrameSession` edit through the shared Forge command API.
 Commands that affect native representability validate the candidate before
 the session accepts it.
 
-Build an Animation from a draft to preview frames without a cache write.
-In ElForge, open Animation Forge, open a frame set or apply a recipe,
-select a native model in the explorer, then choose **Preview draft on
-selected model**. The builder snapshots the draft and uses the ordinary
-player, animator and ModelBuilder for preview. Press Preview again after
-editing to play the updated draft.
+In the hosted Explorer, choose a preview model on a native frame set or
+sequence. Changes refresh the pose automatically. See
+[ElForge native animation tools](elforge-animation-tools.md) for group
+selection, timeline editing, draft overlays and the equivalent live CLI.
+
 The headless `forge CACHE ACTION RECIPE` accepts `inspect`, `validate`,
 `canonicalize OUTPUT`, and `commit` actions for native frame set recipes.
 A recipe targets `{"type":"frame_set"}` to create a set, or

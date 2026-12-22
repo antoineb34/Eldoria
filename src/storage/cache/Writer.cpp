@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "IndexReader.h"
+#include "NativeLayout.h"
 #include "Reader.h"
 #include "binary/ByteWriter.h"
 #include "binary/Compression.h"
@@ -555,7 +556,7 @@ void Writer::writeSector(
 
     if (
         storedIndexId == 0 ||
-        storedIndexId > 5
+        storedIndexId > NativeLayout::indexes.size()
     ) {
         throw std::out_of_range(
             "Cache sector index ID is invalid"

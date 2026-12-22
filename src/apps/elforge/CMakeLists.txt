@@ -1,9 +1,14 @@
+find_package(nlohmann_json 3.11 REQUIRED)
+
 add_executable(elforge
     main.cpp
 
     app/ElForgeApp.cpp
     studio/StudioToolbar.cpp
     play/PlaySession.cpp
+    play/PlaytestProject.cpp
+    play/PlaytestRuns.cpp
+    play/PlaytestCommand.cpp
     authoring/terrain/TerrainStrokeGesture.cpp
     diagnostics/DiagnosticsPanel.cpp
     observation/DraftObserver.cpp
@@ -20,12 +25,25 @@ add_executable(elforge
     dump/AnimationDumper.cpp
     export/AnimationExporter.cpp
     inspection/AnimationInspector.cpp
+    inspection/CacheProfilePanel.cpp
+    inspection/ReferenceLibrary.cpp
+    inspection/ReferencePanel.cpp
+    inspection/CameraBookmarks.cpp
     explorer/CacheExplorer.cpp
+    explorer/CacheExplorerAssets.cpp
+    explorer/CacheExplorerFollow.cpp
+    explorer/CacheExplorerNpc.cpp
+    explorer/CacheExplorerGameplay.cpp
     explorer/CacheExplorerInterface.cpp
     explorer/CacheExplorerDefinitions.cpp
+    explorer/SequenceTimeline.cpp
     explorer/CacheExplorerImages.cpp
+    explorer/CacheExplorerCanvas.cpp
+    views/model/ModelEditingTools.cpp
     explorer/CacheExplorerModels.cpp
     explorer/CacheExplorerWorld.cpp
+    explorer/CacheExplorerWorldTools.cpp
+    explorer/WorldProceduralTools.cpp
     explorer/CacheExplorerAnimation.cpp
     explorer/CacheExplorerAnimationForge.cpp
     explorer/CacheExplorerItem.cpp
@@ -61,8 +79,10 @@ target_include_directories(elforge PRIVATE
 
 target_link_libraries(elforge PRIVATE
     eldoria_client_runtime
+    eldoria_server
     eldoria_project_content
     Eldoria::Forge
+    nlohmann_json::nlohmann_json
     Eldoria::Audio
     Eldoria::Assets
     Eldoria::Graphics

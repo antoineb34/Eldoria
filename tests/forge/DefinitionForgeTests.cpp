@@ -1,12 +1,10 @@
-#include <cstdlib>
 #include <fstream>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
 #include "animation/FrameEncoder.h"
-#include "archive/ArchiveHashes.h"
-#include "archive/ArchiveWriter.h"
+#include "DefinitionFixture.h"
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
@@ -29,51 +27,7 @@ namespace {
 using namespace eld;
 using namespace eld::forge;
 
-struct Fixture {
-    std::filesystem::path root;
-
-    Fixture() {
-        auto pattern = (std::filesystem::temp_directory_path() / "eldoria-definition-forge-XXXXXX").string();
-        const char* path = ::mkdtemp(pattern.data());
-        REQUIRE(path);
-        root = path;
-        REQUIRE(std::ofstream(root / "main_file_cache.dat", std::ios::binary));
-        for (int index = 0; index < 5; ++index) {
-            REQUIRE(std::ofstream(root / ("main_file_cache.idx" + std::to_string(index)), std::ios::binary));
-        }
-        auto config = cache().open(cache::IndexId::Config);
-        constexpr auto Raw = binary::CompressionType::None;
-        REQUIRE(config.create({{0}, Raw}) == 0);
-        REQUIRE(config.create({{0}, Raw}) == 1);
-        archive::ArchiveWriter writer;
-        for (const auto family : {"flo", "idk", "obj", "loc", "mes", "mesanim", "npc", "param",
-                                  "seq", "spotanim", "varbit", "varp"}) {
-            const bool item = std::string_view(family) == "obj";
-            auto record = item ? std::vector<std::uint8_t>{0, 1, 1, 0, 42, 0} : std::vector<std::uint8_t>{0, 1, 0};
-            writer.add({archive::hashName(std::string(family) + ".dat"), record});
-            writer.add({archive::hashName(std::string(family) + ".idx"),
-                        {0, 1, 0, static_cast<std::uint8_t>(record.size() - 2)}});
-        }
-        REQUIRE(config.create({writer.serialize(), Raw}) == 2);
-        for (int id = 3; id < 6; ++id) REQUIRE(config.create({{0}, Raw}) == id);
-        archive::ArchiveWriter textures;
-        textures.add({archive::hashName("0.dat"), {0, 0}});
-        REQUIRE(config.create({textures.serialize(), Raw}) == 6);
-        // Contextual checks identify occupied cache entries independently of payload decoding.
-        auto models = cache().open(cache::IndexId::Models);
-        REQUIRE(models.create({{0}, Raw}) == 0);
-        REQUIRE(models.create({{0}, Raw}) == 1);
-    }
-
-    ~Fixture() {
-        std::error_code ignored;
-        std::filesystem::remove_all(root, ignored);
-    }
-
-    eld::cache::Cache cache() const { return eld::cache::Cache(root); }
-
-    auto nativeConfiguration() const { return cache().open(cache::IndexId::Config).get(2).storedBytes(); }
-};
+using Fixture = eld::forge::test::DefinitionFixture;
 
 }
 
@@ -495,7 +449,7 @@ TEST_CASE("Model component links select individual IDs rather than the entire na
     CHECK(definitionFieldRanges(layout,"additionalModelIds/0",{},bytes.size()).empty());
 }
 
-TEST_CASE("Document definition export includes only explicitly saved edits", "[forge][definition-forge][document-save]") {
+TEST_CASE("Saved and legacy definition drafts stay out of releases until committed", "[forge][definition-forge][document-save][project-commit]") {
     using nlohmann::json;
     const Fixture fixture;
     const auto before=fixture.nativeConfiguration();
@@ -523,17 +477,43 @@ TEST_CASE("Document definition export includes only explicitly saved edits", "[f
         change(0,"unsaved",160);
         CHECK(exportSteps().empty());
         run({{"op","save_document"},{"session",editor},{"draft","npc-document"},{"id","save-npc"},{"revision",std::uint64_t{1}}});
-        const auto saved=exportSteps();
-        REQUIRE(saved.size()==1);
+        CHECK(exportSteps().empty());
         change(2,"unsaved-again",180);
-        CHECK(exportSteps()==saved);
+        CHECK(exportSteps().empty());
         run({{"op","discard_document"},{"session",editor},{"draft","npc-document"},{"id","discard-npc"},{"revision",std::uint64_t{3}}});
         CHECK(std::get<npc::NpcDefinition>(workspace.definitionInspection("npc-document").draft()).scaleX==160);
+
+        // Legacy sessions without document checkpoints must also be pending.
+        run({{"op","open"},{"session",editor},{"draft","legacy-item"},{"id","open-legacy"},
+             {"target",{{"type","definition"},{"family","item"},{"id",0}}}});
+        run({{"op","apply"},{"session",editor},{"draft","legacy-item"},{"id","rename-item"},
+             {"revision",std::uint64_t{0}},{"commands",json::array({
+                 {{"type","definition.set"},{"fields",{{"name","Pending item"}}}}
+             })}});
+        CHECK(exportSteps().empty());
+        CHECK(workspace.status().at("commit_revision")==0);
     }
     {
         live::Workspace recovered(options);
         CHECK(std::get<npc::NpcDefinition>(recovered.definitionInspection("npc-document").draft()).scaleX==160);
-        CHECK(recovered.status().at("drafts").at("npc-document").at("document_dirty")==false);
+        const auto status=recovered.status();
+        const auto& npcDraft=status.at("drafts").at("npc-document");
+        CHECK(npcDraft.at("document_dirty")==false);
+        CHECK(std::get<item::ItemDefinition>(recovered.definitionInspection("legacy-item").draft()).name=="Pending item");
+        const auto editor=recovered.localEditorSession();
+        const auto plan=[&] {
+            return recovered.run({{"op","export-plan"},{"session",editor}}).at("plan");
+        };
+        CHECK(plan().at("steps").empty());
+        const auto commit=recovered.run({{"op","deliver"},{"session",editor},{"draft","npc-document"},
+                                         {"id","deliver-npc"},{"revision",npcDraft.at("revision")}});
+        INFO(commit.dump());
+        REQUIRE(commit.at("ok")==true);
+        const auto steps=plan().at("steps");
+        REQUIRE(steps.size()==1);
+        CHECK(steps.at(0).at("name")=="npc-document");
+        CHECK(npc::NpcStore(recovered.projectCache()).read(0)->scaleX==160);
+        CHECK(item::ItemStore(recovered.projectCache()).read(0)->name!="Pending item");
     }
     CHECK(fixture.nativeConfiguration()==before);
 }

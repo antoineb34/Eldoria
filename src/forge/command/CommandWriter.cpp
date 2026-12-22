@@ -1,4 +1,5 @@
 #include "command/CommandWriter.h"
+#include "command/StagedInput.h"
 #include "animation/FrameRecipe.h"
 #include "definition/DefinitionFields.h"
 
@@ -33,6 +34,15 @@ Json destination(const ImageDestination& target) {
     return nullptr;
 }
 
+Json importTarget(std::string_view type, const auto& source) {
+    if (source.input) {
+        if (!source.file.empty()) throw ForgeError(ErrorKind::Recipe, "A staged import cannot name a file");
+        return {{"type", type}, {"input", source.input->describe()}};
+    }
+    if (source.file.empty()) throw ForgeError(ErrorKind::Recipe, "Missing import file or staged input");
+    return {{"type", type}, {"file", source.file.generic_string()}};
+}
+
 Json target(const ImageTarget& image) {
     return std::visit([](const auto& value) -> Json {
         using T = std::decay_t<decltype(value)>;
@@ -47,7 +57,7 @@ Json target(const ImageTarget& image) {
             if constexpr (std::is_same_v<T, BlankImage>) {
                 result = {{"type", "new"}, {"width", value.width}, {"height", value.height}, {"fill", rgba(value.fill)}};
             } else {
-                result = {{"type", "import"}, {"file", value.file.generic_string()}};
+                result = importTarget("import", value);
             }
             if (const auto publish = destination(value.destination); !publish.is_null()) result["destination"] = publish;
             return result;
@@ -93,6 +103,16 @@ Json operation(const ImageOperation& command) {
         using T = std::decay_t<decltype(op)>;
         if constexpr (std::is_same_v<T, Fill>) {
             return {{"type", "fill"}, {"selection", op.selection}, {"colour", rgba(op.colour)}};
+        } else if constexpr (std::is_same_v<T, PencilStroke> || std::is_same_v<T, EraseStroke>) {
+            Json points = Json::array();
+            for (const auto sample : op.points) points.push_back(point(sample));
+            Json result{{"type", std::is_same_v<T, PencilStroke> ? "pencil" : "erase"},
+                        {"selection", op.selection}, {"points", std::move(points)}, {"radius", op.radius}};
+            if constexpr (std::is_same_v<T, PencilStroke>) result["colour"] = rgba(op.colour);
+            return result;
+        } else if constexpr (std::is_same_v<T, ConnectedFill>) {
+            return {{"type", "connected_fill"}, {"selection", op.selection}, {"seed", point(op.seed)},
+                    {"colour", rgba(op.colour)}, {"tolerance", op.tolerance}};
         } else if constexpr (std::is_same_v<T, ReplaceColour>) {
             return {{"type", "replace_colour"}, {"selection", op.selection}, {"from", rgba(op.from)},
                     {"to", rgba(op.to)}, {"tolerance", op.tolerance}};
@@ -128,6 +148,10 @@ Json operation(const ImageOperation& command) {
             return {{"type", "apply_mask"}, {"selection", op.selection}};
         } else if constexpr (std::is_same_v<T, DuplicateFrame>) {
             return {{"type", "duplicate_frame"}};
+        } else if constexpr (std::is_same_v<T, SelectSpriteFrame>) {
+            Json result{{"type", "select_frame"}, {"frame", op.frame}};
+            if (op.frameCount) result["frame_count"] = *op.frameCount;
+            return result;
         } else {
             return {{"type", "reorder_frames"}, {"order", op.order}};
         }
@@ -139,7 +163,7 @@ Json modelTarget(const ModelTarget& model) {
         return {{"type", "model"}, {"id", stored->id}};
     }
     if (const auto* imported = std::get_if<ImportedModel>(&model)) {
-        Json result{{"type", "import_model"}, {"file", imported->file.generic_string()}};
+        Json result = importTarget("import_model", *imported);
         if (imported->replace) {
             result["replace"] = *imported->replace;
         }
@@ -147,6 +171,9 @@ Json modelTarget(const ModelTarget& model) {
     }
     if (const auto* fit=std::get_if<FittedModel>(&model))
         return {{"type","fit_model"},{"source",fit->source},{"reference",fit->reference}};
+    const auto& copy = std::get<NewModel>(model);
+    if (copy.sourceNative)
+        return {{"type", "new_model"}, {"source_native", nativeModelHex(*copy.sourceNative)}};
     return {{"type", "new_model"}};
 }
 
@@ -311,8 +338,24 @@ Json modelCommand(const ModelCommand& command) {
     return std::visit([](const auto& value) -> Json {
         using T = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<T, AddPrimitive>) {
-            return {{"type", "primitive"}, {"kind", primitiveName(value.kind)}, {"name", value.name},
+            Json result{{"type", "primitive"}, {"kind", primitiveName(value.kind)}, {"name", value.name},
                 {"size", vector(value.size)}, {"segments", value.segments}, {"rings", value.rings}};
+            if (value.faceUp) result["face_up"] = true;
+            return result;
+        } else if constexpr (std::is_same_v<T, AddOrganic>) {
+            const auto kind = value.kind == OrganicKind::Tree ? "tree" : value.kind == OrganicKind::Rock ? "rock" :
+                              value.kind == OrganicKind::Crown ? "crown" : "sweep";
+            Json result{{"type","organic"},{"kind",kind},{"name",value.name},{"seed",value.seed},
+                        {"sides",value.sides},{"variation",value.variation},{"base",vector(value.base)},{"sink",value.sink}};
+            if (value.kind == OrganicKind::Tree || value.kind == OrganicKind::Rock) result["count"] = value.count;
+            if (value.size) result["size"] = vector(*value.size);
+            if (value.color) result["color"] = vector(*value.color);
+            if (value.leaves) result["leaves"] = vector(*value.leaves);
+            for (const auto& section : value.sections) {
+                const auto& p = section.center;
+                result["sections"].push_back({p.x,p.y,p.z,section.radiusU,section.radiusV});
+            }
+            return result;
         } else if constexpr (std::is_same_v<T, SelectGeometry>) {
             return {{"type", "select_geometry"}, {"save_as", value.name}, {"mesh", geometry(value.mesh)},
                 {"element", elementName(value.kind)}, {"query", geometryQuery(value.query)}};
@@ -365,6 +408,7 @@ Json modelCommand(const ModelCommand& command) {
             Json result={{"type","retexture"},{"selection",value.selection},
                 {"texture",value.texture?Json(*value.texture):Json(nullptr)}};
             if (value.prepareNative) result["prepare_native"]=true;
+            if (value.fitMissingUvs) result["fit_missing_uvs"]=true;
             return result;
         } else if constexpr (std::is_same_v<T, FlipFaceNormals>) {
             return {{"type", "flip_normals"}, {"selection", value.selection}};
@@ -377,8 +421,10 @@ Json modelCommand(const ModelCommand& command) {
         } else if constexpr (std::is_same_v<T, SeparateModelFaces>) {
             return {{"type", "separate_faces"}, {"selection", value.selection}, {"name", value.name}};
         } else if constexpr (std::is_same_v<T, ProjectFaceUvs>) {
-            return {{"type", "project_uv"}, {"selection", value.selection}, {"axis", value.axis},
+            Json result{{"type", "project_uv"}, {"selection", value.selection}, {"axis", value.axis},
                 {"units_per_tile", value.unitsPerTile}};
+            if (value.fitU) result["fit_u"] = true;
+            return result;
         } else if constexpr (std::is_same_v<T, UnwrapFaceUvs>) {
             return {{"type", "unwrap_uv"}, {"selection", value.selection}, {"padding", value.padding}};
         } else if constexpr (std::is_same_v<T, TransformFaceUvs>) {
@@ -395,10 +441,7 @@ Json modelCommand(const ModelCommand& command) {
     }, command);
 }
 
-
-}
-
-std::string CommandWriter::write(const CommandSequence& sequence) const {
+Json commandArray(const CommandSequence& sequence) {
     Json commands = Json::array();
     const auto* modelSubject = std::get_if<ModelTarget>(&sequence.target);
     const auto* frameSubject = std::get_if<animation::FrameTarget>(&sequence.target);
@@ -431,10 +474,20 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
             else commands.push_back(operation(std::get<ImageOperation>(image->action)));
         }
     }
+    return commands;
+}
+
+}
+
+std::string CommandWriter::writeCommands(const CommandSequence& sequence) const {
+    return commandArray(sequence).dump();
+}
+
+std::string CommandWriter::write(const CommandSequence& sequence) const {
     Json subject;
-    if (world) {
+    if (const auto* world = std::get_if<WorldTarget>(&sequence.target)) {
         subject = world_recipe::writeTarget(*world);
-    } else if (definition) {
+    } else if (const auto* definition = std::get_if<DefinitionTarget>(&sequence.target)) {
         if (definition->id && definition->copyFrom) {
             throw ForgeError(ErrorKind::Recipe, "Definition target has both a destination and a duplicate source");
         }
@@ -443,15 +496,15 @@ std::string CommandWriter::write(const CommandSequence& sequence) const {
                    {"family", definitionFamilyName(definition->family)}};
         if (definition->id) subject["id"] = *definition->id;
         if (definition->copyFrom) subject["source_id"] = *definition->copyFrom;
-    } else if (modelSubject) {
+    } else if (const auto* modelSubject = std::get_if<ModelTarget>(&sequence.target)) {
         subject = modelTarget(*modelSubject);
-    } else if (frameSubject) {
+    } else if (const auto* frameSubject = std::get_if<animation::FrameTarget>(&sequence.target)) {
         subject = frame_recipe::writeTarget(*frameSubject);
     } else {
         subject = target(std::get<ImageTarget>(sequence.target));
     }
-    return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", subject},
-                {"commands", std::move(commands)}}.dump(2) + "\n";
+    return Json{{"format", "eldoria.forge"}, {"version", 1}, {"target", std::move(subject)},
+                {"commands", commandArray(sequence)}}.dump(2) + "\n";
 }
 
 void CommandWriter::save(const std::filesystem::path& file, const CommandSequence& sequence) const {

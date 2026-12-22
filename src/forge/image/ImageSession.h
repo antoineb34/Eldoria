@@ -25,7 +25,8 @@ public:
     ImageSession(const cache::Cache& cache, ImageTarget target, ImageStores stores = {});
 
     const ImageTarget& target() const { return target_; }
-    const graphics::RgbaImage& draft() const { return draft_.image; }
+    const graphics::RgbaImage& draft() const { return draft_.image(); }
+    const ImageSelections& selections() const { return draft_.selections; }
     void execute(const ImageCommand& command);
     void execute(const CommandSequence& sequence);
     ImageAnalysis inspect() const;
@@ -33,12 +34,16 @@ public:
     ImageSelection analyzeSelection(const SelectionShape& shape) const;
     ImageDifference compare() const;
     ImagePreview preview(const PreviewOptions& options, graphics::ImageCompileOptions compile = {}) const;
+    std::uint16_t activeFrame() const;
+    std::size_t fixedFrameCount() const;
+    bool editableFrame(std::size_t frame) const;
     std::size_t previewFrameCount() const;
     graphics::RgbaImage previewFrame(std::size_t frame) const;
     std::shared_ptr<const render::Texture> previewTexture() const;
     void exportPng(const std::filesystem::path& path, graphics::ImageBounds bounds = graphics::ImageBounds::Frame) const;
     void duplicate(ImageDestination destination);
     graphics::ImageCompilation compile(graphics::ImageCompileOptions options = {}) const;
+    graphics::ImageCompilation compileSpritePreview(const assets::image::IndexedImage& currentGroup) const;
     Validation validate(graphics::ImageCompileOptions options = {}) const;
     bool undo();
     bool redo();
@@ -47,13 +52,27 @@ public:
 
 private:
     friend class PublicationPlan;
+    graphics::ImageCompilation compileWithSource(graphics::ImageCompileOptions options) const;
     void requireDestination() const;
     ImageTarget writeDraft(const assets::image::IndexedImage& native);
+    // Duplicates and undo snapshots share unchanged pixels. A frame keeps
+    // its own comparison baseline when it moves to another slot.
+    struct Frame {
+        std::shared_ptr<graphics::RgbaImage> pixels;
+        std::shared_ptr<const graphics::RgbaImage> baseline;
+        graphics::RgbaImage& edit();
+    };
     struct Draft {
-        graphics::RgbaImage image;
+        // Slot zero is the target of this document. Further slots are its
+        // appended frames. Existing siblings stay in the native source.
+        std::vector<Frame> frames;
+        std::size_t slot = 0;
         ImageSelections selections;
-        std::vector<graphics::RgbaImage> appendedFrames;
         ImageDestination destination;
+
+        void resetImage(graphics::RgbaImage image);
+        const graphics::RgbaImage& image() const { return *frames[slot].pixels; }
+        const graphics::RgbaImage& baseline() const { return *frames[slot].baseline; }
     };
 
     graphics::RgbaImage canvasDraft() const;
@@ -61,6 +80,8 @@ private:
     assets::image::TextureStore& textures();
     assets::image::SpriteStore& sprites(assets::image::SpriteArchive category);
     bool isSprite(const Draft& draft) const;
+    std::size_t frameCount(const Draft& draft) const;
+    std::size_t frameSlot(const Draft& draft, std::size_t frame) const;
 
     cache::Cache cache_;
     ImageStores stores_;

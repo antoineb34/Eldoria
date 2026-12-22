@@ -19,6 +19,7 @@ struct ItemAppearance {
     std::uint16_t nativeItem;
     bool woodcuttingTool = false;
     bool groundModel = false;
+    std::optional<std::uint16_t> attack;
 };
 
 struct NpcAppearance {
@@ -86,6 +87,7 @@ struct ProjectContent {
     std::filesystem::path gameplay;
 
     const ItemAppearance* item(std::uint32_t id) const;
+    std::optional<std::uint16_t> weaponAttack(std::uint32_t itemId) const;
     const NpcAppearance* npc(std::uint32_t id) const;
     const Placement* placement(std::string_view key) const;
     void validateAssets(const asset::Assets& assets) const;

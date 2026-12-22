@@ -43,6 +43,102 @@ use the [live Forge workflow](forge-live.md).
 
 See the [tool commands and examples](../../tools/AGENTS.md).
 
+## Staging linked scenery
+
+See the [Studio walkthrough](../../tools/worldbuilding/README.md#batch-90-environment-workflow),
+[contour controls](elforge-world-tools.md) and [organic models](model-organic.md).
+The Studio installer includes the walkthrough, an example batch and a local
+reference index. Run the installed client from the root of the artist folder.
+
+Forge resolves temporary IDs with the publication planner in a private copy
+of the committed native head. A preview returns before sealing documents,
+updating the journal or replacing the workspace cache. Explicit member
+references use the same sort and validation as an ordinary commit. Receipts
+name the two snapshots and dependency edges. The preview handle refreshes
+on the next read after member edits. A consumer pins the resolved files for
+the duration of its read. A play tab owns its own copy. Gameplay authoring
+remains independent. Capacity, authority, source and revision guards still
+apply to the actual project commit.
+
+Run `tests/forge/live_scenes.py` with the CLI path to check a texture edit
+on a single-sided plane, native allocation, scene isolation, replay and
+recovery. Run `tests/forge/live_audit.py` for rotated, overlapping and
+vertically offset scenery across two regions. Both use synthetic caches.
+
+## Reviewing art in ElForge
+
+Open **References** on the editor toolbar. This tab uses the installed
+Worldbuilding Studio folder. Set `ELDORIA_WORLDBUILDING_DIR` before launching
+ElForge or paste the absolute folder path into **Studio** and press
+**Refresh**. The default is `~/Eldoria-Worldbuilding-89` if installed there,
+otherwise `~/Eldoria-Worldbuilding`. Changing the folder in the panel lasts for
+the current editor session.
+
+1. Search for `trail` and select **Fitted trail**. Its linked earlier version
+   appears on the left. Hover a reduced image for a full-size detail.
+2. To compare any two images, select the first, choose **Pin as A**, then
+   select the second. Check the camera descriptions before judging scale.
+3. **Add image** accepts a local PNG, JPEG or WebP up to 32 MiB. Include
+   provenance, permitted use, tags, camera and notes. Optionally link a
+   Studio recipe, identify the asset or compare with the selected study.
+4. **Review** appends a decision and note. Refresh after another participant
+   edits the board. ElForge refuses a review if its source record has changed.
+
+The native panel and `python3 art/board.py find|show|add|review` share
+`references/board/index.json`, its lock and its content-addressed images.
+The index is replaced atomically. The panel reads at most 16 MiB of metadata
+and decodes only the displayed images. Its writes leave the optional HTML
+export alone. Run `python3 art/board.py build` to regenerate that export.
+Board changes have no effect on the project, live drafts or cache.
+
+## Matching editor, Forge and playtest camera views
+
+On a map or model tab choose **Tools → Camera bookmarks**. Enter a unique
+name and select **Save new**. Select **Saved → name**, then **Restore**, to
+return to a pose. **Copy capture JSON** also works without a Studio folder.
+Bookmark files are ordinary Forge capture requests in `work/cameras`. Use
+letters, digits, underscores and hyphens, up to 64 characters. Saving an
+existing name is refused.
+
+For example, save two map views as `road` and `bank` and run the following in
+the installed Studio folder with a connected ElForge host. Replace `bend`
+with the live map document name. Use a new output folder for each run.
+
+```sh
+python3 studio.py views bend captures/bend-first road bank
+python3 studio.py live capture bend captures/road-detail.png @work/cameras/road.json
+```
+
+Orbit map bookmarks convert the preview's north-positive Z to the world
+renderer's south-positive Z and preserve the panned pivot, including elevation.
+Open the same region to restore the bookmark. Model views use explicit
+preview cameras. Bookmarks record the camera, clipping range, field of view
+and aspect ratio. Large captures shrink proportionally to fit 2048×2048.
+Restoring a bookmark keeps the current panel size. Match the aspect ratio
+for identical framing. Animation time, model transforms, visibility filters,
+overlays and lighting are independent of the camera.
+
+For a server-backed playtest use the numeric tab ID from
+`python3 studio.py live playtest list`. The controller can orbit and zoom
+a focused tab without sending gameplay input. The following shell example
+expects `tab` to contain that ID.
+
+```sh
+python3 studio.py live playtest camera "tab=$tab" orbit_yaw=0.65 orbit_pitch=0.55 distance=12
+python3 studio.py live playtest inspect "tab=$tab" radius=0
+python3 studio.py live playtest capture --png captures/player.png "tab=$tab"
+```
+
+Angles are radians. Positive orbit pitch looks down, with a range of
+0.15–1.35. Distance is 4–30 tiles. Inspection reports `camera` and
+`capture_camera`. Save just the latter object to a new file in `work/cameras`
+to restore that pose in the editor or capture the static scene in Forge.
+That camera is relative to the current region's center, including after
+crossing a region boundary. The playtest screenshot includes actors and the
+interface. The static rendering uses the chosen draft's geometry and
+omits dynamic actors and interface elements. If the next frame has yet to
+render, retry the screenshot after a tick.
+
 ## Capture requests and artifacts
 
 The request file is a JSON object. The default style is `lit_world`.
@@ -140,7 +236,7 @@ ElForge uses the same cache selection for its explorer and observer.
 Open the channel with `--observe FILE`. With `--workspace`, the workspace
 directory identifies the channel and the selected revision identifies the
 cache. For a direct cache selection, use that cache directory as the
-workspace in `checkpoint-plan`. After publication, use F5 to refresh the
+workspace in `checkpoint-plan`. After publication, use Ctrl+F5 to refresh the
 cache views. A checkpoint based on the new fingerprint can continue the
 same channel with a higher generation.
 

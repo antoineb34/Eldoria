@@ -44,11 +44,15 @@ public:
     bool undo();
     bool redo();
     void rollback();
+    // Store an existing draft in an active preview candidate. Reference
+    // validation remains a separate step once all dependencies are present.
+    void writePreview(const cache::Cache& destination) const;
     DefinitionTarget commit();
 
 private:
     friend class PublicationPlan;
     DefinitionTarget writeDraft() const;
+    DefinitionTarget writeTo(const cache::Cache& destination) const;
     cache::Cache cache_;
     DefinitionTarget target_;
     DefinitionDraft original_;

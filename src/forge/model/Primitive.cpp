@@ -59,7 +59,8 @@ void box(PrimitiveGeometry& geometry, const AddPrimitive& command) {
     };
     const auto ground = corners(0);
     if (command.kind == PrimitiveKind::Plane) {
-        geometry.face({ground[0], ground[3], ground[2], ground[1]}, Shading::Flat);
+        if (command.faceUp) geometry.face(ground, Shading::Flat);
+        else geometry.face({ground[0], ground[3], ground[2], ground[1]}, Shading::Flat);
         return;
     }
     auto top = corners(command.size.y);

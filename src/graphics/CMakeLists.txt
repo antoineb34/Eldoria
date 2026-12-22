@@ -1,3 +1,6 @@
+find_path(WEBP_INCLUDE_DIR NAMES webp/decode.h REQUIRED)
+find_library(WEBP_LIBRARY NAMES webp REQUIRED)
+
 add_library(eldoria_spng STATIC ../../libs/spng/spng.c)
 target_compile_definitions(eldoria_spng PUBLIC SPNG_STATIC)
 target_include_directories(eldoria_spng SYSTEM PUBLIC ../../libs/spng)
@@ -46,6 +49,7 @@ add_library(eldoria_graphics STATIC
     image/JpegReader.cpp
     image/PngReader.cpp
     image/PngWriter.cpp
+    image/WebpReader.cpp
 
     sprite/SpriteBuilder.cpp
 
@@ -65,6 +69,7 @@ target_include_directories(
 )
 
 target_include_directories(eldoria_graphics SYSTEM PRIVATE
+    ${WEBP_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/libs/cgltf
     ${PROJECT_SOURCE_DIR}/libs/yyjson
 )
@@ -76,4 +81,5 @@ target_link_libraries(
         Eldoria::Render
     PRIVATE
         eldoria_spng
+        ${WEBP_LIBRARY}
 )

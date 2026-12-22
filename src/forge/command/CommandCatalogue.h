@@ -9,6 +9,7 @@ namespace eld::forge {
 
 class CommandCatalogue {
 public:
+    nlohmann::json document() const;
     std::string json() const;
 
     // The reader uses the catalogue's command property lists before decoding values.

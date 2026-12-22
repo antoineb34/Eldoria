@@ -3,6 +3,7 @@
 #include "command/CommandReader.h"
 #include "command/CommandCatalogue.h"
 #include "command/RecipeJson.h"
+#include "command/StagedInput.h"
 #include "animation/FrameRecipe.h"
 #include "definition/DefinitionFields.h"
 
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -80,6 +82,19 @@ ImageDestination destination(const Json& value) {
     bad("Unknown native image destination");
 }
 
+void readImport(auto& target, const Json& value, std::initializer_list<std::string_view> formats) {
+    if (value.contains("file") == value.contains("input"))
+        bad("Provide exactly one import file or staged input");
+    if (value.contains("file")) {
+        target.file = text(value.at("file"));
+        return;
+    }
+    auto staged = StagedInput::read(value.at("input"));
+    if (std::ranges::find(formats, staged.format) == formats.end())
+        bad("Staged input format does not match the import target");
+    target.input = std::make_shared<const StagedInput>(std::move(staged));
+}
+
 ImageTarget target(const Json& value) {
     const auto type = text(value.at("type"));
     if (type == "texture") {
@@ -102,9 +117,11 @@ ImageTarget target(const Json& value) {
                           value.contains("destination") ? destination(value.at("destination")) : ImageDestination{}};
     }
     if (type == "import") {
-        keys(value, {"type", "file", "destination"});
-        return ImportedImage{text(value.at("file")),
-                             value.contains("destination") ? destination(value.at("destination")) : ImageDestination{}};
+        keys(value, {"type", "file", "input", "destination"});
+        ImportedImage imported;
+        readImport(imported,value,{"png","jpeg","webp"});
+        if (value.contains("destination")) imported.destination = destination(value.at("destination"));
+        return imported;
     }
     bad("Unknown image target");
 }
@@ -157,6 +174,22 @@ ImageOperation operation(const Json& value, const std::string& type) {
     if (type == "fill") {
         return Fill{selection(), colour(value.at("colour"))};
     }
+    if (type == "pencil" || type == "erase") {
+        const auto& points = value.at("points");
+        if (!points.is_array() || points.empty() || points.size() > MaxStrokePoints)
+            bad("A stroke requires 1 to 4096 points");
+        const auto radius = value.contains("radius") ? number<std::uint8_t>(value.at("radius")) : std::uint8_t{0};
+        if (radius > MaxStrokeRadius) bad("Stroke radius must be in the range 0 to 31");
+        std::vector<Point> path;
+        path.reserve(points.size());
+        for (const auto& sample : points) path.push_back(point(sample));
+        if (type == "erase") return EraseStroke{selection(), std::move(path), radius};
+        return PencilStroke{selection(), std::move(path), colour(value.at("colour")), radius};
+    }
+    if (type == "connected_fill") {
+        return ConnectedFill{selection(), point(value.at("seed")), colour(value.at("colour")),
+                             value.contains("tolerance") ? number<std::uint8_t>(value.at("tolerance")) : std::uint8_t{0}};
+    }
     if (type == "replace_colour") {
         return ReplaceColour{selection(), colour(value.at("from")), colour(value.at("to")),
                              value.contains("tolerance") ? number<std::uint8_t>(value.at("tolerance")) : std::uint8_t{0}};
@@ -200,6 +233,15 @@ ImageOperation operation(const Json& value, const std::string& type) {
     if (type == "apply_mask") {
         return ApplyMask{text(value.at("selection"))};
     }
+    if (type == "select_frame") {
+        SelectSpriteFrame op{number<std::uint16_t>(value.at("frame"))};
+        if (value.contains("frame_count")) {
+            const auto count = number<std::uint32_t>(value.at("frame_count"));
+            if (count == 0 || count > 65536) bad("Invalid sprite frame count");
+            op.frameCount = count;
+        }
+        return op;
+    }
     if (type == "reorder_frames") {
         const auto& order = value.at("order");
         if (!order.is_array() || order.size() > 65536) bad("Invalid frame permutation");
@@ -216,7 +258,9 @@ ModelTarget modelTarget(const Json& value, const std::string& type) {
         return StoredModel{number<assets::model::ModelId>(value.at("id"))};
     }
     if (type == "new_model") {
-        keys(value, {"type"});
+        keys(value, {"type", "source_native"});
+        if (value.contains("source_native"))
+            return NewModel::fromNativeHex(value.at("source_native").get_ref<const std::string&>());
         return NewModel{};
     }
     if (type=="fit_model") {
@@ -224,8 +268,9 @@ ModelTarget modelTarget(const Json& value, const std::string& type) {
         return FittedModel{number<assets::model::ModelId>(value.at("source")),
                            number<assets::model::ModelId>(value.at("reference"))};
     }
-    keys(value, {"type", "file", "replace"});
-    ImportedModel imported{text(value.at("file")), std::nullopt};
+    keys(value, {"type", "file", "input", "replace"});
+    ImportedModel imported;
+    readImport(imported,value,{"obj","glb"});
     if (value.contains("replace")) {
         imported.replace = number<assets::model::ModelId>(value.at("replace"));
     }
@@ -448,11 +493,48 @@ ModelCommand modelCommand(const Json& value) {
     }
     CommandCatalogue::validateProperties("model", type, value);
     const auto selectionName = [&] { return text(value.at("selection")); };
+    if (type == "organic") {
+        AddOrganic command;
+        command.name = text(value.at("name"));
+        const auto kind = text(value.at("kind"));
+        if (kind == "tree") command.kind = OrganicKind::Tree;
+        else if (kind == "rock") command.kind = OrganicKind::Rock;
+        else if (kind == "crown") command.kind = OrganicKind::Crown;
+        else if (kind == "sweep") command.kind = OrganicKind::Sweep;
+        else bad("Expected organic kind tree, rock, crown or sweep");
+        if (value.contains("seed")) command.seed = number<std::uint32_t>(value.at("seed"));
+        if (value.contains("sides")) command.sides = number<std::uint16_t>(value.at("sides"));
+        if (value.contains("variation")) command.variation = real32(value.at("variation"));
+        if (value.contains("base")) command.base = vec3(value.at("base"));
+        if (value.contains("sink")) command.sink = number<std::uint16_t>(value.at("sink"));
+        if (value.contains("size")) command.size = vec3(value.at("size"));
+        if (value.contains("color")) command.color = vec3(value.at("color"));
+        if (value.contains("leaves")) command.leaves = vec3(value.at("leaves"));
+        if (value.contains("count")) {
+            if (command.kind != OrganicKind::Tree && command.kind != OrganicKind::Rock)
+                bad("Only trees and rock clusters use count");
+            command.count = number<std::uint16_t>(value.at("count"));
+        }
+        if (value.contains("sections")) {
+            const auto& sections = value.at("sections");
+            if (kind != "sweep" || !sections.is_array() || sections.size() < 2 || sections.size() > 64)
+                bad("Only sweeps use sections, with 2..64 [x,y,z,radiusU,radiusV] entries");
+            for (const auto& row : sections) {
+                array(row, 5);
+                command.sections.push_back({{real32(row[0]),real32(row[1]),real32(row[2])},
+                                            real32(row[3]),real32(row[4])});
+            }
+        }
+        if (kind == "sweep" && (command.sections.empty() || command.size))
+            bad("Sweeps require sections instead of size");
+        return command;
+    }
     if (type == "primitive") {
         AddPrimitive command{primitive(value.at("kind")), text(value.at("name"))};
         if (value.contains("size")) command.size = vec3(value.at("size"));
         if (value.contains("segments")) command.segments = number<std::uint16_t>(value.at("segments"));
         if (value.contains("rings")) command.rings = number<std::uint16_t>(value.at("rings"));
+        command.faceUp = value.value("face_up", false);
         return command;
     }
     if (type == "select_geometry") {
@@ -544,7 +626,7 @@ ModelCommand modelCommand(const Json& value) {
         const auto& texture=value.at("texture");
         return RetextureFaces{selectionName(),texture.is_null()?std::nullopt:
             std::optional<assets::image::TextureId>{number<assets::image::TextureId>(texture)},
-            value.value("prepare_native",false)};
+            value.value("prepare_native",false), value.value("fit_missing_uvs",false)};
     }
     if (type == "duplicate_mesh") {
         return DuplicateModelMesh{reference(value.at("mesh")), text(value.at("name"))};
@@ -556,7 +638,7 @@ ModelCommand modelCommand(const Json& value) {
         return SeparateModelFaces{selectionName(), text(value.at("name"))};
     }
     if (type == "project_uv") {
-        return ProjectFaceUvs{selectionName(), axis(value.at("axis")), real32(value.at("units_per_tile"))};
+        return ProjectFaceUvs{selectionName(), axis(value.at("axis")), real32(value.at("units_per_tile")), value.value("fit_u", false)};
     }
     if (type == "unwrap_uv") {
         return UnwrapFaceUvs{selectionName(), value.contains("padding") ? real32(value.at("padding")) : 0.05f};
@@ -623,7 +705,22 @@ CommandSequence CommandReader::read(std::string_view json) const {
         } else {
             result.target = target(recipeTarget);
         }
-        const auto& commands = value.at("commands");
+        return readCommands(std::move(result.target),value.at("commands"));
+    } catch (const ForgeError& error) {
+        if (error.kind() == ErrorKind::Recipe) throw;
+        bad(error.what());
+    } catch (const Json::exception& error) {
+        bad(error.what());
+    }
+}
+
+CommandSequence CommandReader::readCommands(CommandTarget target, const Json& commands) const {
+    try {
+        const bool isWorld = std::holds_alternative<WorldTarget>(target);
+        const bool isModel = std::holds_alternative<ModelTarget>(target);
+        const bool isFrameSet = std::holds_alternative<animation::FrameTarget>(target);
+        const bool isDefinition = std::holds_alternative<DefinitionTarget>(target);
+        CommandSequence result{std::move(target),{}};
         if (!commands.is_array() || commands.size() > MaxCommands) bad("Invalid recipe command count");
         for (const auto& entry : commands) {
             if (isWorld) {
@@ -650,7 +747,7 @@ CommandSequence CommandReader::read(std::string_view json) const {
             const auto type = text(entry.at("type"));
             if (isFrameSet) {
                 result.commands.emplace_back(frame_recipe::readCommand(entry, type));
-            } else if (type.starts_with("select_")) {
+            } else if (type.starts_with("select_") && type != "select_frame") {
                 result.commands.emplace_back(ImageCommand{Selection{text(entry.at("save_as")), shape(entry, type)}});
             } else {
                 result.commands.emplace_back(ImageCommand{operation(entry, type)});
@@ -684,7 +781,7 @@ CommandSequence CommandReader::load(const std::filesystem::path& file) const {
 void CommandReader::resolveImports(CommandSequence& sequence, const std::filesystem::path& directory) {
     // An explicitly named import is relative to the recipe. Recipes have no include directive.
     const auto resolve = [&](auto* imported) {
-        if (imported && imported->file.is_relative()) {
+        if (imported && !imported->file.empty() && imported->file.is_relative()) {
             imported->file = std::filesystem::absolute(directory / imported->file).lexically_normal();
         }
     };
@@ -697,7 +794,7 @@ void CommandReader::resolveImports(CommandSequence& sequence, const std::filesys
             if (auto* world = std::get_if<WorldCommand>(&command)) {
                 if (auto* import = std::get_if<ImportRegion>(world)) {
                     for (auto* path : {&import->terrain, &import->locations}) {
-                        if (path->is_relative()) {
+                        if (!path->empty() && path->is_relative()) {
                             *path = std::filesystem::absolute(directory / *path).lexically_normal();
                         }
                     }

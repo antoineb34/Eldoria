@@ -5,6 +5,7 @@
 #include "relationship/AssetIdentity.h"
 #include "ui/IconButton.h"
 #include "explorer/AssetNavigation.h"
+#include "session/Validation.h"
 
 #include <optional>
 #include <algorithm>
@@ -18,6 +19,8 @@ namespace eld::elforge {
 
 class AssetBrowser {
 public:
+    std::string alias(const std::string& key) const { return catalog_.alias(key); }
+
     void render(CacheExplorerState& state,
                 const std::filesystem::path& catalogPath,
                 float width, float height, bool compactBrowser = false) {
@@ -37,7 +40,7 @@ public:
             if (!browseStyle) renderCategories();
 
             if (!browseStyle)
-                renderAlias(state);
+                renderAlias(state, catalogPath);
 
             std::vector<const CacheTreeNode*> matches;
 
@@ -96,20 +99,22 @@ public:
         try {
             catalog_.open(catalogPath);
 
-            if (selectedKey_ != state.selection.key) {
-                selectedKey_ = state.selection.key;
-                const auto name = catalog_.alias(selectedKey_);
-                std::snprintf(alias_.data(), alias_.size(), "%s", name.c_str());
-                error_.clear();
-            }
+            syncAlias(state.selection.key, catalogPath);
+            ImGui::PushID(selectedKey_.c_str());
             ImGui::SetNextItemWidth(std::min(
                 100.f, ImGui::GetContentRegionAvail().x));
-            if (ImGui::InputTextWithHint("##InlineAlias", "Alias",
-                    alias_.data(), alias_.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
-                catalog_.rename(selectedKey_, alias_.data());
-                error_.clear();
+            const bool enter = ImGui::InputTextWithHint("##InlineAlias", "Alias",
+                    alias_.data(), alias_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+            editingAlias_ = ImGui::IsItemActive();
+            if (enter) saveAlias(alias_.data());
+            if (ImGui::IsItemHovered() && error_.empty())
+                ImGui::SetTooltip("Enter to save alias, Escape to cancel");
+            if (!error_.empty()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("!");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", error_.c_str());
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Enter to save alias; Escape to cancel");
+            ImGui::PopID();
         } catch (const std::exception& error) {
             ImGui::TextDisabled("Alias unavailable");
 
@@ -125,6 +130,10 @@ private:
     std::array<char, 256> query_{};
     std::array<char, 256> alias_{};
     std::string selectedKey_;
+    std::filesystem::path selectedCatalog_;
+    std::string originalAlias_;
+    bool editingAlias_ = false;
+    unsigned aliasRevision_ = 0;
     std::string error_;
     using Kind = eld::asset::AssetKind;
     using Category = eld::asset::AssetCategory;
@@ -387,23 +396,46 @@ private:
             collect(child, query, result);
     }
 
-    void renderAlias(CacheExplorerState& state) {
+    void loadAlias() {
+        ++aliasRevision_;
+        originalAlias_ = catalog_.alias(selectedKey_);
+        std::snprintf(alias_.data(), alias_.size(), "%s", originalAlias_.c_str());
+        editingAlias_ = false;
+    }
+
+    void syncAlias(const std::string& key, const std::filesystem::path& path) {
+        // Refresh external changes without overwriting text being typed. A
+        // subsequent save compares the original value under the writer lock.
+        if (selectedKey_ != key || selectedCatalog_ != path) {
+            selectedKey_ = key;
+            selectedCatalog_ = path;
+            loadAlias();
+            error_.clear();
+        } else if (!editingAlias_ && alias_.data() == originalAlias_ &&
+                   catalog_.alias(key) != originalAlias_) {
+            loadAlias();
+        }
+    }
+
+    void saveAlias(const std::string& name) {
+        try {
+            catalog_.rename(selectedKey_, name, originalAlias_);
+            loadAlias();
+            error_.clear();
+        } catch (const forge::ForgeError& error) {
+            if (error.kind() == forge::ErrorKind::Conflict) loadAlias();
+            error_ = error.what();
+        } catch (const std::exception& error) {
+            error_ = error.what();
+        }
+    }
+
+    void renderAlias(CacheExplorerState& state, const std::filesystem::path& path) {
         const auto& selection = state.selection;
 
-        if (!kind(selection) ||
-            selection.key.empty())
-            return;
-
-        if (selectedKey_ != selection.key) {
-            selectedKey_ = selection.key;
-            const auto name = catalog_.alias(selectedKey_);
-
-            std::snprintf(alias_.data(), alias_.size(),
-                          "%s", name.c_str());
-
-            error_.clear();
-        }
-
+        if (!kind(selection) || selection.key.empty()) return;
+        syncAlias(selection.key, path);
+        ImGui::PushID(selectedKey_.c_str());
         ImGui::TextWrapped("%s", selection.label.c_str());
 
         ImGui::SetNextItemWidth(-1);
@@ -411,26 +443,15 @@ private:
             "##AssetAlias", "Optional display name",
             alias_.data(), alias_.size());
 
-        if (ImGui::Button("Save alias")) {
-            try {
-                catalog_.rename(selectedKey_, alias_.data());
-                error_.clear();
-            } catch (const std::exception& error) {
-                error_ = error.what();
-            }
-        }
-
+        editingAlias_ = ImGui::IsItemActive();
+        // A clear pressed before a concurrent update must not erase the
+        // newly displayed value when the previous button is released.
+        ImGui::PushID(static_cast<int>(aliasRevision_));
+        if (ImGui::Button("Save alias")) saveAlias(alias_.data());
         ImGui::SameLine();
-
-        if (ImGui::Button("Clear alias")) {
-            try {
-                catalog_.rename(selectedKey_, "");
-                alias_.fill(0);
-                error_.clear();
-            } catch (const std::exception& error) {
-                error_ = error.what();
-            }
-        }
+        if (ImGui::Button("Clear alias")) saveAlias("");
+        ImGui::PopID();
+        ImGui::PopID();
 
         if (!error_.empty())
             ImGui::TextWrapped("%s", error_.c_str());

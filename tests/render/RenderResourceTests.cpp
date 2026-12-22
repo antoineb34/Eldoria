@@ -296,6 +296,12 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
     CHECK(center.alpha == 255);
     CHECK(frame.depth().at(16, 16) == Catch::Approx(2.75f));
 
+    const SoftwareRenderer::Winding reverse[] = {SoftwareRenderer::Winding::Reversed};
+    CHECK(renderer.render(scene, transparent, reverse).color().at(16,16).alpha == 0);
+    scene.objects.push_back(scene.objects.front());
+    CHECK(renderer.render(scene, transparent, reverse).color().at(16,16).red >= 254);
+    scene.objects.pop_back();
+
     auto withoutTexture = *scene.objects.front().model;
     withoutTexture.materials.front().texture.reset();
     scene.objects.front().model = RenderModel::create(std::move(withoutTexture));

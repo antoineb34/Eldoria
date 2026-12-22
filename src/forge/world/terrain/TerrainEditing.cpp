@@ -10,6 +10,8 @@
 
 #include "region/RegionEncoder.h"
 #include "region/TerrainHeight.h"
+#include "world/collision/CollisionBuilder.h"
+#include "world/location/LocationLoader.h"
 
 namespace eld::forge {
 namespace {
@@ -70,6 +72,7 @@ struct InvalidEdit : std::invalid_argument {
 struct Affected {
     TerrainDependencies dependencies;
     std::set<RegionId> meshes;
+    std::set<RegionId> bridgeChanges;
     std::set<PositionKey> cells;
 };
 
@@ -185,7 +188,7 @@ class NativeTerrainEditing final : public TerrainEditing {
 public:
     NativeTerrainEditing(const eld::assets::region::RegionStore& maps, const eld::location::LocationStore& definitions,
                            eld::world::TerrainSource base)
-        : maps_(maps), base_(std::move(base)), loader_(maps, definitions) {}
+        : maps_(maps), definitions_(definitions), base_(std::move(base)), loader_(maps, definitions) {}
 
     std::shared_ptr<const Region> terrain(RegionId id) const override
     {
@@ -539,6 +542,9 @@ private:
             dest.shape = f.shape;
             dest.rotation = eld::world::quarterTurns(f.turn);
             dest.flags = f.settings;
+            if (p.sourcePlane == 1 && ((f.settings ^ change.before.settings) & assets::region::tileFlagMask(TileFlag::Bridge))) {
+                affected.bridgeChanges.insert(*owner(p.x, p.y));
+            }
             markCell(p.x, p.y, p.sourcePlane);
             if (f.underlay != change.before.underlay) markRender(p.x - 5, p.y - 5, p.x + 4, p.y + 4);
         }
@@ -555,6 +561,32 @@ private:
         }
         affected.dependencies.loadedRegions.insert(affected.meshes.begin(), affected.meshes.end());
         return draft;
+    }
+
+    // A layer-one bridge remaps the collision of every upper-layer spawn
+    // anchored on the tile. An unchanged neighbor may borrow that collision.
+    std::set<RegionId> bridgeCollision(const Draft& draft, const eld::world::SpawnSource& spawns) const
+    {
+        std::set<RegionId> regions;
+        const auto include = [&](TilePosition p) {
+            if (const auto id = owner(p.x, p.y)) regions.insert(*id);
+        };
+        for (const auto id : draft.affected.bridgeChanges) {
+            const auto before = terrain(id);
+            const auto& after = draft.data.at(id);
+            const auto& records = spawns ? spawns(id) : before->locations;
+            for (const auto& spawn : records) {
+                if (!spawn.level) continue;
+                const bool bridge = after.tile(1, spawn.position).hasFlag(TileFlag::Bridge);
+                if (bridge == before->tile(1, spawn.position).hasFlag(TileFlag::Bridge)) continue;
+                const auto location = world::LocationLoader{}.loadClipping(spawn, definitions_.find(spawn.definitionId),
+                    world::Region::originFor(id), spawn.level - int(bridge));
+                world::CollisionBuilder::visit(location, include, [&](TilePosition p, int dx, int dy) {
+                    include({p.x + dx, p.y + dy, p.plane});
+                });
+            }
+        }
+        return regions;
     }
 
     AuthoringRegionUpdate buildUpdate(const Draft& draft, const World& world, const eld::world::SpawnSource& spawns,
@@ -574,8 +606,11 @@ private:
         // A preview needs geometry/collision from the stroke itself. The
         // publisher also prepares render-only neighbors of changed samples.
         auto required = preview ? draft.affected.meshes : update.terrain;
+        const auto clipping = bridgeCollision(draft, spawns);
+        for (const auto id : clipping) if (world.loaded(id)) required.insert(id);
         for (const auto p : protectedTiles) {
             if (const auto id = owner(p.x, p.y); id && baseline(*id) && !world.loaded(*id)) {
+                if (clipping.contains(*id)) required.insert(*id);
                 for (int dx : {0, 1}) {
                     for (int dy : {0, 1}) {
                         const auto cornerOwner = owner(p.x + dx, p.y + dy);
@@ -594,7 +629,8 @@ private:
             const auto& records = spawns ? spawns(id) : baseline(id)->locations;
             for (std::size_t i = 0; i < after.locations().size(); ++i) {
                 const auto& location = after.locations()[i];
-                if (i >= before->locations().size() || before->locations()[i].groundHeights != location.groundHeights) {
+                if (i >= before->locations().size() || before->locations()[i].tile.plane != location.tile.plane ||
+                    before->locations()[i].groundHeights != location.groundHeights) {
                     update.scenery.insert(id);
                     if (preview && i < before->locations().size()) {
                         preview->support.push_back({{location.tile.x, location.tile.y, records[i].level}, location.tile,
@@ -672,6 +708,7 @@ private:
     }
 
     const eld::assets::region::RegionStore& maps_;
+    const eld::location::LocationStore& definitions_;
     eld::world::TerrainSource base_;
     eld::world::RegionLoader loader_;
     std::map<RegionId, std::shared_ptr<const Region>> edited_;

@@ -3,11 +3,11 @@ include(FetchContent)
 find_package(ZLIB REQUIRED)
 find_package(BZip2 REQUIRED)
 
-if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_SERVER OR BUILD_TESTING)
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_EDITOR OR ELDORIA_BUILD_SERVER OR BUILD_TESTING)
     find_package(Threads REQUIRED)
 endif()
 
-if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_SERVER)
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_EDITOR OR ELDORIA_BUILD_SERVER)
     # Asio is header-only here. Skip the dependency's own project.
     FetchContent_Declare(asio
         GIT_REPOSITORY https://github.com/chriskohlhoff/asio.git

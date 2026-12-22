@@ -5,6 +5,8 @@
 #include "PlayerWorkPose.h"
 
 #include <algorithm>
+#include <cmath>
+#include <nlohmann/json.hpp>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -31,7 +33,9 @@ namespace eld::client
                 joined_ = *join;
             } else if (auto* tick = std::get_if<eld::protocol::GameplayTick>(&message)) {
                 const bool resetPrediction = receiveCombat(*tick);
+                playtestHistory_.record(*tick);
                 confirmedGameplay_ = std::move(*tick);
+                syncMeleePlayerModels();
                 gameplayReceived_ = std::chrono::steady_clock::now();
                 const auto update = toGameplayUpdate(*confirmedGameplay_, project_,
                     skillingEnabled() ? &skillingRequests_ : nullptr);
@@ -50,6 +54,87 @@ namespace eld::client
         if (!playerController_.moving()) {
             setPlayerWalking(false);
         }
+    }
+
+    nlohmann::json Client::playtestInspect(int radius) const
+    {
+        if (!online_ || !joined_ || !confirmedGameplay_ || disconnected_)
+            throw std::runtime_error("Playtest has no connected server snapshot");
+        auto view = playtest::inspect(*confirmedGameplay_, project_, world_, playtestHistory_,
+                                      skillingRequests_.active.value_or(0), radius);
+        view["tick_ms"] = joined_->tickMilliseconds;
+        const auto& camera = scene_.camera;
+        view["camera"] = {{"orbit_yaw",camera.rotation.y},{"orbit_pitch",-camera.rotation.x},
+                          {"distance",cameraController_.distance()},{"following",cameraController_.locked()}};
+        // The client uses one scene origin across region seams. Forge captures
+        // are relative to the *current* region's center, with +Z south.
+        const auto rx = player_.tile.x / 64, ry = player_.tile.y / 64;
+        const auto width = camera.viewportWidth, height = camera.viewportHeight;
+        const auto scale = 2048.f/std::max({2048u,width,height});
+        view["capture_camera"] = {
+            {"region",rx*256+ry},{"plane",player_.tile.plane},{"style","lit_world"},{"view","explicit"},
+            {"distance",cameraController_.distance()},
+            {"width",std::max(1u,unsigned(std::round(width*scale)))},
+            {"height",std::max(1u,unsigned(std::round(height*scale)))},
+            {"position",{camera.position.x+(sceneOrigin_.x-rx*64-32),camera.position.y,
+                         camera.position.z-(sceneOrigin_.y-ry*64-32)}},
+            {"rotation_radians",{camera.rotation.x,camera.rotation.y,camera.rotation.z}},
+            {"near",camera.nearPlane},{"far",camera.farPlane},{"vertical_fov_radians",camera.verticalFov}};
+
+        view["player"]["walk"]["awaiting_reply"] = onlineMovement_.awaitingReply();
+        for (const auto key : {"inventory", "equipment", "ground_items"}) {
+            for (auto& row : view.at(key)) {
+                if (!row.contains("native")) continue;
+                const auto item = assets_.items.find(row.at("native").get<std::uint16_t>());
+                if (!item) continue;
+                if (std::ranges::all_of(item->name, [](unsigned char c) { return c < 128; }))
+                    row["name"] = item->name;
+                if (item->inventoryModelId) row["inventory_model"] = *item->inventoryModelId;
+                if (row.contains("attack_sequence")) {
+                    auto& worn = row["worn_models"] = nlohmann::json::array();
+                    for (const auto& model : item->maleModelIds)
+                        if (model) worn.push_back(*model);
+                    row["worn_offset"] = item->maleModelOffset;
+                }
+            }
+        }
+        for (auto& npc : view.at("npcs")) {
+            if (!npc.contains("native")) continue;
+            const auto definition = worldScene_.npcDefinition(npc.at("npc").get<std::uint32_t>(),
+                npc.at("generation").get<std::uint32_t>(), npc.at("native").get<std::uint16_t>());
+            // Native 317 strings may include legacy bytes. IDs remain available
+            // even when the model is offscreen or its name cannot be sent as UTF-8.
+            if (definition && std::ranges::all_of(definition->name, [](unsigned char c) { return c < 128; }))
+                npc["name"] = definition->name;
+        }
+        return view;
+    }
+
+    nlohmann::json Client::playtestAct(const nlohmann::json& request)
+    {
+        if (!online_ || !joined_ || !confirmedGameplay_ || disconnected_)
+            throw std::runtime_error("Playtest has no connected server snapshot");
+        if (request.at("action") == "camera") {
+            cameraController_.setOrbit(scene_.camera,request.at("orbit_yaw").get<float>(),
+                                       request.at("orbit_pitch").get<float>(),request.at("distance").get<float>());
+            syncCameraToPlayer();
+            return {{"camera_updated",true},{"tick",playtestTick()}};
+        }
+        if (!canWalkOnline()) throw std::runtime_error("Player is awaiting respawn");
+        const auto action = playtest::resolveAction(request, *confirmedGameplay_, project_,
+                                                     skillingRequests_.active.value_or(0));
+        if (const auto* destination = std::get_if<world::TilePosition>(&action)) {
+            if (!submitOnlineWalk({*destination})) {
+                // Mouse walks can be deferred. A rejected agent request must
+                // never silently execute during a later frame.
+                onlineMovement_.discardQueuedWalk();
+                throw std::runtime_error("Walk not sent. Check collision and loaded terrain, or retry after movement settles.");
+            }
+        } else if (auto error = submitGameplayIntent(std::get<GameplayIntent>(action))) {
+            throw std::runtime_error(*error);
+        }
+        // Only receipts and subsequent ticks can confirm a successful outcome.
+        return {{"submitted", true}, {"sequence", server_.lastSentSequence()}, {"tick", playtestTick()}};
     }
 
     bool Client::meleeEnabled() const
@@ -155,9 +240,9 @@ namespace eld::client
                 const auto& attacker = swing->attacker;
                 if (attacker.kind == protocol::CombatActorKind::Npc) {
                     npcSwings_.push_back({attacker.id, attacker.generation, swing->serial});
-                } else if (swing->weaponItemId == project_.melee->weapon) {
+                } else if (const auto attack = project_.weaponAttack(swing->weaponItemId)) {
                     combatPoses_.insert_or_assign(attacker.id,
-                        CombatPose{attacker.generation, project_.melee->attack, now});
+                        CombatPose{attacker.generation, *attack, now, swing->weaponItemId});
                 }
             } else if (const auto* life = std::get_if<protocol::LifeChanged>(&event);
                        life && life->actor.kind == protocol::CombatActorKind::Player) {
@@ -425,11 +510,10 @@ namespace eld::client
                                                                  : std::numeric_limits<std::uint64_t>::max(),
                           false, true);
         }
-        if (actor->weaponItemId != melee.weapon) {
-            return std::nullopt;
-        }
-        if (!walking && hasPose && pose->second.sequence == melee.attack) {
-            if (const auto frame = sample(melee.weapon, melee.attack, milliseconds(now - pose->second.started),
+        const auto weapon = actor->weaponItemId;
+        if (!weapon) return std::nullopt;
+        if (!walking && hasPose && pose->second.weapon == weapon) {
+            if (const auto frame = sample(weapon, pose->second.sequence, milliseconds(now - pose->second.started),
                                           false, false)) {
                 return frame;
             }
@@ -438,7 +522,7 @@ namespace eld::client
         const auto sequence = !walking ? project_.movement.idle
             : hasRunAnimation ? project_.movement.run : project_.movement.walk;
         const auto elapsed = milliseconds(now.time_since_epoch()) * (walking && !hasRunAnimation ? 2 : 1);
-        return sample(melee.weapon, sequence, elapsed, true, false);
+        return sample(weapon, sequence, elapsed, true, false);
     }
 
     void Client::applySnapshot(const eld::protocol::WorldSnapshot& snapshot,
@@ -446,6 +530,8 @@ namespace eld::client
     {
         const auto self = std::ranges::find(
             snapshot.players, joined_->selfId, &eld::protocol::PlayerState::playerId);
+        if (self == snapshot.players.end())
+            throw std::runtime_error("Server tick omitted the local player");
         const auto tile = tilePosition(self->tile);
         const auto previous = onlineMovement_.position();
         const auto result = onlineMovement_.apply(snapshot, tile, interactionSequence);
@@ -497,15 +583,15 @@ namespace eld::client
         syncPlayerRenderObject();
     }
 
-    void Client::submitOnlineWalk(OnlineMovement::WalkIntent intent)
+    bool Client::submitOnlineWalk(OnlineMovement::WalkIntent intent)
     {
         if (disconnected_ || !onlineMovement_.position() || pendingCorrection_ || !canWalkOnline()) {
-            return;
+            return false;
         }
         onlineMovement_.queueWalk(intent);
-        if (dispatchOnlineWalk()) {
-            startOnlineStep();
-        }
+        if (!dispatchOnlineWalk()) return false;
+        startOnlineStep();
+        return true;
     }
 
     bool Client::dispatchOnlineWalk()
@@ -679,6 +765,7 @@ namespace eld::client
         }
         server_.stop();
         disconnected_ = true;
+        disconnectReason_ = reason.empty() ? "Server closed the connection" : reason;
         interface_.reset();
         interface_.message(reason);
         onlineMovement_.discardQueuedWalk();

@@ -6,6 +6,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "AliasCommands.h"
+#include "inspection/CacheProfile.h"
 #include "DiagnosticsCommands.h"
 #include "diagnostics/Telemetry.h"
 #include "FrameCommands.h"
@@ -16,7 +18,7 @@
 #include "ProceduralCommands.h"
 #include "DefinitionCommands.h"
 #include "WorldCommands.h"
-#include "command/CommandCatalogue.h"
+#include "CatalogueCommands.h"
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
@@ -97,21 +99,34 @@ int run(int argc, char** argv) {
     if (argc >= 2 && std::string_view(argv[1]) == "live") {
         return runLiveCommands(std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
     }
-    if (argc == 2 && std::string_view(argv[1]) == "catalogue") {
-        std::cout << CommandCatalogue{}.json() << '\n';
-        return 0;
+    if (argc >= 2 && std::string_view(argv[1]) == "catalogue") {
+        return runCatalogueCommands(std::span(argv + 2, static_cast<std::size_t>(argc - 2)));
+    }
+    const std::string_view action = argc >= 3 ? argv[2] : "";
+    if (action == "commit" || action == "duplicate" || action == "publish-plan") {
+        throw ForgeError(ErrorKind::Publication,
+            "Direct cache writes are disabled. Use forge live commit_set to commit drafts "
+            "and forge live prepare_release to request human publication.");
     }
     if (argc >= 3) {
         const std::span args(argv+3,static_cast<std::size_t>(argc-3));
+        if (action == "profile") {
+            if (args.size() > 1 || (!args.empty() && std::string_view(args.front()) != "verify"))
+                throw ForgeError(ErrorKind::Recipe,"Usage: forge CACHE profile [verify]");
+            const auto report = inspectCacheProfile(argv[1],!args.empty());
+            std::cout << report.dump() << '\n';
+            return report.at("ok").get<bool>() ? 0 : 1;
+        }
+        if (action == "aliases") return runAliasCommands(argv[1],args);
         if (const auto result = runInspectionCommands(argv[1],argv[2],args)) return *result;
         if (const auto result = runCaptureCommands(argv[1],argv[2],args)) return *result;
         if (const auto result = runProceduralCommands(argv[2],args)) return *result;
     }
     if (argc < 4) {
-        throw ForgeError(ErrorKind::Recipe, "Usage: forge CACHE inspect|sample|preview|validate|execute|commit|export RECIPE [arguments]");
+        throw ForgeError(ErrorKind::Recipe,
+            "Usage: forge catalogue [find TERMS... | show KEY] | forge live status [--compact] | "
+            "forge CACHE inspect|sample|preview|validate|execute|export RECIPE [arguments]");
     }
-    const std::string_view action = argv[2];
-
     if (action == "adopt-registration") {
         if (argc != 6 && argc != 8) {
             throw ForgeError(ErrorKind::Recipe,
@@ -141,7 +156,7 @@ int run(int argc, char** argv) {
         return 0;
     }
 
-    if (action == "validate-plan" || action == "inspect-plan" || action == "publish-plan") {
+    if (action == "validate-plan" || action == "inspect-plan") {
         const auto plan = PublicationPlan::load(argv[3]);
         const eld::cache::Cache cache(argv[1]);
         if (action == "validate-plan" && argc == 4) {
@@ -150,10 +165,6 @@ int run(int argc, char** argv) {
             const auto output = writePublicationResult(plan.inspect(cache, {}), false);
             if (diag::Operation::enabled()) diag::Operation::publication(json::parse(output));
             std::cout << output << '\n';
-        } else if (action == "publish-plan" && argc <= 6) {
-            const auto source = argc >= 5 ? std::optional<std::string_view>{argv[4]} : std::nullopt;
-            const auto candidate = argc == 6 ? std::optional<std::string_view>{argv[5]} : std::nullopt;
-            std::cout << writePublicationResult(plan.publish(cache, source, candidate)) << '\n';
         } else {
             throw ForgeError(ErrorKind::Recipe, "Unexpected publication plan arguments");
         }
@@ -247,20 +258,6 @@ int run(int argc, char** argv) {
                           {"layout_changes", result.layoutChanges}, {"transparency_changes", result.transparencyChanges},
                           {"changed_transparency_from_original", result.changedTransparencyFromOriginal},
                           {"warnings", result.warnings}}.dump(2) << '\n';
-    } else if (action == "commit" || action == "duplicate") {
-        if (action == "duplicate") {
-            if (arguments.empty()) session.duplicate(NewTexture{});
-            else if (arguments.size() == 2 && (arguments[0] == "media" || arguments[0] == "title")) {
-                session.duplicate(NewSprite{arguments[0] == "title" ? eld::assets::image::SpriteArchive::Title :
-                                                                     eld::assets::image::SpriteArchive::Media,
-                                            std::string(arguments[1])});
-            } else throw ForgeError(ErrorKind::Recipe, "Duplicate takes an optional sprite archive and name");
-        } else argcFor(0);
-        const auto result = session.commit(compile);
-        const auto identity = json::parse(CommandWriter{}.write(CommandSequence{result.identity, {}})).at("target");
-        std::cout << json{{"target", identity}, {"store_refreshed", result.storeRefreshed},
-                          {"invalidate_texture", result.invalidateTexture ? json(*result.invalidateTexture) : json(nullptr)},
-                          {"rebuild", result.rebuild}}.dump(2) << '\n';
     } else {
         throw ForgeError(ErrorKind::Recipe, "Unknown Forge action");
     }
@@ -271,7 +268,7 @@ int run(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     const std::string_view mode = argc >= 2 ? argv[1] : "";
-    auto directory = argc >= 3 && mode != "diagnostics" && mode != "live"
+    auto directory = argc >= 3 && mode != "diagnostics" && mode != "live" && mode != "catalogue"
         ? diag::standaloneDiagnosticsDirectory() : std::filesystem::path{};
     if (!directory.empty()) {
         // An explicitly configured diagnostic stream still cannot write into

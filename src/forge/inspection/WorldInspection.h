@@ -21,6 +21,7 @@ public:
     const WorldSession& session() const { return session_; }
     const floor::FloorStore& floors() const { return floors_; }
 
+    nlohmann::json contour(const nlohmann::json& arguments) const;
     nlohmann::json tile(world::TerrainLayerPosition position, world::TileLocalPosition sample) const;
     nlohmann::json placements(const WorldArea& area, std::size_t limit, std::size_t offset,
                               std::optional<PlacementId> placement = {}, std::optional<PlacementGroupId> group = {}) const;

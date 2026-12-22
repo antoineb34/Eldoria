@@ -39,11 +39,14 @@ LayoutProjection projectLayoutLine(std::span<const LayoutPoint> points, LayoutPo
     return result;
 }
 
-std::pair<int,int> rotateLayoutOffset(int east, int north, int turns) {
+std::pair<int,int> rotateLayoutOffset(int east, int north, int turns, std::pair<int,int> footprint) {
+    const auto [width, length] = footprint;
+    const int lastEast = east + width - 1;
+    const int lastNorth = north + length - 1;
     switch (turns) {
-    case 1: return {north,-east};
-    case 2: return {-east,-north};
-    case 3: return {-north,east};
+    case 1: return {north,-lastEast};
+    case 2: return {-lastEast,-lastNorth};
+    case 3: return {-lastNorth,east};
     default: return {east,north};
     }
 }

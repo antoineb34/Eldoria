@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <limits>
 #include <vector>
 
 #include "Actor.h"
@@ -29,10 +30,19 @@ namespace eld::game
         std::optional<ItemStack> loot;
     };
 
+    inline bool validNpcRule(const NpcDefinition& npc) noexcept {
+        return npc.id != NpcDefinitionId{} && npc.maxHealth != 0 && npc.defenceLevel != 0 &&
+            npc.attackRoll != std::numeric_limits<std::uint32_t>::max() &&
+            npc.attackTicks != 0 && npc.retaliationDelayTicks != 0 && npc.leashRadius != 0 &&
+            npc.wanderRadius <= npc.leashRadius && (npc.wanderRadius == 0 || npc.wanderTicks != 0) &&
+            npc.deathTicks != 0 && npc.respawnTicks != 0;
+    }
+
     struct NpcSpawn
     {
         NpcDefinitionId definition{};
         world::TilePosition home;
+        world::FacingDirection facing = world::FacingDirection::South;
     };
 
     struct Npc
@@ -45,6 +55,7 @@ namespace eld::game
         LifePhase phase = LifePhase::Alive;
 
         world::TilePosition home;
+        world::FacingDirection homeFacing = world::FacingDirection::South;
         std::uint64_t phaseUntilTick = 0;
         std::uint64_t nextWanderTick = 0;
         std::optional<PlayerRef> retaliatingTo;

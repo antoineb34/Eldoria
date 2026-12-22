@@ -4,13 +4,18 @@
 #include <cctype>
 #include <limits>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
+#include "command/StagedInput.h"
 #include "definition/floor/FloorStore.h"
 #include "image/ImageBuilder.h"
+#include "image/IndexedImageEncoder.h"
 #include "image/JpegReader.h"
 #include "image/PngReader.h"
 #include "image/PngWriter.h"
+#include "image/WebpReader.h"
 #include "texture/TextureBuilder.h"
 
 namespace eld::forge {
@@ -19,14 +24,40 @@ namespace {
 using namespace assets::image;
 using namespace graphics;
 
-RgbaImage importImage(const std::filesystem::path& file) {
+RgbaImage importImage(const ImportedImage& image) {
+    if (const auto& staged = image.input) {
+        if (!image.file.empty()) throw ForgeError(ErrorKind::Target, "A staged image cannot name a file");
+        if (staged->format == "png") return PngReader{}.read(staged->bytes);
+        if (staged->format == "jpeg") return JpegReader{}.read(staged->bytes);
+        if (staged->format == "webp") return WebpReader{}.read(staged->bytes);
+        throw ForgeError(ErrorKind::Target, "Unsupported staged image format");
+    }
+    const auto& file = image.file;
     auto extension = file.extension().string();
     std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return std::tolower(ch); });
     if (extension == ".png") return PngReader{}.read(file);
     if (extension == ".jpg" || extension == ".jpeg") return JpegReader{}.read(file);
-    throw ForgeError(ErrorKind::Target, "Image import supports PNG and JPEG");
+    if (extension == ".webp") return WebpReader{}.read(file);
+    throw ForgeError(ErrorKind::Target, "Image import supports PNG, JPEG and WebP");
 }
 
+}
+
+bool ImportedImage::operator==(const ImportedImage& other) const {
+    return file == other.file && destination == other.destination &&
+           (input == other.input || (input && other.input && *input == *other.input));
+}
+
+RgbaImage& ImageSession::Frame::edit() {
+    if (pixels.use_count() != 1) pixels = std::make_shared<RgbaImage>(*pixels);
+    return *pixels;
+}
+
+void ImageSession::Draft::resetImage(RgbaImage image) {
+    auto pixels = std::make_shared<RgbaImage>(std::move(image));
+    frames = {{pixels, pixels}};
+    slot = 0;
+    selections.clear();
 }
 
 ImageSession::ImageSession(const cache::Cache& cache, ImageTarget target, ImageStores stores)
@@ -46,16 +77,16 @@ ImageSession::ImageSession(const cache::Cache& cache, ImageTarget target, ImageS
                 source_ = group->indexed;
                 frame_ = value.frame;
             } else if constexpr (std::is_same_v<T, TitleBackground>) {
-                draft_.image = JpegReader{}.read(*TitleStore(cache_).jpegBytes());
+                draft_.resetImage(JpegReader{}.read(*TitleStore(cache_).jpegBytes()));
             } else if constexpr (std::is_same_v<T, BlankImage>) {
-                draft_.image = blankImage(value.width, value.height, value.fill);
+                draft_.resetImage(blankImage(value.width, value.height, value.fill));
                 draft_.destination = value.destination;
             } else {
-                draft_.image = importImage(value.file);
+                draft_.resetImage(importImage(value));
                 draft_.destination = value.destination;
             }
         }, target_);
-        if (source_) draft_.image = ImageBuilder{}.build(*source_, ImageBounds::Frame, frame_);
+        if (source_) draft_.resetImage(ImageBuilder{}.build(*source_, ImageBounds::Frame, frame_));
         original_ = draft_;
     } catch (const ForgeError&) {
         throw;
@@ -86,40 +117,92 @@ bool ImageSession::isSprite(const Draft& draft) const {
         (std::holds_alternative<std::monostate>(draft.destination) && std::holds_alternative<SpriteTarget>(target_));
 }
 
+std::size_t ImageSession::fixedFrameCount() const {
+    return source_ ? source_->frames.size() : 0;
+}
+
+std::size_t ImageSession::frameCount(const Draft& draft) const {
+    return std::max<std::size_t>(1, fixedFrameCount()) + draft.frames.size() - 1;
+}
+
+std::uint16_t ImageSession::activeFrame() const {
+    if (draft_.slot == 0) return frame_;
+    return static_cast<std::uint16_t>(frameCount(draft_) - draft_.frames.size() + draft_.slot);
+}
+
+bool ImageSession::editableFrame(std::size_t frame) const {
+    return isSprite(draft_) && (frame == frame_ || (frame >= fixedFrameCount() && frame < frameCount(draft_)));
+}
+
+std::size_t ImageSession::frameSlot(const Draft& draft, std::size_t frame) const {
+    if (frame == frame_) return 0;
+    if (frame < fixedFrameCount() || frame >= frameCount(draft))
+        throw ForgeError(ErrorKind::Operation, "Select an appended frame or open the published sibling in its own document");
+    return frame - (frameCount(draft) - draft.frames.size());
+}
+
 void ImageSession::apply(Draft& draft, const ImageCommand& command) const {
     if (const auto* selection = std::get_if<Selection>(&command.action)) {
         if (selection->name.empty() || selection->name == "all" || selection->name.size() > 128) {
             throw ForgeError(ErrorKind::Selection, "Selection name is empty, reserved, or too long");
         }
-        draft.selections.insert_or_assign(selection->name, selectPixels(draft.image, selection->shape));
+        draft.selections.insert_or_assign(selection->name, selectPixels(draft.image(), selection->shape));
         return;
     }
 
     const auto& op = std::get<ImageOperation>(command.action);
     if (std::holds_alternative<DuplicateFrame>(op)) {
-        constexpr auto MaxFrames = std::size_t{65536};
-        if (!isSprite(draft) || draft.appendedFrames.size() + (source_ ? source_->frames.size() : 1) >= MaxFrames) {
+        if (!isSprite(draft) || frameCount(draft) > std::numeric_limits<std::uint16_t>::max()) {
             throw ForgeError(ErrorKind::Operation, "Target cannot append a sprite frame");
         }
-        draft.appendedFrames.push_back(draft.image);
+        const auto pixels = draft.frames[draft.slot].pixels;
+        draft.frames.push_back({pixels, pixels});
+    } else if (const auto* select = std::get_if<SelectSpriteFrame>(&op)) {
+        if (!isSprite(draft)) throw ForgeError(ErrorKind::Operation, "Frame selection requires a sprite group");
+        // Appended native addresses can move if an independently edited
+        // sibling appended frames between recording and replaying a recipe.
+        if (select->frameCount && *select->frameCount != frameCount(draft))
+            throw ForgeError(ErrorKind::Conflict, "Sprite frame count changed. Inspect the current group before selecting a frame");
+        const auto slot = frameSlot(draft, select->frame);
+        if (source_ && slot != 0 && !select->frameCount)
+            throw ForgeError(ErrorKind::Operation, "Supply frame_count when selecting an appended native frame");
+        if (draft.slot != slot) draft.selections.clear();
+        draft.slot = slot;
+        return;
     } else if (const auto* reorder = std::get_if<ReorderFrames>(&op)) {
-        const auto count = draft.appendedFrames.size() + 1;
-        if (!isSprite(draft) || source_ || reorder->order.size() != count) {
-            throw ForgeError(ErrorKind::Operation, "Frame reordering requires an unpublished sprite group and a full permutation");
+        const auto count = frameCount(draft);
+        if (!isSprite(draft) || reorder->order.size() != count) {
+            throw ForgeError(ErrorKind::Operation, "Frame reordering requires a sprite group and a full permutation");
         }
         std::vector<bool> used(count);
-        std::vector<RgbaImage> frames;
-        frames.reserve(count);
-        for (auto frame : reorder->order) {
-            if (frame >= count || used[frame]) throw ForgeError(ErrorKind::Operation, "Invalid frame permutation");
-            used[frame] = true;
-            frames.push_back(frame == 0 ? draft.image : draft.appendedFrames[frame - 1]);
+        auto ordered = draft.frames;
+        for (std::size_t to = 0; to < count; ++to) {
+            const auto from = reorder->order[to];
+            if (from >= count || used[from]) throw ForgeError(ErrorKind::Operation, "Invalid frame permutation");
+            used[from] = true;
+            if (to < fixedFrameCount()) {
+                if (to != from) throw ForgeError(ErrorKind::Operation, "Published sprite frames have fixed addresses");
+            } else {
+                ordered[frameSlot(draft, to)] = draft.frames[frameSlot(draft, from)];
+            }
         }
-        draft.image = std::move(frames.front());
-        draft.appendedFrames.assign(std::make_move_iterator(frames.begin() + 1), std::make_move_iterator(frames.end()));
+        draft.frames = std::move(ordered);
         draft.selections.clear();
+        return;
     } else {
-        applyImageOperation(draft.image, draft.selections, op);
+        const auto size = draft.image().pixels.size();
+        applyImageOperation(draft.frames[draft.slot].edit(), draft.selections, op);
+        if (draft.image().pixels.size() == size) return;
+    }
+    // A draft must never expand a compact duplicate recipe into an
+    // unbounded sheet. The two-byte index pointer also occupies member data.
+    if (draft.frames.size() > 1) {
+        auto room = MaxIndexedImageMemberSize - 2;
+        for (const auto& frame : draft.frames) {
+            if (frame.pixels->pixels.size() > room)
+                throw ForgeError(ErrorKind::Operation, "Sprite pixels exceed the native group size");
+            room -= frame.pixels->pixels.size();
+        }
     }
 }
 
@@ -147,7 +230,7 @@ void ImageSession::execute(const CommandSequence& sequence) {
 }
 
 ImageAnalysis ImageSession::inspect() const {
-    auto analysis = analyzeImage(draft_.image, draft_.selections, source_ ? &*source_ : nullptr);
+    auto analysis = analyzeImage(draft(), draft_.selections, source_ ? &*source_ : nullptr);
     if (const auto* texture = std::get_if<TextureTarget>(&target_)) {
         try {
             floor::FloorStore floors(cache_);
@@ -164,16 +247,16 @@ ImageAnalysis ImageSession::inspect() const {
 }
 
 graphics::Rgba ImageSession::sample(Point point) const {
-    if (point.x >= draft_.image.width || point.y >= draft_.image.height)
+    if (point.x >= draft().width || point.y >= draft().height)
         throw ForgeError(ErrorKind::Selection, "Sample coordinates are outside the image");
-    return draft_.image.pixels[std::size_t{point.y} * draft_.image.width + point.x];
+    return draft().pixels[std::size_t{point.y} * draft().width + point.x];
 }
 
 ImageSelection ImageSession::analyzeSelection(const SelectionShape& shape) const {
-    return selectPixels(draft_.image, shape);
+    return selectPixels(draft(), shape);
 }
 
-ImageDifference ImageSession::compare() const { return compareImages(original_.image, draft_.image); }
+ImageDifference ImageSession::compare() const { return compareImages(draft_.baseline(), draft()); }
 
 ImagePreview ImageSession::preview(const PreviewOptions& options, ImageCompileOptions compileOptions) const {
     std::vector<RgbaImage> frames;
@@ -183,30 +266,35 @@ ImagePreview ImageSession::preview(const PreviewOptions& options, ImageCompileOp
         for (std::size_t frame = 0; frame < previewFrameCount(); ++frame) frames.push_back(previewFrame(frame));
     }
     if (options.kind == PreviewKind::Palette) palette = compile(compileOptions).image.palette;
-    return previewImage(original_.image, draft_.image, options, palette, frames);
+    return previewImage(draft_.baseline(), draft(), options, palette, frames);
 }
 
 std::size_t ImageSession::previewFrameCount() const {
-    return (source_ ? source_->frames.size() : 1) + draft_.appendedFrames.size();
+    return frameCount(draft_);
 }
 
 RgbaImage ImageSession::previewFrame(std::size_t frame) const {
     if (frame >= previewFrameCount()) throw ForgeError(ErrorKind::Target, "Preview frame is outside the draft");
-    if (frame == frame_) return draft_.image;
-    const auto originalCount = source_ ? source_->frames.size() : 1;
-    if (frame < originalCount)
+    if (frame != frame_ && frame < fixedFrameCount())
         return ImageBuilder{}.build(*source_, ImageBounds::Frame, static_cast<std::uint16_t>(frame));
-    return draft_.appendedFrames.at(frame-originalCount);
+    return *draft_.frames[frameSlot(draft_, frame)].pixels;
 }
 
 RgbaImage ImageSession::canvasDraft() const {
-    if (!source_) return draft_.image;
-    const auto& frame = source_->frames[frame_];
-    auto canvas = blankImage(std::max<std::uint32_t>(source_->canvasWidth, frame.offsetX + draft_.image.width),
-                             std::max<std::uint32_t>(source_->canvasHeight, frame.offsetY + draft_.image.height));
-    for (std::size_t y = 0; y < draft_.image.height; ++y) {
-        std::copy_n(draft_.image.pixels.begin() + y * draft_.image.width, draft_.image.width,
-                    canvas.pixels.begin() + (y + frame.offsetY) * canvas.width + frame.offsetX);
+    if (!source_ && draft_.frames.size() == 1) return draft();
+    const auto x = source_ ? source_->frames[frame_].offsetX : 0;
+    const auto y = source_ ? source_->frames[frame_].offsetY : 0;
+    std::uint32_t width = source_ ? source_->canvasWidth : 0;
+    std::uint32_t height = source_ ? source_->canvasHeight : 0;
+    for (const auto& frame : draft_.frames) {
+        width = std::max(width, x + frame.pixels->width);
+        height = std::max(height, y + frame.pixels->height);
+    }
+    auto canvas = blankImage(width, height);
+    const auto& image = draft();
+    for (std::size_t row = 0; row < image.height; ++row) {
+        std::copy_n(image.pixels.begin() + row * image.width, image.width,
+                    canvas.pixels.begin() + (row + y) * canvas.width + x);
     }
     return canvas;
 }
@@ -217,7 +305,7 @@ std::shared_ptr<const render::Texture> ImageSession::previewTexture() const {
 
 void ImageSession::exportPng(const std::filesystem::path& path, ImageBounds bounds) const {
     if (bounds == ImageBounds::Canvas) PngWriter{}.write(path, canvasDraft());
-    else PngWriter{}.write(path, draft_.image);
+    else PngWriter{}.write(path, draft());
 }
 
 void ImageSession::duplicate(ImageDestination destination) {
@@ -229,20 +317,73 @@ void ImageSession::duplicate(ImageDestination destination) {
 
 ImageCompilation ImageSession::compile(ImageCompileOptions options) const {
     options.original = source_ ? &*source_ : nullptr;
+    return compileWithSource(options);
+}
+
+ImageCompilation ImageSession::compileSpritePreview(const IndexedImage& currentGroup) const {
+    if (!std::holds_alternative<SpriteTarget>(target_) || !source_ ||
+        currentGroup.frames.size() < source_->frames.size()) {
+        throw ForgeError(ErrorKind::Target, "Working sprite group differs from the draft source");
+    }
+    ImageCompileOptions options;
+    options.original = &currentGroup;
+    return compileWithSource(options);
+}
+
+ImageCompilation ImageSession::compileWithSource(ImageCompileOptions options) const {
     options.frame = frame_;
-    auto compiled = ImageCompiler{}.compile(draft_.image, options);
+    if (!options.original && !options.layout && draft_.frames.size() > 1) {
+        // A new group has no fixed canvas. Its initial size must not
+        // depend on which of its frames currently occupies slot zero.
+        ImageFrameLayout layout{};
+        for (const auto& frame : draft_.frames) {
+            layout.canvasWidth = std::max<std::uint32_t>(layout.canvasWidth, frame.pixels->width);
+            layout.canvasHeight = std::max<std::uint32_t>(layout.canvasHeight, frame.pixels->height);
+        }
+        options.layout = layout;
+    }
+    auto compiled = ImageCompiler{}.compile(*draft_.frames.front().pixels, options);
+    if (draft_.frames.size() == 1) return compiled;
+    options.layout.reset();
     const auto opaqueCount = [](const IndexedImageFrame& frame) {
         return std::ranges::count_if(frame.indices, [](auto value) { return value != 0; });
     };
     auto opaquePixels = opaqueCount(compiled.image.frames.at(frame_));
     double weightedError = compiled.meanColourError * opaquePixels;
-    for (const auto& added : draft_.appendedFrames) {
+    // Unedited duplicates share a snapshot. Native compilation protects
+    // indices already used by sibling frames, so they can share its encoding
+    // too, without rescanning the growing group for every duplicate.
+    struct EncodedFrame {
+        std::uint16_t index;
+        double meanError;
+        std::size_t transparencyChanges;
+    };
+    std::unordered_map<const RgbaImage*, EncodedFrame> snapshots;
+    snapshots.emplace(draft_.frames.front().pixels.get(),
+        EncodedFrame{frame_, compiled.meanColourError, compiled.transparencyChanges});
+    for (std::size_t i = 1; i < draft_.frames.size(); ++i) {
+        const auto& added = *draft_.frames[i].pixels;
         auto& indexed = compiled.image;
         if (indexed.frames.size() > std::numeric_limits<std::uint16_t>::max()) {
             throw ForgeError(ErrorKind::Compilation, "Native sprite frame addresses are exhausted");
         }
         options.frame = static_cast<std::uint16_t>(indexed.frames.size());
-        indexed.frames.push_back(indexed.frames.at(frame_));
+        compiled.layoutChanges.emplace_back("frame_appended");
+        if (const auto it = snapshots.find(&added); it != snapshots.end()) {
+            const auto& previous = it->second;
+            indexed.frames.push_back(indexed.frames.at(previous.index));
+            const auto opaque = opaqueCount(indexed.frames.back());
+            weightedError += previous.meanError * opaque;
+            opaquePixels += opaque;
+            compiled.transparencyChanges += previous.transparencyChanges;
+            continue;
+        }
+        // Preserve the base indices for duplicates, including duplicate
+        // palette entries. A smaller frame needs a smaller placeholder so
+        // a valid group cannot overflow the member limit during compilation.
+        const auto& base = indexed.frames.at(frame_);
+        if (base.indices.size() <= added.pixels.size()) indexed.frames.push_back(base);
+        else indexed.frames.push_back({base.offsetX, base.offsetY, 1, 1, base.order, {0}});
         options.original = &indexed;
         options.preservePalette = true;
         auto result = ImageCompiler{}.compile(added, options);
@@ -253,10 +394,32 @@ ImageCompilation ImageSession::compile(ImageCompileOptions options) const {
         compiled.quantized = compiled.quantized || result.quantized;
         compiled.maxColourError = std::max(compiled.maxColourError, result.maxColourError);
         compiled.transparencyChanges += result.transparencyChanges;
-        compiled.layoutChanges.emplace_back("frame_appended");
-        compiled.warnings.insert(compiled.warnings.end(), result.warnings.begin(), result.warnings.end());
+        snapshots.emplace(&added, EncodedFrame{options.frame, result.meanColourError, result.transparencyChanges});
+        for (const auto& warning : result.warnings) {
+            if (std::ranges::find(compiled.warnings, warning) == compiled.warnings.end())
+                compiled.warnings.push_back(warning);
+        }
     }
+    // Reused frames still count against the native member size, including
+    // siblings supplied by another document in the working project.
+    if (snapshots.size() < draft_.frames.size()) IndexedImageEncoder{}.encode(compiled.image);
     if (opaquePixels) compiled.meanColourError = weightedError / opaquePixels;
+
+    // Report the union of colours over edited and appended frames. Shared
+    // palette entries belonging only to fixed siblings are not reductions.
+    std::unordered_set<std::uint32_t> before, after;
+    for (std::size_t i = 0; i < draft_.frames.size(); ++i) {
+        for (const auto& pixel : draft_.frames[i].pixels->pixels) {
+            if (pixel.alpha >= options.alphaThreshold.value_or(1))
+                before.insert((std::uint32_t{pixel.red} << 16) | (std::uint32_t{pixel.green} << 8) | pixel.blue);
+        }
+        const auto slot = i ? compiled.image.frames.size() - draft_.frames.size() + i : frame_;
+        for (auto index : compiled.image.frames[slot].indices) {
+            if (index) after.insert(compiled.image.palette[index]);
+        }
+    }
+    compiled.originalColours = before.size();
+    compiled.resultingColours = after.size();
     return compiled;
 }
 
@@ -328,9 +491,7 @@ ImageCommitResult ImageSession::commit(ImageCompileOptions options) {
     auto nextTarget = writeDraft(native);
     target_ = std::move(nextTarget);
     source_ = std::move(native);
-    draft_.image = ImageBuilder{}.build(*source_, ImageBounds::Frame, frame_);
-    draft_.selections.clear();
-    draft_.appendedFrames.clear();
+    draft_.resetImage(ImageBuilder{}.build(*source_, ImageBounds::Frame, frame_));
     draft_.destination = {};
     original_ = draft_;
     history_.clear();

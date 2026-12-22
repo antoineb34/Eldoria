@@ -43,7 +43,7 @@ bool isWorld(const StudioDraft& draft) {
 
 bool isRenderable(const StudioDraft& draft) {
     if (const auto* live = std::get_if<LiveDraft>(&draft))
-        return isWorld(draft) || isModel(*live) || isImage(*live);
+        return isWorld(draft) || isModel(*live) || isImage(*live) || live->hasAppearance();
     return std::holds_alternative<forge::CaptureScene>(draft) || std::holds_alternative<ObservedModel>(draft) ||
            std::holds_alternative<ObservedImage>(draft);
 }
@@ -55,16 +55,21 @@ void Pane::cancel() {
     dirty = true;
 }
 
+void Pane::invalidate() {
+    cancel();
+    player.reset();
+    frame = {};
+    texture.reset();
+    error.clear();
+}
+
 void Pane::select(std::size_t next) {
     if (channel == next) return;
     channel = next;
-    cancel();
+    invalidate();
     if (followCamera) options.camera = StudioCamera{};
-    player.reset();
     options.compiled = false;
     options.imageSurface = false;
-    frame = {};
-    texture.reset();
 }
 
 void Pane::prepare(SDL_Renderer* renderer, const DraftObservation& snapshot, const std::shared_ptr<LiveObservation>& live) {
@@ -74,6 +79,7 @@ void Pane::prepare(SDL_Renderer* renderer, const DraftObservation& snapshot, con
             (std::holds_alternative<LiveDraft>(requested->draft) &&
              std::get<LiveDraft>(requested->draft).name != std::get<LiveDraft>(snapshot.scene->draft).name);
         if (changedFamily) {
+            invalidate();
             if (followCamera) options.camera = StudioCamera{};
             options.compiled = false;
             options.imageSurface = false;
@@ -461,29 +467,15 @@ void navigate(Pane& pane, Canvas display, const std::shared_ptr<LiveObservation>
 
 }
 
-void renderPane(Pane& pane, const std::vector<Channel>& channels, ImVec2 size, bool compact, bool canPin,
+void renderPane(Pane& pane, const Channel& channel, ImVec2 size,
                 const std::shared_ptr<LiveObservation>& live) {
     ImGui::BeginChild("Preview", size, ImGuiChildFlags_Borders);
-    const auto& channel = channels[pane.channel];
-    if (canPin) {
-        ImGui::SetNextItemWidth(std::min(160.f,std::max(88.f,ImGui::GetContentRegionAvail().x*.66f)));
-        if (ImGui::BeginCombo("##source",channel.source.name.c_str())) {
-            if (ImGui::Selectable("Automatic",!pane.pinned)) pane.pinned = false;
-            for (std::size_t i = 0; i < channels.size(); ++i) {
-                ImGui::PushID(static_cast<int>(i));
-                if (ImGui::Selectable(channels[i].source.name.c_str(),pane.pinned && i == pane.channel)) {
-                    pane.pinned = true;
-                    pane.select(i);
-                }
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-    } else ImGui::TextColored(Accent,"%s",channel.source.name.c_str());
+    ImGui::TextColored(Accent,"%s",channel.source.name.c_str());
     ImGui::SameLine();
     if (pane.frame.draft) ImGui::TextDisabled("Preview %llu",static_cast<unsigned long long>(pane.frame.draft->generation));
     if (!pane.requested) {
-        ImGui::TextWrapped("%s",channel.snapshot.error.empty() ? "Waiting for the source file" : channel.snapshot.error.c_str());
+        if (!channel.snapshot.error.empty()) ImGui::TextWrapped("%s",channel.snapshot.error.c_str());
+        else ImGui::TextDisabled("%s",channel.live ? "Waiting for an active draft" : "Waiting for the source file");
         ImGui::EndChild();
         return;
     }
@@ -494,14 +486,15 @@ void renderPane(Pane& pane, const std::vector<Channel>& channels, ImVec2 size, b
         ImGui::TextUnformatted(definition->c_str());
     } else if (const auto* frames = std::get_if<assets::animation::FrameSet>(&draft.draft)) {
         frameInspector(pane, *frames);
-    } else if (!isRenderable(draft.draft)) {
+    } else if (!isRenderable(draft.draft) || (pane.frame.draft == pane.requested &&
+               std::holds_alternative<LiveDraft>(draft.draft) && !pane.frame.detail.empty())) {
         const auto& remote = std::get<LiveDraft>(draft.draft);
         ImGui::TextUnformatted(pane.frame.draft == pane.requested ? pane.frame.detail.c_str() : remote.target.c_str());
     } else {
-        if (!compact) paneControls(pane, draft);
+        paneControls(pane, draft);
         const auto area = ImGui::GetContentRegionAvail();
-        const auto width = static_cast<std::uint32_t>(std::clamp(area.x, 192.f, compact ? 320.f : 720.f));
-        const auto height = static_cast<std::uint32_t>(std::clamp(area.y - 23.f, 144.f, compact ? 220.f : 460.f));
+        const auto width = static_cast<std::uint32_t>(std::clamp(area.x, 192.f, 960.f));
+        const auto height = static_cast<std::uint32_t>(std::clamp(area.y - 23.f, 144.f, 640.f));
         if (pane.options.width != width || pane.options.height != height) {
             pane.options.width = width; pane.options.height = height;
             pane.dirty = true;
@@ -518,7 +511,7 @@ void renderPane(Pane& pane, const std::vector<Channel>& channels, ImVec2 size, b
                 pane.imageZoom = 1.f;
                 pane.imagePan = {};
             }
-        } else if (!compact) {
+        } else {
             if (!worldOverview(pane, canvas)) navigate(pane, canvas, live);
             auto* draw = ImGui::GetWindowDrawList();
             draw->PushClipRect(canvas.origin,{canvas.origin.x+canvas.size.x,canvas.origin.y+canvas.size.y},true);

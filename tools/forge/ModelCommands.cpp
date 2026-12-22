@@ -180,10 +180,6 @@ int runModelCommands(const std::filesystem::path& cache, std::string_view action
                           {"cycle_durations", animation.frameDurations}}.dump(2) << '\n';
     } else if (action == "export" && positional.size() == 1) {
         session.exportObj(positional.front(), write);
-    } else if (action == "commit" && positional.empty()) {
-        const auto result = session.commit(compile);
-        std::cout << json{{"model", result.id}, {"created", result.created}, {"store_refreshed", result.storeRefreshed},
-                          {"invalidate_model", result.id}}.dump(2) << '\n';
     } else {
         throw ForgeError(ErrorKind::Recipe, "Unknown model action or wrong number of arguments");
     }

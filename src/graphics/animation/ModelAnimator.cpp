@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 
 #include "ModelSkinGroups.h"
 
@@ -13,13 +15,31 @@ namespace eld::graphics {
 namespace {
 
 struct PivotState {
-    int x = 0;
-    int y = 0;
-    int z = 0;
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    std::int64_t z = 0;
 };
 
-int vertexCoordinate(float value) {
-    return static_cast<int>(value);
+// A legal signed-smart scale can overflow a 32-bit intermediate, especially
+// when several slots affect the same group. Widen before arithmetic and check
+// the native coordinate range before converting a mesh float to an integer.
+void checkCoordinate(double value) {
+    if (!(value >= std::numeric_limits<std::int32_t>::min() &&
+          value <= std::numeric_limits<std::int32_t>::max())) {
+        throw std::overflow_error("Animation pose exceeds native coordinate range. Reduce scale or offsets.");
+    }
+}
+
+std::int64_t vertexCoordinate(float value) {
+    checkCoordinate(value);
+    return static_cast<std::int64_t>(value);
+}
+
+float posedCoordinate(std::int64_t value) {
+    const auto coordinate = static_cast<float>(value);
+    // INT32_MAX itself rounds up to 2^31 in the float mesh.
+    checkCoordinate(coordinate);
+    return coordinate;
 }
 
 template <typename Function>
@@ -75,26 +95,13 @@ void applyPivot(
     );
 
     if (vertexCount > 0) {
-        pivot.x =
-            static_cast<int>(
-                totalX /
-                static_cast<long long>(vertexCount)
-            ) +
-            x;
-
-        pivot.y =
-            static_cast<int>(
-                totalY /
-                static_cast<long long>(vertexCount)
-            ) +
-            y;
-
-        pivot.z =
-            static_cast<int>(
-                totalZ /
-                static_cast<long long>(vertexCount)
-            ) +
-            z;
+        const auto count = static_cast<std::int64_t>(vertexCount);
+        pivot.x = totalX / count + x;
+        pivot.y = totalY / count + y;
+        pivot.z = totalZ / count + z;
+        checkCoordinate(static_cast<double>(pivot.x));
+        checkCoordinate(static_cast<double>(pivot.y));
+        checkCoordinate(static_cast<double>(pivot.z));
     }
     else {
         pivot.x = x;
@@ -116,46 +123,16 @@ std::size_t applyTranslation(
         groups,
         slot.groups,
         [&](eld::assets::model::Vertex& vertex) {
-            vertex.x =
-                static_cast<float>(
-                    vertexCoordinate(vertex.x) + x
-                );
-
-            vertex.y =
-                static_cast<float>(
-                    vertexCoordinate(vertex.y) + y
-                );
-
-            vertex.z =
-                static_cast<float>(
-                    vertexCoordinate(vertex.z) + z
-                );
+            vertex.x = posedCoordinate(vertexCoordinate(vertex.x) + x);
+            vertex.y = posedCoordinate(vertexCoordinate(vertex.y) + y);
+            vertex.z = posedCoordinate(vertexCoordinate(vertex.z) + z);
         }
     );
 }
 
-// Java's signed arithmetic >> 16, expressed without relying on
-// implementation-defined right shift behavior for negative C++ integers.
-int arithmeticShift16(
-    std::int64_t value
-) {
-    constexpr std::int64_t divisor =
-        static_cast<std::int64_t>(1) << 16;
-
-    if (value >= 0) {
-        return static_cast<int>(
-            value / divisor
-        );
-    }
-
-    return -static_cast<int>(
-        (
-            -value +
-            divisor -
-            1
-        ) /
-        divisor
-    );
+// The C++20 signed right shift rounds toward negative infinity, matching Java.
+std::int64_t arithmeticShift16(std::int64_t value) {
+    return value >> 16;
 }
 
 const std::array<int, 2048>& rsSineTable() {
@@ -243,32 +220,24 @@ std::size_t applyRotation(
         groups,
         slot.groups,
         [&](eld::assets::model::Vertex& vertex) {
-            int vx =
-                vertexCoordinate(vertex.x) -
-                pivot.x;
-
-            int vy =
-                vertexCoordinate(vertex.y) -
-                pivot.y;
-
-            int vz =
-                vertexCoordinate(vertex.z) -
-                pivot.z;
+            auto vx = vertexCoordinate(vertex.x) - pivot.x;
+            auto vy = vertexCoordinate(vertex.y) - pivot.y;
+            auto vz = vertexCoordinate(vertex.z) - pivot.z;
 
             if (angleZ != 0) {
                 const int sinZ = sine[angleZ];
                 const int cosZ = cosine[angleZ];
 
-                const int rotatedX =
+                const auto rotatedX =
                     arithmeticShift16(
-                        static_cast<std::int64_t>(vy) * sinZ +
-                        static_cast<std::int64_t>(vx) * cosZ
+                        vy * sinZ +
+                        vx * cosZ
                     );
 
                 vy =
                     arithmeticShift16(
-                        static_cast<std::int64_t>(vy) * cosZ -
-                        static_cast<std::int64_t>(vx) * sinZ
+                        vy * cosZ -
+                        vx * sinZ
                     );
 
                 vx = rotatedX;
@@ -278,16 +247,16 @@ std::size_t applyRotation(
                 const int sinX = sine[angleX];
                 const int cosX = cosine[angleX];
 
-                const int rotatedY =
+                const auto rotatedY =
                     arithmeticShift16(
-                        static_cast<std::int64_t>(vy) * cosX -
-                        static_cast<std::int64_t>(vz) * sinX
+                        vy * cosX -
+                        vz * sinX
                     );
 
                 vz =
                     arithmeticShift16(
-                        static_cast<std::int64_t>(vy) * sinX +
-                        static_cast<std::int64_t>(vz) * cosX
+                        vy * sinX +
+                        vz * cosX
                     );
 
                 vy = rotatedY;
@@ -297,35 +266,24 @@ std::size_t applyRotation(
                 const int sinY = sine[angleY];
                 const int cosY = cosine[angleY];
 
-                const int rotatedX =
+                const auto rotatedX =
                     arithmeticShift16(
-                        static_cast<std::int64_t>(vz) * sinY +
-                        static_cast<std::int64_t>(vx) * cosY
+                        vz * sinY +
+                        vx * cosY
                     );
 
                 vz =
                     arithmeticShift16(
-                        static_cast<std::int64_t>(vz) * cosY -
-                        static_cast<std::int64_t>(vx) * sinY
+                        vz * cosY -
+                        vx * sinY
                     );
 
                 vx = rotatedX;
             }
 
-            vertex.x =
-                static_cast<float>(
-                    vx + pivot.x
-                );
-
-            vertex.y =
-                static_cast<float>(
-                    vy + pivot.y
-                );
-
-            vertex.z =
-                static_cast<float>(
-                    vz + pivot.z
-                );
+            vertex.x = posedCoordinate(vx + pivot.x);
+            vertex.y = posedCoordinate(vy + pivot.y);
+            vertex.z = posedCoordinate(vz + pivot.z);
         }
     );
 }
@@ -344,44 +302,9 @@ std::size_t applyScale(
         groups,
         slot.groups,
         [&](eld::assets::model::Vertex& vertex) {
-            const int sourceX =
-                vertexCoordinate(vertex.x);
-
-            const int sourceY =
-                vertexCoordinate(vertex.y);
-
-            const int sourceZ =
-                vertexCoordinate(vertex.z);
-
-            vertex.x =
-                static_cast<float>(
-                    (
-                        (sourceX - pivot.x) *
-                        x /
-                        128
-                    ) +
-                    pivot.x
-                );
-
-            vertex.y =
-                static_cast<float>(
-                    (
-                        (sourceY - pivot.y) *
-                        y /
-                        128
-                    ) +
-                    pivot.y
-                );
-
-            vertex.z =
-                static_cast<float>(
-                    (
-                        (sourceZ - pivot.z) *
-                        z /
-                        128
-                    ) +
-                    pivot.z
-                );
+            vertex.x = posedCoordinate((vertexCoordinate(vertex.x) - pivot.x) * x / 128 + pivot.x);
+            vertex.y = posedCoordinate((vertexCoordinate(vertex.y) - pivot.y) * y / 128 + pivot.y);
+            vertex.z = posedCoordinate((vertexCoordinate(vertex.z) - pivot.z) * z / 128 + pivot.z);
         }
     );
 }
@@ -408,16 +331,8 @@ std::size_t applyAlpha(
             eld::assets::model::Face& face =
                 mesh.faces[faceIndex];
 
-            const int alpha =
-                std::clamp(
-                    static_cast<int>(face.alpha) +
-                    x * 8,
-                    0,
-                    255
-                );
-
-            face.alpha =
-                static_cast<std::uint8_t>(alpha);
+            const auto alpha = std::clamp<std::int64_t>(face.alpha + static_cast<std::int64_t>(x) * 8, 0, 255);
+            face.alpha = static_cast<std::uint8_t>(alpha);
 
             ++count;
         }

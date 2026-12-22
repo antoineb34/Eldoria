@@ -1,4 +1,6 @@
 #include "Cache.h"
+#include "LayoutProbe.h"
+#include "NativeLayout.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -8,52 +10,27 @@ namespace eld::cache {
 Cache::Cache(
     const std::filesystem::path& rootPath
 )
-    : dataPath_(
-          rootPath / "main_file_cache.dat"
-      ),
-      indexes_{
-          Index{
-              IndexId::Config,
-              rootPath / "main_file_cache.idx0"
-          },
-          Index{
-              IndexId::Models,
-              rootPath / "main_file_cache.idx1"
-          },
-          Index{
-              IndexId::Animations,
-              rootPath / "main_file_cache.idx2"
-          },
-          Index{
-              IndexId::Midi,
-              rootPath / "main_file_cache.idx3"
-          },
-          Index{
-              IndexId::Maps,
-              rootPath / "main_file_cache.idx4"
-          }
-      } {
-    if (
-        !std::filesystem::is_regular_file(
-            dataPath_
-        )
-    ) {
-        throw std::runtime_error(
-            "Cache data file does not exist: " +
-            dataPath_.string()
-        );
+    : dataPath_(rootPath / NativeLayout::files.front()) {
+    requireNativeLayout(rootPath);
+    indexes_.reserve(NativeLayout::indexes.size());
+    for (const auto id : NativeLayout::indexes) {
+        const auto name = NativeLayout::files[static_cast<std::size_t>(id) + 1];
+        indexes_.push_back(Index{id, rootPath / name});
     }
+}
 
-    for (const Index& index : indexes_) {
-        if (
-            !std::filesystem::is_regular_file(
-                index.path
-            )
-        ) {
-            throw std::runtime_error(
-                "Cache index file does not exist: " +
-                index.path.string()
-            );
+void NativeLayout::copyFiles(
+    const std::filesystem::path& source,
+    const std::filesystem::path& destination,
+    std::filesystem::perms addedPermissions
+) {
+    namespace fs = std::filesystem;
+    requireNativeLayout(source);
+    for (const auto name : files) {
+        const auto target = destination / name;
+        fs::copy_file(source / name, target);
+        if (addedPermissions != fs::perms::none) {
+            fs::permissions(target, addedPermissions, fs::perm_options::add);
         }
     }
 }

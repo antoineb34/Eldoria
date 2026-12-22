@@ -5,6 +5,8 @@
 
 #include "definition/identity_kit/IdentityKitStore.h"
 #include "widget/WidgetStore.h"
+#include "inspection/WidgetDump.h"
+#include "definition/NativeText.h"
 #include "definition/item/ItemStore.h"
 #include "definition/location/LocationStore.h"
 #include "metadata/RegionIndex.h"
@@ -19,6 +21,7 @@
 
 #include <array>
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <string>
@@ -136,7 +139,7 @@ CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
                                 std::uint16_t archiveId, std::uint16_t fileId,
                                 const eld::interface::WidgetDefinition &definition,
                                 const eld::interface::WidgetStore &repository,
-                                std::unordered_set<std::uint16_t> &visited) {
+                                std::unordered_set<std::uint16_t> &visited, int depth = 0) {
   CacheTreeNode node;
 
   node.type = CacheTreeNodeType::Widget;
@@ -149,7 +152,7 @@ CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
                std::to_string(definition.id);
 
   if (!definition.text.empty()) {
-    node.label += " - " + definition.text.substr(0, 40);
+    node.label += " - " + forge::nativeTextUtf8(definition.text.substr(0, 40));
   }
 
   node.name = "data";
@@ -158,7 +161,8 @@ CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
   node.fileId = static_cast<int>(fileId);
   node.definitionId = static_cast<int>(definition.id);
 
-  if (!visited.insert(definition.id).second) {
+  // The second pass over unvisited IDs picks up deeper branches as roots.
+  if (!visited.insert(definition.id).second || depth + 1 >= forge::WidgetHierarchyDepth) {
     return node;
   }
 
@@ -167,7 +171,7 @@ CacheTreeNode makeInterfaceNode(eld::cache::IndexId index,
 
     if (static_cast<bool>(childDefinition) && !visited.contains(child.id)) {
       node.children.push_back(makeInterfaceNode(
-          index, archiveId, fileId, *childDefinition, repository, visited));
+          index, archiveId, fileId, *childDefinition, repository, visited, depth + 1));
     }
   }
 
@@ -925,22 +929,26 @@ makeArchiveNode(eld::cache::IndexId index, const eld::asset::Assets &assets,
     const std::optional<std::string_view> name =
         eld::archive::findName(file.nameHash);
 
-    if (sprites) {
-      const std::vector<std::uint16_t> frameIds =
-          sprites->listFrameIds(file.id);
-
-      if (!frameIds.empty()) {
-        node.children.push_back(makeSpriteNode(index, entry.fileId, file,
-                                                    name, frameIds));
-
+    // Specialist decoding is optional for navigation. A bad member must
+    // not prevent opening the cache or inspecting that member's raw bytes.
+    try {
+      if (sprites) {
+        const auto frameIds = sprites->listFrameIds(file.id);
+        if (!frameIds.empty()) {
+          node.children.push_back(makeSpriteNode(index, entry.fileId, file, name, frameIds));
+          continue;
+        }
+      }
+      if (widgets && name.has_value() && *name == "data") {
+        node.children.push_back(
+            makeInterfaceGroupNode(index, entry.fileId, file, assets.widgets));
         continue;
       }
-    }
-
-    if (widgets && name.has_value() && *name == "data") {
-      node.children.push_back(
-          makeInterfaceGroupNode(index, entry.fileId, file, assets.widgets));
-
+    } catch (const std::exception& error) {
+      auto member = makeArchiveFileNode(index, entry.fileId, file);
+      member.label += sprites ? " (sprite unavailable) - " : " (widget table unavailable) - ";
+      member.label += error.what();
+      node.children.push_back(std::move(member));
       continue;
     }
 

@@ -44,7 +44,9 @@ struct ObservationPanel::Studio {
     std::shared_ptr<LiveObservation> live;
     LiveObservationSnapshot liveSnapshot;
     std::uint64_t appliedLiveSerial = 0;
-    std::array<Pane,4> panes;
+    Pane pane;
+    std::uint64_t seenEpoch = 0;
+    std::uint64_t resumeTicket = 0;
     std::vector<Reference> references;
     std::filesystem::path output;
     std::unique_ptr<StudioPreviewWorker> files;
@@ -54,34 +56,33 @@ struct ObservationPanel::Studio {
     std::string pendingReference;
     std::size_t activeReference = 0;
     std::size_t selected = 0;
-    int layout = 0;
     bool open = true;
-    bool follow = true;
+    bool waitingForAgent = false;
+    bool autoSelectAgent = false;
     bool showReference = false;
 
-    std::size_t paneCount() const {
-        if (layout == 0) return 1;
-        if (layout == 1) return std::min<std::size_t>(2, channels.size());
-        return std::min(panes.size(), channels.size());
+    void detach() {
+        waitingForAgent = false;
+        open = false;
+        showReference = false;
+        pane.invalidate();
     }
 
-    void selectChannels() {
-        const auto primary = [&] {
-            if (layout == 2) {
-                const auto world = std::ranges::find_if(channels, [](const auto& channel){
-                    return channel.snapshot.scene && isWorld(channel.snapshot.scene->draft);
-                });
-                if (world != channels.end()) return static_cast<std::size_t>(world - channels.begin());
-            }
-            return selected;
-        }();
-        if (follow || layout != 0) panes[0].select(primary);
-        std::size_t next = 0;
-        for (std::size_t pane = 1; pane < paneCount(); ++pane) {
-            if (next == panes[0].channel) ++next;
-            if (!panes[pane].pinned) panes[pane].select(next);
-            ++next;
-        }
+    void resume() {
+        waitingForAgent = autoSelectAgent;
+        open = true;
+        pane.paused = false;
+        pane.invalidate();
+        if (live) resumeTicket = live->refresh();
+    }
+
+    void select(std::size_t index, bool automatic = false) {
+        autoSelectAgent = automatic;
+        waitingForAgent = false;
+        selected = index;
+        pane.select(index);
+        showReference = false;
+        if (pane.paused) resume();
     }
 
     StudioPreviewWorker& fileWorker() {
@@ -95,16 +96,24 @@ struct ObservationPanel::Studio {
         if (liveSnapshot.serial == appliedLiveSerial) return;
         appliedLiveSerial = liveSnapshot.serial;
         if (!liveSnapshot.error.empty()) {
+            if (!channels.empty() && channels[selected].live) pane.invalidate();
             for (auto& channel : channels) if (channel.live) {
+                channel.snapshot = {};
                 channel.connection = "Service unavailable";
                 channel.operation.clear();
             }
             return;
         }
+        if (liveSnapshot.refreshId < resumeTicket) return;
+        const bool resynced = seenEpoch != liveSnapshot.resyncEpoch;
+        seenEpoch = liveSnapshot.resyncEpoch;
+        if (resynced && !channels.empty() && channels[selected].live) pane.invalidate();
         for (auto& channel : channels) {
+            if (channel.live && resynced) channel.snapshot = {};
             if (channel.live && std::ranges::none_of(liveSnapshot.agents,[&](const auto& agent) {
                 return agent.name == channel.source.name;
             })) {
+                channel.snapshot = {};
                 channel.connection = "Disconnected";
                 channel.operation.clear();
             }
@@ -118,13 +127,13 @@ struct ObservationPanel::Studio {
                 channels.push_back(Channel{.source={ObservationSource::Kind::Recipe,agent.name,{}},.live=true});
             }
             auto& channel = channels[index];
-            if (channel.connection == "Service unavailable") {
-                for (auto& pane : panes) if (pane.channel == index) pane.dirty = true;
-            }
             channel.role = agent.role;
             channel.connection = agent.connected ? "Connected" : "Disconnected";
             channel.operation = agent.operation;
-            if (!agent.draft) continue;
+            if (!agent.draft) {
+                channel.snapshot.scene.reset();
+                continue;
+            }
             const auto& draft = *agent.draft;
             auto& snapshot = channel.snapshot;
             const auto* prior = snapshot.scene ? std::get_if<LiveDraft>(&snapshot.scene->draft) : nullptr;
@@ -147,15 +156,36 @@ struct ObservationPanel::Studio {
                 }
             }
         }
+        // Stay with the initially selected author until they go idle. An
+        // explicit source choice or a manual detach always takes priority.
+        if (autoSelectAgent && open && !waitingForAgent && !pane.paused && !showReference &&
+            !liveSnapshot.mostRecent(channels[selected].source.name)) {
+            detach();
+            waitingForAgent = true;
+        }
+        if (waitingForAgent) {
+            if (const auto* agent = liveSnapshot.mostRecent()) {
+                const auto current = std::ranges::find_if(channels,[&](const auto& channel) {
+                    return channel.live && channel.source.name == agent->name;
+                });
+                if (current != channels.end()) {
+                    select(static_cast<std::size_t>(current - channels.begin()),true);
+                    open = true;
+                }
+            }
+        }
+        if (!channels.empty() && channels[selected].live && !channels[selected].snapshot.scene)
+            pane.invalidate();
     }
 
     void prepare(SDL_Renderer* renderer) {
+        if (!open && !waitingForAgent) return;
         updateLive();
-        if (channels.empty()) return;
+        if (!open || channels.empty()) return;
         for (auto& channel : channels) if (channel.observer) channel.observer->readChanges(channel.snapshot);
-        selectChannels();
-        for (std::size_t i = 0; i < paneCount(); ++i)
-            panes[i].prepare(renderer, channels[panes[i].channel].snapshot, live);
+        if (!showReference && (!channels[selected].live ||
+            (liveSnapshot.refreshId >= resumeTicket && liveSnapshot.error.empty())))
+            pane.prepare(renderer, channels[selected].snapshot, live);
         if (!files) return;
         if (auto completed = files->take()) {
             auto& result = completed->frame;
@@ -225,12 +255,13 @@ struct ObservationPanel::Studio {
         ImGui::BeginChild("Sources",size,ImGuiChildFlags_Borders);
         ImGui::PushTextWrapPos(0.f);
         ImGui::TextColored(Accent,"Observation sources");
-        ImGui::TextDisabled("%s", live ? "Forge service · read only" : "Local files · read only");
+        ImGui::TextDisabled("%s", live ? "Connected viewer" : "Local files");
+        if (live) ImGui::TextWrapped("For editing and takeover, start ElForge with --host-authoring STATE.");
         if (!liveSnapshot.error.empty()) ImGui::TextColored(Warning,"%s",liveSnapshot.error.c_str());
         for (std::size_t i = 0; i < channels.size(); ++i) {
             const auto& channel = channels[i];
             ImGui::PushID(static_cast<int>(i));
-            if (ImGui::Selectable(channel.source.name.c_str(), i == selected)) selected = i;
+            if (ImGui::Selectable(channel.source.name.c_str(), i == selected)) select(i);
             if (channel.live) {
                 ImGui::TextDisabled("%s · %s",channel.role.c_str(),channel.connection.c_str());
                 if (!channel.operation.empty()) ImGui::TextColored(Accent,"Executing %s",channel.operation.c_str());
@@ -245,12 +276,13 @@ struct ObservationPanel::Studio {
         }
         ImGui::Separator();
         const auto& channel = channels[selected];
-        auto& pane = panes[0];
-        if (!follow && ImGui::SmallButton("Inspect selected source")) pane.select(selected);
         if (channel.snapshot.scene) {
             const auto& draft = *channel.snapshot.scene;
             ImGui::Text("Draft %llu",static_cast<unsigned long long>(draft.generation));
             ImGui::TextWrapped("%s",draft.summary.c_str());
+            if (const auto* remote = std::get_if<LiveDraft>(&draft.draft))
+                ImGui::TextWrapped("%s · %s",remote->owner.c_str(),remote->delivered ? "Committed" :
+                    remote->shared ? "Shared" : "Private");
             if (!draft.warning.empty()) ImGui::TextColored(Warning,"%s",draft.warning.c_str());
             if (const auto* model = std::get_if<ObservedModel>(&draft.draft); model && !model->warning.empty())
                 ImGui::TextColored(Warning,"%s",model->warning.c_str());
@@ -273,7 +305,7 @@ struct ObservationPanel::Studio {
                         (it->asset.empty() ? "" : " · " + it->asset);
                     const bool current = channel.snapshot.scene && channel.snapshot.scene->generation == it->generation;
                     ImGui::BeginDisabled(!current || !it->valid);
-                    if (ImGui::Selectable(entry.c_str())) { pane.select(selected); layout = 0; }
+                    if (ImGui::Selectable(entry.c_str())) select(selected);
                     ImGui::EndDisabled();
                     ImGui::TextWrapped("%s",it->operation.c_str());
                     if (!it->diagnostic.empty()) ImGui::TextColored(Warning,"%s",it->diagnostic.c_str());
@@ -288,16 +320,16 @@ struct ObservationPanel::Studio {
     }
 
     void capture() {
-        if (fileBusy || panes[0].frame.image.pixels.empty()) return;
+        if (fileBusy || pane.frame.image.pixels.empty()) return;
         const auto path = (output.empty() ? std::filesystem::path("captures") : output) /
             ("studio-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".png");
         // Share the visible frame without copying its pixel buffer on this thread.
         auto image = std::make_shared<graphics::RgbaImage>();
-        *image = std::move(panes[0].frame.image);
-        panes[0].frame.image.width = image->width;
-        panes[0].frame.image.height = image->height;
-        panes[0].dirty = true;
-        fileWorker().submit([path, image = std::move(image), metadata=panes[0].frame.metadata] {
+        *image = std::move(pane.frame.image);
+        pane.frame.image.width = image->width;
+        pane.frame.image.height = image->height;
+        pane.dirty = true;
+        fileWorker().submit([path, image = std::move(image), metadata=pane.frame.metadata] {
             std::filesystem::create_directories(path.parent_path());
             graphics::PngWriter{}.write(path,*image);
             if (!metadata.empty()) {
@@ -325,25 +357,19 @@ struct ObservationPanel::Studio {
         const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
         if (ImGui::Begin("Live Studio",nullptr,flags)) {
-            ImGui::TextColored(Accent,"LIVE STUDIO");
+            ImGui::TextColored(Accent,"%s",live ? "LIVE PREVIEW" : "FILE PREVIEW");
             ImGui::SameLine();
             if (ImGui::SmallButton("Cache Explorer  F8")) {
-                open = false;
-                for (auto& pane : panes) pane.cancel();
+                detach();
+                ImGui::End();
+                return;
             }
             ImGui::SameLine();
-            ImGui::SetNextItemWidth(154.f);
-            if (ImGui::Combo("##layout",&layout,"Single\0Side by side\0World + assets\0Grid\0")) {
-                for (std::size_t i = paneCount(); i < panes.size(); ++i) panes[i].cancel();
-            }
-            ImGui::SameLine();
-            ImGui::Checkbox("Follow source",&follow);
-            ImGui::SameLine();
-            ImGui::Checkbox("Pause preview",&panes[0].paused);
+            if (ImGui::Checkbox("Pause preview",&pane.paused) && !pane.paused) resume();
             ImGui::SameLine();
             ImGui::Checkbox("References",&showReference);
             ImGui::SameLine();
-            ImGui::BeginDisabled(fileBusy || panes[0].frame.image.pixels.empty());
+            ImGui::BeginDisabled(showReference || fileBusy || pane.frame.image.pixels.empty());
             if (ImGui::SmallButton("Save preview")) capture();
             ImGui::EndDisabled();
             ImGui::SameLine();
@@ -352,45 +378,20 @@ struct ObservationPanel::Studio {
             if (!showReference && !fileStatus.empty()) ImGui::TextWrapped("%s",fileStatus.c_str());
             if (channels.empty()) {
                 ImGui::TextWrapped("%s",liveSnapshot.error.empty() ? "Waiting for Forge agents" : liveSnapshot.error.c_str());
+                if (live) ImGui::TextWrapped("For editing and takeover, start ElForge with --host-authoring STATE.");
                 ImGui::End();
                 return;
             }
             const auto size = ImGui::GetContentRegionAvail();
             const auto spacing = ImGui::GetStyle().ItemSpacing.x;
             const float left = std::clamp(size.x * .19f, 180.f, 275.f);
-            const float right = showReference ? std::clamp(size.x * .25f, 180.f, 420.f) : 0.f;
             sidebar({left,size.y});
             ImGui::SameLine();
-            const ImVec2 main{std::max(1.f,size.x-left-right-spacing*(showReference?2:1)),size.y};
-            ImGui::BeginChild("Viewports",main);
-            const auto count = paneCount();
-            const auto draw = [&](std::size_t index, ImVec2 dimensions, bool compact) {
-                ImGui::PushID(static_cast<int>(index));
-                renderPane(panes[index],channels,dimensions,compact,index > 0,live);
-                ImGui::PopID();
-            };
-            if (count == 1) draw(0,main,false);
-            else if (layout == 2) {
-                const auto wide = std::max(1.f,main.x*.69f);
-                draw(0,{wide,main.y},false);
-                ImGui::SameLine();
-                ImGui::BeginChild("Asset previews",{0,main.y});
-                for (std::size_t i = 1; i < count; ++i)
-                    draw(i,{0,std::max(1.f,(main.y-spacing*(count-2))/(count-1))},true);
-                ImGui::EndChild();
-            } else {
-                const auto width = std::max(1.f,(main.x-spacing)*.5f);
-                const auto height = count <= 2 ? main.y : std::max(1.f,(main.y-spacing)*.5f);
-                for (std::size_t i = 0; i < count; ++i) {
-                    if (i%2) ImGui::SameLine();
-                    draw(i,{width,height},count > 2);
-                }
-            }
-            ImGui::EndChild();
-            if (showReference) {
-                ImGui::SameLine();
-                referenceUi({right,size.y});
-            }
+            const ImVec2 main{std::max(1.f,size.x-left-spacing),size.y};
+            if (showReference) referenceUi(main);
+            else if (channels[selected].live && liveSnapshot.refreshId < resumeTicket)
+                ImGui::TextDisabled("Refreshing live preview…");
+            else renderPane(pane,channels[selected],main,live);
         }
         ImGui::End();
     }
@@ -402,7 +403,11 @@ ObservationPanel::ObservationPanel(const std::filesystem::path& cache, std::vect
     if (sources.empty() && socket.empty()) return;
     studio_ = std::make_unique<Studio>();
     studio_->output = std::move(output);
-    if (!socket.empty()) studio_->live = std::make_shared<LiveObservation>(std::move(socket));
+    if (!socket.empty()) {
+        studio_->live = std::make_shared<LiveObservation>(std::move(socket));
+        studio_->open = !sources.empty();
+        studio_->autoSelectAgent = studio_->waitingForAgent = sources.empty();
+    }
     for (auto& source : sources) {
         auto observer = source.kind == ObservationSource::Kind::Checkpoint
             ? std::make_unique<DraftObserver>(cache,source.file,workspace,forge::prepareDraftCheckpoint,project)
@@ -417,12 +422,16 @@ bool ObservationPanel::isOpen() const { return studio_ && studio_->open; }
 
 void ObservationPanel::toggle() {
     if (!studio_) return;
-    studio_->open = !studio_->open;
-    if (!studio_->open) for (auto& pane : studio_->panes) pane.cancel();
+    if (studio_->open) studio_->detach();
+    else studio_->resume();
+}
+
+void ObservationPanel::browsed() {
+    if (studio_) studio_->waitingForAgent = false;
 }
 
 void ObservationPanel::prepare(SDL_Renderer* renderer) {
-    if (isOpen()) studio_->prepare(renderer);
+    if (studio_) studio_->prepare(renderer);
 }
 
 void ObservationPanel::renderUi() {

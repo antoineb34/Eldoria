@@ -6,6 +6,7 @@
 
 #include "render/camera/Projection.h"
 #include "render/picking/ScenePicker.h"
+#include "render/picking/SceneRay.h"
 
 namespace eld::elforge {
 
@@ -27,7 +28,7 @@ eld::math::Vec3 MapViewState::locationPoint(const eld::world::Location &location
 }
 
 eld::math::Vec3 MapViewState::tilePoint(std::size_t plane, eld::world::Position position) const {
-    const float height = region.plane(plane).terrain().corner(position).height;
+    const float height = region.plane(plane).terrain().cornerHeights(position).average();
     return {position.x + 0.5f - MapCenterTiles, height, position.y + 0.5f - MapCenterTiles};
 }
 
@@ -72,7 +73,65 @@ void updateMapViewScene(MapViewState &viewState, std::size_t plane, bool showTer
     }
 }
 
+eld::render::RenderObject toPreviewObject(eld::render::RenderObject object) {
+  // The model preview projects positive Z north. The region builder emits
+  // positive Z south, with its location rotations around the vertical axis.
+  object.transform.position.z = -object.transform.position.z;
+  object.transform.rotation.y = -object.transform.rotation.y;
+  object.transform.scale.z = -object.transform.scale.z;
+  return object;
+}
 
+std::optional<world::TerrainLayerPosition> pickMapTerrain(
+    const MapViewState& state, std::size_t plane, float x, float y) {
+    if (plane >= world::Region::PlaneCount) return std::nullopt;
+    const auto& camera = state.scene.camera;
+    const auto ray = render::makePreviewSceneRay(camera, x, y);
+    if (!ray) return std::nullopt;
+
+    // Brush tools ignore scenery. Intersect the same projected mesh as the
+    // viewport, including the source level of the visible bridge deck.
+    render::RenderScene terrain;
+    terrain.camera = camera;
+    const auto index = state.terrainObjectIndices[plane];
+    if (index < state.scene.objects.size())
+        terrain.objects.push_back(state.scene.objects[index]);
+    const auto hit = render::ScenePicker{}.pick(
+        terrain, x, y, render::PickingProjection::ModelPreview);
+    if (hit && hit->meshIndex < state.terrainSourcePlanes[plane].size()) {
+        const auto point = ray->origin + ray->direction * hit->depth;
+        const int tx = int(std::floor(point.x + MapCenterTiles));
+        const int ty = int(std::floor(point.z + MapCenterTiles));
+        if (!world::Terrain::contains({tx, ty})) return std::nullopt;
+        return world::TerrainLayerPosition{
+            state.worldBaseX() + tx, state.worldBaseY() + ty,
+            state.terrainSourcePlanes[plane][hit->meshIndex]};
+    }
+
+    // Empty native tiles have no mesh. Keep a blank region paintable by
+    // intersecting its editable grid, without snapping clicks outside it.
+    const auto& grid = state.region.plane(plane).terrain();
+    float nearest = camera.farPlane;
+    std::optional<world::TerrainLayerPosition> result;
+    const auto corner = [&](world::Position p) {
+        return math::Vec3{float(p.x - MapCenterTiles), grid.corner(p).height,
+                          float(p.y - MapCenterTiles)};
+    };
+    for (const auto& tile : grid.tiles()) {
+        if (tile.scenePlane != plane || tile.surface.underlay || tile.surface.overlay)
+            continue;
+        const auto sw = corner(tile.corners[0]), ne = corner(tile.corners[2]);
+        for (const auto third : {tile.corners[1], tile.corners[3]}) {
+            const auto face = render::intersectTriangle(*ray, sw, ne, corner(third));
+            if (!face || face->depth < camera.nearPlane || face->depth >= nearest) continue;
+            nearest = face->depth;
+            result = world::TerrainLayerPosition{
+                state.worldBaseX() + tile.position.x, state.worldBaseY() + tile.position.y,
+                static_cast<int>(plane)};
+        }
+    }
+    return result;
+}
 
 std::optional<std::size_t> pickMapLocation(
     const MapViewState& state,

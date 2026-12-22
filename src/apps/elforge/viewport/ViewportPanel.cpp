@@ -1,4 +1,3 @@
-#include <iostream>
 #include "viewport/ViewportPanel.h"
 #include "viewport/ViewerCamera.h"
 #include "authoring/transform/TransformGesture.h"
@@ -16,6 +15,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -36,6 +36,7 @@
 #include "render/camera/Projection.h"
 #include "render/scene/Transform.h"
 #include "render/picking/ScenePicker.h"
+#include "model/ModelPicking.h"
 #include <map>
 #include "render/picking/SceneRay.h"
 
@@ -52,7 +53,6 @@ namespace eld::elforge {
 
 namespace {
 
-constexpr int InterfaceSlotSize = 32;
 constexpr int InterfaceModelRenderTargetSize = 512;
 constexpr int DebugFontWidth = 8;
 constexpr int DebugFontHeight = 8;
@@ -74,38 +74,8 @@ struct SpriteTexture {
 };
 
 PixelSize widgetPixelSize(const eld::interface::WidgetDefinition &widget) {
-  if (widget.type == 2) {
-    const int columns = static_cast<int>(widget.width);
-
-    const int rows = static_cast<int>(widget.height);
-
-    return {std::max(columns * InterfaceSlotSize +
-                         static_cast<int>(widget.inventoryPaddingX) *
-                             std::max(columns - 1, 0),
-                     1),
-            std::max(rows * InterfaceSlotSize +
-                         static_cast<int>(widget.inventoryPaddingY) *
-                             std::max(rows - 1, 0),
-                     1)};
-  }
-
-  if (widget.type == 7) {
-    const int columns = static_cast<int>(widget.width);
-
-    const int rows = static_cast<int>(widget.height);
-
-    return {std::max(columns * InterfaceSlotSize +
-                         static_cast<int>(widget.itemPaddingX) *
-                             std::max(columns - 1, 0),
-                     1),
-            std::max(rows * InterfaceSlotSize +
-                         static_cast<int>(widget.itemPaddingY) *
-                             std::max(rows - 1, 0),
-                     1)};
-  }
-
-  return {std::max(static_cast<int>(widget.width), 1),
-          std::max(static_cast<int>(widget.height), 1)};
+  const auto [width,height] = InterfaceView::viewSize(widget);
+  return {width,height};
 }
 
 std::vector<std::string> splitText(const std::string &text) {
@@ -273,21 +243,19 @@ public:
       return &found->second;
     }
 
-    const auto sprite = repository_.find(ref->group, ref->frame);
-
-    if (!sprite) {
-      return nullptr;
+    SpriteTexture texture;
+    try {
+      if (const auto sprite = repository_.find(ref->group, ref->frame))
+        texture = makeTexture(eld::graphics::SpriteBuilder{}.build(*sprite, ref->frame));
+    } catch (const std::exception &) {
+      // A broken sprite reference must leave the remaining layout visible.
     }
+    if (!texture.texture) missing_ = true;
+    return &textures_.emplace(key, texture).first->second;
+  }
 
-    SpriteTexture texture = makeTexture(eld::graphics::SpriteBuilder{}.build(*sprite, ref->frame));
-
-    if (texture.texture == nullptr) {
-      return nullptr;
-    }
-
-    auto inserted = textures_.emplace(key, texture);
-
-    return &inserted.first->second;
+  bool missing() const {
+    return missing_;
   }
 
 private:
@@ -322,6 +290,7 @@ private:
   eld::assets::image::SpriteStore &repository_;
 
   std::unordered_map<std::string, SpriteTexture> textures_;
+  bool missing_ = false;
 };
 
 enum class GizmoAxis : int { None = -1, X = 0, Y = 1, Z = 2 };
@@ -1086,7 +1055,75 @@ void renderViewportToolbar(CacheExplorerState &state, const ImVec2 &) {
 }
 
 // Shared transform gesture: mesh editing or native NPC appearance scaling.
-bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2& size) {
+void highlightModelPick(const CacheExplorerState& state, ImVec2 origin, ImVec2 size,
+                        const forge::ProjectedModelFace& face, forge::ElementKind kind,
+                        forge::GeometryId id) {
+  const auto point = [&](auto vertex) {
+    const auto& p = face.vertices.at(vertex);
+    return ImVec2{origin.x+p.x, origin.y+p.y};
+  };
+  const auto& rgb = state.viewerHighlightColor;
+  const auto outline = ImGui::GetColorU32(ImVec4(rgb[0],rgb[1],rgb[2],1.f));
+  const auto fill = ImGui::GetColorU32(ImVec4(rgb[0],rgb[1],rgb[2],state.viewerHighlightOpacity));
+  auto* draw = ImGui::GetWindowDrawList();
+  draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
+  if (kind == forge::ElementKind::Vertex) {
+    draw->AddCircleFilled(point(id),5.f,outline);
+    draw->AddCircle(point(id),7.f,IM_COL32(15,20,25,230),0,1.5f);
+  } else if (kind == forge::ElementKind::Edge) {
+    const auto [a,b] = face.edges.at(id);
+    draw->AddLine(point(a),point(b),outline,3.f);
+  } else {
+    for (const auto& [a,b,c] : face.triangles)
+      draw->AddTriangleFilled(point(a),point(b),point(c),fill);
+    for (const auto& [edge,ends] : face.edges)
+      draw->AddLine(point(ends.first),point(ends.second),outline,1.8f);
+  }
+  draw->PopClipRect();
+}
+
+void inspectModelPick(CacheExplorerState& state, ImVec2 origin, ImVec2 size, bool glPreview) {
+  const auto& io = ImGui::GetIO();
+  const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+  if (!click && !state.viewerHighlightEnabled) return;
+  const float x = std::floor(io.MousePos.x-origin.x) + .5f;
+  const float y = std::floor(io.MousePos.y-origin.y) + .5f;
+  render::RenderScene scene;
+  scene.camera = state.camera;
+  scene.camera.viewportWidth = state.viewportWidth;
+  scene.camera.viewportHeight = state.viewportHeight;
+  scene.objects.push_back({.model=state.activeRenderModel,.transform=state.modelTransform,.pose=state.activePose});
+  const auto hit = render::ScenePicker{}.pick(scene,x,y,glPreview ?
+      render::PickingProjection::OpenGLPreview : render::PickingProjection::SoftwarePreview);
+  const auto face = hit ? forge::projectModelFace(scene,*hit) : std::nullopt;
+  const auto kind = state.studioElementMode ?
+      static_cast<forge::ElementKind>(state.studioElementKind) : forge::ElementKind::Face;
+  const auto picked = face ? face->pick(kind,x,y) : std::nullopt;
+  if (picked && state.viewerHighlightEnabled) {
+    highlightModelPick(state,origin,size,*face,kind,*picked);
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (!state.studioElementMode) ImGui::SetTooltip("Mesh #%u",unsigned(face->mesh));
+    else {
+      const auto* label = kind == forge::ElementKind::Face ? "Face" :
+                          kind == forge::ElementKind::Edge ? "Edge" : "Vertex";
+      ImGui::SetTooltip("%s #%u · Mesh #%u", label,unsigned(*picked),unsigned(face->mesh));
+    }
+  }
+  // Hover feedback never mutates selection, document state or the undo history.
+  if (!click) return;
+  auto& elements = state.studioElements;
+  if (!face || face->mesh != state.studioSelectedMesh || (!io.KeyShift && !io.KeyCtrl))
+    elements.clear();
+  state.studioSelectedMesh = face ? std::optional{face->mesh} : std::nullopt;
+  if (picked && state.studioElementMode) {
+    const auto it = std::find(elements.begin(),elements.end(),*picked);
+    if (it == elements.end()) elements.push_back(*picked);
+    else elements.erase(it);
+  }
+  state.studioElementRevision = state.studioModelRevision;
+}
+
+bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2& size, bool& overHandle) {
   using Drag = CacheExplorerState::SharedTransformDrag;
   auto& drag = state.sharedTransformDrag;
   state.studioDragPreview.reset();
@@ -1341,6 +1378,7 @@ bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2&
   }
   if (candidate && mouseInside(mouse,pos,size) && ImGui::IsWindowHovered() &&
       !ImGui::IsAnyItemActive()) {
+    overHandle = true;
     const auto tint = IM_COL32(255,235,170,255);
     if (!candidate->uniform && mode != ViewportGizmoMode::Rotate) {
       const auto handle = projectWorld(state,pos,center+candidate->worldAxis*length);
@@ -1380,7 +1418,8 @@ void renderEditorOverlay(CacheExplorerState &state,
   if (state.readOnlyViewer) {
     editorInteraction = {};
     updateEditorNavigation(state, viewportPosition, viewportSize);
-    if (state.viewerAutoOrbit &&
+    if (state.viewerAutoOrbit && !state.npcComponentRequest &&
+        !(state.activeNpc && ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopup)) &&
         !ImGui::IsMouseDown(ImGuiMouseButton_Right) &&
         !ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
       state.camera.rotation.y = std::remainder(
@@ -1706,6 +1745,10 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
     SDL_RenderFillRect(renderer, &background);
   }
 
+  if (state.imageCanvas && state.imageCanvas->preview &&
+      state.imageCanvas->preview->width == imageWidth && state.imageCanvas->preview->height == imageHeight)
+    rgba = state.imageCanvas->preview->bytes();
+
   const auto* pixelData = rgba.data();
 
   std::vector<std::uint8_t> filteredPixels;
@@ -1769,7 +1812,9 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
 
   float scale = 1.0f;
 
-  if (textureOptions == nullptr ||
+  if (state.imageCanvas) {
+    scale = state.imageCanvas->scale;
+  } else if (textureOptions == nullptr ||
       textureOptions->zoomMode == TextureZoomMode::Fit) {
     scale = std::min(static_cast<float>(state.viewportWidth) / imageWidth,
                      static_cast<float>(state.viewportHeight) / imageHeight);
@@ -1788,12 +1833,12 @@ void renderImage(SDL_Renderer *renderer, const CacheExplorerState &state,
   const float height = imageHeight * scale;
 
   const SDL_FRect destination{
-      state.viewportX + (state.viewportWidth - width) / 2.0f,
-      state.viewportY + (state.viewportHeight - height) / 2.0f, width, height};
+      state.viewportX + (state.imageCanvas ? state.imageCanvas->left : (state.viewportWidth - width) / 2.0f),
+      state.viewportY + (state.imageCanvas ? state.imageCanvas->top : (state.viewportHeight - height) / 2.0f), width, height};
 
   SDL_RenderTexture(renderer, texture, nullptr, &destination);
 
-  if (textureOptions != nullptr && textureOptions->showPixelGrid &&
+  if (((textureOptions && textureOptions->showPixelGrid) || (state.imageCanvas && state.imageCanvas->grid)) &&
       scale >= 6.0f) {
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 55);
 
@@ -2403,8 +2448,9 @@ void renderInterfaceInventory(SDL_Renderer *renderer,
       continue;
     }
 
-    const SDL_FRect destination{static_cast<float>(x + slot.x),
-                                static_cast<float>(y + slot.y),
+    const auto [offsetX,offsetY] = InterfaceView::inventoryOffset(widget,slot);
+    const SDL_FRect destination{static_cast<float>(x + offsetX),
+                                static_cast<float>(y + offsetY),
                                 static_cast<float>(texture->width),
                                 static_cast<float>(texture->height)};
 
@@ -2485,7 +2531,7 @@ void renderInterfaceModel(SDL_Renderer *renderer,
 
     scene.objects.push_back(object);
 
-    const PixelSize size = widgetPixelSize(node.widget);
+    const PixelSize size = widgetPixelSize(*node.widget);
 
     const auto frame = eld::render::SoftwareRenderer{}.render(
         scene, {0, 0, 0, 0});
@@ -2540,7 +2586,8 @@ void renderInterfaceNode(SDL_Renderer *renderer,
                          InterfaceSpriteCache &spriteCache,
                          eld::graphics::ModelLibrary &modelLibrary,
                          const InterfaceViewOptions &options) {
-  if (node.widget.hidden && !options.showHiddenWidgets) {
+  const auto& widget = *node.widget;
+  if (widget.hidden && !options.showHiddenWidgets) {
     return;
   }
 
@@ -2548,29 +2595,50 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 
   const int y = parentY + node.y;
 
-  const PixelSize size = widgetPixelSize(node.widget);
+  const PixelSize size = widgetPixelSize(widget);
 
   SDL_SetRenderClipRect(renderer, &clip);
 
-  switch (node.widget.type) {
+  switch (widget.type) {
   case 2:
-    if (options.showInventories) {
-      renderInterfaceInventory(renderer, node.widget, x, y, spriteCache);
+  case 7: {
+    if (!(widget.type == 2 ? options.showInventories : options.showItemLists)) break;
+    // Inventory contents are live game data. Show the native layout, and
+    // individual slots on the selected grid when it fits the preview budget.
+    SDL_SetRenderDrawColor(renderer, 110, 160, 200, 130);
+    const auto cells = static_cast<unsigned>(widget.width) * widget.height;
+    if (&node == &viewState.root && cells && cells <= 512) {
+      constexpr int slot = InterfaceView::SlotSize;
+      const int dx = slot + (widget.type == 2 ? widget.inventoryPaddingX : widget.itemPaddingX);
+      const int dy = slot + (widget.type == 2 ? widget.inventoryPaddingY : widget.itemPaddingY);
+      for (int row = 0; row < widget.height; ++row) {
+        for (int col = 0; col < widget.width; ++col) {
+          const SDL_FRect rect{static_cast<float>(x + col * dx),
+                               static_cast<float>(y + row * dy),slot,slot};
+          SDL_RenderRect(renderer,&rect);
+        }
+      }
+    } else {
+      const SDL_FRect rect{static_cast<float>(x),static_cast<float>(y),
+                           static_cast<float>(size.width),static_cast<float>(size.height)};
+      SDL_RenderRect(renderer,&rect);
     }
+    if (widget.type == 2) renderInterfaceInventory(renderer, widget, x, y, spriteCache);
     break;
+  }
 
   case 3: {
     if (!options.showRectangles) {
       break;
     }
 
-    setInterfaceDrawColor(renderer, node.widget.color, node.widget.opacity);
+    setInterfaceDrawColor(renderer, widget.color, widget.opacity);
 
     const SDL_FRect rect{static_cast<float>(x), static_cast<float>(y),
                          static_cast<float>(size.width),
                          static_cast<float>(size.height)};
 
-    if (node.widget.filled) {
+    if (widget.filled) {
       SDL_RenderFillRect(renderer, &rect);
     } else {
       SDL_RenderRect(renderer, &rect);
@@ -2582,13 +2650,13 @@ void renderInterfaceNode(SDL_Renderer *renderer,
   case 4:
   case 8:
     if (options.showText) {
-      renderInterfaceText(renderer, node.widget, x, y, size.width);
+      renderInterfaceText(renderer, widget, x, y, size.width);
     }
     break;
 
   case 5:
     if (options.showSprites) {
-      renderInterfaceSprite(renderer, node.widget, x, y, spriteCache);
+      renderInterfaceSprite(renderer, widget, x, y, spriteCache);
     }
     break;
 
@@ -2604,10 +2672,10 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 
   SDL_Rect childClip = clip;
 
-  if (node.widget.type == 0 && node.widget.width > 0 &&
-      node.widget.height > 0) {
-    const SDL_Rect containerRect{x, y, static_cast<int>(node.widget.width),
-                                 static_cast<int>(node.widget.height)};
+  if (widget.type == 0 && widget.width > 0 &&
+      widget.height > 0) {
+    const SDL_Rect containerRect{x, y, static_cast<int>(widget.width),
+                                 static_cast<int>(widget.height)};
 
     const std::optional<SDL_Rect> clipped = intersectRects(clip, containerRect);
 
@@ -2620,7 +2688,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 
   for (const InterfaceViewNode &child : node.children) {
     if (options.showParentLinks &&
-        (!child.widget.hidden || options.showHiddenWidgets)) {
+        (!child.widget->hidden || options.showHiddenWidgets)) {
       SDL_SetRenderClipRect(renderer, &childClip);
 
       SDL_SetRenderDrawColor(renderer, 120, 160, 255, 170);
@@ -2640,11 +2708,11 @@ void renderInterfaceNode(SDL_Renderer *renderer,
 
   const bool drawWidgetBounds =
       options.showWidgetBounds ||
-      (options.showContainerBounds && node.widget.type == 0);
+      (options.showContainerBounds && widget.type == 0);
 
   if (drawWidgetBounds) {
-    SDL_SetRenderDrawColor(renderer, node.widget.hidden ? 255 : 80,
-                           node.widget.hidden ? 120 : 210, 255, 220);
+    SDL_SetRenderDrawColor(renderer, widget.hidden ? 255 : 80,
+                           widget.hidden ? 120 : 210, 255, 220);
 
     const SDL_FRect bounds{static_cast<float>(x), static_cast<float>(y),
                            static_cast<float>(size.width),
@@ -2653,8 +2721,8 @@ void renderInterfaceNode(SDL_Renderer *renderer,
     SDL_RenderRect(renderer, &bounds);
   }
 
-  if (options.showClipRegions && node.widget.type == 0 &&
-      node.widget.width > 0 && node.widget.height > 0) {
+  if (options.showClipRegions && widget.type == 0 &&
+      widget.width > 0 && widget.height > 0) {
     SDL_SetRenderDrawColor(renderer, 255, 180, 80, 210);
 
     const SDL_FRect clipBounds{
@@ -2664,13 +2732,13 @@ void renderInterfaceNode(SDL_Renderer *renderer,
     SDL_RenderRect(renderer, &clipBounds);
   }
 
-  if (options.showScrollExtents && node.widget.type == 0 &&
-      node.widget.scrollHeight > node.widget.height) {
+  if (options.showScrollExtents && widget.type == 0 &&
+      widget.scrollHeight > widget.height) {
     SDL_SetRenderDrawColor(renderer, 190, 110, 255, 200);
 
     const SDL_FRect scrollBounds{static_cast<float>(x), static_cast<float>(y),
                                  static_cast<float>(std::max(1, size.width)),
-                                 static_cast<float>(node.widget.scrollHeight)};
+                                 static_cast<float>(widget.scrollHeight)};
 
     SDL_RenderRect(renderer, &scrollBounds);
   }
@@ -2689,7 +2757,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
     std::string label;
 
     if (options.showWidgetIds) {
-      label = std::to_string(node.widget.id);
+      label = std::to_string(widget.id);
     }
 
     if (options.showWidgetTypes) {
@@ -2697,7 +2765,7 @@ void renderInterfaceNode(SDL_Renderer *renderer,
         label += " ";
       }
 
-      label += interfaceWidgetTypeName(node.widget.type);
+      label += interfaceWidgetTypeName(widget.type);
     }
 
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
@@ -2736,14 +2804,20 @@ void renderInterfaceView(SDL_Renderer *renderer,
 
     SDL_SetRenderDrawColor(renderer, 90, 90, 90, 120);
 
-    for (int gridX = spacing; gridX < viewState.width; gridX += spacing) {
+    // Generate lines only where the grid intersects the visible viewport.
+    const auto firstGrid = [spacing](int origin, int start) {
+      return std::max(1,(start - origin + spacing - 1) / spacing) * spacing;
+    };
+    const int endX = std::min(viewState.width,viewportClip.x + viewportClip.w - originX);
+    const int endY = std::min(viewState.height,viewportClip.y + viewportClip.h - originY);
+    for (int gridX = firstGrid(originX,viewportClip.x); gridX < endX; gridX += spacing) {
       SDL_RenderLine(renderer, static_cast<float>(originX + gridX),
                      static_cast<float>(originY),
                      static_cast<float>(originX + gridX),
                      static_cast<float>(originY + viewState.height));
     }
 
-    for (int gridY = spacing; gridY < viewState.height; gridY += spacing) {
+    for (int gridY = firstGrid(originY,viewportClip.y); gridY < endY; gridY += spacing) {
       SDL_RenderLine(renderer, static_cast<float>(originX),
                      static_cast<float>(originY + gridY),
                      static_cast<float>(originX + viewState.width),
@@ -2762,6 +2836,17 @@ void renderInterfaceView(SDL_Renderer *renderer,
   renderInterfaceNode(renderer, viewState, viewState.root, originX, originY,
                       viewportClip, spriteCache, modelLibrary, options);
 
+  const char* note = nullptr;
+  if (viewState.root.widget->hidden && !options.showHiddenWidgets)
+    note = "Hidden widget. Enable HIDDEN to preview.";
+  else if (viewState.truncated)
+    note = "Widget preview truncated at layout limit.";
+  else if (spriteCache.missing())
+    note = "Some widget sprites are unavailable.";
+  if (note) {
+    SDL_SetRenderDrawColor(renderer, 230, 195, 135, 255);
+    SDL_RenderDebugText(renderer, state.viewportX + 8.f, state.viewportY + 8.f, note);
+  }
   SDL_SetRenderClipRect(renderer, nullptr);
 
   SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
@@ -2891,14 +2976,6 @@ void pickMapElement(CacheExplorerState &state,
       static_cast<std::uint32_t>(std::max(state.viewportWidth, 1)),
       static_cast<std::uint32_t>(std::max(state.viewportHeight, 1)));
 
-  const MapProjectionContext projection = makeMapProjectionContext(state);
-
-  if (!projection.valid) {
-    return;
-  }
-
-  constexpr float TileRadius = 24.0f;
-
   if (state.mapShowLocs && pickObjects) {
     const auto ordinal = pickMapLocation(viewState, state.mapPlane,
                                          mouse.x - state.viewportX, mouse.y - state.viewportY);
@@ -2915,28 +2992,167 @@ void pickMapElement(CacheExplorerState &state,
     return;
   }
 
-  std::optional<MapTileSelection> bestTile;
-  float bestTileDistance = TileRadius * TileRadius;
-
-  for (int x = 0; x < eld::world::Terrain::Size; ++x) {
-    for (int y = 0; y < eld::world::Terrain::Size; ++y) {
-      const auto projected = projectMapLocalPoint(projection, viewState.tilePoint(state.mapPlane, {x, y}));
-
-      if (!projected.valid) {
-        continue;
-      }
-
-      const float distance = mapScreenDistanceSquared(mouse, projected.screen);
-
-      if (distance < bestTileDistance) {
-        bestTileDistance = distance;
-        bestTile = MapTileSelection{state.mapPlane, x, y};
-      }
-    }
-  }
-
+  const auto point = pickMapTerrain(viewState, state.mapPlane,
+      mouse.x - state.viewportX, mouse.y - state.viewportY);
   state.selectedMapLocationOrdinal.reset();
-  state.selectedMapTile = bestTile;
+  state.selectedMapTile.reset();
+  if (point) {
+    state.selectedMapTile = MapTileSelection{
+        std::size_t(point->sourcePlane), point->x - viewState.worldBaseX(),
+        point->y - viewState.worldBaseY()};
+  }
+}
+
+// The map preview reflects scene Z. Draw the native corners in its north-positive
+// basis, extending only the edge height for an adjacent region's brush preview.
+void drawMapFootprint(const MapViewState& map, const MapProjectionContext& projection,
+                      std::size_t plane, int x, int y, int width, int length,
+                      ImU32 fill, ImU32 outline) {
+  const auto& terrain = map.region.plane(plane).terrain();
+  const auto corner = [&](int cx, int cy) {
+    const auto height = terrain.corner({
+        std::clamp(cx, 0, world::Terrain::Size),
+        std::clamp(cy, 0, world::Terrain::Size)}).height;
+    return projectMapLocalPoint(projection, {
+        float(cx - MapCenterTiles), height, float(cy - MapCenterTiles)});
+  };
+  const auto sw = corner(x, y), se = corner(x + width, y);
+  const auto ne = corner(x + width, y + length), nw = corner(x, y + length);
+  if (!sw.valid || !se.valid || !ne.valid || !nw.valid) return;
+
+  auto* draw = ImGui::GetWindowDrawList();
+  draw->AddTriangleFilled(sw.screen, se.screen, ne.screen, fill);
+  draw->AddTriangleFilled(ne.screen, nw.screen, sw.screen, fill);
+  const ImVec2 points[] = {sw.screen, se.screen, ne.screen, nw.screen};
+  if (outline) draw->AddPolyline(points, 4, outline, ImDrawFlags_Closed, 1.5f);
+}
+
+void drawMapHint(const ImVec2& mouse, const char* caption, bool warning = false) {
+  auto* draw = ImGui::GetWindowDrawList();
+  const auto size = ImGui::CalcTextSize(caption);
+  const auto clip = draw->GetClipRectMax();
+  const ImVec2 top{std::min(mouse.x + 16, clip.x - size.x - 16),
+                   std::min(mouse.y + 18, clip.y - size.y - 12)};
+  draw->AddRectFilled(top, {top.x + size.x + 12, top.y + size.y + 8},
+                      IM_COL32(17, 24, 29, 230), 4.f);
+  draw->AddText({top.x + 6, top.y + 4},
+                warning ? IM_COL32(255, 170, 145, 255) : IM_COL32(220, 255, 235, 255),
+                caption);
+}
+
+// Overlay is a view of the gameplay document, not native scenery geometry.
+void renderGameplaySpawnInteraction(CacheExplorerState& state,bool hovered) {
+    const auto& map=*state.activeMap;
+    const auto origin=map.region.origin();
+    const auto projection=makeMapProjectionContext(state);
+    auto* draw=ImGui::GetWindowDrawList();
+    auto& io=ImGui::GetIO();
+    draw->PushClipRect(ImGui::GetItemRectMin(),ImGui::GetItemRectMax(),true);
+    std::optional<GameplaySpawnKey> hit;
+    float nearest=144.f;
+    const auto sourceLayer=[&](int x,int y,int plane) {
+        int layer=plane;
+        for (int p=0;p<int(world::Region::PlaneCount);++p) {
+            if (map.region.tile({origin.x+x,origin.y+y,p}).scenePlane==plane) layer=p;
+        }
+        return layer;
+    };
+    for (const auto& marker:state.gameplaySpawnMarkers) {
+        const auto& tile=marker.key.tile;
+        const int x=tile.x-origin.x,y=tile.y-origin.y;
+        if (tile.plane!=int(state.mapPlane) || !world::Terrain::contains({x,y})) continue;
+        const auto layer=sourceLayer(x,y,tile.plane);
+        const auto local=map.tilePoint(layer,{x,y});
+        const auto point=projectMapLocalPoint(projection,local);
+        if (!point.valid) continue;
+        const bool selected=state.gameplaySpawnSelection==marker.key;
+        const auto color=selected?IM_COL32(255,225,95,255):IM_COL32(75,225,215,255);
+        if (selected) {
+            const auto bounds=[&](int radius,ImU32 outline) {
+                if (!radius) return;
+                const int x0=std::max(0,x-radius),y0=std::max(0,y-radius);
+                const int x1=std::min(world::Terrain::Size,x+radius+1),y1=std::min(world::Terrain::Size,y+radius+1);
+                drawMapFootprint(map,projection,layer,x0,y0,x1-x0,y1-y0,0,outline);
+            };
+            bounds(marker.leash,IM_COL32(255,180,80,230));
+            bounds(marker.wander,IM_COL32(100,235,150,240));
+        }
+        draw->AddCircleFilled(point.screen,7,IM_COL32(20,30,40,240));
+        draw->AddCircle(point.screen,7,color,16,2);
+        const float angle=marker.facing*0.7853981634f;
+        const auto end=projectMapLocalPoint(projection,local+math::Vec3{std::sin(angle)*0.8f,0,std::cos(angle)*0.8f});
+        if (end.valid) draw->AddLine(point.screen,end.screen,color,2);
+        draw->AddText({point.screen.x+9,point.screen.y-8},color,marker.label.c_str());
+        const float dist=mapScreenDistanceSquared(io.MousePos,point.screen);
+        if (hovered && dist<nearest) { nearest=dist; hit=marker.key; }
+    }
+    if (state.gameplaySpawnDestination && state.gameplaySpawnDestination->plane==int(state.mapPlane)) {
+        const int x=state.gameplaySpawnDestination->x-origin.x,y=state.gameplaySpawnDestination->y-origin.y;
+        if (world::Terrain::contains({x,y}))
+            drawMapFootprint(map,projection,sourceLayer(x,y,int(state.mapPlane)),x,y,1,1,
+                IM_COL32(50,190,225,65),IM_COL32(90,220,255,230));
+    }
+    const auto ground=[&](bool dropTarget=false) -> std::optional<world::TilePosition> {
+        if ((!hovered && !dropTarget) || !state.mapShowTerrain) return {};
+        const auto tile=pickMapTerrain(map,state.mapPlane,io.MousePos.x-state.viewportX,io.MousePos.y-state.viewportY);
+        if (!tile) return {};
+        return world::TilePosition{tile->x,tile->y,map.region.tile(*tile).scenePlane};
+    };
+    if (state.gameplaySpawnOwned && ImGui::BeginDragDropTarget()) {
+        if (const auto* payload=ImGui::AcceptDragDropPayload("ELFORGE_NPC_SPAWN",ImGuiDragDropFlags_AcceptBeforeDelivery)) {
+            if (payload->DataSize==sizeof(GameplaySpawnGesture)) {
+                GameplaySpawnGesture gesture;
+                std::memcpy(&gesture,payload->Data,sizeof(gesture));
+                if (const auto tile=ground(true); tile && gesture.revision==state.gameplaySpawnRevision) {
+                    drawMapFootprint(map,projection,sourceLayer(tile->x-origin.x,tile->y-origin.y,tile->plane),
+                        tile->x-origin.x,tile->y-origin.y,1,1,IM_COL32(50,190,225,70),IM_COL32(90,220,255,255));
+                    if (payload->IsDelivery()) state.gameplaySpawnDrop=GameplaySpawnDrop{gesture,*tile};
+                }
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (hit) {
+            state.gameplaySpawnSelection=hit;
+            if (state.gameplaySpawnOwned)
+                state.gameplaySpawnGesture=GameplaySpawnGesture{*hit,state.gameplaySpawnRevision,io.KeyCtrl};
+        } else if (const auto tile=ground()) state.gameplaySpawnDestination=tile;
+    }
+    if (state.gameplaySpawnGesture) {
+        const auto gesture=*state.gameplaySpawnGesture;
+        if (!state.gameplaySpawnOwned || ImGui::IsKeyPressed(ImGuiKey_Escape)) state.gameplaySpawnGesture.reset();
+        else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            if (const auto tile=ground(); tile && *tile!=gesture.from.tile &&
+                    ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x*ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x+
+                    ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y*ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y>16.f)
+                state.gameplaySpawnDrop=GameplaySpawnDrop{gesture,*tile};
+            state.gameplaySpawnGesture.reset();
+        } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) state.gameplaySpawnGesture.reset();
+        else if (const auto tile=ground()) {
+            drawMapFootprint(map,projection,sourceLayer(tile->x-origin.x,tile->y-origin.y,tile->plane),
+                tile->x-origin.x,tile->y-origin.y,1,1,IM_COL32(50,190,225,100),IM_COL32(90,220,255,255));
+        }
+    }
+    draw->PopClipRect();
+    if (!hovered) return;
+    if (io.MouseWheel!=0) {
+        state.mapDistance=std::clamp(state.mapDistance*std::pow(0.85f,io.MouseWheel),4.f,240.f);
+        state.mapViewportDirty=true;
+    }
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+        state.mapYaw+=io.MouseDelta.x*.010f;
+        state.mapPitch=std::clamp(state.mapPitch-io.MouseDelta.y*.010f,.12f,1.56f);
+        state.mapViewportDirty=true;
+    }
+    if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+        const float scale=2.f*state.mapDistance*std::tan(map.scene.camera.verticalFov*.5f)/std::max(1,state.viewportHeight);
+        const float yaw=state.mapYaw+3.14159265f;
+        state.activeMap->cameraOffset=map.cameraOffset+
+            math::Vec3{std::cos(yaw),0,-std::sin(yaw)}*(-io.MouseDelta.x*scale)+
+            math::Vec3{std::sin(yaw),0,std::cos(yaw)}*(io.MouseDelta.y*scale/std::max(.25f,std::sin(state.mapPitch)));
+        state.mapViewportDirty=true;
+    }
 }
 
 void renderMapInteraction(CacheExplorerState &state,
@@ -2947,12 +3163,26 @@ void renderMapInteraction(CacheExplorerState &state,
   auto& io = ImGui::GetIO();
 
   const bool hovered = ImGui::IsItemHovered();
+  if (state.gameplaySpawnMode && state.studioWorldCanvas && state.activeMap) {
+      renderGameplaySpawnInteraction(state,hovered);
+      return;
+  }
   const bool sculpting = editor.enabled && editor.draftOpen &&
       editor.tool != WorldEditorTool::Select &&
       state.activeMap && state.mapShowTerrain;
 
 
   editor.hoveredTile.reset();
+
+  if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
+      (state.objectDrag || state.paintStroke || editor.gesture.stroke())) {
+    state.objectDrag.reset();
+    state.paintStroke.reset();
+    editor.gesture.cancel();
+    editor.strokeRegion.reset();
+    editor.status = "Gesture cancelled";
+    return;
+  }
 
   bool assetDragging = false;
 
@@ -2987,8 +3217,8 @@ void renderMapInteraction(CacheExplorerState &state,
               std::nullopt,
               asset
           };
-          state.worldClick->rotation =
-              state.placementRotation;
+          state.worldClick->rotation = state.placementRotation;
+          state.worldClick->shape = state.placementShape;
         }
       }
     }
@@ -3009,7 +3239,7 @@ void renderMapInteraction(CacheExplorerState &state,
     state.objectDrag.reset();
   }
 
-  if (hovered && state.studioWorldCanvas &&
+  if (hovered && !assetDragging && state.studioWorldCanvas &&
       state.activeMap && editor.draftOpen &&
       (state.studioTool == StudioTool::Place ||
        state.studioTool == StudioTool::Paint ||
@@ -3036,137 +3266,110 @@ void renderMapInteraction(CacheExplorerState &state,
         }())) {
       auto action = *state.objectDrag;
       action.tile = editor.hoveredTile;
-      state.worldClick = action;
+      state.worldClick = std::move(action);
+    } else if (hovered) {
+      // A click without motion still selects the placement for inspector tools.
+      state.worldClick = std::move(state.objectDrag);
+      state.worldClick->tool = StudioTool::Select;
     }
 
     state.objectDrag.reset();
   }
 
-  if (state.objectDrag && editor.hoveredTile)
-    state.selectedMapTile = editor.hoveredTile;
-
-  if (state.activeMap && editor.hoveredTile &&
-      (assetDragging ||
-       state.studioTool == StudioTool::Place ||
-       state.studioTool == StudioTool::Paint ||
-       state.objectDrag)) {
-
-    const auto tile = *editor.hoveredTile;
-    const auto projection = makeMapProjectionContext(state);
-
-    const auto center = state.activeMap->tilePoint(
-        tile.plane, {tile.x, tile.y});
-
-    std::array<ImVec2, 4> points;
-    bool valid = true;
-
-    constexpr float offsets[4][2] = {
-        {-0.5f,-0.5f}, {0.5f,-0.5f},
-        {0.5f,0.5f}, {-0.5f,0.5f}
-    };
-
-    for (int i = 0; i < 4; ++i) {
-      auto corner = center;
-      corner.x += offsets[i][0];
-      corner.z += offsets[i][1];
-
-      const auto point =
-          projectMapLocalPoint(projection, corner);
-
-      points[i] = point.screen;
-      valid &= point.valid;
-    }
-
-    if (valid) {
-      auto* draw = ImGui::GetWindowDrawList();
-
-      draw->AddConvexPolyFilled(
-          points.data(), 4,
-          IM_COL32(105,220,160,65));
-
-      draw->AddPolyline(
-          points.data(), 4,
-          IM_COL32(130,245,180,255),
-          ImDrawFlags_Closed, 2.0f);
+  if (state.studioWorldCanvas && state.activeMap && editor.draftOpen &&
+      hovered && !assetDragging && !state.objectDrag && state.mapShowLocs &&
+      !sculpting && state.studioTool != StudioTool::Place &&
+      state.studioTool != StudioTool::Paint) {
+    auto& map = *state.activeMap;
+    const auto object = pickMapLocation(map, state.mapPlane,
+        io.MousePos.x - state.viewportX, io.MousePos.y - state.viewportY);
+    if (object) {
+      const auto& location = map.region.location(*object);
+      const auto projection = makeMapProjectionContext(state);
+      drawMapFootprint(map, projection, location.sourcePlane,
+          location.tile.x - map.worldBaseX(), location.tile.y - map.worldBaseY(),
+          location.footprintWidth, location.footprintLength,
+          IM_COL32(105,220,160,65), IM_COL32(130,245,180,255));
+      char caption[180];
+      std::snprintf(caption, sizeof(caption), "%s #%u  (%d, %d)  layer %u",
+          location.definition ? location.definition->name.c_str() : "Location",
+          unsigned(location.id), location.tile.x, location.tile.y,
+          unsigned(location.sourcePlane));
+      drawMapHint(io.MousePos, caption);
     }
   }
 
-  if (state.studioWorldCanvas &&
-      state.activeMap && editor.hoveredTile &&
-      state.placementPreview &&
-      (assetDragging ||
-       state.studioTool == StudioTool::Place)) {
-
+  if (state.activeMap && editor.hoveredTile &&
+      (assetDragging || state.studioTool == StudioTool::Place || state.objectDrag)) {
+    const auto& map = *state.activeMap;
     const auto tile = *editor.hoveredTile;
     const auto projection = makeMapProjectionContext(state);
-    const auto center = state.activeMap->tilePoint(
-        tile.plane, {tile.x, tile.y});
+    const auto center = map.tilePoint(tile.plane, {tile.x, tile.y});
 
-    eld::render::Transform transform;
-    transform.position = center;
-    transform.rotation.y =
-        state.placementRotation * 1.57079632679f;
-    transform.scale = {
-        1.0f / 128.0f,
-        1.0f / 128.0f,
-        -1.0f / 128.0f
-    };
+    int width = state.previewWidth, length = state.previewLength;
+    if (state.objectDrag && state.objectDrag->object &&
+        *state.objectDrag->object < map.region.locations().size()) {
+      const auto& location = map.region.location(*state.objectDrag->object);
+      width = location.footprintWidth;
+      length = location.footprintLength;
+    }
+    drawMapFootprint(map, projection, tile.plane, tile.x, tile.y, width, length,
+        IM_COL32(105,220,160,65), IM_COL32(130,245,180,255));
 
-    const auto matrix =
-        eld::render::buildModelMatrix(transform);
+    char caption[144];
+    std::snprintf(caption, sizeof(caption), "%s  (%d, %d)  layer %zu",
+        state.objectDrag ? (state.objectDrag->duplicate ? "Duplicate" : "Move")
+            : state.previewAsset ? "Place  |  R to rotate" : "Choose a location",
+        map.worldBaseX() + tile.x, map.worldBaseY() + tile.y, tile.plane);
+    drawMapHint(io.MousePos, caption);
 
-    auto* draw = ImGui::GetWindowDrawList();
+    if (!state.objectDrag) {
+      auto* draw = ImGui::GetWindowDrawList();
+      std::size_t triangles = 0;
+      for (const auto& part : state.placementPreview) {
+        auto transform = part.transform;
+        transform.position = transform.position + center;
+        const auto matrix =
+            eld::render::buildModelMatrix(transform);
 
-    std::size_t triangles = 0;
+        for (const auto& mesh : part.model->meshes) {
+          std::vector<MapProjectedPoint> projected;
+          projected.reserve(mesh.vertices.size());
 
-    for (const auto& mesh :
-         state.placementPreview->meshes) {
+          for (const auto& vertex : mesh.vertices)
+            projected.push_back(projectMapLocalPoint(
+                projection,
+                matrix.transformPoint(vertex.position)));
 
-      std::vector<MapProjectedPoint> projected;
-      projected.reserve(mesh.vertices.size());
+          for (std::size_t i = 0;
+               i + 2 < mesh.indices.size() &&
+               triangles < 12000; i += 3) {
 
-      for (const auto& vertex : mesh.vertices)
-        projected.push_back(projectMapLocalPoint(
-            projection,
-            matrix.transformPoint(vertex.position)));
+            const auto a = mesh.indices[i];
+            const auto b = mesh.indices[i + 1];
+            const auto c = mesh.indices[i + 2];
 
-      for (std::size_t i = 0;
-           i + 2 < mesh.indices.size() &&
-           triangles < 12000; i += 3) {
+            if (a >= projected.size() ||
+                b >= projected.size() ||
+                c >= projected.size())
+              continue;
 
-        const auto a = mesh.indices[i];
-        const auto b = mesh.indices[i + 1];
-        const auto c = mesh.indices[i + 2];
+            const auto& pa = projected[a];
+            const auto& pb = projected[b];
+            const auto& pc = projected[c];
 
-        if (a >= projected.size() ||
-            b >= projected.size() ||
-            c >= projected.size())
-          continue;
+            if (!pa.valid || !pb.valid || !pc.valid)
+              continue;
 
-        const auto& pa = projected[a];
-        const auto& pb = projected[b];
-        const auto& pc = projected[c];
+            draw->AddTriangle(
+                pa.screen, pb.screen, pc.screen,
+                IM_COL32(110,240,175,175), 1.0f);
 
-        if (!pa.valid || !pb.valid || !pc.valid)
-          continue;
-
-        draw->AddTriangle(
-            pa.screen, pb.screen, pc.screen,
-            IM_COL32(110,240,175,175), 1.0f);
-
-        ++triangles;
+            ++triangles;
+          }
+        }
       }
     }
-
-    const auto point =
-        projectMapLocalPoint(projection, center);
-
-    if (point.valid)
-      draw->AddText(
-          ImVec2(point.screen.x + 12,
-                 point.screen.y + 12),
-          IM_COL32(220,255,235,255),
-          "Place | R: rotate");
   }
 
   if (assetDragging) {
@@ -3189,160 +3392,74 @@ void renderMapInteraction(CacheExplorerState &state,
   }
 
   if (painting) {
+    const auto& map = *state.activeMap;
     const auto projection = makeMapProjectionContext(state);
-    auto* draw = ImGui::GetWindowDrawList();
+    const auto origin = map.region.origin();
+    const auto hover = editor.hoveredTile;
+    if (hover && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      state.paintStroke = SurfacePaintGesture{
+          map.indexEntry.regionId, editor.generation, int(hover->plane),
+          state.paintRadius, state.paintOperation, state.paintMaterial};
+    }
 
-    const auto drawTile = [&](const auto& tile,
-                              ImU32 fill, ImU32 outline) {
-      const auto center = state.activeMap->tilePoint(
-          tile.plane, {tile.x, tile.y});
+    const bool released = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+    const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    if (state.paintStroke) {
+      if (!hover) state.paintStroke->cursor.reset();
+      else if (down || released)
+        state.paintStroke->move({origin.x + hover->x, origin.y + hover->y,
+                                 int(hover->plane)});
+    }
 
-      constexpr float corners[4][2] = {
-          {-0.5f,-0.5f}, {0.5f,-0.5f},
-          {0.5f,0.5f}, {-0.5f,0.5f}
-      };
-
-      std::array<ImVec2, 4> points;
-
-      for (int i = 0; i < 4; ++i) {
-        auto point = center;
-        point.x += corners[i][0];
-        point.z += corners[i][1];
-
-        const auto projected =
-            projectMapLocalPoint(projection, point);
-
-        if (!projected.valid)
-          return;
-
-        points[i] = projected.screen;
+    bool blocked = false;
+    std::optional<std::uint16_t> missing;
+    const auto preview = [&](int x, int y, int plane, bool accumulated) {
+      const auto id = world::World::regionId(world::World::regionCoordAt({x, y, plane}));
+      const bool allowed = id && (*id == map.indexEntry.regionId ||
+          std::ranges::find(editor.editableRegions, *id) != editor.editableRegions.end());
+      if (!allowed) {
+        blocked = true;
+        missing = id;
       }
-
-      draw->AddConvexPolyFilled(points.data(), 4, fill);
-
-      if (outline)
-        draw->AddPolyline(
-            points.data(), 4, outline,
-            ImDrawFlags_Closed, 1.0f);
+      const ImU32 fill = !allowed ? IM_COL32(245,90,60,125) :
+          accumulated ? IM_COL32(75,190,145,100) : IM_COL32(110,220,175,55);
+      drawMapFootprint(map, projection, plane, x - origin.x, y - origin.y, 1, 1, fill,
+          accumulated ? 0 : allowed ? IM_COL32(130,240,190,180) : IM_COL32(255,130,105,220));
     };
 
     if (state.paintStroke) {
-      for (const auto& tile :
-           state.paintStroke->paintedTiles) {
-        drawTile(tile, IM_COL32(75,190,145,100), 0);
-      }
+      const auto& stroke = *state.paintStroke;
+      for (const auto& tile : stroke.tiles)
+        preview(tile.x, tile.y, stroke.sourcePlane, true);
     }
-
-    if (hovered && editor.hoveredTile) {
-      const auto center = *editor.hoveredTile;
-      const int radius = state.paintRadius - 1;
-
-      for (int x = -radius; x <= radius; ++x) {
-        for (int y = -radius; y <= radius; ++y) {
-          if (x*x + y*y > radius*radius)
-            continue;
-
-          auto tile = center;
-          tile.x += x;
-          tile.y += y;
-
-          if (tile.x < 0 || tile.x >= 64 ||
-              tile.y < 0 || tile.y >= 64)
-            continue;
-
-          drawTile(
-              tile,
-              IM_COL32(110,220,175,55),
-              IM_COL32(130,240,190,180));
-        }
-      }
-    }
-
-    if (hovered && editor.hoveredTile &&
-        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-
-      state.paintStroke = CacheExplorerState::WorldClick{
-          state.activeMap->indexEntry.regionId,
-          editor.generation,
-          StudioTool::Paint,
-          std::nullopt,
-          std::nullopt
-      };
-
-      state.paintStroke->material = state.paintMaterial;
+    if (hover) {
+      const int x = origin.x + hover->x, y = origin.y + hover->y;
+      const bool otherLayer = state.paintStroke &&
+          state.paintStroke->sourcePlane != int(hover->plane);
+      if (!otherLayer)
+        SurfacePaintGesture::footprint(x, y,
+            state.paintStroke ? state.paintStroke->radius : state.paintRadius,
+            [&](int tx, int ty) { preview(tx, ty, int(hover->plane), false); });
+      char caption[144];
+      std::snprintf(caption, sizeof(caption), "(%d, %d)  layer %zu  |  %zu tiles",
+          x, y, hover->plane, state.paintStroke ? state.paintStroke->tiles.size() : 0);
+      const auto notice = missing
+          ? "Add region " + std::to_string(*missing) + " to the draft"
+          : blocked ? "Outside world bounds"
+          : otherLayer ? "Return to the stroke's source layer" : std::string(caption);
+      drawMapHint(io.MousePos, notice.c_str(), blocked || otherLayer);
     }
 
     if (state.paintStroke) {
-      auto& stroke = *state.paintStroke;
-
-      if (!hovered || !editor.hoveredTile)
-        stroke.tile.reset();
-
-      if (hovered && editor.hoveredTile &&
-          ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-
-        const auto current = *editor.hoveredTile;
-        const auto previous = stroke.tile.value_or(current);
-
-        if (previous.plane != current.plane) {
-          state.paintStroke.reset();
-          return;
-        }
-
-        const int dx = current.x - previous.x;
-        const int dy = current.y - previous.y;
-
-        const int steps = std::max(
-            1, std::max(std::abs(dx), std::abs(dy)));
-
-        for (int i = 0; i <= steps; ++i) {
-          const int cx = previous.x +
-              int(std::lround(float(dx) * i / steps));
-          const int cy = previous.y +
-              int(std::lround(float(dy) * i / steps));
-
-          const int radius = state.paintRadius - 1;
-
-          for (int x = -radius; x <= radius; ++x) {
-            for (int y = -radius; y <= radius; ++y) {
-              if (x*x + y*y > radius*radius)
-                continue;
-
-              const int tx = cx + x;
-              const int ty = cy + y;
-
-              if (tx < 0 || tx >= 64 ||
-                  ty < 0 || ty >= 64)
-                continue;
-
-              const auto found = std::find_if(
-                  stroke.paintedTiles.begin(),
-                  stroke.paintedTiles.end(),
-                  [&](const auto& tile) {
-                    return tile.x == tx &&
-                           tile.y == ty &&
-                           tile.plane == current.plane;
-                  });
-
-              if (found == stroke.paintedTiles.end())
-                stroke.paintedTiles.push_back(
-                    {current.plane, tx, ty});
-            }
-          }
-        }
-
-        stroke.tile = current;
+      if (released && blocked) {
+        editor.status = "Stroke cancelled. Include every touched region in the draft.";
+      } else if (released && !state.paintStroke->tiles.empty()) {
+        const auto& stroke = *state.paintStroke;
+        state.worldClick = CacheExplorerState::WorldClick{
+            stroke.region, stroke.generation, StudioTool::Paint, std::nullopt, std::nullopt};
+        state.worldClick->paint = std::move(state.paintStroke);
       }
-
-      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-        if (!stroke.paintedTiles.empty()) {
-          stroke.tile.reset();
-          state.worldClick = std::move(stroke);
-        }
-
-        state.paintStroke.reset();
-      }
-
+      if (released || !down) state.paintStroke.reset();
       return;
     }
   }
@@ -3357,8 +3474,6 @@ void renderMapInteraction(CacheExplorerState &state,
 
     if (editor.gesture.stroke() &&
         (editor.strokeRegion != regionId ||
-         editor.gesture.stroke()->sourcePlane !=
-             static_cast<int>(state.mapPlane) ||
          editor.gesture.stroke()->generation != editor.generation)) {
       editor.gesture.cancel();
     }
@@ -3402,19 +3517,25 @@ void renderMapInteraction(CacheExplorerState &state,
             break;
           }
 
-          std::cout << "[Terrain] Stroke started" << std::endl;
-
           editor.gesture.begin(
               editor.generation,
-              static_cast<int>(state.mapPlane),
+              static_cast<int>(tile.plane),
               brush, point);
 
           editor.strokeRegion = regionId;
         }
 
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (editor.gesture.stroke() &&
+            editor.gesture.stroke()->sourcePlane != int(tile.plane)) {
+          editor.gesture.suspend();
+        } else {
           editor.gesture.move(point);
         }
+
+        char caption[120];
+        std::snprintf(caption, sizeof(caption), "(%d, %d)  layer %zu",
+            origin.x + tile.x, origin.y + tile.y, tile.plane);
+        drawMapHint(io.MousePos, caption);
 
         const auto projection = makeMapProjectionContext(state);
 
@@ -3468,10 +3589,6 @@ void renderMapInteraction(CacheExplorerState &state,
         !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         editor.pendingStroke = *editor.gesture.stroke();
-
-        std::cout << "[Terrain] Stroke submitted: "
-                  << editor.pendingStroke->dabs.size()
-                  << " dabs" << std::endl;
       }
 
       editor.gesture.cancel();
@@ -3654,17 +3771,21 @@ void renderMapInteraction(CacheExplorerState &state,
               const int y = int(location.tile.y) -
                   origin.y + direction[1];
 
-              if (x >= 0 && x < 64 &&
-                  y >= 0 && y < 64) {
+              const auto owner = world::World::regionId(world::World::regionCoordAt(
+                  {origin.x + x, origin.y + y, location.sourcePlane}));
+              if (owner && (*owner == map.indexEntry.regionId ||
+                  std::ranges::find(editor.editableRegions, *owner) != editor.editableRegions.end())) {
 
                 state.worldClick =
                     CacheExplorerState::WorldClick{
                         map.indexEntry.regionId,
                         editor.generation,
                         StudioTool::Move,
-                        MapTileSelection{state.mapPlane,x,y},
+                        MapTileSelection{location.sourcePlane,x,y},
                         ordinal
                     };
+              } else {
+                editor.status = "Include the destination region in the draft";
               }
 
               return;
@@ -3711,7 +3832,7 @@ void renderMapInteraction(CacheExplorerState &state,
     }
   }
 
-  if (!sculpting && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+  if (!sculpting && !painting && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     using eld::studio::Tool;
 
     const bool terrainOnly = state.studioWorldCanvas &&
@@ -3730,11 +3851,13 @@ void renderMapInteraction(CacheExplorerState &state,
           state.selectedMapLocationOrdinal
       };
 
-      state.worldClick->rotation =
-          state.placementRotation;
+      state.worldClick->rotation = state.placementRotation;
+      state.worldClick->shape = state.placementShape;
+      state.worldClick->asset = state.previewAsset;
 
       if (moving && state.selectedMapLocationOrdinal) {
         state.objectDrag = state.worldClick;
+        state.objectDrag->duplicate = io.KeyCtrl;
         state.worldClick.reset();
       }
     }
@@ -3752,6 +3875,7 @@ void renderMapInteraction(CacheExplorerState &state,
 } // namespace
 
 void ViewportPanel::shutdown() {
+  npcPreview_ = {};
   viewportSurface_.shutdown();
   viewportRenderer_ = nullptr;
 
@@ -3759,6 +3883,51 @@ void ViewportPanel::shutdown() {
 }
 
 namespace {
+
+bool isNpcPreview(const CacheExplorerState& state) {
+  return state.readOnlyViewer && state.selection.type == CacheTreeNodeType::Npc &&
+      state.activeNpc && state.activeModel && state.activeRenderModel;
+}
+
+// Include presentation effects in the picking scene. An effect in front of
+// the NPC occludes it and cannot be confused with a native model reference.
+void addPresentationObjects(eld::render::RenderScene& scene, const CacheExplorerState& state) {
+  for (const auto& extra : state.presentationObjects)
+    scene.objects.push_back({.model=extra.model,.transform=extra.transform});
+}
+
+std::optional<eld::graphics::NpcSurface> pickNpcSurface(
+    const CacheExplorerState& state, float x, float y) {
+  eld::render::RenderScene scene;
+  scene.camera = state.camera;
+  scene.camera.viewportWidth = state.viewportWidth;
+  scene.camera.viewportHeight = state.viewportHeight;
+  scene.objects.push_back({.model=state.activeRenderModel,.transform=state.modelTransform,.pose=state.activePose});
+  addPresentationObjects(scene,state);
+  const auto hit = eld::render::ScenePicker{}.pick(scene,std::floor(x)+.5f,std::floor(y)+.5f,
+      eld::render::PickingProjection::SoftwarePreview);
+  if (!hit) return std::nullopt;
+  return eld::graphics::npcSurface(*state.activeModel,scene,*hit);
+}
+
+void showNpcSurface(const CacheExplorerState& state, const eld::graphics::NpcSurface& hit,
+                    bool currentFrame) {
+  ImGui::BeginTooltip();
+  const auto alias = state.npcModelLabel ? state.npcModelLabel(hit.modelId) : std::string{};
+  if (!alias.empty()) ImGui::TextUnformatted(alias.c_str());
+  ImGui::Text("%s %u · Model #%u",hit.dialogueHead ? "Dialogue head" : "Body slot",
+      unsigned(hit.slot)+1,unsigned(hit.modelId));
+  ImGui::TextDisabled("Mesh %zu · Face %u",hit.meshIndex,unsigned(hit.faceIndex));
+  if (hit.textureId) ImGui::Text("Texture #%u",unsigned(*hit.textureId));
+  else if (hit.color != hit.originalColor)
+    ImGui::Text("Color %u → %u",unsigned(hit.originalColor),unsigned(hit.color));
+  else ImGui::Text("Color %u",unsigned(hit.color));
+  if (state.explorerGeometryAvailable) {
+    if (!currentFrame) ImGui::TextDisabled("Preview changed. Select again.");
+    else ImGui::TextDisabled("Click for editing options");
+  }
+  ImGui::EndTooltip();
+}
 
 bool isModelWorkspace(ViewportViewKind kind) {
   switch (kind) {
@@ -3930,7 +4099,7 @@ std::string workspaceSummary(const CacheExplorerState &state,
     if (state.activeSpritePreview) {
       return std::to_string(state.activeSpritePreview->width) + " x " +
              std::to_string(state.activeSpritePreview->height) + "  ·  frame " +
-             std::to_string(std::max(state.selection.frameId, 0));
+             std::to_string(state.displayedSpriteFrame.value_or(std::max(state.selection.frameId, 0)));
     }
     break;
 
@@ -3989,7 +4158,11 @@ void renderImageWorkspace(CacheExplorerState &state, ViewportViewKind kind,
 
   ui::workspace::centeredText("VIEW", 7.0f, true);
 
-  ui::workspace::centeredText("FIT", 34.0f);
+  if (state.imageCanvas) {
+    char value[32];
+    std::snprintf(value,sizeof(value),"%.1fx",double(state.imageCanvas->scale));
+    ui::workspace::centeredText(value,34.0f);
+  } else ui::workspace::centeredText("FIT",34.0f);
 
   ui::workspace::centeredText("native pixels", 61.0f, true);
 
@@ -4008,7 +4181,7 @@ void renderImageWorkspace(CacheExplorerState &state, ViewportViewKind kind,
 
     if (sprite) {
       ui::workspace::centeredText(
-          "frame " + std::to_string(std::max(state.selection.frameId, 0)),
+          "frame " + std::to_string(state.displayedSpriteFrame.value_or(std::max(state.selection.frameId, 0))),
           61.0f, true);
     }
 
@@ -4047,7 +4220,7 @@ void renderImageWorkspace(CacheExplorerState &state, ViewportViewKind kind,
         "  ·  frame " + std::to_string(std::max(state.selection.frameId, 0));
   }
 
-  ui::workspace::centeredText(sourceIds, 61.0f, true);
+  ui::workspace::centeredText(state.selection.fileId<0 ? "Project draft" : sourceIds, 61.0f, true);
 
   ui::workspace::endCard();
 
@@ -4215,6 +4388,8 @@ void ViewportPanel::render(
   // VIEWPORT INTERACTION
   // --------------------------------------------------------
 
+  const auto previousSurface = std::exchange(state.npcHoveredSurface,std::nullopt);
+  state.npcHoverChanged = false;
   if (viewKind == ViewportViewKind::Map) {
     ImGui::SetCursorScreenPos(viewportPosition);
 
@@ -4246,7 +4421,8 @@ void ViewportPanel::render(
         ImGui::IsKeyPressed(ImGuiKey_R))
       { state.npcScaleTool = true; state.viewerColorPick = false; }
     const bool boxMode = shared && state.studioElementMode && state.studioBoxSelect;
-    const bool moving = !boxMode && sharedMoveGizmo(state, viewportPosition, viewportSize);
+    bool overHandle = false;
+    const bool moving = !boxMode && sharedMoveGizmo(state, viewportPosition, viewportSize, overHandle);
     struct BoxDrag { ImVec2 start; std::string key; std::uint64_t revision; std::uint32_t mesh; int kind; };
     static std::optional<BoxDrag> box;
     const auto cursor = ImGui::GetIO().MousePos;
@@ -4303,6 +4479,26 @@ void ViewportPanel::render(
         box.reset();
       }
     }
+    if (isNpcPreview(state) && workspaceRouter_.modelOptions().showSolid &&
+        !state.viewerColorPick && !state.npcScaleTool && !moving && inside &&
+        ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+      state.npcHoveredSurface = pickNpcSurface(state,cursor.x-viewportPosition.x,cursor.y-viewportPosition.y);
+      if (const auto& surface = state.npcHoveredSurface) {
+        state.npcHoverChanged = !previousSurface || surface->slot != previousSurface->slot ||
+            surface->dialogueHead != previousSurface->dialogueHead || surface->modelId != previousSurface->modelId;
+        const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        const bool currentFrame = !click || (npcDisplayedModel_.lock() == state.activeRenderModel &&
+            npcDisplayedPose_.lock() == state.activePose && npcDisplayedKey_ == state.selection.key &&
+            npcDisplayedRevision_ == state.npcComponentProjectRevision);
+        showNpcSurface(state,*surface,currentFrame);
+        if (state.explorerGeometryAvailable && currentFrame) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          if (click) state.requestNpcComponent(surface->slot,surface->modelId,
+              surface->dialogueHead,false,surface->faceIndex);
+        }
+      }
+    }
     if (state.readOnlyViewer && state.explorerRecolorAvailable && state.viewerColorPick &&
         !moving && inside && ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive()) {
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -4331,72 +4527,11 @@ void ViewportPanel::render(
         }
       }
     }
-    if (shared && !boxMode && !moving && ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
-        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-      const auto mouse = ImGui::GetIO().MousePos;
-      const float x = mouse.x - viewportPosition.x;
-      const float y = mouse.y - viewportPosition.y;
-      if (x >= 0 && y >= 0 && x < viewportSize.x && y < viewportSize.y) {
-        eld::render::RenderScene scene;
-        scene.camera = state.camera;
-        scene.camera.viewportWidth = state.viewportWidth;
-        scene.camera.viewportHeight = state.viewportHeight;
-        eld::render::RenderObject object;
-        object.model = state.activeRenderModel;
-        object.transform = state.modelTransform;
-        scene.objects.push_back(object);
-        const auto hit = eld::render::ScenePicker{}.pick(scene, x, y,
-            eld::render::PickingProjection::ModelPreview);
-        const auto previous = state.studioSelectedMesh;
-        state.studioSelectedMesh = hit
-            ? object.model->meshes.at(hit->meshIndex).sourceMeshId
-            : std::nullopt;
-        if (previous != state.studioSelectedMesh || !hit)
-          state.studioElements.clear();
-        if (hit && state.studioElementMode && state.studioSelectedMesh) {
-          const auto& mesh = object.model->meshes.at(hit->meshIndex);
-          std::optional<std::uint32_t> picked;
-          const auto triangle = hit->firstIndex / 3;
-          if (triangle < mesh.sourceFaceIds.size()) {
-            const auto face = mesh.sourceFaceIds[triangle];
-            if (state.studioElementKind == 2) picked = face;
-            else if (mesh.sourceVertexIds.size() == mesh.vertices.size()) {
-              const auto matrix = eld::render::buildModelMatrix(object.transform);
-              std::map<std::uint32_t, ImVec2> points;
-              for (std::size_t t=0;t<mesh.sourceFaceIds.size();++t) {
-                if (mesh.sourceFaceIds[t]!=face || t*3+2>=mesh.indices.size()) continue;
-                for (std::size_t j=0;j<3;++j) {
-                  const auto i=mesh.indices[t*3+j];
-                  const auto p=projectWorld(state,viewportPosition,matrix.transformPoint(mesh.vertices[i].position));
-                  if (p.valid) points.emplace(mesh.sourceVertexIds[i],p.screen);
-                }
-              }
-              float best=12.f;
-              if (state.studioElementKind==0) {
-                for (const auto& [id,p]:points) {
-                  const float d=std::hypot(mouse.x-p.x,mouse.y-p.y);
-                  if (d<best) {best=d;picked=id;}
-                }
-              } else for (const auto& edge:mesh.sourceEdges) {
-                if (!points.contains(edge.a)||!points.contains(edge.b)) continue;
-                const auto a=points.at(edge.a), b=points.at(edge.b);
-                const float dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
-                if (len<.001f) continue;
-                const float t=std::clamp(((mouse.x-a.x)*dx+(mouse.y-a.y)*dy)/len,0.f,1.f);
-                const float d=std::hypot(mouse.x-a.x-t*dx,mouse.y-a.y-t*dy);
-                if (d<best) {best=d;picked=edge.id;}
-              }
-            }
-          }
-          auto& ids=state.studioElements;
-          if (!ImGui::GetIO().KeyShift && !ImGui::GetIO().KeyCtrl) ids.clear();
-          if (picked) {
-            const auto it=std::find(ids.begin(),ids.end(),*picked);
-            if (it==ids.end()) ids.push_back(*picked); else ids.erase(it);
-          }
-          state.studioElementRevision=state.studioModelRevision;
-        }
-      }
+    if (shared && (state.studioGeometryTools || state.studioElementMode) &&
+        !boxMode && !moving && !overHandle && inside && ImGui::IsWindowHovered() &&
+        !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(ImGuiMouseButton_Right) &&
+        !ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+      inspectModelPick(state,viewportPosition,viewportSize,state.activePose && animationPreviewReady_);
     }
     if (shared) {
       if (!moving) updateEditorNavigation(state, viewportPosition, viewportSize);
@@ -4433,6 +4568,7 @@ void ViewportPanel::render(
     break;
   }
 
+  state.imageCanvas.reset();
   if (explorerCanvasAction) explorerCanvasAction(viewportPosition, viewportSize);
 
   // Absolute overlay children move ImGui's cursor. Restore the
@@ -4508,7 +4644,7 @@ void ViewportPanel::prepareViewport(
     } else {
       state.mapViewError.clear();
     }
-  } else if (state.activePose && state.activeRenderModel) {
+  } else if (state.activePose && state.activeRenderModel && !isNpcPreview(state)) {
     if (state.viewportWidth > 0 && state.viewportHeight > 0 && workspaceRouter_.modelOptions().showSolid) {
       eld::render::RenderScene scene;
       scene.camera = state.camera;
@@ -4645,26 +4781,40 @@ void ViewportPanel::renderViewport(
 
   object.transform = state.modelTransform;
 
+  // Native NPC animation and hover use the same software pass so both see
+  // the current frame, including display changes made in the inspector.
+  const bool npc = isNpcPreview(state);
+  if (npc) {
+    npcDisplayedModel_ = object.model;
+    npcDisplayedPose_ = object.pose;
+    npcDisplayedRevision_ = state.npcComponentProjectRevision;
+    npcDisplayedKey_ = state.selection.key;
+  }
+  if (npc && state.viewerHighlightEnabled && (state.npcHoveredSurface || state.npcInspectorHoveredSlot)) {
+    const auto& hit = state.npcHoveredSurface;
+    const auto& rgb = state.viewerHighlightColor;
+    const NpcSurfacePreview::Selection selected{
+        hit ? hit->slot : *state.npcInspectorHoveredSlot,hit && hit->dialogueHead,
+        hit ? std::optional{hit->faceIndex} : std::nullopt,
+        {rgb[0],rgb[1],rgb[2]},state.viewerHighlightOpacity};
+    object.model = npcPreview_.highlight(*state.activeModel,object.model,selected);
+    if (object.pose) object.pose = eld::render::Pose::create(object.model,object.pose->meshes());
+  } else npcPreview_ = {};
+
   eld::render::RenderScene scene;
 
   scene.camera = state.camera;
 
   scene.objects.push_back(object);
 
-  for (const PresentationRenderObject &presentationObject :
-       state.presentationObjects) {
-    eld::render::RenderObject extra;
-    extra.model = presentationObject.model;
-    extra.transform = presentationObject.transform;
-    scene.objects.push_back(extra);
-  }
+  addPresentationObjects(scene,state);
 
   const ModelViewOptions &modelOptions = workspaceRouter_.modelOptions();
 
   const std::array<std::uint8_t,4> background=modelOptions.background==ModelBackground::Neutral
       ?ui::themePalette().viewportBackground:modelOptions.backgroundColor();
 
-  if (modelOptions.showSolid && state.activePose && animationPreviewReady_) {
+  if (modelOptions.showSolid && state.activePose && animationPreviewReady_ && !npc) {
     glViewportSurface_.draw(renderer, state);
     SDL_SetRenderClipRect(renderer, &clip);
   } else if (modelOptions.showSolid) {

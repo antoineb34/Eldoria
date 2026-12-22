@@ -8,6 +8,9 @@
 
 #include "command/CommandExecutor.h"
 #include "world/collision/Pathfinder.h"
+#include "world/PlaytestSpawn.h"
+#include "world/WorldRecipe.h"
+#include "world/procedural/Contour.h"
 
 namespace eld::forge {
 namespace {
@@ -83,6 +86,43 @@ std::vector<assets::region::RegionId> WorldInspection::commit(
     return changed;
 }
 
+json WorldInspection::contour(const json& arguments) const {
+    for (const auto& [key,value] : arguments.items())
+        if (key!="command" && key!="offset" && key!="limit")
+            throw ForgeError(ErrorKind::Recipe,"Unknown contour preview option "+key);
+    if (!arguments.contains("command") || arguments.at("command").value("type","")!="grade_corridor")
+        throw ForgeError(ErrorKind::Recipe,"Preview expects a grade_corridor command with contour options");
+    const auto command = world_recipe::readCommand(arguments.at("command"));
+    const auto& route = std::get<GradeCorridor>(command);
+    if (!route.contour || !route.overlay || !floors_.contains(*route.overlay) ||
+        (route.underlay && !floors_.contains(*route.underlay)))
+        throw ForgeError(ErrorKind::Recipe,"Contour preview requires fitted settings and valid native floors");
+    const auto index = [&](const char* key, unsigned fallback, unsigned max) {
+        if (!arguments.contains(key)) return fallback;
+        const auto& n = arguments.at(key);
+        if (!n.is_number_integer() || n<0 || n>max)
+            throw ForgeError(ErrorKind::Recipe,std::string(key)+" outside the contour page range");
+        return n.get<unsigned>();
+    };
+    const auto offset = index("offset",0,65536);
+    const auto limit = index("limit",50,250);
+    if (!limit) throw ForgeError(ErrorKind::Recipe,"Contour limit must be 1..250");
+    const auto plan = planContour(route,session_);
+    auto tiles = json::array();
+    const auto end = std::min<std::size_t>(offset+limit,plan.tiles.size());
+    for (std::size_t i=offset; i<end; ++i) {
+        const auto& t = plan.tiles[i];
+        tiles.push_back({{"x",t.position.x},{"y",t.position.y},{"shape",t.shape},
+            {"rotation",world::quarterTurns(t.turn)},{"skipped",t.skipped},
+            {"was_overlay",t.previousOverlay ? json(t.previousOverlay-1) : json(nullptr)},
+            {"set_solid",t.solid ? json(*t.solid) : json(nullptr)}});
+    }
+    return {{"paint",plan.stroke.surfaces.size()},{"partial",plan.partial},{"heights",plan.stroke.heights.size()},
+        {"preserved",plan.preserved},{"overwritten",plan.overwritten},{"set_solid",plan.setSolid},
+        {"clear_solid",plan.clearSolid},{"tiles",std::move(tiles)},
+        {"next_offset",end<plan.tiles.size() ? json(end) : json(nullptr)}};
+}
+
 json WorldInspection::tile(world::TerrainLayerPosition position, world::TileLocalPosition sample) const {
     requireTile({position.x,position.y,position.sourcePlane});
     if (!(sample.x >= 0 && sample.x <= 1 && sample.y >= 0 && sample.y <= 1)) {
@@ -95,7 +135,7 @@ json WorldInspection::tile(world::TerrainLayerPosition position, world::TileLoca
     const auto& native = source->tile(position.sourcePlane,{position.x % 64,position.y % 64});
     const auto& tile = region->tile(position);
     const auto corners = region->cornerHeights(position);
-    const world::TilePosition effective{position.x,position.y,tile.scenePlane};
+    const auto effective = playtestSpawn(*region,position).value();
     json placements = json::array();
     for (const auto& location : tile.locations) {
         if (const auto tracked = session_.placementAt(id,location.ordinal)) {
@@ -104,7 +144,8 @@ json WorldInspection::tile(world::TerrainLayerPosition position, world::TileLoca
     }
     return {{"region",id},{"absolute_tile",{position.x,position.y}},
             {"local_tile",{position.x % 64,position.y % 64}},{"source_plane",position.sourcePlane},
-            {"effective_plane",tile.scenePlane},{"native_height",native.height},{"native_flags",native.flags},
+            {"effective_plane",effective.plane},{"playtest_spawn",{{"x",effective.x},{"y",effective.y},{"plane",effective.plane}}},
+            {"native_height",native.height},{"native_flags",native.flags},
             {"underlay",tile.surface.underlay ? json(*tile.surface.underlay) : json(nullptr)},
             {"overlay",tile.surface.overlay ? json(*tile.surface.overlay) : json(nullptr)},
             {"raw_underlay",native.underlay},{"raw_overlay",native.overlay},

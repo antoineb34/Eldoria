@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "IndexReader.h"
+#include "NativeLayout.h"
 #include "binary/ByteReader.h"
 #include "binary/Compression.h"
 
@@ -260,7 +261,7 @@ Sector Reader::readSector(
 
     if (
         storedIndexId == 0 ||
-        storedIndexId > 5
+        storedIndexId > NativeLayout::indexes.size()
     ) {
         throw std::runtime_error(
             "Cache sector contains an invalid index ID"

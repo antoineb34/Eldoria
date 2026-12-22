@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <map>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <unordered_map>
 
 #include "session/Validation.h"
 #include "graphics/model/ModelAttributes.h"
@@ -42,9 +46,12 @@ void apply(ModelDraft& draft, const CreateModelMaterial& command) {
 
 void apply(ModelDraft& draft, const AssignModelMaterial& command) {
     const auto& selection = selectionFor(draft, command.selection, true);
-    const auto id = materialFor(draft, command.material).id;
+    const auto& material = materialFor(draft, command.material);
     for (auto* face : selectedFaces(meshFor(draft, selection.mesh), selection)) {
-        face->material = id;
+        face->material = material.id;
+        // An untextured material cannot reference a native texture basis.
+        // Keep editable UVs until the author opts to drop unused attributes.
+        if (!material.baseColorTexture) face->textureProjection.reset();
     }
 }
 
@@ -103,14 +110,53 @@ void apply(ModelDraft& draft, const RetextureFaces& command) {
             material.opacityMode = OpacityMode::Mask;
         }
     });
+    // Fit a common box projection to the mesh, using the dominant axis of
+    // each unmapped face. Coplanar faces share UVs at their common vertices.
+    // Existing UVs and explicit native projections are kept.
+    std::unordered_map<Id, math::Vec3> positions;
+    std::array<float,3> minimum{}, maximum{};
+    if (command.fitMissingUvs) {
+        if (!command.prepareNative)
+            throw ForgeError(ErrorKind::Operation, "Fitting missing UVs requires native texture preparation");
+        minimum.fill(std::numeric_limits<float>::infinity());
+        maximum.fill(-std::numeric_limits<float>::infinity());
+        for (const auto& vertex : mesh.vertices) {
+            positions.emplace(vertex.id, vertex.position);
+            const std::array axes{vertex.position.x, vertex.position.y, vertex.position.z};
+            for (std::size_t axis=0; axis<3; ++axis) {
+                minimum[axis]=std::min(minimum[axis],axes[axis]);
+                maximum[axis]=std::max(maximum[axis],axes[axis]);
+            }
+        }
+    }
     if (command.prepareNative) for (auto* face:selectedFaces(mesh,selection)) {
         for (auto& corner:face->corners) if (corner.color) {
             corner.color->x=corner.color->y=corner.color->z=1;
         }
         // Preserve authored UVs/projections when swapping a texture. For
         // a bare native triangle, its own corners are an exact UV basis.
-        if (!face->textureProjection && face->corners.size()==3 &&
-            std::none_of(face->corners.begin(),face->corners.end(),[](const auto& c){return c.uv.has_value();})) {
+        if (face->textureProjection ||
+            std::any_of(face->corners.begin(),face->corners.end(),[](const auto& c){return c.uv.has_value();}))
+            continue;
+        if (command.fitMissingUvs) {
+            const auto origin=positions.at(face->corners.front().vertex);
+            math::Vec3 normal{};
+            for (std::size_t i=1; i+1<face->corners.size(); ++i)
+                normal=normal+(positions.at(face->corners[i].vertex)-origin)
+                    .cross(positions.at(face->corners[i+1].vertex)-origin);
+            const std::array magnitudes{std::abs(normal.x),std::abs(normal.y),std::abs(normal.z)};
+            const auto axis=static_cast<std::size_t>(std::max_element(magnitudes.begin(),magnitudes.end())-magnitudes.begin());
+            const auto u=(axis+1)%3, v=(axis+2)%3;
+            const auto width=maximum[u]-minimum[u], height=maximum[v]-minimum[v];
+            if (!(magnitudes[axis]>0 && width>0 && height>0) ||
+                !std::isfinite(width) || !std::isfinite(height))
+                throw ForgeError(ErrorKind::Operation,"Cannot fit UVs to a degenerate face");
+            for (auto& corner:face->corners) {
+                const auto p=positions.at(corner.vertex);
+                const std::array axes{p.x,p.y,p.z};
+                corner.uv=math::Vec2{(axes[u]-minimum[u])/width,(axes[v]-minimum[v])/height};
+            }
+        } else if (face->corners.size()==3) {
             face->corners[0].uv=math::Vec2{0,0};
             face->corners[1].uv=math::Vec2{1,0};
             face->corners[2].uv=math::Vec2{0,1};

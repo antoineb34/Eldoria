@@ -17,6 +17,16 @@ math::Vec3 unit(math::Vec3 normal) {
     }
     return normal * (1 / length);
 }
+
+Node& singleNode(graphics::ModelDocument& document, Id mesh) {
+    auto node = std::ranges::find_if(document.nodes, [&](const auto& value) { return value.mesh == mesh; });
+    if (node == document.nodes.end() ||
+        std::ranges::count_if(document.nodes, [&](const auto& value) { return value.mesh == mesh; }) != 1) {
+        throw ForgeError(ErrorKind::Operation, "Mesh duplication, separation and merge require one node per operand");
+    }
+    return *node;
+}
+
 }
 
 void apply(ModelDraft& draft, const FlipFaceNormals& command) {
@@ -71,6 +81,7 @@ void apply(ModelDraft& draft, const DuplicateModelMesh& command) {
     }
     auto copy = meshFor(draft, command.mesh);
     requireIndependentTopology(document, copy);
+    const auto& node = singleNode(document, copy.id);
     copy.id = document.allocateId();
     copy.name = command.name;
     std::unordered_map<Id, Id> newIds;
@@ -104,19 +115,11 @@ void apply(ModelDraft& draft, const DuplicateModelMesh& command) {
             corner.edge = newIds.at(corner.edge);
         }
     }
-    document.nodes.push_back({.id = document.allocateId(), .name = copy.name, .mesh = copy.id});
+    document.nodes.push_back({.id = document.allocateId(), .name = copy.name, .parent = node.parent,
+        .transform = node.transform, .mesh = copy.id});
     document.meshes.push_back(std::move(copy));
 }
 namespace {
-
-Node& singleNode(graphics::ModelDocument& document, Id mesh) {
-    auto node = std::ranges::find_if(document.nodes, [&](const auto& value) { return value.mesh == mesh; });
-    if (node == document.nodes.end() ||
-        std::ranges::count_if(document.nodes, [&](const auto& value) { return value.mesh == mesh; }) != 1) {
-        throw ForgeError(ErrorKind::Operation, "Mesh separation and merge require one node per operand");
-    }
-    return *node;
-}
 
 bool sameTransform(const Transform& a, const Transform& b) {
     const auto first = a.matrix(), second = b.matrix();

@@ -117,12 +117,16 @@ FrameSet FrameDecoder::decode(
         return reader;
     };
 
+    const auto headersOffset=offset;
     auto frameHeaders = section("frame headers", frameHeaderBytes);
 
+    const auto flagsOffset=offset;
     auto flags = section("flags", flagBytes);
 
+    const auto valuesOffset=offset;
     auto values = section("values", valueBytes);
 
+    const auto delaysOffset=offset;
     auto delays = section("delays", delayBytes);
 
     if (
@@ -134,6 +138,7 @@ FrameSet FrameDecoder::decode(
         );
     }
 
+    const auto skeletonOffset=offset;
     auto skeletonData = section("skeleton data",
             body.size() -
             offset
@@ -150,12 +155,15 @@ FrameSet FrameDecoder::decode(
     const auto skeletonSlotCount =
         skeletonData.readU8();
 
+    if (layout) layout->field("Slot count",skeletonOffset,skeletonOffset+1);
     animation.skeleton.slots.resize(
         skeletonSlotCount
     );
 
     for (auto& slot : animation.skeleton.slots) {
+        const auto begin=skeletonOffset+skeletonData.position();
         const auto type = skeletonData.readU8();
+        if (layout) layout->field("Slot "+std::to_string(&slot-animation.skeleton.slots.data())+" type",begin,begin+1);
         if (type > static_cast<std::uint8_t>(TransformType::Alpha)) {
             throw std::runtime_error("Unsupported animation transform type");
         }
@@ -166,6 +174,7 @@ FrameSet FrameDecoder::decode(
         SkeletonSlot& slot :
         animation.skeleton.slots
     ) {
+        const auto begin=skeletonOffset+skeletonData.position();
         const auto groupCount =
             skeletonData.readU8();
 
@@ -182,6 +191,8 @@ FrameSet FrameDecoder::decode(
                 skeletonData.readU8()
             );
         }
+        if (layout) layout->field("Slot "+std::to_string(&slot-animation.skeleton.slots.data())+" groups",begin,
+            skeletonOffset+skeletonData.position());
     }
 
     if (!skeletonData.atEnd()) {
@@ -205,8 +216,11 @@ FrameSet FrameDecoder::decode(
     ) {
         Frame frame;
 
+        const auto frameBegin=headersOffset+frameHeaders.position();
         frame.id =
             frameHeaders.readU16();
+        const auto label="Frame "+std::to_string(frame.id);
+        if (layout) layout->field(label+" id",frameBegin,frameBegin+2);
         if (frameIds.test(frame.id)) {
             throw std::runtime_error("Duplicate animation frame ID");
         }
@@ -229,8 +243,11 @@ FrameSet FrameDecoder::decode(
             slotIndex < slotCount;
             ++slotIndex
         ) {
+            const auto flagBegin=flagsOffset+flags.position();
             const auto sourceFlags =
                 flags.readU8();
+            const auto transformLabel=label+" slot "+std::to_string(slotIndex);
+            if (layout) layout->field(transformLabel+" flags",flagBegin,flagBegin+1);
             if (sourceFlags > 7) {
                 throw std::runtime_error("Invalid animation transform flags");
             }
@@ -262,18 +279,21 @@ FrameSet FrameDecoder::decode(
             transform.z = defaultValue;
 
             if (sourceFlags & 1) {
-                transform.x =
-                    values.readSignedSmart();
+                const auto begin=valuesOffset+values.position();
+                transform.x=values.readSignedSmart();
+                if (layout) layout->field(transformLabel+" x",begin,valuesOffset+values.position());
             }
 
             if (sourceFlags & 2) {
-                transform.y =
-                    values.readSignedSmart();
+                const auto begin=valuesOffset+values.position();
+                transform.y=values.readSignedSmart();
+                if (layout) layout->field(transformLabel+" y",begin,valuesOffset+values.position());
             }
 
             if (sourceFlags & 4) {
-                transform.z =
-                    values.readSignedSmart();
+                const auto begin=valuesOffset+values.position();
+                transform.z=values.readSignedSmart();
+                if (layout) layout->field(transformLabel+" z",begin,valuesOffset+values.position());
             }
 
             frame.transforms.push_back(
@@ -281,8 +301,9 @@ FrameSet FrameDecoder::decode(
             );
         }
 
-        frame.delay =
-            delays.readU8();
+        const auto delayBegin=delaysOffset+delays.position();
+        frame.delay=delays.readU8();
+        if (layout) layout->field(label+" delay",delayBegin,delayBegin+1);
 
         animation.frames.push_back(
             std::move(frame)

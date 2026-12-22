@@ -60,6 +60,14 @@ namespace eld::client
     }
 
 
+    void CameraController::setOrbit(eld::render::Camera& camera, float yaw, float pitch, float distance) {
+        resumeFollow();
+        orbitInitialized_ = true;
+        distance_ = std::clamp(distance, minDistance_, maxDistance_);
+        camera.rotation = {-pitch,yaw,0};
+        clampPitch(camera);
+    }
+
     void CameraController::clampPitch(
         eld::render::Camera& camera
     )

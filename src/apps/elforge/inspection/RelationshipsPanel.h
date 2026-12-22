@@ -332,7 +332,9 @@ public:
         auto incoming = eld::asset::AssetRelationshipsResult{*source};
 
         incoming.status = S::Resolved;
-        incoming.complete = reversePrepared_ && reverseCursor_==reverseQueue_.size() && reverseIndex_.incompleteCount()==0;
+        // The reverse scan covers known fields of native identities only.
+        // Finishing the queue says nothing about unallocated IDs or opaque fields.
+        incoming.complete = false;
 
         if (showIncoming_) {
             for (const auto& native : reverseIndex_.usedBy(*source)) {
@@ -368,21 +370,6 @@ public:
             return std::nullopt;
         }
 
-        if (result.references.empty()) {
-            ImGui::TextDisabled(
-                result.complete
-                    ? "No direct relationships"
-                    : "No supported relationships");
-
-            return std::nullopt;
-        }
-
-        // Group every relationship, without filtering away dependencies.
-        std::map<R,std::vector<std::size_t>> groups;
-        for (std::size_t i=0;i<result.references.size();++i)
-            groups[result.references[i].role].push_back(i);
-        ImGui::TextDisabled("%zu references",result.references.size());
-
         if (!result.complete)
             {
                 ImGui::TextDisabled(showIncoming_ && reverseCursor_<reverseQueue_.size() ? "Indexing…" : "Partial coverage");
@@ -392,7 +379,7 @@ public:
                         ImGui::SetTooltip(
                             "%zu indexed assets\n"
                             "%zu sources with incomplete coverage\n"
-                            "Unsupported fields are not indexed.",
+                            "The index excludes temporary IDs and unsupported fields.",
                             reverseIndex_.indexedCount(),
                             reverseIndex_.incompleteCount());
                     } else {
@@ -402,6 +389,21 @@ public:
                     }
                 }
             }
+
+        if (result.references.empty()) {
+            ImGui::TextDisabled(
+                result.complete
+                    ? "No direct relationships"
+                    : "No indexed relationships found");
+
+            return std::nullopt;
+        }
+
+        // Group every relationship, without filtering away dependencies.
+        std::map<R,std::vector<std::size_t>> groups;
+        for (std::size_t i=0;i<result.references.size();++i)
+            groups[result.references[i].role].push_back(i);
+        ImGui::TextDisabled("%zu references",result.references.size());
 
         std::optional<CacheSelection> requested;
 

@@ -316,7 +316,10 @@ PlacementEdit planAssembly(const PlaceAssembly& item, const WorldSession& sessio
         std::vector<PlacementId> members;
         for (std::size_t j=0; j<item.parts.size(); ++j) {
             const auto& part = item.parts[j];
-            const auto [east,north] = rotateLayoutOffset(part.offset[0],part.offset[1],anchor.turns);
+            const auto footprint = item.rotateFootprints
+                ? world::LocationLoader::footprint({.shape=part.shape,.rotation=part.rotation},definitions[j])
+                : std::pair{1,1};
+            const auto [east,north] = rotateLayoutOffset(part.offset[0],part.offset[1],anchor.turns,footprint);
             const auto placement = newPlacement(session,next,part.definition,part.shape,
                 (part.rotation+anchor.turns)%4,{x+east,y+north,plane+part.offset[2]});
             const auto tile = footprints.free(placement,definitions[j]);

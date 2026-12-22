@@ -21,6 +21,7 @@ struct ForgeOptions {
     std::filesystem::path output;
     std::filesystem::path font;
     std::string title = "ElForge";
+    std::string worldBuilder = "editor";
 };
 
 class ElForgeApp {

@@ -8,7 +8,8 @@ namespace eld::render {
 
 Framebuffer SoftwareRenderer::render(
     const RenderScene& scene,
-    ColorPixel clearColor
+    ColorPixel clearColor,
+    std::span<const Winding> winding
 ) const {
     Framebuffer framebuffer;
     framebuffer.resize(scene.camera.viewportWidth, scene.camera.viewportHeight);
@@ -18,7 +19,8 @@ Framebuffer SoftwareRenderer::render(
         return framebuffer;
     }
 
-    for (const auto& object : scene.objects) {
+    for (std::size_t i = 0; i < scene.objects.size(); ++i) {
+        const auto& object = scene.objects[i];
         if (!object.visible) {
             continue;
         }
@@ -27,7 +29,8 @@ Framebuffer SoftwareRenderer::render(
             if (object.pose) {
                 object.pose->requireModel(model);
             }
-            drawModel(framebuffer, *model, object.pose.get(), object.transform, scene.camera);
+            drawModel(framebuffer, *model, object.pose.get(), object.transform, scene.camera,
+                      i < winding.size() ? winding[i] : Winding::Default);
         }
     }
 
@@ -39,8 +42,10 @@ void SoftwareRenderer::drawModel(
     const RenderModel& model,
     const Pose* pose,
     const Transform& transform,
-    const Camera& camera
+    const Camera& camera,
+    Winding winding
 ) const {
+    const bool reverse = winding == Winding::Reversed;
     for (std::size_t index = 0; index < model.meshes.size(); ++index) {
         const auto& mesh = model.meshes[index];
         const auto projected = pose ? projector_.project(deformVertices(mesh, pose->meshes()[index]), transform, camera)
@@ -54,8 +59,8 @@ void SoftwareRenderer::drawModel(
                 rasterizer_.drawTriangle(
                     framebuffer,
                     projected.vertices[mesh.indices[index]],
-                    projected.vertices[mesh.indices[index + 1]],
-                    projected.vertices[mesh.indices[index + 2]],
+                    projected.vertices[mesh.indices[index + (reverse ? 2 : 1)]],
+                    projected.vertices[mesh.indices[index + (reverse ? 1 : 2)]],
                     material,
                     section.depthBias
                 );

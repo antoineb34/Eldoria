@@ -10,11 +10,15 @@
 #include "archive/ArchiveWriter.h"
 #include "animation/AnimationBuilder.h"
 #include "animation/AnimationPlayer.h"
+#include "animation/FrameDecoder.h"
+#include "animation/FrameEncoder.h"
 #include "animation/FrameStore.h"
 #include "animation/ModelAnimator.h"
 #include "command/CommandExecutor.h"
 #include "command/CommandReader.h"
 #include "command/CommandWriter.h"
+#include "definition/sequence/SequenceDecoder.h"
+#include "definition/sequence/SequenceEncoder.h"
 #include "forge/animation/FrameEditing.h"
 #include "forge/animation/FrameSession.h"
 #include "model/ModelLibrary.h"
@@ -84,6 +88,117 @@ TEST_CASE("Forge native frame edits preserve slot references and reject invalid 
     deleteFrame(draft, 124);
     CHECK(draft.frames.size() == 1);
     CHECK(draft.frames.front().transforms.size() == 1);
+}
+
+TEST_CASE("Edited native frames and sequence reproduce sparse channels, pivots and timed poses",
+          "[forge-animation][animation-tools]") {
+    FrameSet draft;
+    insertSlot(draft, 0, {TransformType::Pivot, {1}});
+    insertSlot(draft, 1, {TransformType::Pivot, {0}});
+    insertSlot(draft, 2, {TransformType::Scale, {0}});
+    insertSlot(draft, 3, {TransformType::Alpha, {7}});
+    createFrame(draft, 500, 0);
+    setTransform(draft, 500, {2, 256, 128, 128});
+    duplicateFrame(draft, 500, 13);
+    setTransform(draft, 13, {1, 2, 0, 0});
+    setTransform(draft, 13, {3, 3, 0, 0});
+    createFrame(draft, 501, 255);
+    setTransform(draft, 501, {2, 128, 128, 128});
+
+    const eld::sequence::SequenceDefinition sequence{
+        .frames = {{500, {}, 0}, {13, 500, 3}, {501, {}, 0}}, .frameStep = 2
+    };
+    const auto payload = FrameEncoder{}.encode(draft);
+    const auto decoded = FrameDecoder{}.decode(payload);
+    REQUIRE(decoded == draft);
+    CHECK(FrameEncoder{}.encode(decoded) == payload);
+    const auto references = eld::sequence::SequenceDecoder{}.decode(eld::sequence::SequenceEncoder{}.encode(sequence));
+    REQUIRE(references == sequence);
+
+    const auto animation = eld::graphics::AnimationBuilder{}.build(references, decoded);
+    REQUIRE(animation->frames.size() == 3);
+    REQUIRE(animation->frames[1].secondary);
+    CHECK(animation->frames[1].secondary->frame().id == 500);
+    CHECK(animation->duration() == 5180);
+    const eld::assets::model::Model mesh{
+        .vertices = {{2, 0, 0, 0}, {6, 0, 0, 0}, {12, 3, 0, 1}},
+        .faces = {{.a = 0, .b = 1, .c = 2, .alpha = 10, .skin = 7}}
+    };
+    const auto pose = [&](double milliseconds, std::uint16_t expectedId) {
+        const auto sample = eld::graphics::AnimationPlayer::sample(*animation, milliseconds, true);
+        const auto& ref = animation->frames.at(sample.index).primary;
+        CHECK(ref.frame().id == expectedId);
+        return eld::graphics::ModelAnimator{}.apply(mesh, ref.frame(), ref.skeleton().slots);
+    };
+    // The nearest skipped pivot is group 0 at x=4, not group 1 at x=12.
+    const auto first = pose(19, 500);
+    CHECK(first.stats.implicitPivots == 1);
+    CHECK(first.mesh.vertices[0].x == 0);
+    CHECK(first.mesh.vertices[1].x == 8);
+    CHECK(first.mesh.vertices[2] == mesh.vertices[2]);
+    const auto second = pose(20, 13);
+    CHECK(second.stats.implicitPivots == 0);
+    CHECK(second.mesh.vertices[0].x == -2);
+    CHECK(second.mesh.vertices[1].x == 6);
+    CHECK(second.mesh.faces[0].alpha == 34);
+    const auto last = pose(80, 501);
+    CHECK(last.stats.explicitTransforms == 1);
+    CHECK(last.stats.implicitPivots == 1);
+    CHECK(last.mesh == mesh);
+    CHECK(pose(5180, 13).mesh == second.mesh);
+}
+
+TEST_CASE("Native scale previews widen intermediates and reject out-of-range poses",
+          "[forge-animation][animation-tools]") {
+    const eld::assets::model::Model mesh{.vertices = {{4096, 1, -4096, 0}}};
+    const eld::graphics::ModelAnimator animator;
+    FrameSet draft;
+    createFrame(draft, 1, 1);
+    for (std::uint16_t slot = 0; slot < 2; ++slot) {
+        insertSlot(draft, slot, {TransformType::Scale, {0}});
+        setTransform(draft, 1, {slot, -16384, 128, -16384});
+    }
+    const auto pose = [&] { return animator.apply(mesh, draft.frames.front(), draft.skeleton.slots); };
+    const auto doubled = pose();
+    CHECK(doubled.mesh.vertices.front().x == 67108864);
+    CHECK(doubled.mesh.vertices.front().z == -67108864);
+    insertSlot(draft, 2, {TransformType::Scale, {0}});
+    setTransform(draft, 1, {2, -16384, 128, -16384});
+    CHECK_THROWS_AS(pose(), std::overflow_error);
+    CHECK(mesh.vertices.front().x == 4096);
+}
+
+TEST_CASE("Live preflight retains published frame identities across atomic replacements",
+          "[forge-animation][animation-tools]") {
+    const TemporaryCache temporary;
+    const Cache cache(temporary.root);
+    REQUIRE(std::ofstream(temporary.root / ".asset-pipeline-copy").is_open());
+    FrameSession session;
+    FrameSet initial;
+    createFrame(initial, 65535, 10);
+    session.edit(initial);
+    CHECK_FALSE(session.isPublished(65535));
+    const FrameTarget target{session.commit(cache)};
+    CHECK(session.isPublished(65535));
+    const eld::forge::CommandSequence remove{target, {FrameCommand{DeleteFrame{65535}}}};
+    CHECK_THROWS_AS(session.checkPublishedIds(remove), eld::forge::ForgeError);
+    CHECK(session.draft() == initial);
+    CHECK_FALSE(session.undo());
+
+    auto replace = remove;
+    replace.commands.emplace_back(FrameCommand{CreateFrame{65535, 20}});
+    replace.commands.emplace_back(FrameCommand{DuplicateFrame{65535, 4}});
+    session.checkPublishedIds(replace);
+    session.execute(replace);
+    CHECK(session.draft().frames.front().delay == 20);
+    CHECK_FALSE(session.isPublished(4));
+    const eld::forge::CommandSequence discardCopy{target, {FrameCommand{DeleteFrame{4}}}};
+    session.checkPublishedIds(discardCopy);
+    session.execute(discardCopy);
+    CHECK(session.draft().frames.size() == 1);
+    CHECK(session.undo());
+    CHECK(session.undo());
+    CHECK(session.draft() == initial);
 }
 
 TEST_CASE("Forge previews and publishes a native frame set using ordinary animation and model builders", "[forge-animation]") {

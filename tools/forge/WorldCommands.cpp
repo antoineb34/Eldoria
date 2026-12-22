@@ -184,16 +184,6 @@ int runWorldCommands(const std::filesystem::path& path, std::string_view action,
             std::cout << result.dump(2) << '\n';
             return 2;
         }
-    } else if (action == "commit") {
-        requireCount(0);
-        const auto published = session.commit(store);
-        result = {{"published", published}, {"associations", json::array()}};
-        const auto index = store.index();
-        for (const auto id : published) {
-            const auto& entry = *index.find(id);
-            result["associations"].push_back({{"id", id}, {"terrain_file", entry.terrainFileId},
-                                              {"location_file", entry.locationFileId}});
-        }
     } else if (action == "export") {
         requireCount(3);
         const auto id = static_cast<RegionId>(number(positional[0], 65535));

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <glad/gl.h>
+#include <SDL3/SDL_video.h>
 
 #include "ClassicLayout.h"
 #include "image/RgbaImage.h"
@@ -56,6 +57,7 @@ private:
     void flush();
 
     CanvasTransform transform_;
+    SDL_GLContext context_ = nullptr;
     GLuint program_ = 0;
     GLuint vao_ = 0;
     GLuint verticesBuffer_ = 0;

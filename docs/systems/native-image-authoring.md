@@ -1,7 +1,7 @@
 # Native image authoring
 
 ```text
-PNG or JPEG -> Graphics reader -> RgbaImage -> optional Forge commands
+PNG, JPEG or WebP -> Graphics reader -> RgbaImage -> optional Forge commands
             -> ImageCompiler -> IndexedImage
             -> IndexedImageEncoder / TextureStore or SpriteStore -> Cache
 
@@ -18,13 +18,15 @@ sprite compositing and UI previews.
 
 ## External images
 
-`PngReader` and `JpegReader` accept a path or byte span and return
+`PngReader`, `JpegReader` and `WebpReader` accept a path or byte span and return
 `eld::graphics::RgbaImage`. Pinned libspng normalizes grayscale, grayscale
 with alpha, RGB, RGBA, and indexed PNG to RGBA8, including PNG transparency,
 and validates chunk CRCs and the pixel stream. A 16-bit source is reduced
 to RGBA8. The project's JPEG decoder reads the classic title raster and
-ordinary JPEG sources into opaque RGBA8. Both readers return categorized
-errors and limit decoded output to 256 MiB. PngWriter encodes deterministic
+ordinary JPEG sources into opaque RGBA8. `WebpReader` checks the RIFF
+container and decodes lossy or lossless still images with libwebp. It preserves
+straight alpha and rejects animated files. Each reader returns categorized
+errors and limits decoded output to 256 MiB. `PngWriter` encodes deterministic
 RGBA8 PNGs for interchange and previews.
 
 Exact compilation assigns new opaque colors in order of first appearance.

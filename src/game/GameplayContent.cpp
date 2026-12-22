@@ -81,19 +81,13 @@ namespace eld::game
         }
         std::set<NpcDefinitionId> npcIds;
         for (const auto& npc : npcDefinitions) {
-            if (npc.id == NpcDefinitionId{} || !npcIds.insert(npc.id).second ||
-                npc.maxHealth == 0 || npc.defenceLevel == 0 ||
-                npc.attackRoll == std::numeric_limits<std::uint32_t>::max() ||
-                npc.attackTicks == 0 || npc.retaliationDelayTicks == 0 ||
-                npc.leashRadius == 0 || npc.wanderRadius > npc.leashRadius ||
-                (npc.wanderRadius != 0 && npc.wanderTicks == 0) ||
-                npc.deathTicks == 0 || npc.respawnTicks == 0) {
+            if (!validNpcRule(npc) || !npcIds.insert(npc.id).second) {
                 throw std::invalid_argument("Invalid or duplicate NPC definition " +
                     std::to_string(static_cast<std::uint32_t>(npc.id)));
             }
             if (npc.loot) {
                 const auto* item = findItem(npc.loot->item);
-                if (!item || !Inventory{}.canAdd(*item, npc.loot->quantity) || groundItems.maxPiles == 0) {
+                if (!item || !Inventory::canFitEmpty(*item, npc.loot->quantity) || groundItems.maxPiles == 0) {
                     throw std::invalid_argument("Invalid loot for NPC definition " +
                         std::to_string(static_cast<std::uint32_t>(npc.id)));
                 }
@@ -101,9 +95,10 @@ namespace eld::game
         }
         if (npcSpawns.size() > std::numeric_limits<std::uint32_t>::max() ||
             std::ranges::any_of(npcSpawns, [&npcIds](const auto& spawn) {
-                return !npcIds.contains(spawn.definition);
+                return !npcIds.contains(spawn.definition) ||
+                    static_cast<unsigned>(spawn.facing) > 7;
             })) {
-            throw std::invalid_argument("Invalid NPC spawn definition");
+            throw std::invalid_argument("Invalid NPC spawn definition or facing");
         }
         std::set<ItemId> axeIds;
         for (const auto& axe : axes) {

@@ -1,4 +1,5 @@
 #include "explorer/ExplorerPreferences.h"
+#include "play/PlaytestRequest.h"
 #include "editor/DocumentPresentation.h"
 #include "explorer/raw/BinaryLayoutDiff.h"
 #include "authoring/transform/TransformGesture.h"
@@ -15,6 +16,17 @@ static void require(bool passed) {
 }
 
 int main() {
+    using eld::world::TilePosition;
+    const TilePosition mapTile{5188, 5170, 2}, customTile{4000, 4001, 1};
+    require(choosePlaytestSpawn({}, {}, mapTile, true) == mapTile);
+    require(choosePlaytestSpawn({}, customTile, mapTile, true) == customTile);
+    require(choosePlaytestSpawn(mapTile, customTile, {}, true) == mapTile);
+    require(!choosePlaytestSpawn({}, {}, mapTile, false));
+    bool missingTile = false;
+    try { (void)choosePlaytestSpawn({}, {}, {}, true); }
+    catch (const std::runtime_error&) { missingTile = true; }
+    require(missingTile);
+
     const CacheSelection native{.type=CacheTreeNodeType::Npc,.key="npc/9"};
     const CacheSelection model{.type=CacheTreeNodeType::Model,.key="forge/shared-model/test"};
     const CacheSelection region{.type=CacheTreeNodeType::MapRegion,.key="region/1"};

@@ -5,7 +5,19 @@ Existing `eldoria.forge` version 1 single-target recipes remain valid. A
 publication plan orders those recipes and binds named results to later steps.
 The ordinary typed sessions still own drafting, validation and undo.
 
-## Public operations
+## Commit groups and releases
+
+Use [project commits and human releases](forge-project-releases.md) for
+the supported ElForge and live Forge workflow. A version 2 publication plan
+uses the same ordered steps, each with a positive `commit` number. Groups
+start at 1 and advance by one. Later commits can update the same native
+identity. Within one group, each identity may be written once. Distinct
+frames in a sprite group share the final palette and native verification.
+
+## Internal candidate operations
+
+The library operates on isolated writable copies for verification.
+The publisher controls the final installation directory.
 
 ```cpp
 auto plan = eld::forge::PublicationPlan::load("scenery.json");
@@ -31,7 +43,6 @@ import inputs stable between validation and publication.
 forge catalogue
 forge CACHE validate-plan scenery.json
 forge CACHE inspect-plan scenery.json
-forge CACHE publish-plan scenery.json EXPECTED_SOURCE_SNAPSHOT EXPECTED_CANDIDATE_SNAPSHOT
 ```
 
 Inspection reports `source_snapshot`, `candidate_snapshot` and the ordered

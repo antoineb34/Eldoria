@@ -16,6 +16,7 @@ namespace eld::cache {
 class Reader {
     friend class Store;
     friend class Writer;
+    friend class IntegrityCheck;
 
     Reader() = default;
 

@@ -52,8 +52,8 @@ int runFrameCommands(const std::filesystem::path& cachePath, std::string_view ac
         CommandWriter{}.save(arguments.front(), sequence);
         return 0;
     }
-    if (!arguments.empty() || (action != "inspect" && action != "validate" && action != "commit")) {
-        throw ForgeError(ErrorKind::Recipe, "Frame set recipes support inspect, validate, canonicalize and commit");
+    if (!arguments.empty() || (action != "inspect" && action != "validate")) {
+        throw ForgeError(ErrorKind::Recipe, "Frame set recipes support inspect, validate and canonicalize");
     }
 
     const eld::cache::Cache cache(cachePath);
@@ -66,9 +66,6 @@ int runFrameCommands(const std::filesystem::path& cachePath, std::string_view ac
     } else if (action == "validate") {
         const auto bytes = FrameEncoder{}.encode(session.draft());
         std::cout << json{{"valid", true}, {"native_bytes", bytes.size()}}.dump() << '\n';
-    } else {
-        const auto id = session.commit(cache);
-        std::cout << json{{"file_id", id}}.dump() << '\n';
     }
     return 0;
 }

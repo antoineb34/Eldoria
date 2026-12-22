@@ -39,6 +39,8 @@ def request(connection, stream, document):
 def check(forge, source, root):
     endpoint = root / "live.sock"
     state = root / "state"
+    project = root / "project"
+    project.mkdir()
     env = {**os.environ, "ELDORIA_FORGE_SOCKET": str(endpoint)}
     env.pop("ELDORIA_FORGE_SESSION", None)
     diagnostics_dir = state / "diagnostics"
@@ -79,7 +81,7 @@ def check(forge, source, root):
         return json.loads(run.stdout)
 
     def start():
-        service = subprocess.Popen([forge, "live", "serve", str(source), str(state), "world-builder"],
+        service = subprocess.Popen([forge, "live", "serve", str(source), str(state), "world-builder", str(project)],
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             assert service.stdout.readline().startswith("Forge listening at "), service.communicate(timeout=5)
@@ -113,7 +115,6 @@ def check(forge, source, root):
     source_before = {file.name: digest(file) for file in source.glob("main_file_cache.*")}
     assert len(source_before) == 6
     position = {"x": 3237, "y": 3232, "width": 1, "height": 1, "plane": 0}
-    region = 12850
     first_request = ["apply", "camp", 0, "raise", "area=" + json.dumps(position), "strength=0.0625"]
     capture_args = ["region=12850", "plane=0", "style=lit_world", "view=orbit", "width=192", "height=144"]
     service = start()
@@ -270,11 +271,24 @@ def check(forge, source, root):
         assert not next(a for a in live("status")["agents"] if a["agent"] == "architecture-builder")["connected"]
         live("status", session=architecture)
         assert next(a for a in live("status")["agents"] if a["agent"] == "architecture-builder")["connected"]
-        plan = root / "camp.plan.json"
-        exported = live("export-plan", plan, session=world)
         recipe_file = root / "camp.json"
         live("export", "camp", recipe_file, "--symbolic", session=world)
         assert json.loads(recipe_file.read_text())["commands"][-1]["definition"] == location
+
+        pending = root / "pending.plan.json"
+        live("export-plan", pending, session=world)
+        assets = json.loads(pending.read_text())["steps"]
+        assert assets and all(s["recipe"]["target"]["type"] != "world" for s in assets)
+        committed = live("deliver", "camp", 3, session=world)
+        assert committed["revision"] == 4
+        prepared = live("prepare_release", committed["commit_revision"], session=world)
+        assert prepared["candidate_snapshot"] == committed["candidate_snapshot"]
+        assert Path(prepared["manifest"]) == project / ".forge-release.json"
+        plan = root / "camp.plan.json"
+        exported = live("export-plan", plan, session=world)
+        steps = json.loads(plan.read_text())["steps"]
+        assert steps[:-1] == assets and steps[-1]["recipe"]["target"]["type"] == "world"
+        assert steps[-1]["recipe"]["commands"] == json.loads(recipe_file.read_text())["commands"]
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             before_restart = diagnostics("timeline", "--operation", "export", "--target", "camp")
@@ -296,12 +310,28 @@ def check(forge, source, root):
     with connect() as client, client.makefile("rb") as stream:
         try:
             assert live(*first_request, session=world, request_id="terrain-1")["revision"] == 1
-            assert live(*placement_args, session=world) == placements
+            # Session placement IDs and authored groups do not live in the cache.
+            def native_placements(result):
+                return sorted((row["definition"], row["anchor"], row["source_plane"], row["shape"],
+                               row["rotation"], row["footprint"]) for row in result["placements"])
+
+            restored = live(*placement_args, session=world)["result"]
+            assert native_placements(restored) == native_placements(placements["result"])
+            native_tile = live(*tile_args, session=world)["result"]
+            for key in ("world_elevation", "corner_elevations", "raw_overlay", "blocked"):
+                assert native_tile[key] == procedural_tile[key], (key, native_tile, procedural_tile)
+            assert live("inspect", "camp", session=world)["result"]["regions"]["loaded"] == visible_regions
+            # The recovered world has no draft commands. Compare the original live
+            # preview against a cold scene built from the committed project.
+            cold = root / "cold.png"
+            live("capture", "camp", cold, *capture_args, session=world)
+            assert digest(cold) == digest(preview)
             replayed = root / "replayed.plan.json"
             live("export-plan", replayed, session=world)
             assert replayed.read_bytes() == plan.read_bytes()
             status = request(client, stream, {"op": "status"})
-            assert status["drafts"]["camp"]["revision"] == 3
+            assert status["drafts"]["camp"]["revision"] == 4
+            assert status["drafts"]["camp"]["history_cursor"] == 0
             assert {row["agent"]: row["active_draft"] for row in status["agents"]} == {
                 "architecture-builder": "camp_cabin", "nature-builder": "camp_sapling", "world-builder": "camp"
             }
@@ -309,25 +339,21 @@ def check(forge, source, root):
             stop(service)
         assert stream.read(1) == b""
 
-    destination = root / "publish"
-    shutil.copytree(source, destination)
+    # Rebuild the release candidate in a separate disposable cache. Even the
+    # exact approved fingerprint pair grants the author no release permission.
+    destination = root / "review"
+    destination.mkdir()
+    for name in source_before:
+        shutil.copyfile(source / name, destination / name)
     (destination / ".asset-pipeline-copy").write_text("Disposable live Forge acceptance cache\n")
     checked = standalone(destination, "inspect-plan", plan)
     assert checked["source_snapshot"] == exported["source_snapshot"]
-    published = standalone(destination, "publish-plan", plan, checked["source_snapshot"], checked["candidate_snapshot"])
-    assert published["published_snapshot"] == checked["candidate_snapshot"]
-    native_assets = standalone(destination, "asset", "location", definition)
-    assert "Socket sapling" in json.dumps(native_assets)
-    cold_recipe = root / "cold.json"
-    write_json(cold_recipe, {"format": "eldoria.forge", "version": 1,
-                            "target": {"type": "world", "regions": visible_regions}, "commands": []})
-    native_tile = standalone(destination, "world-query", cold_recipe, "tile", 3237, 3232, 0)
-    for key in ("world_elevation", "corner_elevations", "raw_overlay", "blocked"):
-        assert native_tile[key] == procedural_tile[key], (key, native_tile, procedural_tile)
-    cold_capture = root / "cold-capture.json"
-    write_json(cold_capture, {"region": region, "plane": 0, "style": "lit_world", "view": "orbit", "width": 192, "height": 144})
-    standalone(destination, "capture", cold_recipe, cold_capture, root / "cold")
-    assert digest(root / "cold.color.png") == digest(preview)
+    assert checked["candidate_snapshot"] == committed["candidate_snapshot"]
+    assert any(row["kind"] == "location" and row["ids"] == [definition] for row in checked["assets"])
+    denied = subprocess.run([forge, destination, "publish-plan", plan, checked["source_snapshot"],
+                             checked["candidate_snapshot"]], env=env, capture_output=True, timeout=90)
+    assert denied.returncode == 1 and json.loads(denied.stderr)["category"] == "publication", denied
+    assert {file.name: digest(file) for file in destination.glob("main_file_cache.*")} == source_before
     assert {file.name: digest(file) for file in source.glob("main_file_cache.*")} == source_before
 
     status = diagnostics("status")
@@ -343,7 +369,8 @@ def check(forge, source, root):
     assert all(row["correlation_id"] == final_capture["correlation_id"] for row in phases)
     assert final_capture["result"]["attachment_bytes"] == preview.stat().st_size
     assert any(row["source"] == "observer" and row["category"] == "capture" for row in operations)
-    assert any(row["category"] == "publication" and row["status"] == "ok" for row in operations)
+    assert any(row["category"] == "publication" and row["operation"] == "prepare_release" and
+               row["status"] == "ok" for row in operations)
     assert sum(row["operation"] == "start" for row in operations) == 2
     retries = [row for row in operations if row.get("retry", False)]
     assert len(retries) == 3, retries
@@ -358,7 +385,7 @@ def check(forge, source, root):
     assert summary["commands"]["place_assembly"] == 1
     assert summary["commands"]["scatter"] == 1
     assert sum(row.get("agent") == "world-builder" and row["category"] == "capture" and row["source"] == "agent"
-               for row in operations) == 6
+               for row in operations) == 7
     assert summary["agents"]["world-builder"]["captures_and_picks"] == 7, summary["agents"]["world-builder"]
     assert summary["agents"]["world-builder"]["revision_conflicts"] == 1
     assert "terrain" in summary["performance"]["stages"] and "rendering" in summary["performance"]["stages"]
@@ -373,7 +400,7 @@ def check(forge, source, root):
             assert all(token not in content for token in [world, architecture, nature])
             assert str(source) not in content and str(root) not in content
     print(json.dumps({"agents": 3, "initial_regions": before, "rebuilt_regions": rebuilt,
-                      "allocated_location": definition, "candidate": published["published_snapshot"],
+                      "allocated_location": definition, "candidate": checked["candidate_snapshot"],
                       "live_and_cold_png_sha256": digest(preview)}))
 
 

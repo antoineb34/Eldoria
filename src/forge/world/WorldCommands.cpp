@@ -1,3 +1,4 @@
+#include "world/WorldSelection.h"
 #include "../../diagnostics/Profile.h"
 
 #include "WorldSession.h"
@@ -19,10 +20,12 @@
 #include <type_traits>
 
 #include "archive/ArchiveReader.h"
+#include "cache/NativeLayout.h"
 #include "command/CommandSequence.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/location/LocationStore.h"
 #include "region/RegionDecoder.h"
+#include "world/procedural/Contour.h"
 #include "world/procedural/ProceduralTerrain.h"
 #include "world/procedural/ProceduralPlacement.h"
 
@@ -65,18 +68,6 @@ auto samplesIn(const WorldArea& area)
     return result;
 }
 
-auto idsIn(const WorldArea& area)
-{
-    checkArea(area);
-    std::vector<RegionId> result;
-    for (int x = area.x / 64; x <= (area.x + area.width - 1) / 64; ++x) {
-        for (int y = area.y / 64; y <= (area.y + area.height - 1) / 64; ++y) {
-            result.push_back(*World::regionId({x, y}));
-        }
-    }
-    return result;
-}
-
 RegionId owner(TerrainLayerPosition point)
 {
     if (point.x < 0 || point.y < 0 || point.x >= NativeSize || point.y >= NativeSize ||
@@ -113,6 +104,28 @@ auto readNative(const std::filesystem::path& path)
 }
 
 } // namespace
+
+std::vector<RegionId> regionsInArea(const WorldArea& area)
+{
+    checkArea(area);
+    std::vector<RegionId> result;
+    for (int x = area.x / 64; x <= (area.x + area.width - 1) / 64; ++x) {
+        for (int y = area.y / 64; y <= (area.y + area.height - 1) / 64; ++y) {
+            result.push_back(*World::regionId({x, y}));
+        }
+    }
+    return result;
+}
+
+void appendLocationAnchors(std::vector<PlacementId>& result, const WorldSession& session,
+                           RegionId region, const WorldArea& area, std::optional<std::uint16_t> definition) {
+    const auto& locations = session.spawns(region);
+    for (std::size_t i = 0; i < locations.size(); ++i) {
+        const auto value = *session.placementAt(region, i);
+        if (includes(area, WorldSession::anchor(value)) && (!definition || value.spawn.definitionId == *definition))
+            result.push_back(value.id);
+    }
+}
 
 struct WorldSession::Checkpoint {
     PlacementIdentities identities;
@@ -332,6 +345,12 @@ Validation WorldSession::validate() const
     return result;
 }
 
+void WorldSession::writePreview(const cache::Cache& destination) const {
+    destination.requireStagedWrite();
+    assets::region::RegionStore regions(destination);
+    writeDraft(regions);
+}
+
 std::vector<RegionId> WorldSession::writeDraft(assets::region::RegionStore& destination) const
 {
     if (const auto report = validate(); !report.valid()) {
@@ -385,23 +404,7 @@ PlaytestSnapshot::PlaytestSnapshot(
 
         sourceFingerprint_ = cacheFingerprint(source);
 
-        constexpr std::array files{
-            "main_file_cache.dat",
-            "main_file_cache.idx0",
-            "main_file_cache.idx1",
-            "main_file_cache.idx2",
-            "main_file_cache.idx3",
-            "main_file_cache.idx4"
-        };
-
-        for (const auto* name : files) {
-            fs::copy_file(source / name, cache_ / name);
-
-            fs::permissions(
-                cache_ / name,
-                fs::perms::owner_write,
-                fs::perm_options::add);
-        }
+        eld::cache::NativeLayout::copyFiles(source, cache_, fs::perms::owner_write);
 
         if (cacheFingerprint(cache_) != sourceFingerprint_ ||
             cacheFingerprint(source) != sourceFingerprint_) {
@@ -633,17 +636,11 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
                 area = {(*item.region >> 8) * 64, (*item.region & 255) * 64, 64, 64, item.area.plane};
             }
             Selection result;
-            for (const auto id : idsIn(area)) {
+            for (const auto id : regionsInArea(area)) {
                 verifyTarget(id);
                 if (!hasRegion(id)) throw ForgeError(ErrorKind::Selection, "Selection intersects an absent region");
                 if (item.kind != WorldSelectionKind::Locations) continue;
-                const auto& locations = spawns(id);
-                for (std::size_t i = 0; i < locations.size(); ++i) {
-                    const auto value = *placementAt(id, i);
-                    if (includes(area, anchor(value)) && (!item.definition || value.spawn.definitionId == *item.definition)) {
-                        result.placements.push_back(value.id);
-                    }
-                }
+                appendLocationAnchors(result.placements, *this, id, area, item.definition);
             }
             if (item.kind != WorldSelectionKind::Locations) result.samples = samplesIn(area);
             selections_.insert_or_assign(item.name, std::move(result));
@@ -803,9 +800,16 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             useStroke(profileStroke(item,elevation));
         } else if constexpr (std::is_same_v<Type, GradeCorridor>) {
             const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
-            for (auto id : idsIn(item.area)) verifyTarget(id);
-            // A corridor paints a full overlay inside its core.
+            for (auto id : regionsInArea(item.area)) verifyTarget(id);
             TerrainPaint paint{floorId(item.underlay,174),floorId(item.overlay,255)};
+            if (item.contour) {
+                auto plan = planContour(item,*this);
+                if (plan.stroke.surfaces.empty())
+                    throw ForgeError(ErrorKind::Operation,"No paintable contour tiles. Check the area, width and preserved overlays.");
+                useStroke(std::move(plan.stroke));
+                return;
+            }
+            // The original corridor paints a full overlay inside its core.
             if (item.overlay) {
                 paint.shape = 0;
                 paint.turn = world::QuarterTurn::Zero;
@@ -813,7 +817,7 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             useStroke(corridorStroke(item,paint,elevation));
         } else if constexpr (std::is_same_v<Type, StampHeightmap>) {
             const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
-            for (auto id : idsIn(item.area)) verifyTarget(id);
+            for (auto id : regionsInArea(item.area)) verifyTarget(id);
             useStroke(heightmapStroke(item));
         } else if constexpr (std::is_same_v<Type, SelectLayoutMask>) {
             const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
@@ -833,7 +837,7 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
         } else if constexpr (std::is_same_v<Type, ScatterLocations>) {
             const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Procedural);
             if (item.constraints) {
-                for (const auto id : idsIn(item.area)) {
+                for (const auto id : regionsInArea(item.area)) {
                     verifyTarget(id);
                     if (!hasRegion(id)) throw ForgeError(ErrorKind::Target,"Scatter area intersects absent region "+std::to_string(id));
                 }
@@ -852,7 +856,7 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
                 std::swap(points[i - 1], points[random % i]);
             }
             std::vector<TerrainLayerPosition> used;
-            for (auto id : idsIn(item.area)) {
+            for (auto id : regionsInArea(item.area)) {
                 verifyTarget(id);
                 for (std::size_t i = 0; i < spawns(id).size(); ++i) {
                     const auto point = anchor(*placementAt(id, i));
@@ -902,7 +906,13 @@ void WorldSession::run(const WorldCommand& command, World& world, const floor::F
             source.id = item.id;
             add(std::move(source));
         } else if constexpr (std::is_same_v<Type, ImportRegion>) {
-            add(assets::region::RegionDecoder{}.decode(item.id, readNative(item.terrain), readNative(item.locations)));
+            if (item.staged) {
+                if (!item.selfContained()) throw ForgeError(ErrorKind::Recipe, "Invalid staged region input pair");
+                add(assets::region::RegionDecoder{}.decode(item.id, item.staged->terrain.bytes,
+                                                         item.staged->locations.bytes));
+            } else {
+                add(assets::region::RegionDecoder{}.decode(item.id, readNative(item.terrain), readNative(item.locations)));
+            }
         }
     }, command);
 }

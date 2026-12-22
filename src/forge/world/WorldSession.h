@@ -84,6 +84,7 @@ public:
     struct SelectionCount { std::size_t samples, placements; };
     std::map<std::string, SelectionCount> selectionCounts() const;
     Validation validate() const;
+    void writePreview(const cache::Cache& destination) const;
     std::vector<assets::region::RegionId> commit(assets::region::RegionStore& destination);
     void revert();
     assets::region::Region sourceRegion(assets::region::RegionId id) const;

@@ -5,6 +5,7 @@
 #include "ui/NativeIdPicker.h"
 #include "ui/InspectorCategories.h"
 #include "authoring/definition/DefinitionProperties.h"
+#include "authoring/definition/DefinitionFieldInput.h"
 #include "explorer/AssetNavigation.h"
 #include "definition/DefinitionFields.h"
 #include "appearance/PlayerAppearanceBuilder.h"
@@ -12,8 +13,8 @@
 #include "views/floor/FloorView.h"
 #include "views/spot_animation/SpotAnimationView.h"
 #include "ui/IconButton.h"
-#include "publication/PublicationPlan.h"
 #include "live/LiveWorkspace.h"
+#include "animation/FrameSession.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include "explorer/CacheExplorer.h"
@@ -39,6 +40,14 @@ namespace eld::elforge {
 namespace {
 
 using forge::DefinitionFamily;
+
+// Accept long pasted text without committing a silently truncated prefix.
+int resizeFieldInput(ImGuiInputTextCallbackData* data) {
+    auto& buffer = *static_cast<std::vector<char>*>(data->UserData);
+    buffer.resize(static_cast<std::size_t>(data->BufSize));
+    data->Buf = buffer.data();
+    return 0;
+}
 
 constexpr std::pair<CacheTreeNodeType, DefinitionFamily> Families[]{
     {CacheTreeNodeType::Floor, DefinitionFamily::Floor},
@@ -126,6 +135,7 @@ void CacheExplorer::renderDefinitionForge() {
         auto& session = *definitionSession_;
         const auto target = session.target();
         if (ImGui::Button("Save draft recipe")) perform([&] {
+            checkExportDestination(definitionRecipePath_.data());
             CommandWriter{}.save(definitionRecipePath_.data(), session.recipe());
             definitionForgeStatus_ = "Draft recipe saved";
         });
@@ -163,15 +173,6 @@ void CacheExplorer::renderDefinitionForge() {
             for (const auto& error : result.references.errors) definitionForgeStatus_ += "\n" + error.message;
             definitionForgeStatus_ += "\nChanged fields\n" + session.compare();
         });
-        ImGui::SameLine();
-        if (false /* Direct publication disabled during migration */) perform([&] {
-            const auto published = session.commit();
-            definitionForgeStatus_ = "Published definition " + std::to_string(*published.id);
-            assets_.refreshDefinitions();
-            animationLibrary_.invalidate();
-            state_.rootNode = treeBuilder_.build(assets_);
-            handleSelectionChanged();
-        });
     }
     if (!definitionForgeStatus_.empty()) ImGui::TextWrapped("%s", definitionForgeStatus_.c_str());
     ImGui::End();
@@ -186,7 +187,12 @@ void CacheExplorer::previewStudioDefinition() {
         return;
 
     const auto& draft = found->second->draft();
-    eld::assets::model::ModelStore projectModels(found->second->sourceCache());
+    if (const auto* sequence = std::get_if<eld::sequence::SequenceDefinition>(&draft)) {
+        // The preview refreshes when the timeline changes, retaining the playback cursor.
+        state_.activeSequence = *sequence;
+        return;
+    }
+    const auto& models = projectAssets().models;
 
     resetAnimationView();
     state_.activeModel.reset();
@@ -201,12 +207,12 @@ void CacheExplorer::previewStudioDefinition() {
 
         const eld::graphics::NpcAppearanceBuilder builder;
 
-        auto model = builder.build(*npc, projectModels);
+        auto model = builder.build(*npc, models, false, npcOverrides(state_.selection.definitionId));
 
         if (model) {
             state_.activeModel = *model;
             state_.activeRenderModel =
-                modelLibrary_.create(*model);
+                projectModels().create(*model);
 
             animationSource_ = *model;
             animationTargetKind_ = AnimationTargetKind::Npc;
@@ -227,17 +233,17 @@ void CacheExplorer::previewStudioDefinition() {
 
         auto model =
             eld::graphics::LocationAppearanceBuilder::
-                buildPreview(*object, projectModels);
+                buildPreview(*object, models);
 
         if (model) {
             state_.activeModel = *model;
             state_.activeRenderModel =
-                modelLibrary_.create(*model);
+                projectModels().create(*model);
 
             animationSource_ =
                 eld::graphics::LocationAppearanceBuilder::
                     buildAnimationSource(
-                        *object, projectModels);
+                        *object, models);
 
             animationTargetKind_ =
                 AnimationTargetKind::Location;
@@ -247,38 +253,36 @@ void CacheExplorer::previewStudioDefinition() {
     } else if (const auto* item = std::get_if<eld::item::ItemDefinition>(&draft)) {
         state_.activeItem = *item;
         showItemInventoryView();
-        if (auto model=eld::graphics::ItemAppearanceBuilder{}.buildInventory(*item,projectModels)) {
+        if (auto model=eld::graphics::ItemAppearanceBuilder{}.buildInventory(*item,models)) {
             state_.activeModel=*model;
-            state_.activeRenderModel=modelLibrary_.create(*model);
+            state_.activeRenderModel=projectModels().create(*model);
         }
     } else if (const auto* kit = std::get_if<eld::identity_kit::IdentityKitDefinition>(&draft)) {
         state_.activeIdentityKit = *kit;
-        if (auto model = eld::graphics::PlayerAppearanceBuilder{}.buildKit(*kit,projectModels)) {
+        if (auto model = eld::graphics::PlayerAppearanceBuilder{}.buildKit(*kit,models)) {
             state_.activeModel = *model;
-            state_.activeRenderModel = modelLibrary_.create(*model);
+            state_.activeRenderModel = projectModels().create(*model);
         }
     } else if (const auto* floor = std::get_if<eld::floor::FloorDefinition>(&draft)) {
         state_.activeFloor = *floor;
         state_.activeTexture.reset();
         state_.activeImage.reset();
-        if (floor->textureId) state_.activeTexture = textureLibrary_.find(*floor->textureId);
+        if (floor->textureId) state_.activeTexture = projectTextures().find(*floor->textureId);
         if (!state_.activeTexture && (floor->rgb || floor->secondaryRgb))
             state_.activeImage = FloorView{}.build(*floor);
     } else if (const auto* spot = std::get_if<eld::spot_animation::SpotAnimationDefinition>(&draft)) {
         state_.activeSpotAnimation = CacheExplorerState::SpotAnimationSelection{
             static_cast<std::uint16_t>(state_.selection.definitionId),*spot};
         const SpotAnimationView view;
-        if (auto model = view.build(*spot,projectModels)) {
+        if (auto model = view.build(*spot,models)) {
             state_.activeModel = *model;
-            state_.activeRenderModel = modelLibrary_.create(*model);
-            animationSource_ = view.buildAnimationSource(*spot,projectModels);
+            state_.activeRenderModel = projectModels().create(*model);
+            animationSource_ = view.buildAnimationSource(*spot,models);
             if (animationSource_) {
                 animationTargetKind_ = AnimationTargetKind::SpotAnimation;
                 startAnimationView(spot->sequenceId);
             }
         }
-    } else if (const auto* sequence = std::get_if<eld::sequence::SequenceDefinition>(&draft)) {
-        state_.activeSequence = *sequence;
     } else if (const auto* varp = std::get_if<eld::varp::VarpDefinition>(&draft)) {
         state_.activeVarp = *varp;
     } else if (const auto* varbit = std::get_if<eld::varbit::VarbitDefinition>(&draft)) {
@@ -314,8 +318,8 @@ void CacheExplorer::updateExplorerNpcGizmo() {
         if (state_.npcScalePreview && matches(*state_.npcScalePreview)) {
             apply(state_.npcScalePreview->values);
             const eld::graphics::NpcAppearanceBuilder builder;
-            if (auto model = builder.build(npc, assets_.models))
-                definitionTransientPreview_ = modelLibrary_.create(*model);
+            if (auto model = builder.build(npc, projectAssets().models, false, npcOverrides(state_.selection.definitionId)))
+                definitionTransientPreview_ = projectModels().create(*model);
         }
     } catch (const std::exception& error) {
         definitionTransientPreview_.reset();
@@ -352,12 +356,16 @@ void CacheExplorer::prepareExplorerDefinition() {
     const DefinitionTarget target{*family,static_cast<std::uint16_t>(state_.selection.definitionId),{}};
     const auto key=state_.selection.key;
     try {
+        const bool hadNpcDraft=*family==DefinitionFamily::Npc && sharedDefinitions_.contains(key);
+        if (authoringHost_) syncStudioDefinition(target,false);
+        // A grouped commit can seal the parent and replace a model ID at once.
+        // Drop the old draft preview as soon as the native tab loses its binding.
+        if (hadNpcDraft && !sharedDefinitions_.contains(key)) handleSelectionChanged();
         if (!sharedDefinitions_.contains(key) &&
             (explorerOriginalKey_!=key || !explorerOriginalDefinition_)) {
-            explorerOriginalDefinition_=std::make_unique<DefinitionSession>(assets_.cache(),target);
+            explorerOriginalDefinition_=std::make_unique<DefinitionSession>(projectAssets().cache(),target);
             explorerOriginalKey_=key;
         }
-        if (authoringHost_) syncStudioDefinition(target,false);
     } catch (const std::exception& error) {
         studioDefinitionStatus_=error.what();
     }
@@ -385,8 +393,9 @@ void CacheExplorer::submitExplorerDefinition(const eld::forge::DefinitionDraft& 
 // Both human authoring and agent clients use the same revision-checked
 // Forge delivery transaction. No direct writes to the original cache.
 bool CacheExplorer::renderAssetCommit(eld::forge::live::Workspace& workspace,
-        const std::string& name,std::uint64_t revision,bool enabled,std::string& status) {
-    const auto scope=name+"@"+std::to_string(revision);
+        const std::string& name,std::uint64_t revision,bool enabled,std::string& status,const nlohmann::json* options,bool canCommit) {
+    const auto scope=name+"@"+std::to_string(revision)+"-"+std::to_string(documentCommitRevision_)+
+        (options ? options->dump() : std::string{});
     ImGui::PushID(scope.c_str());
     const auto caption="Commit asset##"+std::to_string(revision);
     const auto documentState=documentSaveStates_.find(name);
@@ -398,7 +407,7 @@ bool CacheExplorer::renderAssetCommit(eld::forge::live::Workspace& workspace,
                 {"draft",name},{"revision",revision},{"id","save-document-"+std::to_string(workspace.status().at("change").get<std::uint64_t>())}});
             if (!result.value("ok",false))
                 throw std::runtime_error(result.value("message","Save rejected"));
-            documentSaveStates_[name]={true,false,false,true};
+            documentSaveStates_[name]={true,false,false,true,result.at("revision").get<std::uint64_t>()};
             status="Document saved";
             enabled=false; // displayed revision changes; do not commit old revision.
         } catch (const std::exception& error) { status=error.what(); }
@@ -407,21 +416,30 @@ bool CacheExplorer::renderAssetCommit(eld::forge::live::Workspace& workspace,
         ImGui::SetTooltip("Save this working document without committing or publishing the cache.");
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(!enabled);
+    ImGui::BeginDisabled(!enabled || !owned || !canCommit);
     if (ImGui::Button(caption.c_str())) ImGui::OpenPopup("##CommitAsset");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Validate and commit this draft to the project cache. Original cache is unchanged.");
+        ImGui::SetTooltip("%s",canCommit ? "Validate and commit this draft to the project cache. Original cache is unchanged." :
+            "Resolve the native encoding errors before committing. You can still save the editable draft.");
     bool committed=false;
     if (ImGui::BeginPopup("##CommitAsset")) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+380.f);
-        ImGui::TextWrapped("Commit this revision to the project? This assigns a native ID and seals the draft. Publish cache separately to export the project.");
+        ImGui::TextWrapped("Commit this revision to the project? This assigns a native ID and seals the draft. Prepare a release separately under Project changes.");
+        if (options && !options->empty()) {
+            ImGui::SeparatorText("Conversion options");
+            ImGui::TextWrapped("The native output may differ from the editable draft.");
+            for (const auto& [key, value] : options->items())
+                ImGui::TextWrapped("%s = %s", key.c_str(), value.dump().c_str());
+        }
         ImGui::PopTextWrapPos();
-        ImGui::BeginDisabled(!enabled);
+        ImGui::BeginDisabled(!enabled || !owned || !canCommit);
         if (ImGui::Button("Commit")) {
             try {
                 const auto result=workspace.run({{"op","deliver"},{"session",workspace.localEditorSession()},
-                    {"draft",name},{"revision",revision},{"id","deliver-"+name+"-"+std::to_string(revision)}});
+                    {"draft",name},{"revision",revision},{"commit_revision",documentCommitRevision_},
+                    {"id","deliver-"+std::to_string(workspace.status().at("change").get<std::uint64_t>())},
+                    {"options",options ? *options : nlohmann::json::object()}});
                 if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Commit rejected"));
                 status="Committed to project";
                 for (const auto& asset:workspace.publishedAssets()) if (asset.name==name) {
@@ -429,6 +447,14 @@ bool CacheExplorer::renderAssetCommit(eld::forge::live::Workspace& workspace,
                         status+=" · Model #"+std::to_string(model->id);
                     if (const auto* definition=std::get_if<eld::forge::DefinitionTarget>(&asset.identity); definition && definition->id)
                         status+=" · ID "+std::to_string(*definition->id);
+                }
+                for (const auto& asset:workspace.publishedAssets()) if (asset.name==name) {
+                    if (const auto* texture=std::get_if<eld::forge::TextureTarget>(&asset.identity))
+                        status+=" · Texture #"+std::to_string(texture->id);
+                    if (const auto* sprite=std::get_if<eld::forge::SpriteTarget>(&asset.identity))
+                        status+=" · Sprite #"+std::to_string(sprite->member);
+                    if (const auto* frames=std::get_if<eld::assets::animation::CreatedFrameSet>(&asset.identity))
+                        status+=" · Frame set #"+std::to_string(frames->fileId);
                 }
                 committed=true;
                 ImGui::CloseCurrentPopup();
@@ -473,6 +499,11 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
     std::optional<std::size_t> recolorRequest;
     const auto family=snapshot->target().family;
     const auto properties=definitionProperties(family);
+    const auto& npcCopies=npcOverrides(family==DefinitionFamily::Npc ? state_.selection.definitionId : -1);
+    const auto privateSlot=[&](const std::string& field,std::size_t index) {
+        return !npcCopies.empty() && (field=="modelIds" || field=="headModelIds") &&
+            npcCopies.contains({field=="headModelIds",static_cast<std::uint16_t>(index)});
+    };
     // Model references are typed values, not JSON text. Fixed optional slots
     // are cleared rather than erased; variable arrays support add/remove.
     const auto modelField=[](const std::string& field) {
@@ -486,6 +517,9 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
             field.starts_with("male") || field.starts_with("female");
     };
     std::optional<std::pair<std::string,std::size_t>> modelRequest;
+    if (auto replacement=std::exchange(npcReplacement_, std::nullopt);
+        replacement && !unavailable && replacement->identity==identity && family==DefinitionFamily::Npc)
+        modelRequest={{replacement->field,replacement->index}};
     if (!unavailable && newDefinitionModelPrompt_==key) {
         if (family==DefinitionFamily::Npc) modelRequest={{"modelIds",0}};
         if (family==DefinitionFamily::Location) modelRequest={{"models",0}};
@@ -496,16 +530,16 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
             auto draft=snapshot->draft();
             applyDefinitionCommand(draft,parseDefinitionFields(family,edits));
             std::optional<eld::assets::model::Model> model;
-            eld::assets::model::ModelStore projectModels(snapshot->sourceCache());
+            const auto& models = projectAssets().models;
             if (const auto* npc=std::get_if<eld::npc::NpcDefinition>(&draft))
-                model=eld::graphics::NpcAppearanceBuilder{}.build(*npc,projectModels);
+                model=eld::graphics::NpcAppearanceBuilder{}.build(*npc,models,false,npcOverrides(state_.selection.definitionId));
             else if (const auto* location=std::get_if<eld::location::LocationDefinition>(&draft))
-                model=eld::graphics::LocationAppearanceBuilder::buildPreview(*location,projectModels);
+                model=eld::graphics::LocationAppearanceBuilder::buildPreview(*location,models);
             else if (const auto* item=std::get_if<eld::item::ItemDefinition>(&draft)) {
                 if (itemViewMode_==ItemViewMode::Inventory)
-                    model=eld::graphics::ItemAppearanceBuilder{}.buildInventory(*item,projectModels);
+                    model=eld::graphics::ItemAppearanceBuilder{}.buildInventory(*item,models);
             }
-            if (model) definitionTransientPreview_=modelLibrary_.create(*model);
+            if (model) definitionTransientPreview_=projectModels().create(*model);
         } catch (...) { /* Invalid intermediate input is never committed. */ }
     };
     if (!authoringHost_) ImGui::TextDisabled("Connect Forge to edit");
@@ -530,7 +564,8 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                             if (asset.name==binding->second.name)
                                 if (const auto* target=std::get_if<DefinitionTarget>(&asset.identity)) committedId=target->id;
                     } else committed=renderAssetCommit(workspace,binding->second.name,revision,
-                        !unavailable && current && current->revision==revision,studioDefinitionStatus_);
+                        !unavailable && current && current->revision==revision,studioDefinitionStatus_,nullptr,
+                        family!=DefinitionFamily::Sequence || animationOptions_.frameDraft.empty());
                 })) ImGui::TextDisabled("Forge busy");
             } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
         }
@@ -563,6 +598,39 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
         if (redo || (shortcuts && (ImGui::IsKeyPressed(ImGuiKey_Y,false) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z,false))))) {
             try { studioDefinitionHistory("redo"); } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); } return;
         }
+    }
+
+    if (const auto* sequence=std::get_if<eld::sequence::SequenceDefinition>(&snapshot->draft())) {
+        const auto draw=[&](eld::forge::live::Workspace* workspace) {
+            const bool playing=animationPlayer_.isPlaying();
+            const auto position=animationPlayer_.frameIndex();
+            renderSequencePreview(*sequence,workspace);
+            if (!animationPlayer_.isPlaying() && (playing || position!=animationPlayer_.frameIndex()))
+                sequenceTimeline_.load(*sequence,animationPlayer_.frameIndex());
+            const auto& overlayName=animationOptions_.frameDraft;
+            const assets::animation::FrameSet* overlay=nullptr;
+            if (workspace && !overlayName.empty()) {
+                const auto current=workspace->documentRevision(overlayName);
+                if (current && !current->delivered) overlay=&workspace->frameInspection(overlayName).draft();
+            }
+            std::optional<std::size_t> seek;
+            if (const auto next=sequenceTimeline_.render(*sequence,identity,projectAssets().frames,overlay,
+                                                        !unavailable,seek)) {
+                const auto edited=definitionFields(DefinitionDraft{*next});
+                for (const auto* field:{"frames","frameStep"})
+                    if (edited.at(field)!=fields.at(field)) changes[field]=edited.at(field);
+            }
+            if (seek && *seek<animationPlayer_.frameCount()) {
+                animationPlayer_.pause();
+                animationPlayer_.seek(*seek);
+                rebuildAnimationFrame();
+            }
+        };
+        try {
+            if (!authoringHost_) draw(nullptr);
+            else if (!authoringHost_->tryAccess([&](auto& workspace) { draw(&workspace); }))
+                ImGui::TextDisabled("Waiting for the frame preview");
+        } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
     }
 
     const auto hexOpcode=[&](const DefinitionProperty& property) {
@@ -604,10 +672,14 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
         return pressed;
     };
     {
+        // Reveal a hovered occurrence without changing the saved drawer state.
+        const auto& surface = state_.npcHoveredSurface;
+        const bool reveal = family==DefinitionFamily::Npc && surface.has_value();
+        auto sections = ui::InspectorCategories::explorerSections | (1u << static_cast<unsigned>(C::Appearance));
         ui::InspectorCategories categories({
             {C::Identity,I::Identity,"Identity"}, {C::Appearance,I::Appearance,"Appearance"},
             {C::Animation,I::Animation,"Animation"}, {C::Gameplay,I::Gameplay,"Gameplay"}
-        });
+        },true,reveal ? &sections : nullptr);
         const auto group=[&](G group,C category,const char* title) {
             if (std::none_of(properties.begin(),properties.end(),[&](const auto& p){return p.group==group;})) return;
             if (!categories.section(category,title)) return;
@@ -638,49 +710,90 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                     ~Modified() { PropertyTable::modifiedOpcode={}; }
                 } modified(value!=base);
 
+                if (family==DefinitionFamily::Sequence && (field=="frames" || field=="frameStep")) {
+                    table.editRow(label.c_str(),opcode,[&] {
+                        if (field=="frames") ImGui::Text("%zu rows",value.size());
+                        else if (value.is_null()) ImGui::TextUnformatted("Entire sequence");
+                        else ImGui::Text("Last %u rows",value.get<unsigned>());
+                    },&links);
+                    continue;
+                }
                 if (modelField(field)) {
                     const bool array=value.is_array();
                     const bool fixed=fixedModelField(field);
                     const auto drawModel=[&](std::size_t index,const Json& entry,const std::string& name) {
                         const auto model=field=="models" ? entry.at("id") : entry;
-                        const auto caption=model.is_null()?"Choose model…":("Model #"+model.dump());
+                        auto caption=model.is_null()?"Choose model…":("Model #"+model.dump());
+                        const bool head=field=="headModelIds";
+                        const bool npcModel=family==DefinitionFamily::Npc && !model.is_null() &&
+                            (head || field=="modelIds");
+                        const bool selected=npcModel && reveal && surface->dialogueHead==head &&
+                            surface->slot==index && surface->modelId==model;
+                        // Removing an earlier reference renumbers later private occurrences.
+                        const auto nextPrivate=npcCopies.lower_bound({head,static_cast<std::uint16_t>(index)});
+                        const bool wouldShift=npcModel && nextPrivate!=npcCopies.end() && nextPrivate->first.first==head;
+                        if (npcModel) {
+                            if (wouldShift && nextPrivate->first.second==index) caption=nextPrivate->second.draft+" · private";
+                            else if (state_.npcModelLabel) {
+                                const auto alias=state_.npcModelLabel(model.get<std::uint16_t>());
+                                if (!alias.empty()) caption=alias+" · #"+model.dump();
+                            }
+                        }
                         std::string rowName=name;
                         if (family==DefinitionFamily::Npc && field=="modelIds")
                             rowName="Model "+std::to_string(index+1);
                         else if (family==DefinitionFamily::Npc && field=="headModelIds")
                             rowName="Dialogue head "+std::to_string(index+1);
-                        if (!PropertyTable::matches(rowName,caption) && !PropertyTable::matches(label,value.dump()) && !focused) return;
-                        const auto hover=[&] { if (!model.is_null()) PropertyTable::hoveredModel=model.get<std::uint16_t>(); };
+                        if (!selected && !PropertyTable::matches(rowName,caption) && !PropertyTable::matches(label,value.dump()) && !focused) return;
+                        const auto hover=[&] {
+                            if (npcModel) {
+                                if (!head) state_.npcInspectorHoveredSlot=static_cast<std::uint16_t>(index);
+                            } else if (!model.is_null()) PropertyTable::hoveredModel=model.get<std::uint16_t>();
+                        };
+                        const auto editComponent=[&](bool materials) {
+                            if (npcModel) state_.requestNpcComponent(static_cast<std::uint16_t>(index),
+                                model.get<std::uint16_t>(),head,materials);
+                            else requestComponentEditor(model.get<std::uint16_t>(),materials ?
+                                eld::studio::Workspace::Materials : eld::studio::Workspace::Modeling);
+                        };
                         const auto path=field+"/"+std::to_string(index);
                         const auto rowLinks=array?hexInspector_.propertyLinks(assets_.cache(),state_.selection,
                             path+(field=="models"?"/id":""),{}):links;
                         const bool rowChanged=array?(index>=base.size() || base[index]!=entry):value!=base;
                         PropertyTable::modifiedOpcode=[rowChanged](unsigned){return rowChanged;};
                         table.editRow(rowName.c_str(),opcode,[&] {
+                            if (selected) {
+                                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1,ImGui::GetColorU32(ImGuiCol_Header));
+                            }
                             ImGui::BeginDisabled(unavailable);
                             ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign,ImVec2(0,.5f));
-                            if (ImGui::Button(caption.c_str(),ImVec2(-1,0))) modelRequest={{field,index}};
+                            if (ImGui::Button(caption.c_str(),ImVec2(-1,0))) {
+                                if (npcModel) editComponent(false);
+                                else modelRequest={{field,index}};
+                            }
+                            if (selected && state_.npcHoverChanged) ImGui::SetScrollHereY(.5f);
                             ImGui::PopStyleVar();
                             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
                                 hover();
-                                if (family==DefinitionFamily::Npc && field=="headModelIds")
-                                    ImGui::SetTooltip("Dialogue head model; not part of the full-body preview");
-                                else if (family==DefinitionFamily::Npc && field=="modelIds")
-                                    ImGui::SetTooltip("Native body model slot. Anatomical role is not encoded in the cache.");
+                                if (npcModel) ImGui::SetTooltip("%s · %s %zu\n%s",caption.c_str(),
+                                    head?"Dialogue head":"Body slot",index+1,
+                                    head?"Previewed separately from the body":"Click for editing options");
                             }
                             ImGui::EndDisabled();
-                            if (!model.is_null() && authoringHost_ && ImGui::BeginPopupContextItem("##ComponentActions")) {
-                                ImGui::TextDisabled("Shared model");
-                                if (ImGui::MenuItem("Edit geometry"))
-                                    requestComponentEditor(model.get<std::uint16_t>(),eld::studio::Workspace::Modeling);
-                                if (ImGui::MenuItem("Edit textures and UVs"))
-                                    requestComponentEditor(model.get<std::uint16_t>(),eld::studio::Workspace::Materials);
+                            if (!model.is_null() && !unavailable && ImGui::BeginPopupContextItem("##ComponentActions")) {
+                                ImGui::TextDisabled("%s",caption.c_str());
+                                if (ImGui::MenuItem("Edit geometry")) editComponent(false);
+                                if (ImGui::MenuItem("Edit textures and UVs")) editComponent(true);
+                                if (npcModel && ImGui::MenuItem("Replace reference…",nullptr,false,!privateSlot(field,index)))
+                                    modelRequest={{field,index}};
                                 ImGui::EndPopup();
                             }
                         },&rowLinks,[&] {
                             if (model.is_null()) return;
-                            ImGui::BeginDisabled(unavailable);
-                            if (ui::iconButton("RemoveModel",I::Erase,"Remove model reference",ImVec2(22,22))) {
+                            ImGui::BeginDisabled(unavailable || wouldShift);
+                            if (ui::iconButton("RemoveModel",I::Erase,wouldShift ?
+                                    "Commit or discard the private model before changing slot numbers" :
+                                    "Remove model reference",ImVec2(22,22))) {
                                 auto edited=value;
                                 if (!array || fixed) {
                                     if (array) edited[index]=nullptr;
@@ -803,13 +916,8 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                         ImGui::BeginDisabled(unavailable);
                         try {
                             const auto ids=[&] {
-                                std::vector<std::uint16_t> result;
-                                if (authoringHost_ && authoringHost_->tryAccess([&](auto& workspace) {
-                                    const auto cache=workspace.projectCache();
-                                    result=textureReference?eld::assets::image::TextureStore(cache).listIds():
-                                        eld::sequence::SequenceStore(cache).listIds();
-                                })) return result;
-                                return textureReference?assets_.textures.listIds():assets_.sequences.listIds();
+                                return textureReference ? projectAssets().textures.listIds()
+                                                        : projectAssets().sequences.listIds();
                             };
                             const auto thumb=[&](std::uint16_t id) {
                                 using K=eld::asset::AssetKind;
@@ -861,13 +969,12 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                             if (ImGui::BeginPopup("##structured")) {
                                 if (explorerFieldBuffer_.identity==identity+"/"+field && !unavailable) {
                                     ImGui::TextUnformatted(label.c_str());
-                                    ImGui::InputTextMultiline("##entries",explorerFieldBuffer_.text.data(),explorerFieldBuffer_.text.size(),ImVec2(360,180));
+                                    ImGui::InputTextMultiline("##entries",explorerFieldBuffer_.text.data(),explorerFieldBuffer_.text.size(),
+                                        ImVec2(360,180),ImGuiInputTextFlags_CallbackResize,resizeFieldInput,&explorerFieldBuffer_.text);
                                     if (!explorerFieldBuffer_.error.empty()) ImGui::TextWrapped("%s",explorerFieldBuffer_.error.c_str());
                                     if (ImGui::Button("Apply")) {
                                         try {
-                                            auto edited=Json::parse(explorerFieldBuffer_.text.data());
-                                            (void)parseDefinitionFields(family,Json{{field,edited}});
-                                            changes[field]=std::move(edited);
+                                            changes[field]=DefinitionFieldInput(family,field,value).read(explorerFieldBuffer_.text.data());
                                             ImGui::CloseCurrentPopup();
                                         } catch (const std::exception& error) { explorerFieldBuffer_.error=error.what(); }
                                     }
@@ -877,13 +984,14 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                                 ImGui::EndPopup();
                             }
                         } else {
-                            const bool text=value.is_string();
-                            std::string display=text ? value.get<std::string>() : value.dump();
+                            const DefinitionFieldInput input(family,field,value);
+                            std::string display=input.display(value);
                             if (scaling && field=="scaleX") display=std::to_string(state_.npcScalePreview->values.horizontal);
                             if (scaling && field=="scaleY") display=std::to_string(state_.npcScalePreview->values.vertical);
                             std::vector<char> buffer(std::max<std::size_t>(1024,display.size()+128),0);
                             std::copy(display.begin(),display.end(),buffer.begin());
-                            const bool entered=ImGui::InputText("##value",buffer.data(),buffer.size(),ImGuiInputTextFlags_EnterReturnsTrue);
+                            const bool entered=ImGui::InputText("##value",buffer.data(),buffer.size(),
+                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,resizeFieldInput,&buffer);
                             if (ImGui::IsItemActive()) {
                                 ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(),ImGui::GetItemRectMax(),
                                     ImGui::GetColorU32(ImGuiCol_SeparatorActive),2.f);
@@ -899,11 +1007,7 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                                 if (ImGui::MenuItem("Restore original")) changes[field]=base;
                                 ImGui::EndPopup();
                             }
-                            if (entered) {
-                                auto edited=text ? Json(std::string(buffer.data())) : Json::parse(buffer.data());
-                                (void)parseDefinitionFields(family,Json{{field,edited}});
-                                changes[field]=std::move(edited);
-                            }
+                            if (entered) changes[field]=input.read(buffer.data());
                         }
                     } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
                     ImGui::PopStyleVar();
@@ -934,7 +1038,8 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
             ImGui::OpenPopup("##ChooseModel");
         }
         if (ImGui::BeginPopup("##ChooseModel")) {
-            if (unavailable || picker.identity!=identity || !fields.contains(picker.field))
+            if (unavailable || picker.identity!=identity || !fields.contains(picker.field) ||
+                privateSlot(picker.field,picker.index))
                 ImGui::CloseCurrentPopup();
             else {
                 ImGui::Text("Choose model · %s",propertyLabel(picker.field).c_str());
@@ -976,20 +1081,17 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                 ImGui::SetNextItemWidth(340);
                 ImGui::InputTextWithHint("##search","Model ID, alias or slot…",picker.search.data(),picker.search.size());
                 try {
-                    // Committed additions are in the project overlay, not the
-                    // immutable native browser. Copy the cache handle under lock.
-                    auto cache=snapshot->sourceCache();
+                    // Keep donor models and thumbnails on the same immutable project view.
+                    auto& assets=projectAssets();
                     std::set<std::uint16_t> committedModels;
                     if (authoringHost_) authoringHost_->tryAccess([&](auto& workspace){
-                        cache=workspace.projectCache();
                         for (const auto& asset:workspace.publishedAssets())
                             if (const auto* model=std::get_if<StoredModel>(&asset.identity)) committedModels.insert(model->id);
                     });
-                    eld::assets::model::ModelStore store(cache);
-                    auto ids=store.listIds();
+                    auto ids=assets.models.listIds();
                     std::map<std::uint16_t,std::string> donorLabels;
                     if (picker.sourceNpc) {
-                        const auto npc=eld::npc::NpcStore(cache).read(*picker.sourceNpc);
+                        const auto npc=assets.npcs.read(*picker.sourceNpc);
                         ImGui::Text("NPC %u · %s",unsigned(*picker.sourceNpc),npc->name.c_str());
                         ids=npc->modelIds;
                         for (std::size_t i=0;i<npc->modelIds.size();++i)
@@ -1030,7 +1132,7 @@ void CacheExplorer::renderExplorerDefinitionEditor() {
                             "Model #"+std::to_string(id)+(alias==aliases.end()?"":" · "+alias->second)+
                             (committedModels.contains(id)?" · project":"");
                         ImGui::PushID(static_cast<int>(id));
-                        if (!committedModels.contains(id) && assets_.models.contains(id)) {
+                        if (assets.models.contains(id)) {
                             if (auto* image=assetThumbnail({eld::asset::AssetKind::Model,id}))
                                 ImGui::Image(reinterpret_cast<ImTextureID>(image),ImVec2(40,40));
                             else ImGui::Dummy(ImVec2(40,40));
@@ -1773,7 +1875,7 @@ bool CacheExplorer::studioAnimationPicker(
 
         if (ImGui::SmallButton("Preview")) {
             const auto sequence =
-                animationLibrary_.find(*value);
+                projectAnimations().find(*value);
 
             if (sequence && !sequence->frames.empty()) {
                 clearNpcActionView();
@@ -2120,41 +2222,6 @@ void CacheExplorer::renderStudioAssetActions() {
 
     ImGui::SameLine();
 
-    if (ui::iconButton("CanvasActionAssetComposition", ui::Icon::AssetComposition, "Publish", ImVec2(32, 30)))
-        ImGui::OpenPopup("PublishStudioAssets");
-
-    if (ImGui::BeginPopupModal(
-            "PublishStudioAssets", nullptr,
-            ImGuiWindowFlags_AlwaysAutoResize)) {
-
-        ImGui::TextWrapped(
-            "Publish all asset drafts into a new cache. "
-            "The original cache will not be modified.");
-
-        ImGui::InputText(
-            "Destination",
-            studioPublishPath_.data(),
-            studioPublishPath_.size());
-
-        if (ImGui::Button("Publish assets")) {
-            perform([&] {
-                publishStudioAssetDrafts(
-                    studioPublishPath_.data());
-
-                ImGui::CloseCurrentPopup();
-            });
-        }
-
-        ImGui::SameLine();
-
-        if (ImGui::Button("Cancel"))
-            ImGui::CloseCurrentPopup();
-
-        ImGui::EndPopup();
-    }
-
-    ImGui::SameLine();
-
     if (ImGui::Button("Advanced")) {
         ImGui::OpenPopup("StudioAdvancedAssets");
     }
@@ -2163,12 +2230,6 @@ void CacheExplorer::renderStudioAssetActions() {
 
         if (ImGui::MenuItem("Model authoring"))
             modelForgeOpen_ = true;
-
-        if (ImGui::MenuItem("Image authoring"))
-            imageForgeOpen_ = true;
-
-        if (ImGui::MenuItem("Animation authoring"))
-            animationForgeOpen_ = true;
 
         if (ImGui::MenuItem("Definition authoring"))
             definitionForgeOpen_ = true;
@@ -2207,6 +2268,7 @@ void CacheExplorer::saveStudioAssetDrafts() {
         (sourceCachePath_.filename().string() +
          ".studio-drafts");
 
+    checkExportDestination(directory);
     std::filesystem::create_directories(directory);
 
     // A separate save directory preserves earlier checkpoints.
@@ -2346,215 +2408,6 @@ void CacheExplorer::restoreStudioAssetDrafts(
 }
 
 
-void CacheExplorer::publishStudioAssetDrafts(
-    const std::filesystem::path& destination,bool omitUncommittedModels) {
-
-    using namespace eld::forge;
-    using nlohmann::json;
-    namespace fs = std::filesystem;
-
-    if (destination.empty())
-        throw std::runtime_error("Choose a destination");
-
-    const auto source =
-        fs::canonical(sourceCachePath_);
-
-    const auto output =
-        fs::weakly_canonical(destination);
-
-    const auto relative =
-        output.lexically_relative(source);
-
-    if (output == source ||
-        (!relative.empty() &&
-         *relative.begin() != ".."))
-        throw std::runtime_error(
-            "Destination must be outside the source cache");
-
-    if (fs::exists(output))
-        throw std::runtime_error(
-            "Destination already exists");
-
-    json document;
-    std::optional<std::string> expectedSource;
-
-    if (authoringHost_) {
-        if (!authoringHost_->tryAccess(
-                [&](auto& workspace) {
-
-            const auto status=workspace.status();
-            for (const auto& [name,summary]:status.at("drafts").items())
-                if (!omitUncommittedModels && workspace.modelRevision(name) && !summary.value("delivered",false) &&
-                    summary.value("history_cursor",0)>0 &&
-                    (!summary.value("document_managed",false) || summary.value("document_saved",false)))
-                    throw std::runtime_error("Commit model draft '"+name+"' before publishing (uncommitted models are not exported).");
-            const auto result = workspace.run({
-                {"op", "export-plan"},
-                {"session", workspace.localEditorSession()}
-            });
-
-            if (!result.value("ok", false))
-                throw std::runtime_error(
-                    result.value("message",
-                        "Cannot export shared project"));
-
-            document = result.at("plan");
-            expectedSource =
-                result.at("source_snapshot")
-                    .template get<std::string>();
-
-        })) {
-            throw std::runtime_error(
-                "Forge is busy; retry publication");
-        }
-    } else {
-        throw std::runtime_error(
-            "Launch Studio with --host-authoring "
-            "to publish the shared project");
-    }
-
-    // Preserve the existing Forge publication plan,
-    // including delivered dependencies and world edits.
-    auto& steps = document.at("steps");
-
-    json definitions = json::array();
-
-    std::set<std::pair<DefinitionFamily, std::uint16_t>>
-        edited;
-
-    std::size_t serial = 0;
-
-    for (const auto& [key, session] :
-            studioDefinitionDrafts_) {
-
-        if (!session || sharedDefinitions_.contains(key))
-            continue;
-
-        const auto target = session->target();
-
-        if (target.id &&
-            !edited.emplace(
-                target.family, *target.id).second)
-            throw std::runtime_error(
-                "Multiple Studio drafts edit the same asset");
-
-        const auto validation = session->validate();
-
-        if (!validation.valid())
-            throw std::runtime_error(
-                key + ": " +
-                validation.errors.front().message);
-
-        definitions.push_back({
-            {"name", "studio-definition-" +
-                std::to_string(++serial)},
-            {"recipe", json::parse(
-                CommandWriter{}.write(session->recipe()))}
-        });
-    }
-
-    // Insert definition changes before world construction.
-    // Existing delivered assets retain their original order.
-    json combined = json::array();
-    bool inserted = false;
-
-    for (const auto& step : steps) {
-        const auto& target =
-            step.at("recipe").at("target");
-
-        if (!inserted &&
-            target.at("type") == "world") {
-
-            for (const auto& definition : definitions)
-                combined.push_back(definition);
-
-            inserted = true;
-        }
-
-        combined.push_back(step);
-    }
-
-    if (!inserted) {
-        for (const auto& definition : definitions)
-            combined.push_back(definition);
-    }
-
-    if (combined.empty())
-        throw std::runtime_error(
-            "No project changes to publish");
-
-    steps = std::move(combined);
-
-    const auto plan =
-        PublicationPlan::readSelfContained(
-            document.dump());
-
-    auto staging = output;
-    staging += ".publishing";
-
-    if (!fs::create_directory(staging))
-        throw std::runtime_error(
-            "Cannot create publication staging directory");
-
-    try {
-        // Reject symlinks to avoid copying references back
-        // into the original cache.
-        for (const auto& entry :
-                fs::recursive_directory_iterator(source)) {
-            if (entry.is_symlink())
-                throw std::runtime_error(
-                    "Source cache contains symbolic links");
-        }
-
-        fs::copy(
-            source, staging,
-            fs::copy_options::recursive);
-
-        PublicationResult result;
-
-        {
-            const eld::cache::Cache candidate(staging);
-
-            result = plan.publish(
-                candidate,
-                expectedSource
-                    ? std::optional<std::string_view>(
-                        *expectedSource)
-                    : std::nullopt);
-        }
-
-        {
-            std::ofstream report(
-                staging / "studio-publication.json");
-
-            report << writePublicationResult(result);
-
-            report.close();
-
-            if (!report)
-                throw std::runtime_error(
-                    "Cannot save publication report");
-        }
-
-        if (fs::exists(output))
-            throw std::runtime_error(
-                "Destination appeared during publication");
-
-        fs::rename(staging, output);
-
-        studioDefinitionStatus_ =
-            "Project published: " + output.string();
-
-        worldForgeStatus_ = studioDefinitionStatus_;
-        cacheReloadStatus_ = studioDefinitionStatus_;
-
-    } catch (...) {
-        fs::remove_all(staging);
-        throw;
-    }
-}
-
-
 bool CacheExplorer::syncStudioDefinition(
     const eld::forge::DefinitionTarget& target,
     bool open) {
@@ -2573,84 +2426,50 @@ bool CacheExplorer::syncStudioDefinition(
     const bool accessed = authoringHost_->tryAccess(
         [&](auto& workspace) {
 
+        bool created = false;
         auto binding = sharedDefinitions_.find(key);
+        if (binding != sharedDefinitions_.end() && target.id) {
+            // A native tab follows its active editor. A sealed revision stays
+            // inspectable by draft name but must not freeze future edits here.
+            const auto revision = workspace.definitionRevision(binding->second.name);
+            if (!revision || revision->delivered) {
+                studioDefinitionDrafts_.erase(key);
+                sharedDefinitions_.erase(binding);
+                binding = sharedDefinitions_.end();
+                explorerOriginalDefinition_.reset();
+                explorerOriginalKey_.clear();
+            }
+        }
 
         if (binding == sharedDefinitions_.end()) {
-
-            if (!target.id)
-                throw std::runtime_error(
-                    "New shared asset creation is not connected yet");
-
-            const auto name =
-                std::string("definition-") +
-                std::string(definitionFamilyName(target.family)) +
-                "-" + std::to_string(*target.id);
-
-            const auto status = workspace.status();
-
-            std::string resolved = name;
-
-            const auto encoded = json::parse(
-                CommandWriter{}.write(
-                    CommandSequence{target, {}}));
-
-            // Discover existing drafts created by AI agents,
-            // even when they use a different draft name.
-            for (const auto& [candidate, summary] :
-                    status.at("drafts").items()) {
-
-                if (summary.value("shared",false) && summary.at("target") ==
-                        encoded.at("target")) {
-                    resolved = candidate;
-                    break;
-                }
-            }
-
-            if (!workspace.definitionRevision(resolved)) {
-
-                if (!open)
-                    return;
-                resolved=name+"-"+std::to_string(status.at("change").template get<std::uint64_t>());
-
+            if (!target.id) return;
+            auto resolved = workspace.editorDocument(target);
+            if (resolved && open)
+                throw std::runtime_error("A draft opened during this edit. Review it before editing.");
+            if (!resolved) {
+                if (!open) return;
+                const auto name = std::string("definition-") +
+                    std::string(definitionFamilyName(target.family)) + "-" + std::to_string(*target.id) +
+                    "-" + std::to_string(workspace.status().at("change").template get<std::uint64_t>());
+                const auto encoded = json::parse(CommandWriter{}.write(CommandSequence{target, {}}));
                 const auto result = workspace.run({
-                    {"op", "open"},
-                    {"session", workspace.localEditorSession()},
-                    {"draft", resolved},
-                    {"id", "open-" + resolved},
-                    {"target", encoded.at("target")},
-                    {"shared", true}, {"document",true}
+                    {"op", "open"}, {"session", workspace.localEditorSession()},
+                    {"draft", name}, {"id", "open-" + name},
+                    {"target", encoded.at("target")}, {"shared", true}, {"document", true}
                 });
-
                 if (!result.value("ok", false))
-                    throw std::runtime_error(
-                        result.value("message",
-                            "Cannot open shared definition"));
+                    throw std::runtime_error(result.value("message", "Cannot open shared definition"));
+                resolved = result.at("draft").template get<std::string>();
+                created = !result.value("reused", false);
             }
-
-            binding = sharedDefinitions_.emplace(
-                key,
-                SharedDefinitionView{
-                    resolved, UINT64_MAX, UINT64_MAX
-                }).first;
+            binding = sharedDefinitions_.emplace(key,
+                SharedDefinitionView{*resolved, UINT64_MAX, UINT64_MAX}).first;
         }
 
         auto& view = binding->second;
-
-        auto revision = workspace.definitionRevision(view.name);
-        if (revision && !revision->delivered) {
-            const auto status=workspace.status();
-            const auto& summary=status.at("drafts").at(view.name);
-            if (!summary.value("document_managed",false) && summary.at("owner")==status.at("world_builder")) {
-                const auto result=workspace.run({{"op","save_document"},{"session",workspace.localEditorSession()},
-                    {"draft",view.name},{"revision",revision->revision},
-                    {"id","save-document-"+std::to_string(status.at("change").template get<std::uint64_t>())}});
-                if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Cannot checkpoint legacy draft"));
-                documentSaveStates_[view.name]={true,false,false,true};
-                revision=workspace.definitionRevision(view.name);
-            }
-        }
-        if (!revision || !revision->shared)
-            throw std::runtime_error("Shared definition unavailable (a private draft is not editable here)");
+        const auto revision = workspace.definitionRevision(view.name);
+        if (!revision)
+            throw std::runtime_error("Definition draft unavailable");
 
         if (view.previewRevision != revision->previewRevision ||
             !studioDefinitionDrafts_[key]) {
@@ -2669,9 +2488,11 @@ bool CacheExplorer::syncStudioDefinition(
             refreshed = true;
         }
 
+        // Only the first edit that created this draft can skip a display frame.
+        view.fresh = created || (view.revision == revision->revision &&
+                                 view.previewRevision == revision->previewRevision);
         view.revision = revision->revision;
         view.previewRevision = revision->previewRevision;
-        view.fresh = true;
         view.delivered = revision->delivered;
         view.canUndo = revision->canUndo;
         view.canRedo = revision->canRedo;
@@ -2683,8 +2504,23 @@ bool CacheExplorer::syncStudioDefinition(
         return false;
     }
 
-    if (refreshed)
+    if (refreshed) {
+        // Returning from a linked model can refresh this NPC just after the
+        // tab restored its timeline. Reapply the same pose to the new mesh.
+        const auto sequence = animationSequenceId_;
+        std::optional<DocumentPlayback> playback;
+        if (key==explorerDisplayedKey_ && state_.selection.type==CacheTreeNodeType::Npc &&
+            animationSource_ && sequence && animationPlayer_.animation())
+            playback=DocumentPlayback::capture(animationPlayer_);
         previewStudioDefinition();
+        if (playback && animationSource_) {
+            if (sequence!=animationSequenceId_) startAnimationView(sequence);
+            if (sequence==animationSequenceId_ && animationPlayer_.animation()) {
+                playback->restore(animationPlayer_);
+                rebuildAnimationFrame();
+            }
+        }
+    }
 
     return sharedDefinitions_.contains(key);
 }
@@ -2743,7 +2579,9 @@ void CacheExplorer::submitStudioDefinition(const eld::forge::DefinitionDraft& va
     if (pendingDefinitionTransaction_)
         throw std::runtime_error("An edit is waiting for Forge");
     if (view.delivered) throw std::runtime_error("Delivered definition is sealed");
+    if (!view.fresh) throw std::runtime_error("Draft revision changed. Review the new version before editing.");
     if (studioDefinitionDrafts_.at(key)->draft() == value) return;
+    pinCurrentDocument();
     pendingDefinitionTransaction_ = DefinitionTransaction{
         key, view.name, view.revision, studioDefinitionDrafts_.at(key)->target(),
         DefinitionTransaction::Operation::Replace, value};
@@ -2759,6 +2597,7 @@ void CacheExplorer::studioDefinitionHistory(const char* operation) {
     if (!undo && std::string_view(operation) != "redo")
         throw std::invalid_argument("Unknown definition history operation");
     if ((undo && !view.canUndo) || (!undo && !view.canRedo)) return;
+    pinCurrentDocument();
     pendingDefinitionTransaction_ = DefinitionTransaction{
         key, view.name, view.revision, studioDefinitionDrafts_.at(key)->target(),
         undo ? DefinitionTransaction::Operation::Undo : DefinitionTransaction::Operation::Redo,
@@ -2778,94 +2617,40 @@ void CacheExplorer::discoverSharedStudioAssets() {
         [&](auto& workspace) {
 
         const auto status = workspace.status();
+        std::erase_if(studioCreatedAssets_, [&](const auto& selection) {
+            const auto binding=sharedDefinitions_.find(selection.key);
+            if (binding==sharedDefinitions_.end()) return false;
+            const auto& drafts=status.at("drafts");
+            return !drafts.contains(binding->second.name) || drafts.at(binding->second.name).value("delivered",false);
+        });
 
         for (const auto& [name, summary] :
                 status.at("drafts").items()) {
 
-            if (!summary.value("shared",false))
+            if (summary.value("delivered",false))
                 continue;
 
-            if (!workspace.definitionRevision(name))
-                continue;
+            const auto revision = workspace.definitionRevision(name);
+            if (!revision) continue;
 
             const auto& authoritative =
                 workspace.definitionInspection(name);
 
-            const auto target = authoritative.target();
-
-            if (target.family != DefinitionFamily::Npc &&
-                target.family != DefinitionFamily::Location)
+            const auto family = authoritative.target().family;
+            if (family == DefinitionFamily::Message || family == DefinitionFamily::MessageAnimation)
                 continue;
 
-            std::string key = "studio/draft/" + name;
-            std::optional<CacheSelection> nativeSelection;
-            if (target.id && !summary.value("delivered",false)) {
-                const auto kind=target.family==DefinitionFamily::Npc
-                    ? eld::asset::AssetKind::Npc : eld::asset::AssetKind::Location;
-                if (const auto* node=assetnav::find(state_.rootNode,{kind,*target.id})) {
-                    nativeSelection=assetnav::selection(*node);
-                    key=nativeSelection->key;
-                }
-            }
+            const auto known = std::ranges::find_if(studioCreatedAssets_,[&](const auto& selection) {
+                const auto found = sharedDefinitions_.find(selection.key);
+                return found != sharedDefinitions_.end() && found->second.name == name;
+            });
+            if (known != studioCreatedAssets_.end()) continue;
 
-            // Reuse an existing presentation binding.
-            for (const auto& [candidate, binding] :
-                    sharedDefinitions_) {
-
-                if (binding.name == name) {
-                    key = candidate;
-                    break;
-                }
-            }
-
-            const auto revision =
-                workspace.definitionRevision(name);
-
-            auto& binding = sharedDefinitions_[key];
-
-            const bool preserveActive = key==state_.selection.key &&
-                studioDefinitionDrafts_.contains(key) && studioDefinitionDrafts_.at(key);
-            if (!preserveActive && (!studioDefinitionDrafts_[key] ||
-                binding.previewRevision !=
-                    revision->previewRevision)) {
-
-                studioDefinitionDrafts_[key] =
-                    std::make_unique<DefinitionSession>(
-                        authoritative);
-            }
-
-            if (!preserveActive) binding = SharedDefinitionView{
-                name,
-                revision->revision,
-                revision->previewRevision, true,
-                revision->delivered, revision->canUndo, revision->canRedo
-            };
-
-            const auto found = std::find_if(
-                studioCreatedAssets_.begin(),
-                studioCreatedAssets_.end(),
-                [&](const auto& asset) {
-                    return asset.key == key;
-                });
-
-            if (found != studioCreatedAssets_.end())
-                continue;
-
-            CacheSelection selection=nativeSelection.value_or(CacheSelection{});
-
-            selection.type =
-                target.family == DefinitionFamily::Npc
-                    ? CacheTreeNodeType::Npc
-                    : CacheTreeNodeType::Location;
-
-            selection.key = key;
-            if (!nativeSelection) selection.label = name+(summary.value("delivered",false)?" (committed)":"");
-
-            if (target.id)
-                selection.definitionId = *target.id;
-
-            studioCreatedAssets_.push_back(
-                std::move(selection));
+            auto selection = bindDefinitionDraft(name,authoritative);
+            sharedDefinitions_[selection.key] = SharedDefinitionView{
+                name, revision->revision, revision->previewRevision, true,
+                revision->delivered, revision->canUndo, revision->canRedo};
+            studioCreatedAssets_.push_back(std::move(selection));
         }
     });
 
@@ -2910,6 +2695,7 @@ void CacheExplorer::createSharedStudioAsset(
             throw std::runtime_error(
                 result.value("message",
                     "Cannot create shared asset"));
+        name = result.at("draft").template get<std::string>();
     });
 
     if (!accessed)

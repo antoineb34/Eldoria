@@ -1,4 +1,5 @@
 #include "Cache.h"
+#include "LayoutProbe.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -101,6 +102,7 @@ void Cache::editStaged(
         }
     }
 
+    requireNativeLayout(root);
     ScratchDirectory staging(root.parent_path());
     const auto candidate = staging.path / "cache";
     fs::copy(root, candidate, fs::copy_options::recursive | fs::copy_options::copy_symlinks);
@@ -129,6 +131,8 @@ void Cache::editStaged(
     };
     verifyReadOnly(candidate);
     if (mode == StagedEditMode::Validate) return;
+    // Keep a newly added index or data file from being lost with the old root.
+    requireNativeLayout(root);
     // Both names are on one filesystem. The candidate becomes visible as a complete directory.
     if (::renameat2(AT_FDCWD, candidate.c_str(), AT_FDCWD, root.c_str(), RENAME_EXCHANGE) != 0) {
         throw std::system_error(errno, std::generic_category(), "Publish isolated cache edit");

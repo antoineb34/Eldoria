@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -25,7 +26,13 @@
 #include "model/ModelSession.h"
 #include "assets/model/ModelStore.h"
 #include "live/LiveWorkspace.h"
+#include "live/HeldWeapon.h"
+#include "live/AnimationInspection.h"
 #include "live/DocumentLifecycle.h"
+#include "image/ImageSession.h"
+#include "image/IndexedImageDecoder.h"
+#include "animation/FrameSession.h"
+#include "animation/FrameDecoder.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/scene/Pose.h"
 
@@ -447,7 +454,7 @@ TEST_CASE("Forge Boolean handles touching solids and rejects open operands witho
 }
 
 TEST_CASE("Forge generic rig and clip commands replay, preview and compile without changing native cache bytes",
-          "[forge][generic-animation]") {
+          "[forge][generic-animation][animation-tools]") {
     const CacheFixture fixture;
     const eld::cache::Cache cache(fixture.root);
     const auto initial = fixture.snapshot();
@@ -515,6 +522,14 @@ TEST_CASE("Forge generic rig and clip commands replay, preview and compile witho
     const auto compiled = first.compileAnimation(std::string("Walk"), modelId, options);
     REQUIRE(compiled.frameSet.frames.size() == 2);
     CHECK(compiled.frameDurations == std::vector<std::uint16_t>{2, 4});
+    const auto checked = live::inspectClip(first,{{"clip","Walk"},{"binding",modelId},
+        {"options",{{"quantize_colour",true}}}});
+    CHECK(checked.at("provisional") == true);
+    CHECK(checked.at("cycles") == compiled.frameDurations);
+    const auto bytes = checked.at("bytes").get<std::vector<std::uint8_t>>();
+    CHECK(eld::assets::animation::FrameDecoder{}.decode(bytes) == compiled.frameSet);
+    CHECK_THROWS_AS(live::inspectClip(first,{{"clip","Walk"}}), ForgeError);
+    CHECK_THROWS_AS(live::inspectClip(first,{{"clip","Missing"},{"binding",modelId}}), ForgeError);
     const auto repeated = replay.compileAnimation(std::string("Walk"), modelId, options);
     CHECK(compiled.frameSet == repeated.frameSet);
     CHECK(fixture.snapshot() == beforeCompile);
@@ -603,9 +618,9 @@ TEST_CASE("Committed model is selectable in the project overlay and exports only
         };
         run({{"op","open"},{"id","open-model"},{"draft","model"},{"shared",true},{"target",{{"type","new_model"}}}});
         const auto command=Json::parse(Watchpost).at("commands").at(0);
-        run({{"op","apply"},{"id","cube"},{"draft","model"},{"revision",0},{"commands",Json::array({command})}});
+        run({{"op","apply"},{"id","cube"},{"draft","model"},{"revision",std::uint64_t{0}},{"commands",Json::array({command})}});
         CHECK(run({{"op","export-plan"}}).at("plan").at("steps").empty());
-        const auto receipt=run({{"op","deliver"},{"id","commit-model"},{"draft","model"},{"revision",1}});
+        const auto receipt=run({{"op","deliver"},{"id","commit-model"},{"draft","model"},{"revision",std::uint64_t{1}}});
         assigned=receipt.at("assets").at(0).at("ids").at(0).get<native::ModelId>();
         REQUIRE(workspace.publishedAssets().size()==1);
         CHECK(std::get<StoredModel>(workspace.publishedAssets().front().identity).id==assigned);
@@ -620,6 +635,49 @@ TEST_CASE("Committed model is selectable in the project overlay and exports only
         CHECK(recovered.status().at("drafts").at("model").at("delivered")==true);
     }
     CHECK(fixture.snapshot()==before);
+}
+
+TEST_CASE("Held weapon copies borrow a single vertex group and keep donor proportions", "[model-forge][held-weapon]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    native::Model donor, reference;
+    donor.vertices = {{-4,-8,0,3},{4,-8,0,3},{0,8,0,3}};
+    donor.faces = {{0,1,2,4270}};
+    reference.vertices = {{19,-56,2,0},{21,-56,2,0},{20,-24,2,0}};
+    reference.faces = donor.faces;
+    native::ModelStore models(cache);
+    const auto source = models.create(donor), worn = models.create(reference);
+    const eld::archive::ArchiveWriter definitions{{
+        {eld::archive::hashName("obj.dat"), {0,0}}, {eld::archive::hashName("obj.idx"), {0,0}}
+    }};
+    cache.open(eld::cache::IndexId::Config).update(2, {definitions.serialize(), eld::binary::CompressionType::None});
+    eld::item::ItemDefinition weapon;
+    weapon.maleModelIds[0] = worn;
+    weapon.maleModelOffset = -5;
+    weapon.femaleModelIds[0] = worn;
+    weapon.femaleModelOffset = 7;
+    const auto id = eld::item::ItemStore(cache).create(weapon);
+    const auto before = fixture.snapshot();
+    nlohmann::json args{{"family","model"},{"held_from",source},{"reference_item",id}};
+    const auto fitted = [&] {
+        const auto target = live::heldWeaponRecipe(cache,args).at("target");
+        const auto copy = NewModel::fromNativeHex(target.at("source_native").get<std::string>());
+        return ModelSession(cache,copy).compileWithReport().model;
+    };
+    auto expected = donor;
+    expected.vertices = {{12,-61,2,0},{28,-61,2,0},{20,-29,2,0}};
+    CHECK(fitted() == expected);
+    args["gender"] = "female";
+    args["scale_percent"] = 50;
+    expected.vertices = {{16,-41,2,0},{24,-41,2,0},{20,-25,2,0}};
+    CHECK(fitted() == expected);
+    args["scale_percent"] = 1;
+    CHECK_THROWS_AS(fitted(), ForgeError);
+    CHECK(fixture.snapshot() == before);
+    reference.vertices[0].skin = 2;
+    CHECK_THROWS_AS(eld::graphics::fitRigidWeapon(donor,reference,0,100), std::invalid_argument);
+    for (auto& v : reference.vertices) v.skin.reset();
+    CHECK_THROWS_AS(eld::graphics::fitRigidWeapon(donor,reference,0,100), std::invalid_argument);
 }
 
 TEST_CASE("Fitted component copies match native bounds without modifying the donor or reference", "[model-forge][shared-model]") {
@@ -787,6 +845,188 @@ TEST_CASE("Editor model document checkpoints restore saved content without erasi
     CHECK(fixture.snapshot()==before);
 }
 
+namespace {
+
+struct SharedAssetRequests {
+    using Json = nlohmann::json;
+
+    live::Workspace& workspace;
+    std::string draft;
+    std::string editor = workspace.localEditorSession();
+    std::string agent = workspace.run({{"op","join"},{"agent","agent"}}).at("session").get<std::string>();
+    std::uint64_t nextId = 0;
+
+    void open(const CommandTarget& target) {
+        // Use the same target encoding and flags as CacheExplorer::openAuxiliaryDocument.
+        const auto recipe = Json::parse(CommandWriter{}.write({target, {}}));
+        const auto result = workspace.run({{"op","open"}, {"session",editor}, {"id","open-" + draft},
+            {"draft",draft}, {"shared",true}, {"document",true}, {"target",recipe.at("target")}});
+        INFO(result.dump());
+        REQUIRE(result.at("ok") == true);
+        CHECK(result.at("shared") == true);
+        CHECK(result.at("document_managed") == true);
+        CHECK(result.at("document_dirty") == true);
+        REQUIRE(workspace.documentRevision(draft));
+        CHECK(workspace.documentRevision(draft)->revision == 0);
+    }
+
+    Json send(const std::string& session, const char* op, std::uint64_t revision,
+              const Json& commands = Json::array()) {
+        Json request{{"op",op}, {"session",session}, {"draft",draft}, {"revision",revision},
+                     {"id",draft + "-" + std::to_string(++nextId)}};
+        if (!commands.empty()) request["commands"] = commands;
+        return workspace.run(request);
+    }
+
+    void change(const std::string& session, const char* op, std::uint64_t revision,
+                const Json& commands = Json::array()) {
+        const auto result = send(session, op, revision, commands);
+        INFO(result.dump());
+        REQUIRE(result.at("ok") == true);
+        CHECK(result.at("revision") == revision + 1);
+    }
+
+    void denied(const std::string& session, const char* op, std::uint64_t revision) {
+        const auto before = workspace.status().at("drafts").at(draft);
+        REQUIRE(before.at("revision") == revision);
+        const auto result = send(session, op, revision);
+        INFO(result.dump());
+        REQUIRE(result.at("ok") == false);
+        CHECK(result.at("category") == "conflict");
+        CHECK(workspace.status().at("drafts").at(draft) == before);
+    }
+};
+
+}
+
+TEST_CASE("Shared image documents restore editor checkpoints and preserve agent edits",
+          "[forge][document-save][shared-assets][shared-image]") {
+    using Json = nlohmann::json;
+    const CacheFixture fixture;
+    const auto before = fixture.snapshot();
+    Bytes savedData, savedIndex;
+    const LiveServiceOptions options{fixture.root, fixture.root / "pixels-state",
+        fixture.root / "pixels.sock", "editor", {}};
+    {
+        live::Workspace workspace(options);
+        SharedAssetRequests doc{workspace, "pixels"};
+        const ImageTarget target = BlankImage{64, 64, {128,128,128,255}, NewTexture{}};
+        doc.open(target);
+        doc.change(doc.agent, "apply", 0, Json::array({
+            {{"type","fill"}, {"selection","all"}, {"colour",{255,0,0,255}}}
+        }));
+        const auto& image = workspace.imageInspection("pixels").draft();
+        REQUIRE(image.pixels.size() == 64 * 64);
+        CHECK(image.pixels.front().red == 255);
+        CHECK(image.pixels.front().green == 0);
+        CHECK_FALSE(workspace.documentRevision("pixels")->canUndo);
+        doc.denied(doc.editor, "undo", 1);
+        doc.denied(doc.editor, "discard_document", 1);
+        doc.denied(doc.agent, "save_document", 1);
+        doc.denied(doc.agent, "discard_document", 1);
+        doc.change(doc.editor, "save_document", 1);
+
+        const auto fill = Json::parse(CommandWriter{}.write({target, {
+            ImageCommand{ImageOperation{Fill{"all", {0,255,0,255}}}}
+        }}));
+        doc.change(doc.editor, "apply", 2, fill.at("commands"));
+        CHECK(workspace.documentRevision("pixels")->canUndo);
+        doc.change(doc.editor, "undo", 3);
+        CHECK(workspace.imageInspection("pixels").draft().pixels.front().green == 0);
+        CHECK(workspace.documentRevision("pixels")->canRedo);
+        doc.denied(doc.agent, "redo", 4);
+        doc.change(doc.editor, "redo", 4);
+        CHECK(workspace.imageInspection("pixels").draft().pixels.front().green == 255);
+        doc.change(doc.editor, "discard_document", 5);
+        CHECK(workspace.imageInspection("pixels").draft().pixels.front().green == 0);
+        CHECK_FALSE(workspace.documentRevision("pixels")->canRedo);
+
+        const auto native = workspace.inspect({{"draft","pixels"},{"query","image_native"}}).at("result");
+        const auto data = native.at("data").get<Bytes>();
+        const auto index = native.at("index").get<Bytes>();
+        eld::binary::BinaryLayout dataLayout, indexLayout;
+        const auto decoded = eld::assets::image::IndexedImageDecoder{}.decode(data, index, &dataLayout, &indexLayout);
+        CHECK(decoded == workspace.imageInspection("pixels").compile().image);
+        CHECK(dataLayout.covers(data.size()));
+        CHECK(indexLayout.covers(index.size()));
+        savedData = data;
+        savedIndex = index;
+    }
+    {
+        live::Workspace recovered(options);
+        const auto native = recovered.inspect({{"draft","pixels"},{"query","image_native"}}).at("result");
+        CHECK(native.at("data").get<Bytes>() == savedData);
+        CHECK(native.at("index").get<Bytes>() == savedIndex);
+        const auto revision = recovered.documentRevision("pixels");
+        REQUIRE(revision);
+        CHECK(revision->revision == 6);
+        CHECK_FALSE(revision->canUndo);
+        CHECK(recovered.status().at("drafts").at("pixels").at("document_dirty") == false);
+        CHECK(recovered.imageInspection("pixels").draft().pixels.front().green == 0);
+    }
+    CHECK(fixture.snapshot() == before);
+}
+
+TEST_CASE("Shared frame documents protect agent history and recover checkpointed native frames",
+          "[forge][document-save][shared-assets][shared-frame]") {
+    using Json = nlohmann::json;
+    const CacheFixture fixture;
+    const auto before = fixture.snapshot();
+    Bytes savedBytes;
+    const LiveServiceOptions options{fixture.root, fixture.root / "motion-state",
+        fixture.root / "motion.sock", "editor", {}};
+    {
+        live::Workspace workspace(options);
+        SharedAssetRequests doc{workspace, "motion"};
+        const animation::FrameTarget target{};
+        doc.open(target);
+        const auto frames = Json::parse(CommandWriter{}.write({target, {
+            animation::FrameCommand{animation::InsertSlot{0, {eld::assets::animation::TransformType::Translate, {0}}}},
+            animation::FrameCommand{animation::CreateFrame{0, 1}},
+            animation::FrameCommand{animation::SetTransform{0, {0, 5, 0, 0}}}
+        }}));
+        doc.change(doc.editor, "apply", 0, frames.at("commands"));
+        REQUIRE(workspace.frameInspection("motion").draft().frames.size() == 1);
+        doc.change(doc.editor, "save_document", 1);
+        doc.change(doc.agent, "apply", 2, Json::array({{{"type","set_delay"}, {"id",0}, {"delay",3}}}));
+        doc.denied(doc.agent, "save_document", 3);
+        doc.denied(doc.agent, "discard_document", 3);
+        doc.denied(doc.editor, "discard_document", 3);
+        CHECK(workspace.frameInspection("motion").draft().frames.front().delay == 3);
+        CHECK_FALSE(workspace.documentRevision("motion")->canUndo);
+        doc.denied(doc.editor, "undo", 3);
+        doc.change(doc.agent, "undo", 3);
+        CHECK(workspace.frameInspection("motion").draft().frames.front().delay == 1);
+        CHECK_FALSE(workspace.documentRevision("motion")->canRedo);
+        doc.denied(doc.editor, "redo", 4);
+        doc.change(doc.agent, "redo", 4);
+        CHECK(workspace.frameInspection("motion").draft().frames.front().delay == 3);
+        doc.change(doc.editor, "save_document", 5);
+
+        const auto native = workspace.inspect({{"draft","motion"},{"query","frame_native"}}).at("result");
+        const auto bytes = native.at("bytes").get<Bytes>();
+        eld::binary::BinaryLayout layout;
+        const auto decoded = eld::assets::animation::FrameDecoder{}.decode(bytes, &layout);
+        CHECK(decoded == workspace.frameInspection("motion").draft());
+        CHECK(layout.covers(bytes.size()));
+        savedBytes = bytes;
+    }
+    {
+        live::Workspace recovered(options);
+        const auto native = recovered.inspect({{"draft","motion"},{"query","frame_native"}}).at("result");
+        CHECK(native.at("bytes").get<Bytes>() == savedBytes);
+        const auto revision = recovered.documentRevision("motion");
+        REQUIRE(revision);
+        CHECK(revision->revision == 6);
+        CHECK_FALSE(revision->canUndo);
+        CHECK(recovered.status().at("drafts").at("motion").at("document_dirty") == false);
+        const auto& frames = recovered.frameInspection("motion").draft().frames;
+        REQUIRE(frames.size() == 1);
+        CHECK(frames.front().delay == 3);
+    }
+    CHECK(fixture.snapshot() == before);
+}
+
 TEST_CASE("Document lifecycle distinguishes crash recovery from explicit Save", "[forge][document-save]") {
     using namespace eld::forge::live;
     DocumentLifecycle state;
@@ -802,4 +1042,102 @@ TEST_CASE("Document lifecycle distinguishes crash recovery from explicit Save", 
     CHECK(state.discard(true)==DocumentDiscard::CollaboratorConflict);
     state.saved();
     CHECK(state.discard(true)==DocumentDiscard::Keep);
+}
+
+TEST_CASE("Seeded environment meshes replay as native, editable, watertight components",
+          "[forge][model-forge][organic]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    const auto kind = GENERATE(OrganicKind::Tree, OrganicKind::Rock, OrganicKind::Crown, OrganicKind::Sweep);
+    AddOrganic spec{.kind=kind,.name="Grove",.seed=89,.base={2,8,-5},.sink=4};
+    if (kind == OrganicKind::Sweep)
+        spec.sections = {{{0,0,0},12,8},{{8,48,0},10,7},{{48,67,-14},6,4}};
+    const CommandSequence sequence{ModelTarget{NewModel{}}, {ModelCommand{spec}}};
+    const auto encoded = CommandWriter{}.write(sequence);
+    const auto decoded = CommandReader{}.read(encoded);
+    CHECK(CommandWriter{}.write(decoded) == encoded);
+    ModelSession session(cache, NewModel{}), replay(cache, NewModel{});
+    session.execute(sequence);
+    replay.execute(decoded);
+    const eld::graphics::ModelCompileOptions options{.quantizeColor=true};
+    const auto first = session.compileWithReport(options);
+    const auto bytes = native::ModelEncoder{}.encode(first.model);
+    CHECK(bytes == native::ModelEncoder{}.encode(replay.compileWithReport(options).model));
+    CHECK(native::ModelDecoder{}.decode(bytes).faces.size() == first.report.faces);
+    CHECK(first.report.maxPositionError == 0);
+    CHECK(first.report.maxColorErrorRgb8 > 0);
+    CHECK(first.report.worstColorFace != 0);
+    const auto& doc = session.draft().document;
+    REQUIRE(doc.meshes.size()==1);
+    const auto& mesh = doc.meshes.front();
+    CHECK(mesh.vertices.size() == first.model.vertices.size());
+    CHECK(mesh.faces.size() == first.model.faces.size());
+    CHECK(doc.materials.size() < mesh.faces.size());
+    CHECK(mesh.edges.size() * 2 == mesh.faces.size() * 3);
+    std::map<Id,Vec3> points;
+    for (const auto& v : mesh.vertices) points.emplace(v.id,v.position);
+    std::map<Id,int> incidences;
+    double volume = 0;
+    for (const auto& face : mesh.faces) {
+        const auto& c = face.corners;
+        for (const auto& corner : c) ++incidences[corner.edge];
+        volume += points.at(c[0].vertex).dot(points.at(c[1].vertex).cross(points.at(c[2].vertex)));
+    }
+    CHECK(std::ranges::all_of(incidences,[](const auto& pair){return pair.second == 2;}));
+    CHECK(volume < 0);
+    if (kind == OrganicKind::Rock)
+        CHECK(std::ranges::min_element(mesh.vertices, {}, [](const auto& v){return v.position.y;})->position.y == 4);
+    REQUIRE(session.undo());
+    CHECK(session.draft().document.meshes.empty());
+    REQUIRE(session.redo());
+    CHECK(bytes == native::ModelEncoder{}.encode(session.compileWithReport(options).model));
+    ++spec.seed;
+    ModelSession alternate(cache,NewModel{});
+    alternate.execute(spec);
+    CHECK(bytes != native::ModelEncoder{}.encode(alternate.compileWithReport(options).model));
+    CHECK_THROWS_AS(session.execute(spec),ForgeError);
+    CHECK(bytes == native::ModelEncoder{}.encode(session.compileWithReport(options).model));
+}
+
+TEST_CASE("Invalid organic inputs fail before changing the model or history", "[forge][model-forge][organic]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache,NewModel{});
+    AddOrganic spec{.kind=OrganicKind::Sweep,.name="Arm"};
+    spec.sections = {{{0,0,0},9,5},{{0,0,0},6,4}};
+    CHECK_THROWS_AS(session.execute(spec),ForgeError);
+    spec.sections[1].center = {0,10,0};
+    spec.sections.push_back({{0,0,0},3,3});
+    CHECK_THROWS_AS(session.execute(spec),ForgeError);
+    spec.sections.pop_back();
+    spec.variation = -1;
+    CHECK_THROWS_AS(session.execute(spec),ForgeError);
+    spec.variation = .4f;
+    spec.color = Vec3{1.4f,0,1};
+    CHECK_THROWS_AS(session.execute(spec),ForgeError);
+    CHECK_FALSE(session.undo());
+    CHECK(session.draft().document.meshes.empty());
+    CHECK_THROWS_AS(CommandReader{}.read(R"({"format":"eldoria.forge","version":1,"target":{"type":"new_model"},"commands":[{"type":"organic","kind":"sweep","name":"Missing","sections":[[0,0,0,5,5]]}]})"), ForgeError);
+}
+
+TEST_CASE("Native model inspection distinguishes clamped U from encoding error", "[forge][model-forge][organic]") {
+    const CacheFixture fixture;
+    const eld::cache::Cache cache(fixture.root);
+    ModelSession session(cache, NewModel{});
+    session.execute(AddPrimitive{PrimitiveKind::Plane,"Roof",{64,1,64},8,8,true});
+    session.execute(SelectGeometry{"top",NamedGeometry{"Roof"},ElementKind::Face,AllGeometry{}});
+    session.execute(ProjectFaceUvs{"top",1,32});
+    session.execute(RetextureFaces{"top",0,true});
+    const auto report = session.compileWithReport().report;
+    CHECK(report.uClampedTriangles == 2);
+    CHECK(report.firstUClampedFace == session.draft().document.meshes.front().faces.front().id);
+    CHECK(report.maxUvError == 0);
+    const CommandSequence fit{ModelTarget{NewModel{}}, {ModelCommand{ProjectFaceUvs{"top",1,32,true}}}};
+    session.execute(CommandReader{}.read(CommandWriter{}.write(fit)));
+    const auto fixed = session.compileWithReport().report;
+    CHECK(fixed.uClampedTriangles == 0);
+    CHECK(fixed.maxUvError == 0);
+    CHECK(fixed.textureMappings == 1);
+    CHECK(session.undo());
+    CHECK(session.compileWithReport().report.uClampedTriangles == 2);
 }

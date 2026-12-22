@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -26,6 +27,8 @@ using Color = std::array<double, 4>;
 using Basis = std::array<std::uint32_t, 3>;
 
 constexpr auto NativeCount = std::numeric_limits<std::uint16_t>::max();
+constexpr auto MappingCount = std::numeric_limits<std::uint8_t>::max();
+constexpr std::size_t AddressableMappings = 64;
 constexpr double PositionTolerance = 0.0001;
 constexpr double UvTolerance = 0.00001;
 
@@ -43,6 +46,10 @@ Vertex nativeVertex(Point point, std::optional<std::uint8_t> skin,
         if (!std::isfinite(point[axis]) || std::abs(rounded) >= 536870912.0 ||
             (!quantize && std::abs(rounded - point[axis]) > PositionTolerance) ||
             static_cast<double>(static_cast<float>(rounded)) != rounded) {
+            if (kind == Kind::Texture && !quantize && std::isfinite(point[axis]) &&
+                std::abs(rounded - point[axis]) > PositionTolerance && std::abs(rounded) < 536870912.0) {
+                fail(kind, context, "UV basis needs fractional vertices. Adjust the UVs or set a UV error tolerance for rounding");
+            }
             fail(kind, context, "coordinate does not resolve to an exactly stored native integer");
         }
         native[axis] = static_cast<float>(rounded);
@@ -57,7 +64,7 @@ std::uint16_t nativeColor(const Color& color) {
     double hue = 0.0;
     double saturation = 0.0;
     if (delta > 0.0) {
-        saturation = delta / (1.0 - std::abs(2.0 * light - 1.0));
+        saturation = delta / (light <= 0.5 ? high + low : (1.0 - high) + (1.0 - low));
         if (high == color[0]) {
             hue = (color[1] - color[2]) / delta;
         } else if (high == color[1]) {
@@ -80,9 +87,21 @@ using FaceUv = std::array<UV, 3>;
 
 struct PendingMapping {
     std::size_t face;
+    model::Id faceId;
     FaceUv uv;
     std::string context;
 };
+
+// 317 clamps U and repeats V. A perfect encoding can still smear an
+// authored image at an edge, so report sampling separately from UV error.
+void checkU(ModelConversionReport& report, model::Id faceId, const FaceUv& actual) {
+    if (std::ranges::any_of(actual, [](const UV& uv) {
+            return uv[0] < -UvTolerance || uv[0] > 1 + UvTolerance;
+        })) {
+        if (!report.uClampedTriangles) report.firstUClampedFace = faceId;
+        ++report.uClampedTriangles;
+    }
+}
 
 using VertexKey = std::tuple<float, float, float, std::optional<std::uint8_t>>;
 
@@ -101,7 +120,7 @@ std::array<Point, 3> inverseUv(const std::array<Point, 3>& positions, const Face
     const double eu = uv[2][0] - u0, ev = uv[2][1] - v0;
     const double divisor = du * ev - dv * eu;
     if (std::abs(divisor) <= 1e-12) {
-        fail(Kind::Texture, context, "texture coordinates define a singular basis");
+        fail(Kind::Texture, context, "texture coordinates define a singular basis. Project or unwrap the selected faces");
     }
 
     const std::array<UV, 3> canonical{{{0, 0}, {1, 0}, {0, 1}}};
@@ -172,7 +191,7 @@ void resolveMappings(Native& model,
         vertices.try_emplace(vertexKey(model.vertices[index]), static_cast<std::uint32_t>(index));
     }
     std::map<Basis, std::uint32_t> mappings;
-    for (std::size_t index = 0; index < std::min<std::size_t>(64, model.textureMappings.size()); ++index) {
+    for (std::size_t index = 0; index < model.textureMappings.size(); ++index) {
         const auto& mapping = model.textureMappings[index];
         mappings.try_emplace({mapping.originVertex, mapping.uVertex, mapping.vVertex}, index);
     }
@@ -186,8 +205,10 @@ void resolveMappings(Native& model,
         if (!nondegenerate(model.vertices[indices[0]], model.vertices[indices[1]], model.vertices[indices[2]])) {
             fail(Kind::Texture, entry.context, "native texture basis collapses");
         }
+        FaceUv actual{};
         for (std::size_t corner = 0; corner < corners.size(); ++corner) {
             const auto projected = projectUv(toGraphicsPosition(model.vertices[corners[corner]]), origin, u, v);
+            actual[corner] = {projected.x, projected.y};
             const double error = std::max(
                 std::abs(double(projected.x) - entry.uv[corner][0]),
                 std::abs(double(projected.y) - entry.uv[corner][1]));
@@ -203,14 +224,46 @@ void resolveMappings(Native& model,
                      " exceeds tolerance " + std::to_string(maxUvError));
             }
         }
+        checkU(report, entry.faceId, actual);
         const auto [found, inserted] = mappings.try_emplace(indices, static_cast<std::uint32_t>(model.textureMappings.size()));
         if (inserted) {
-            if (model.textureMappings.size() >= 64) {
-                fail(Kind::NativeLimit, entry.context, "texture references exceed the six-bit mapping index");
+            if (model.textureMappings.size() >= MappingCount) {
+                fail(Kind::NativeLimit, entry.context, "native texture mapping table exceeds 255 entries");
             }
             model.textureMappings.push_back({indices[0], indices[1], indices[2]});
         }
         face.textureMappingIndex = found->second;
+    }
+}
+
+// The native table may retain 255 projections, but faces have six index bits.
+// A UV edit can leave its old projection unused. Move only inaccessible active
+// entries into vacant slots, preserving the other records and their indices.
+void fitMappingIndices(Native& model) {
+    const auto count = model.textureMappings.size();
+    if (count <= AddressableMappings) return;
+    if (count > MappingCount)
+        fail(Kind::NativeLimit, "Model document", "native texture mapping table exceeds 255 entries");
+
+    std::array<bool, AddressableMappings> reserved{};
+    for (const auto& face : model.faces) {
+        if (const auto index = face.textureMappingIndex; index && *index < AddressableMappings)
+            reserved[*index] = true;
+    }
+    std::vector<std::optional<std::uint32_t>> remapped(count);
+    std::uint32_t next = 0;
+    for (auto& face : model.faces) {
+        auto& index = face.textureMappingIndex;
+        if (!index || *index < AddressableMappings) continue;
+        auto& slot = remapped.at(*index);
+        if (!slot) {
+            while (next < AddressableMappings && reserved[next]) ++next;
+            if (next == AddressableMappings)
+                fail(Kind::NativeLimit, "Model document", "more than 64 active texture mappings. Reuse a UV basis or split the model");
+            slot = next++;
+            std::swap(model.textureMappings[*slot], model.textureMappings[*index]);
+        }
+        index = *slot;
     }
 }
 
@@ -362,7 +415,7 @@ struct Compilation {
 
         Basis corners{};
         FaceUv uv{};
-        bool hasUv = true;
+        unsigned uvCount = 0;
         Color color{};
         for (std::size_t i = 0; i < triangle.size(); ++i) {
             const auto& source = face.corners[triangle[i]];
@@ -380,8 +433,7 @@ struct Compilation {
             color = tinted;
             if (source.uv) {
                 uv[i] = {source.uv->x, source.uv->y};
-            } else {
-                hasUv = false;
+                ++uvCount;
             }
         }
         if (!preserved && !nondegenerate(native.vertices[corners[0]], native.vertices[corners[1]], native.vertices[corners[2]])) {
@@ -406,6 +458,10 @@ struct Compilation {
                 fail(Kind::Material, context, "native textured faces cannot represent RGB tint or modulated cutouts");
             }
             result.color = *nativeTexture;
+            const bool hasUv = uvCount == corners.size();
+            if (uvCount && !hasUv) {
+                fail(Kind::Texture, context, "incomplete UVs. Project or unwrap the selected faces before compiling");
+            }
             if (face.textureProjection) {
                 const auto index = projections.at(*face.textureProjection);
                 const auto& recorded = native.textureMappings[index];
@@ -413,12 +469,14 @@ struct Compilation {
                 const auto u = toGraphicsPosition(native.vertices[recorded.uVertex]);
                 const auto v = toGraphicsPosition(native.vertices[recorded.vVertex]);
                 bool same = true;
-                if (hasUv) {
-                    for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-                        same &= near(projectUv(toGraphicsPosition(native.vertices[corners[corner]]), origin, u, v), uv[corner]);
-                    }
+                FaceUv actual{};
+                for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+                    const auto p = projectUv(toGraphicsPosition(native.vertices[corners[corner]]), origin, u, v);
+                    actual[corner] = {p.x, p.y};
+                    if (hasUv) same &= near(p, uv[corner]);
                 }
                 if (same) {
+                    checkU(report, face.id, actual);
                     result.textureMappingIndex = index;
                 }
             }
@@ -426,7 +484,7 @@ struct Compilation {
                 if (!hasUv) {
                     fail(Kind::Texture, context, "native textured face requires complete UV coordinates or a projection");
                 }
-                pending.push_back({native.faces.size(), uv, context});
+                pending.push_back({native.faces.size(), face.id, uv, context});
             }
         } else {
             if (face.textureProjection) {
@@ -444,6 +502,13 @@ struct Compilation {
                 if (!options.quantizeColor && !matches(result.color)) {
                     fail(Kind::Material, context, "RGB requires explicit native colour quantization");
                 }
+            }
+            const auto rgb = expandNativeColor(result.color, 0);
+            const auto error = 255.0 * std::max({std::abs(color[0] - rgb.x), std::abs(color[1] - rgb.y),
+                                                 std::abs(color[2] - rgb.z)});
+            if (error > report.maxColorErrorRgb8) {
+                report.maxColorErrorRgb8 = error;
+                report.worstColorFace = face.id;
             }
         }
         native.faces.push_back(result);
@@ -501,6 +566,14 @@ struct Compilation {
 
 }
 
+std::uint16_t quantizeNativeColor(const math::Vec3& rgb) {
+    if (!(rgb.x >= 0 && rgb.x <= 1 && rgb.y >= 0 && rgb.y <= 1 &&
+          rgb.z >= 0 && rgb.z <= 1)) {
+        throw std::invalid_argument("Native colors require RGB components in [0,1]");
+    }
+    return nativeColor({rgb.x,rgb.y,rgb.z,1.0});
+}
+
 assets::model::Model ModelCompiler::compile(
     const ModelDocument& document,
     const ModelCompileOptions& options) const {
@@ -547,6 +620,7 @@ ModelCompilation ModelCompiler::compileWithReport(
 
     resolveMappings(compilation.native, compilation.pending,
                     options.maxUvError, compilation.report);
+    fitMappingIndices(compilation.native);
     try {
         assets::model::ModelEncoder{}.encode(compilation.native);
     } catch (const std::invalid_argument& error) {

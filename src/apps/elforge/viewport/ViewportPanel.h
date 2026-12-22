@@ -4,8 +4,13 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <string>
 
+#include "render/scene/Pose.h"
 #include "viewport/ViewportSurface.h"
+#include "viewport/NpcSurfacePreview.h"
 #include "viewport/ViewportWorkspaceRouter.h"
 #include "views/map/MapViewPanel.h"
 #include "viewport/OpenGLViewportSurface.h"
@@ -38,6 +43,8 @@ public:
   std::function<void(ImVec2, ImVec2)> explorerCanvasAction;
 
   void shutdown();
+  const TextureViewOptions& textureOptions() const { return workspaceRouter_.textureOptions(); }
+  void setTextureOptions(const TextureViewOptions& options) { workspaceRouter_.setTextureOptions(options); }
   const ModelViewOptions& modelOptions() const { return workspaceRouter_.modelOptions(); }
   void setModelOptions(const ModelViewOptions& options) { workspaceRouter_.setModelOptions(options); }
 
@@ -58,6 +65,11 @@ public:
 
 private:
   ViewportSurface viewportSurface_;
+  NpcSurfacePreview npcPreview_;
+  std::weak_ptr<const render::RenderModel> npcDisplayedModel_;
+  std::weak_ptr<const render::Pose> npcDisplayedPose_;
+  std::string npcDisplayedKey_;
+  std::optional<std::uint64_t> npcDisplayedRevision_;
 
   SDL_Renderer *viewportRenderer_ = nullptr;
 

@@ -31,6 +31,11 @@ struct ModelConversionReport {
     std::size_t normalizedSamplerFaces = 0;
     double maxPositionError = 0;
     double maxUvError = 0;
+    // Diagnostics never alter the encoded model or authorize lossy conversion.
+    std::size_t uClampedTriangles = 0;
+    model::Id firstUClampedFace = 0;
+    model::Id worstColorFace = 0;
+    double maxColorErrorRgb8 = 0;
 };
 
 struct ModelCompilation {

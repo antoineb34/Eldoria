@@ -22,7 +22,9 @@ public:
                      const std::string& workspace, const std::filesystem::path& project,
                      std::filesystem::path output, std::filesystem::path socket);
     ~ObservationPanel();
+    bool available() const { return studio_ != nullptr; }
     bool isOpen() const;
+    void browsed();
     void toggle();
     void prepare(SDL_Renderer* renderer);
     void renderUi();

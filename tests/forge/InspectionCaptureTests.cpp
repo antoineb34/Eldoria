@@ -138,6 +138,48 @@ TEST_CASE("Capture camera projection and metadata agree in software", "[unit][ca
     REQUIRE_THROWS(resolveCamera(scene,request));
 }
 
+namespace {
+
+void checkPlacedWinding(CaptureStyle style) {
+    render::RenderMaterial material{.doubleSided=false};
+    render::RenderMesh mesh;
+    // The same loop as an upward Forge plane before location placement.
+    mesh.vertices = {{{-1,0,-1},{0,1,0},{0,0},{1,0,0,1}},
+                     {{1,0,-1},{0,1,0},{1,0},{1,0,0,1}},
+                     {{0,0,1},{0,1,0},{.5,1},{1,0,0,1}}};
+    mesh.indices = {0,1,2};
+    mesh.sections = {{0,3,0}};
+    auto model = modelCaptureScene({.model=render::RenderModel::create({{mesh},{material}})},"standalone");
+    auto placed = model;
+    placed.origin = world::TerrainOrigin{32,32};
+    placed.scene.objects[0].transform.scale.z = -1;
+    CaptureRenderer renderer;
+    CaptureRequest request{.style=style,.view=CaptureView::Top};
+    request.camera.viewportWidth = request.camera.viewportHeight = 64;
+    request.distance = 5;
+    const auto center = [&](const CaptureScene& scene) {
+        return renderer.render(scene,request).color.pixels.at(32*64+32);
+    };
+    const auto expected = center(model);
+    REQUIRE(expected != request.background);
+    CHECK(center(placed) == expected);
+    CHECK(center(model) == expected); // The renderer can reuse its private context across both views.
+    request.view = CaptureView::Orbit;
+    request.orbitPitch = -1.57f;
+    CHECK(center(placed) == request.background);
+    CHECK(center(model) == request.background);
+}
+
+}
+
+TEST_CASE("Software map capture keeps the model's visible side", "[unit][capture][winding]") {
+    checkPlacedWinding(CaptureStyle::SoftwarePreview);
+}
+
+TEST_CASE("OpenGL map capture keeps the model's visible side", "[visual][opengl][capture][winding]") {
+    checkPlacedWinding(CaptureStyle::OpenGLPreview);
+}
+
 TEST_CASE("OpenGL capture identifies posed triangles and skips masked or transparent fragments", "[visual][opengl][capture]") {
     auto object = triangle();
     object.pose = render::Pose::create(object.model,{{math::Mat4::translation({.5f,0,0}),{}}});

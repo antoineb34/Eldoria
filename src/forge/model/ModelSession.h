@@ -53,7 +53,10 @@ public:
     Validation validate(const graphics::ModelCompileOptions& options = {}) const;
     std::shared_ptr<const render::RenderModel> preview(ModelPreviewKind kind,
         const graphics::ModelCompileOptions& options = {});
+    std::shared_ptr<const render::RenderModel> previewWithTextures(ModelPreviewKind kind,
+        graphics::TextureLibrary& textures, const graphics::ModelCompileOptions& options = {}) const;
     ModelAnimationPreview previewAnimation(const NamedGeometry& clip);
+    ModelAnimationPreview previewAnimation(const NamedGeometry& clip, graphics::TextureLibrary& textures) const;
     graphics::CompiledAnimation compileAnimation(const NamedGeometry& clip, assets::model::ModelId binding,
         const graphics::ModelCompileOptions& options = {}) const;
     void exportObj(const std::filesystem::path& file,

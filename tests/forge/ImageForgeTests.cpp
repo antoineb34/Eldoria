@@ -25,6 +25,7 @@
 #include "image/ImageSession.h"
 #include "image/PngReader.h"
 #include "image/PngWriter.h"
+#include "live/WorkingAssets.h"
 #include "render/model/RenderModel.h"
 #include "render/scene/RenderObject.h"
 #include "texture/TextureLibrary.h"
@@ -243,6 +244,43 @@ TEST_CASE("Forge imports, creates, duplicates and updates indexed sprite groups 
     created.execute({ImageOperation{ReorderFrames{{1, 0}}}});
     CHECK(created.sample({0, 0}) == Red);
     CHECK(std::get<SpriteTarget>(created.commit().identity).member == 3);
+}
+
+TEST_CASE("Working sprite frames share a palette without overwriting sibling edits", "[forge][project-view]") {
+    const Fixture fixture;
+    REQUIRE(std::ofstream(fixture.root / ".asset-pipeline-copy"));
+    const auto before = fixture.bytes();
+    const auto cache = fixture.cache();
+    ImageSession first(cache, SpriteTarget{SpriteArchive::Media, 1, 0});
+    ImageSession second(cache, SpriteTarget{SpriteArchive::Media, 1, 1});
+    constexpr Rgba yellow{255, 255, 0, 255};
+    first.execute({ImageOperation{Fill{"all", Blue}}});
+    second.execute({ImageOperation{Fill{"all", yellow}}});
+    first.execute({ImageOperation{DuplicateFrame{}}});
+    second.execute({ImageOperation{DuplicateFrame{}}});
+    const auto firstNative = first.compile().image;
+    const auto secondNative = second.compile().image;
+
+    CHECK_THROWS_AS(live::writeWorkingAsset(cache, first.target(), first), std::logic_error);
+    cache.editStaged([&](const eld::cache::Cache& staged) {
+        live::writeWorkingAsset(staged, first.target(), first);
+        live::writeWorkingAsset(staged, second.target(), second);
+    }, [&](const eld::cache::Cache& preview) {
+        const SpriteStore media(preview, SpriteArchive::Media);
+        const auto group = media.read(1);
+        REQUIRE(group->indexed.frames.size() == 4);
+        for (std::uint16_t i = 0; i < 4; ++i) {
+            CAPTURE(i);
+            const auto frame = ImageBuilder{}.build(group->indexed, ImageBounds::Frame, i);
+            CHECK(frame == (i % 2 == 0 ? first.draft() : second.draft()));
+        }
+        CHECK(media.read(2)->indexed.frames.size() == 2);
+        CHECK(SpriteStore(preview, SpriteArchive::Title).read(1)->indexed.frames.size() == 2);
+    }, eld::cache::StagedEditMode::Validate);
+
+    CHECK(first.compile().image == firstNative);
+    CHECK(second.compile().image == secondNative);
+    CHECK(fixture.bytes() == before);
 }
 
 TEST_CASE("Forge live commits refresh owned indexed data and retain old RenderObjects until rebuilt", "[forge][live-cache]") {

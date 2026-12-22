@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "SceneRay.h"
+#include "render/backend/software/SoftwareTextureSampler.h"
 #include "render/scene/Pose.h"
 
 namespace eld::render {
@@ -63,7 +64,8 @@ float textureAlpha(const Texture& texture, const Sampler& sampler, float u, floa
 
 bool visibleAt(
     const RenderMaterial* material,
-    const RenderVertex& a, const RenderVertex& b, const RenderVertex& c, const TriangleIntersection& hit
+    const RenderVertex& a, const RenderVertex& b, const RenderVertex& c, const TriangleIntersection& hit,
+    PickingProjection projection
 ) {
     if (!material || material->alphaMode == AlphaMode::Opaque) {
         return true;
@@ -71,14 +73,20 @@ bool visibleAt(
 
     const float weightA = 1.0f - hit.u - hit.v;
     float alpha = weightA * a.color.w + hit.u * b.color.w + hit.v * c.color.w;
+    const bool software = projection == PickingProjection::SoftwarePreview;
+    if (software || projection == PickingProjection::OpenGLPreview) alpha *= material->baseColor.w;
     if (material->texture) {
         const float s = weightA * a.uv.x + hit.u * b.uv.x + hit.v * c.uv.x;
         const float t = weightA * a.uv.y + hit.u * b.uv.y + hit.v * c.uv.y;
         if (!std::isfinite(s) || !std::isfinite(t)) {
             return false;
         }
-        alpha *= textureAlpha(*material->texture, material->sampler, s, t);
+        alpha *= software
+            ? SoftwareTextureSampler{}.sample(*material->texture, s, t, material->sampler).alpha / 255.0f
+            : textureAlpha(*material->texture, material->sampler, s, t);
     }
+    // The software renderer truncates alpha to one byte before testing it.
+    if (software) return alpha * 255.0f >= (material->alphaMode == AlphaMode::Masked ? 128.0f : 1.0f);
     return material->alphaMode == AlphaMode::Masked ? alpha >= 0.5f : alpha > 0.0f;
 }
 
@@ -89,7 +97,7 @@ std::optional<ScenePickHit> ScenePicker::pick(
     float viewportX, float viewportY, PickingProjection projection
 ) const {
     const auto ray =
-        projection == PickingProjection::ModelPreview
+        projection != PickingProjection::LitWorld
             ? makePreviewSceneRay(
                 scene.camera, viewportX, viewportY)
             : makeSceneRay(
@@ -99,7 +107,11 @@ std::optional<ScenePickHit> ScenePicker::pick(
     }
 
     std::optional<ScenePickHit> picked;
-    float nearest = scene.camera.farPlane;
+    const bool software = projection == PickingProjection::SoftwarePreview;
+    const bool glPreview = projection == PickingProjection::OpenGLPreview;
+    const bool preview = software || glPreview;
+    const auto& camera = scene.camera;
+    float nearest = camera.farPlane;
     for (std::size_t objectIndex = 0; objectIndex < scene.objects.size(); ++objectIndex) {
         const auto& object = scene.objects[objectIndex];
         if (!object.visible || object.overlay) {
@@ -117,7 +129,8 @@ std::optional<ScenePickHit> ScenePicker::pick(
         const auto& scale = object.transform.scale;
         const bool invertible = scale.x != 0.0f && scale.y != 0.0f && scale.z != 0.0f;
         const SceneRay localRay = invertible ? transformRay(*ray, inverseModelMatrix(object.transform)) : *ray;
-        if (invertible && bounds && !intersectsBounds(localRay, *bounds, scene.camera.nearPlane, nearest)) {
+        if (invertible && bounds && !intersectsBounds(localRay, *bounds, camera.nearPlane,
+                preview ? camera.farPlane : nearest)) {
             continue;
         }
         const auto modelMatrix = invertible ? Mat4::identity() : buildModelMatrix(object.transform);
@@ -125,29 +138,58 @@ std::optional<ScenePickHit> ScenePicker::pick(
             return invertible ? vertex.position : modelMatrix.transformPoint(vertex.position);
         };
 
+        const auto view = software
+            ? buildModelMatrix(object.transform) * buildViewMatrix(camera)
+            : Mat4::identity();
+        const bool mirrored = invertible && scale.x * scale.y * scale.z < 0.0f;
+        const auto inDepthRange = [&](const Vec3& point) {
+            const float depth = view.transformPoint(point).z;
+            return depth >= camera.nearPlane && depth <= camera.farPlane;
+        };
+
         for (std::size_t meshIndex = 0; meshIndex < model->meshes.size(); ++meshIndex) {
             const auto& mesh = model->meshes[meshIndex];
             const auto posed = object.pose ? deformVertices(mesh, object.pose->meshes()[meshIndex]) : std::vector<RenderVertex>{};
             const auto& vertices = object.pose ? posed : mesh.vertices;
-            const auto pickIndices = [&](std::size_t first, std::size_t count, const RenderMaterial* material) {
+            const auto pickIndices = [&](std::size_t first, std::size_t count, const RenderMaterial* material,
+                                         float bias) {
                 for (std::size_t i = first; i < first + count; i += 3) {
                     const auto& a = vertices[mesh.indices[i]];
                     const auto& b = vertices[mesh.indices[i + 1]];
                     const auto& c = vertices[mesh.indices[i + 2]];
-                    const auto hit = intersectTriangle(localRay, position(a), position(b), position(c));
-                    // LitWorld uses GL_LESS and writes depth for all visible fragments.
-                    if (hit && hit->depth >= scene.camera.nearPlane && hit->depth < nearest &&
-                        visibleAt(material, a, b, c, *hit)) {
-                        picked = ScenePickHit{objectIndex, meshIndex, i, hit->depth};
-                        nearest = hit->depth;
+                    const auto pa = position(a), pb = position(b), pc = position(c);
+                    const auto hit = intersectTriangle(localRay, pa, pb, pc);
+                    if (!hit || !(hit->depth >= camera.nearPlane && hit->depth <= camera.farPlane)) continue;
+                    float depth = hit->depth;
+                    if (preview) {
+                        // Preview faces wind counterclockwise looking down positive Z.
+                        const bool front = (pb - pa).cross(pc - pa).dot(localRay.direction) > 0;
+                        if (front == mirrored && (software || !material || !material->doubleSided)) continue;
+                        if (software) {
+                            // SoftwareMeshProjector rejects the entire triangle on a clipped vertex.
+                            if (!inDepthRange(a.position) || !inDepthRange(b.position) ||
+                                !inDepthRange(c.position)) continue;
+                            depth += bias;
+                        } else {
+                            // OpenGL preview adds the section bias in normalized clip depth.
+                            const auto range = camera.farPlane - camera.nearPlane;
+                            depth = (camera.farPlane - camera.farPlane * camera.nearPlane / depth) / range
+                                  + bias / std::max(range, 1.0f);
+                        }
                     }
+                    // The GL preview uses LEQUAL. Software and LitWorld use strict depth tests.
+                    if ((picked || !preview) && (glPreview ? depth > nearest : depth >= nearest)) continue;
+                    if (!visibleAt(material, a, b, c, *hit, projection)) continue;
+                    picked = ScenePickHit{objectIndex, meshIndex, i, hit->depth};
+                    nearest = depth;
                 }
             };
             if (mesh.sections.empty()) {
-                pickIndices(0, mesh.indices.size(), nullptr);
+                if (!software) pickIndices(0, mesh.indices.size(), nullptr, 0);
             } else {
                 for (const auto& section : mesh.sections) {
-                    pickIndices(section.firstIndex, section.indexCount, &model->materials[section.materialIndex]);
+                    pickIndices(section.firstIndex, section.indexCount,
+                                &model->materials[section.materialIndex], section.depthBias);
                 }
             }
         }

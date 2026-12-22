@@ -54,6 +54,12 @@ nlohmann::json resolvePublicationRecipe(nlohmann::json recipe, const std::vector
 
 class PublicationPlan {
 public:
+    static constexpr std::size_t MaxBytes = 16 * 1024 * 1024;
+    static constexpr std::size_t MaxStepsPerCommit = 128;
+
+    // Version 1 is a single ordered group. Version 2 adds a contiguous,
+    // one-based commit number to each step. Names remain unique across
+    // the entire plan. All groups are staged in one atomic directory edit.
     static PublicationPlan read(std::string_view json);
     static PublicationPlan load(const std::filesystem::path& file);
     // Observation checkpoints carry their own recipes and never open import files.
@@ -71,11 +77,17 @@ public:
                               std::optional<std::string_view> expectedSource = std::nullopt,
                               std::optional<std::string_view> expectedCandidate = std::nullopt) const;
 
+    // Apply one self-contained group on a disposable copy of the verified
+    // project head. Previous identities remain available for symbolic links.
+    PublicationResult appendCommit(const cache::Cache& copy, std::string_view expectedHead,
+                                   const std::vector<PublishedAsset>& previous) const;
+
 private:
     explicit PublicationPlan(std::string document) : document_(std::move(document)) {}
     PublicationResult execute(const cache::Cache& cache, cache::StagedEditMode mode,
                               std::optional<std::string_view> expectedSource,
-                              std::optional<std::string_view> expectedCandidate, const Inspect& inspect) const;
+                              std::optional<std::string_view> expectedCandidate, const Inspect& inspect,
+                              const std::vector<PublishedAsset>& previous = {}) const;
 
     std::string document_;
     std::filesystem::path directory_;

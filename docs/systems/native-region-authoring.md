@@ -59,7 +59,7 @@ Recipe format `eldoria.forge`, version `1`, with `target.type` set to `world`. D
 
 [World 005 seam settlement recipe](examples/world005-seam.json)
 
-Run `forge CACHE list|inspect|execute|validate|commit RECIPE`. Use `sample RECIPE X Y PLANE` for source fields, constructed corners and collision. Use `preview RECIPE REGION PLANE PNG` or `export RECIPE REGION TERRAIN LOCATIONS` for independent visual/native inspection. `canonicalize RECIPE OUTPUT` writes stable JSON. `--append OTHER_RECIPE` combines recipes with the same target. Execution, validation, preview and export leave the cache untouched.
+Run `forge CACHE list|inspect|execute|validate RECIPE`. Use a [live world commit](forge-project-releases.md) for a project snapshot. Use `sample RECIPE X Y PLANE` for source fields, constructed corners and collision. Use `preview RECIPE REGION PLANE PNG` or `export RECIPE REGION TERRAIN LOCATIONS` for independent visual/native inspection. `canonicalize RECIPE OUTPUT` writes stable JSON. `--append OTHER_RECIPE` combines recipes with the same target. Execution, validation, preview and export leave the cache untouched.
 
 In ElForge, browse a region, open **World Forge**, then open the selected region or replay a recipe. Use a picked tile to position the area controls. Drafts can be previewed, validated, undone, redone, or discarded. The existing scenery editor and authoring stdio submit placement and terrain edit differences to `WorldSession` and keep their workspace save workflow.
 

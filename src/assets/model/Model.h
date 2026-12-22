@@ -23,6 +23,9 @@ struct FaceProvenance {
     ModelId modelId;
     std::uint32_t faceIndex;
     std::uint16_t originalColor;
+    // Position in the selected NPC model list. Equal IDs may occur more than once.
+    std::optional<std::uint16_t> npcSlot = std::nullopt;
+    bool dialogueHead = false;
 };
 
 struct Face {

@@ -1,6 +1,7 @@
 #include "apps/content/ProjectContent.h"
 
 #include "apps/content/ContentJson.h"
+#include "apps/content/NpcContent.h"
 #include "apps/content/animation/AnimationPresentationCatalog.h"
 #include "assets/Assets.h"
 #include "world/World.h"
@@ -22,11 +23,6 @@ std::filesystem::path contentFile(const std::filesystem::path& root, const Json&
         throw std::invalid_argument("Invalid project content file " + relative.string());
     }
     return resolved;
-}
-
-std::optional<std::uint16_t> optionalSequence(const Json& row, std::string_view key) {
-    if (!row.contains(key)) return {};
-    return number<std::uint16_t>(row, key);
 }
 
 template<class Range, class Key>
@@ -128,13 +124,11 @@ ProjectContent load(const std::filesystem::path& directory, std::string_view wor
         version(appearance);
         content.items = array<ItemAppearance>(appearance, "items", [](const Json& item) {
             return ItemAppearance{number<std::uint32_t>(item, "id"), number<std::uint16_t>(item, "native"),
-                                  item.value("woodcutting_tool", false), item.value("ground_model", false)};
+                                  item.value("woodcutting_tool", false), item.value("ground_model", false),
+                                  item.contains("attack") ? std::optional{number<std::uint16_t>(item, "attack")}
+                                                          : std::nullopt};
         });
-        content.npcs = array<NpcAppearance>(appearance, "npcs", [](const Json& npc) {
-            return NpcAppearance{number<std::uint32_t>(npc, "id"), number<std::uint16_t>(npc, "native"),
-                                 optionalSequence(npc, "attack"), optionalSequence(npc, "block"),
-                                 optionalSequence(npc, "death")};
-        });
+        content.npcs = array<NpcAppearance>(appearance, "npcs", readNpcAppearance);
         content.placements = array<Placement>(appearance, "placements", readPlacement);
         unique(content.items, &ItemAppearance::item, "item appearance ID");
         unique(content.npcs, &NpcAppearance::npc, "NPC appearance ID");
@@ -162,6 +156,12 @@ ProjectContent load(const std::filesystem::path& directory, std::string_view wor
                 number<std::uint16_t>(m, "attack"), number<std::uint16_t>(m, "death")};
             if (!content.item(content.melee->weapon)) throw std::invalid_argument("Melee references an unknown weapon");
         }
+        for (const auto& binding : content.items) {
+            if (!binding.attack) continue;
+            if (!content.melee) throw std::invalid_argument("Weapon animations require a melee profile");
+            if (binding.item == content.melee->weapon && binding.attack != content.melee->attack)
+                throw std::invalid_argument("Conflicting attack sequences for the default melee weapon");
+        }
         return content;
     } catch (const std::exception& error) {
         throw std::invalid_argument(path.string() + " [" + std::string(name) + "]: " + error.what());
@@ -171,6 +171,13 @@ ProjectContent load(const std::filesystem::path& directory, std::string_view wor
 const ItemAppearance* ProjectContent::item(std::uint32_t id) const {
     const auto found = std::ranges::find(items, id, &ItemAppearance::item);
     return found != items.end() ? &*found : nullptr;
+}
+
+std::optional<std::uint16_t> ProjectContent::weaponAttack(std::uint32_t itemId) const {
+    if (!melee) return std::nullopt;
+    if (melee->weapon == itemId) return melee->attack;
+    const auto* binding = item(itemId);
+    return binding ? binding->attack : std::nullopt;
 }
 
 const NpcAppearance* ProjectContent::npc(std::uint32_t id) const {
@@ -198,6 +205,22 @@ void ProjectContent::validateAssets(const asset::Assets& assets) const {
     for (const auto& binding : items) {
         const auto definition = assets.items.find(binding.nativeItem);
         require(bool(definition), "item", binding.nativeItem);
+        const auto attack = weaponAttack(binding.item);
+        if (binding.groundModel || attack) {
+            require(definition->inventoryModelId.has_value(), "inventory model for item", binding.nativeItem);
+            require(assets.models.contains(*definition->inventoryModelId), "inventory model", *definition->inventoryModelId);
+        }
+        if (attack) {
+            sequence(attack);
+            if (definition->stackable || (definition->wearPosition &&
+                    *definition->wearPosition != eld::item::ItemWearPosition::RightHand))
+                throw std::invalid_argument("Expected a non-stackable right-hand weapon for native item " +
+                                            std::to_string(binding.nativeItem));
+            require(definition->maleModelIds.front().has_value(), "male worn model for item", binding.nativeItem);
+            for (const auto& parts : {definition->maleModelIds, definition->femaleModelIds})
+                for (const auto id : parts)
+                    if (id) require(assets.models.contains(*id), "worn model", *id);
+        }
         if (binding.woodcuttingTool) {
             const auto profile = catalog.resolveItem(binding.nativeItem, *definition);
             const auto found = std::ranges::find_if(profile.bindings, [](const auto& animation) {
@@ -220,7 +243,6 @@ void ProjectContent::validateAssets(const asset::Assets& assets) const {
         require(assets.locations.contains(binding.depleted), "depleted location", binding.depleted);
     }
     if (melee) {
-        sequence(melee->attack);
         sequence(melee->death);
     }
     if (skilling) {

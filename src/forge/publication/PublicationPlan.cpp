@@ -3,13 +3,13 @@
 #include "publication/PublicationPlan.h"
 
 #include <algorithm>
+#include <compare>
 #include <fstream>
 #include <functional>
 #include <map>
 #include <set>
 #include <span>
 #include <stdexcept>
-#include <tuple>
 
 #include <nlohmann/json.hpp>
 
@@ -24,6 +24,7 @@
 #include "model/ModelDecoder.h"
 #include "model/ModelSession.h"
 #include "publication/CacheFingerprint.h"
+#include "publication/CompileOptions.h"
 #include "region/RegionStore.h"
 #include "world/WorldSession.h"
 
@@ -34,8 +35,46 @@ using Json = nlohmann::json;
 using Verification = std::function<void(const cache::Cache&)>;
 using FrameIdentity = assets::animation::CreatedFrameSet;
 
-constexpr std::size_t MaxPlanBytes = 16 * 1024 * 1024;
-constexpr std::size_t MaxSteps = 128;
+// Each commit writes a record once. Sprite frames have independent edit
+// addresses but share one encoded group and therefore one final check.
+struct NativeRecord {
+    std::string_view family;
+    std::uint16_t id;
+    unsigned archive = 0;
+    auto operator<=>(const NativeRecord&) const = default;
+};
+
+class CandidateChecks {
+public:
+    void reserve(NativeRecord record, std::size_t frame = 0) {
+        if (!changed_[record].insert(frame).second) {
+            throw ForgeError(ErrorKind::Conflict, "Plan writes to the same native asset twice in one commit");
+        }
+    }
+
+    void add(NativeRecord record, Verification check, std::size_t frame = 0) {
+        reserve(record, frame);
+        latest_.insert_or_assign(record, std::move(check));
+    }
+
+    // Reopen the prior commit before any of its records can be overwritten.
+    // Retain the latest expectation for every record for final verification.
+    void finishCommit(const cache::Cache& staged) {
+        const cache::Cache cold(staged.list().front().path.parent_path());
+        for (const auto& [record, frames] : changed_) latest_.at(record)(cold);
+        changed_.clear();
+    }
+
+    void verifyAll(const cache::Cache& cold) const {
+        for (const auto& [record, check] : latest_) check(cold);
+    }
+
+private:
+    std::map<NativeRecord, std::set<std::size_t>> changed_;
+    std::map<NativeRecord, Verification> latest_;
+};
+
+constexpr auto MaxPlanBytes = PublicationPlan::MaxBytes;
 
 void keys(const Json& value, std::initializer_list<std::string_view> allowed) {
     if (!value.is_object()) throw ForgeError(ErrorKind::Recipe, "Expected a publication object");
@@ -221,46 +260,6 @@ void resolve(Json& step, const std::vector<PublishedAsset>& prior) {
     }
 }
 
-graphics::ImageCompileOptions imageOptions(const Json& value) {
-    keys(value, {"quantize", "discard_transparent_rgb", "resize_canvas", "preserve_palette",
-                 "order", "alpha_threshold", "layout"});
-    graphics::ImageCompileOptions options;
-    if (value.value("quantize", false)) options.palette = graphics::PalettePolicy::Quantize;
-    if (value.value("discard_transparent_rgb", false)) options.transparentRgb = graphics::TransparentRgbPolicy::Discard;
-    options.resizeCanvas = value.value("resize_canvas", false);
-    options.preservePalette = value.value("preserve_palette", true);
-    if (const auto order = value.find("order"); order != value.end()) {
-        if (*order == "row_major") options.order = assets::image::PixelOrder::RowMajor;
-        else if (*order == "column_major") options.order = assets::image::PixelOrder::ColumnMajor;
-        else throw ForgeError(ErrorKind::Recipe, "Invalid indexed image pixel order");
-    }
-    if (const auto alpha = value.find("alpha_threshold"); alpha != value.end()) {
-        options.alphaThreshold = static_cast<std::uint8_t>(unsignedField(*alpha, 255));
-    }
-    if (const auto layout = value.find("layout"); layout != value.end()) {
-        keys(*layout, {"canvas_width", "canvas_height", "offset_x", "offset_y"});
-        options.layout = graphics::ImageFrameLayout{
-            static_cast<std::uint16_t>(unsignedField(layout->at("canvas_width"), 65535)),
-            static_cast<std::uint16_t>(unsignedField(layout->at("canvas_height"), 65535)),
-            static_cast<std::uint8_t>(unsignedField(layout->at("offset_x"), 255)),
-            static_cast<std::uint8_t>(unsignedField(layout->at("offset_y"), 255))};
-    }
-    return options;
-}
-
-graphics::ModelCompileOptions modelOptions(const Json& value) {
-    keys(value, {"quantize_colour", "quantize_alpha",
-                 "drop_non_native_attributes", "quantize_positions",
-                 "normalize_texture_sampling", "allocate_embedded_textures",
-                 "embedded_image_options", "max_uv_error"});
-    return {.quantizeColor = value.value("quantize_colour", false),
-            .quantizeAlpha = value.value("quantize_alpha", false),
-            .dropNonNativeAttributes = value.value("drop_non_native_attributes", false),
-            .quantizePositions = value.value("quantize_positions", false),
-            .normalizeTextureSampling = value.value("normalize_texture_sampling", false),
-            .maxUvError = value.value("max_uv_error", 0.00001)};
-}
-
 void validateSequence(const sequence::SequenceDefinition& draft, const sequence::SequenceDefinition& original) {
     if (draft.frames == original.frames && draft.frameStep == original.frameStep) return;
     if (draft.frames.empty() || (draft.frameStep && (*draft.frameStep == 0 || *draft.frameStep > draft.frames.size()))) {
@@ -288,17 +287,32 @@ PublicationPlan PublicationPlan::read(std::string_view source) {
     try {
         const auto document = parse(source);
         keys(document, {"format", "version", "steps"});
-        if (document.at("format") != "eldoria.forge.publication" || document.at("version") != 1 ||
-            !document.at("version").is_number_unsigned()) {
+        const auto& version = document.at("version");
+        if (document.at("format") != "eldoria.forge.publication" || !version.is_number_unsigned() ||
+            (version != 1 && version != 2)) {
             throw ForgeError(ErrorKind::Recipe, "Unsupported publication plan format or version");
         }
         const auto& steps = document.at("steps");
-        if (!steps.is_array() || steps.empty() || steps.size() > MaxSteps) {
+        if (!steps.is_array() || steps.empty()) {
             throw ForgeError(ErrorKind::Recipe, "Invalid publication step count");
         }
         std::set<std::string> names;
+        std::size_t previous = 0;
+        std::size_t groupSize = 0;
         for (const auto& step : steps) {
-            keys(step, {"name", "recipe", "options", "native_model", "expect_id"});
+            if (version == 1) {
+                keys(step, {"name", "recipe", "options", "native_model", "expect_id"});
+            } else {
+                keys(step, {"name", "recipe", "options", "native_model", "expect_id", "commit"});
+                const auto current = unsignedField(step.at("commit"), steps.size());
+                if (current == 0 || current < previous || current > previous + 1) {
+                    throw ForgeError(ErrorKind::Recipe, "Publication commits must start at one and be contiguous");
+                }
+                if (current != previous) groupSize = 0;
+                previous = current;
+            }
+            if (++groupSize > MaxStepsPerCommit)
+                throw ForgeError(ErrorKind::Recipe, "Split writes into groups of at most 128 publication steps");
             const auto name = step.at("name").get<std::string>();
             if (name.empty() || name.size() > 128 || !names.insert(name).second) {
                 throw ForgeError(ErrorKind::Recipe, "Publication names must be unique and nonempty");
@@ -329,11 +343,13 @@ PublicationPlan PublicationPlan::readSelfContained(std::string_view json) {
             }
             const auto& recipe = step.at("recipe");
             const auto& target = recipe.at("target").at("type");
-            if (target == "import" || target == "import_model") {
+            if ((target == "import" || target == "import_model") &&
+                (recipe.at("target").contains("file") || !recipe.at("target").at("input").is_object())) {
                 throw ForgeError(ErrorKind::Recipe, "Observation plans cannot import image or model files");
             }
             for (const auto& command : recipe.at("commands")) {
-                if (command.at("type") == "import_region") {
+                if (command.at("type") == "import_region" &&
+                    (!command.at("terrain").is_object() || !command.at("locations").is_object())) {
                     throw ForgeError(ErrorKind::Recipe, "Observation plans cannot import region files");
                 }
             }
@@ -359,10 +375,24 @@ PublicationResult PublicationPlan::publish(const cache::Cache& cache,
     return execute(cache, cache::StagedEditMode::Publish, expectedSource, expectedCandidate, {});
 }
 
+PublicationResult PublicationPlan::appendCommit(const cache::Cache& copy, std::string_view expectedHead,
+                                                 const std::vector<PublishedAsset>& previous) const {
+    const auto document = Json::parse(document_);
+    if (document.at("version") != 2 || document.at("steps").back().at("commit") != 1)
+        throw ForgeError(ErrorKind::Recipe, "Expected one publication group for incremental staging");
+    for (const auto& step : document.at("steps")) {
+        const auto& name = step.at("name").get_ref<const std::string&>();
+        if (std::ranges::find(previous, name, &PublishedAsset::name) != previous.end())
+            throw ForgeError(ErrorKind::Conflict, "Publication name already committed: " + name);
+    }
+    return execute(copy, cache::StagedEditMode::Publish, expectedHead, std::nullopt, {}, previous);
+}
+
 PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::StagedEditMode mode,
                                           std::optional<std::string_view> expectedSource,
                                           std::optional<std::string_view> expectedCandidate,
-                                          const Inspect& inspect) const {
+                                          const Inspect& inspect,
+                                          const std::vector<PublishedAsset>& previous) const {
     eld::diagnostics::Scope timing(eld::diagnostics::Stage::Publication);
     using assets::animation::FrameStore;
     using assets::model::ModelStore;
@@ -371,16 +401,22 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
     using assets::image::SpriteStore;
 
     PublicationResult result;
+    result.assets = previous;
     result.sourceSnapshot = expectedSource ? std::string(*expectedSource) : fingerprint(source);
     const auto document = Json::parse(document_);
-    std::vector<Verification> checks;
-    std::set<std::tuple<std::string_view, unsigned, std::uint16_t>> destinations;
+    const bool grouped = document.at("version") == 2;
+    CandidateChecks checks;
     try {
         source.editStaged([&](const cache::Cache& staged) {
             if (fingerprint(staged) != result.sourceSnapshot) {
                 throw ForgeError(ErrorKind::Conflict, "Native cache changed since the expected publication snapshot");
             }
+            std::size_t commit = 1;
             for (auto step : document.at("steps")) {
+                if (grouped && step.at("commit") != commit) {
+                    checks.finishCommit(staged);
+                    ++commit;
+                }
                 const auto name = step.at("name").get<std::string>();
                 try {
                     resolve(step, result.assets);
@@ -413,7 +449,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                             }
                             verify(used.size() == replacements.size(), "Unused native model texture binding");
                             const auto id = ModelStore(staged).create(model);
-                            checks.emplace_back([id, model](const auto& cold) {
+                            checks.add({"model", id}, [id, model](const auto& cold) {
                                 verify(*ModelStore(cold).read(id) == model, "Cold model verification failed");
                                 std::optional<TextureStore> textures;
                                 for (const auto& face : model.faces) {
@@ -430,31 +466,39 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                             using T = std::decay_t<decltype(target)>;
                             if constexpr (std::is_same_v<T, ImageTarget>) {
                                 ImageSession session(staged, target);
+                                const auto originalFrames = session.previewFrameCount();
                                 session.execute(recipe);
                                 session.requireDestination();
-                                auto image = session.compile(imageOptions(options)).image;
+                                auto image = session.compile(readImageOptions(options)).image;
                                 const auto saved = session.writeDraft(image);
                                 if (const auto* texture = std::get_if<TextureTarget>(&saved)) {
-                                    checks.emplace_back([id = texture->id, image = std::move(image)](const auto& cold) {
+                                    checks.add({"texture", texture->id}, [id = texture->id, image = std::move(image)](const auto& cold) {
                                         verify(*TextureStore(cold).read(id) == image, "Cold texture verification failed");
                                     });
                                     return *texture;
                                 }
                                 const auto sprite = std::get<SpriteTarget>(saved);
-                                checks.emplace_back([sprite, image = std::move(image)](const auto& cold) {
+                                const NativeRecord record{"sprite", sprite.member, static_cast<unsigned>(sprite.archive)};
+                                if (grouped) {
+                                    for (auto i = originalFrames; i < image.frames.size(); ++i) checks.reserve(record, i);
+                                }
+                                checks.add(record, [sprite, image = std::move(image)](const auto& cold) {
                                     const auto saved = SpriteStore(cold, sprite.archive).find(sprite.member, sprite.frame);
                                     verify(saved && saved->indexed == image, "Cold sprite group verification failed");
-                                });
+                                }, grouped ? sprite.frame : 0);
                                 return sprite;
                             } else if constexpr (std::is_same_v<T, ModelTarget>) {
                                 ModelSession session(staged, target);
                                 session.execute(recipe);
-                                auto compile = modelOptions(options);
+                                auto modelSettings = options;
+                                modelSettings.erase("allocate_embedded_textures");
+                                modelSettings.erase("embedded_image_options");
+                                auto compile = readModelOptions(modelSettings);
                                 conversion.emplace();
 
                                 if (options.value("allocate_embedded_textures", false)) {
                                     TextureStore textures(staged);
-                                    const auto imageCompile = imageOptions(
+                                    const auto imageCompile = readImageOptions(
                                         options.value("embedded_image_options", Json::object()));
 
                                     std::set<graphics::model::Id> referenced;
@@ -509,15 +553,11 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                                             std::move(compiledImage.warnings)
                                         });
 
-                                        verify(destinations.emplace(
-                                            "texture", 0, textureId).second,
-                                            "Duplicate embedded texture destination");
-
                                         compile.textures.emplace(
                                             texture.id,
                                             graphics::NativeTextureBinding{textureId, opaque});
 
-                                        checks.emplace_back(
+                                        checks.add({"texture", textureId},
                                             [textureId, image = std::move(image)](const auto& cold) {
                                                 verify(*TextureStore(cold).read(textureId) == image,
                                                        "Cold embedded texture verification failed");
@@ -532,7 +572,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                                 conversion->geometry = compiled.report;
                                 auto model = std::move(compiled.model);
                                 const auto id = session.writeDraft(model).id;
-                                checks.emplace_back([id, model = std::move(model)](const auto& cold) {
+                                checks.add({"model", id}, [id, model = std::move(model)](const auto& cold) {
                                     verify(*ModelStore(cold).read(id) == model, "Cold model verification failed");
                                 });
                                 return StoredModel{id};
@@ -556,7 +596,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                                     saved.fileId = session.writeDraft(frames);
                                     for (const auto& frame : expected.frames) saved.frameIds.push_back(frame.id);
                                 }
-                                checks.emplace_back([id = saved.fileId, frames = std::move(expected)](const auto& cold) {
+                                checks.add({"frame_set", saved.fileId}, [id = saved.fileId, frames = std::move(expected)](const auto& cold) {
                                     verify(*FrameStore(cold).read(id) == frames, "Cold frame set verification failed");
                                 });
                                 return saved;
@@ -568,7 +608,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                                     validateSequence(*sequence, std::get<sequence::SequenceDefinition>(session.original_));
                                 }
                                 const auto saved = session.writeDraft();
-                                checks.emplace_back([saved, expected = session.draft()](const auto& cold) {
+                                checks.add({definitionFamilyName(saved.family), *saved.id}, [saved, expected = session.draft()](const auto& cold) {
                                     verify(DefinitionSession(cold, saved).draft() == expected,
                                            "Cold definition verification failed");
                                     if (const auto* sequence = std::get_if<sequence::SequenceDefinition>(&expected)) {
@@ -594,28 +634,21 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
                                 session.execute(recipe, &floors);
                                 auto expected = session.drafts();
                                 const auto saved = session.writeDraft(regions);
-                                checks.emplace_back([regions = std::move(expected)](const auto& cold) {
-                                    const RegionStore store(cold);
-                                    for (const auto& draft : regions) {
-                                        verify(*store.read(draft.region.id) == draft.region, "Cold region verification failed");
-                                    }
-                                });
+                                for (auto& draft : expected) {
+                                    const auto id = draft.region.id;
+                                    checks.add({"region", id}, [region = std::move(draft.region)](const auto& cold) {
+                                        verify(*RegionStore(cold).read(region.id) == region, "Cold region verification failed");
+                                    });
+                                }
                                 return WorldTarget{saved};
                             }
                         }, recipe.target);
                     };
                     auto saved = write();
-                    unsigned archive = 0;
-                    if (const auto* sprite = std::get_if<SpriteTarget>(&saved)) archive = static_cast<unsigned>(sprite->archive);
                     const auto assigned = ids(saved);
                     if (step.contains("expect_id") &&
                         (assigned.size() != 1 || assigned.front() != unsignedField(step.at("expect_id"), 65535))) {
                         throw ForgeError(ErrorKind::Conflict, "Allocated identity differs from the expected ID");
-                    }
-                    for (const auto id : assigned) {
-                        if (!destinations.emplace(kind(saved), archive, id).second) {
-                            throw ForgeError(ErrorKind::Conflict, "Plan writes to the same native asset twice");
-                        }
                     }
                     result.assets.push_back({
                         name, std::move(saved), std::move(conversion)
@@ -630,7 +663,7 @@ PublicationResult PublicationPlan::execute(const cache::Cache& source, cache::St
             }
         }, [&](const cache::Cache& cold) {
             const eld::diagnostics::Scope verification(eld::diagnostics::Stage::Validation);
-            for (const auto& check : checks) check(cold);
+            checks.verifyAll(cold);
             const auto snapshot = fingerprint(cold);
             if (expectedCandidate && snapshot != *expectedCandidate) {
                 throw ForgeError(ErrorKind::Conflict, "Candidate differs from the inspected publication snapshot");

@@ -62,7 +62,7 @@ namespace eld::elserver
             if (error) {
                 return;
             }
-            tick();
+            if (!paused_.load()) tick();
             nextTick_ += tickInterval_;
             const auto now = Clock::now();
             if (nextTick_ <= now) {

@@ -28,6 +28,7 @@ namespace eld::game
             npc.ref = {id, 1};
             npc.definition = definition.id;
             npc.home = npc.position = spawn.home;
+            npc.homeFacing = npc.facing = spawn.facing;
             npc.health = {definition.maxHealth, definition.maxHealth};
             npc.nextWanderTick = definition.wanderTicks;
             npcs_.emplace(id, std::move(npc));
@@ -70,7 +71,7 @@ namespace eld::game
                 npc.phase = LifePhase::Alive;
                 npc.phaseUntilTick = 0;
                 npc.position = npc.home;
-                npc.facing = world::FacingDirection::South;
+                npc.facing = npc.homeFacing;
                 npc.health.current = npc.health.maximum;
                 npc.nextWanderTick = std::uint64_t{tick_} + definition.wanderTicks;
                 npc.nextAttackTick = 0;

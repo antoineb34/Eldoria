@@ -54,9 +54,6 @@ int runDefinitionCommands(const std::filesystem::path& cache, std::string_view a
         const auto result = session.validate();
         std::cout << nlohmann::json{{"valid", result.valid()}, {"errors", errors(result)}}.dump(2) << '\n';
         return result.valid() ? 0 : 2;
-    } else if (action == "commit") {
-        const auto saved = session.commit();
-        std::cout << nlohmann::json{{"family", definitionFamilyName(saved.family)}, {"id", *saved.id}}.dump(2) << '\n';
     } else {
         throw ForgeError(ErrorKind::Recipe, "Unknown definition action " + std::string(action));
     }

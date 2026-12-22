@@ -51,6 +51,15 @@ std::vector<std::uint16_t> FontStore::listIds() const {
     return ids;
 }
 
+std::string_view FontStore::name(std::uint16_t id) const {
+    std::lock_guard lock(mutex_);
+    if (const auto* member = archive_.find(id)) {
+        for (const auto name : TitleFontNames)
+            if (archive::hashName(name) == member->nameHash) return name;
+    }
+    throw std::out_of_range("Font member " + std::to_string(id) + " does not exist");
+}
+
 bool FontStore::contains(std::uint16_t id) const {
     std::lock_guard lock(mutex_);
     const auto* member = archive_.find(id);

@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "editor/FollowSession.h"
 #include "graphics/image/PngReader.h"
 #include "live/LiveConnection.h"
 #include "world/World.h"
@@ -62,74 +63,146 @@ void LiveObservation::readChanges(LiveObservationSnapshot& destination) const {
     if (destination.serial != latest_.serial) destination = latest_;
 }
 
+const LiveAgentObservation* LiveObservationSnapshot::mostRecent(std::string_view preferredAgent) const {
+    const LiveAgentObservation* chosen = nullptr;
+    for (const auto& agent : agents) {
+        if (!preferredAgent.empty() && agent.name != preferredAgent) continue;
+        if (!agent.connected || agent.name == localEditor || !agent.draft || agent.draft->delivered) continue;
+        const auto& draft = *agent.draft;
+        // An active reservation determines who controls the working tile,
+        // even when the editor owns the surrounding world.
+        if (!draft.workingController.empty()) {
+            if (draft.workingController != agent.name) continue;
+        } else if (draft.owner == localEditor || (!draft.shared && draft.owner != agent.name)) {
+            continue;
+        }
+        if (!chosen || agent.activityOrder > chosen->activityOrder) chosen = &agent;
+    }
+    return chosen;
+}
+
+json LiveObservationFeed::request(std::uint64_t refresh) const {
+    if (!synced_ || refresh != refreshId_)
+        return {{"op","status"},{"client","elforge-observer"}};
+    return {{"op","events"},{"client","elforge-observer"},{"after",event_},{"timeout_ms",200u}};
+}
+
+std::optional<LiveObservationSnapshot> LiveObservationFeed::receive(const json& status, std::uint64_t refresh) {
+    if (status.at("version") != 1) throw std::runtime_error("Unsupported Forge live status version");
+    const auto latest = status.at("event").get<std::uint64_t>();
+    const bool full = !synced_ || refresh != refreshId_;
+    if (!full) {
+        auto cursor = event_;
+        for (const auto& entry : status.at("events")) {
+            if (entry.at("event") != ++cursor) {
+                disconnected();
+                return std::nullopt;
+            }
+        }
+        if (latest < event_ || cursor != latest) {
+            disconnected();
+            return std::nullopt;
+        }
+    }
+    LiveObservationSnapshot next;
+    if (const auto local = status.find("local_editor"); local != status.end() && local->is_string())
+        next.localEditor = local->get<std::string>();
+    next.event = latest;
+    next.refreshId = refresh;
+    next.resyncEpoch = epoch_ + (full ? 1 : 0);
+    const auto& drafts = status.at("drafts");
+    std::map<std::string,LiveDraft> current;
+    for (const auto& [name,value] : drafts.items()) {
+        const auto& target = value.at("target");
+        LiveDraft item{name,target.at("type").get<std::string>(),value.at("revision").get<std::uint64_t>(),
+            value.at("preview_revision").get<std::uint64_t>(),target.value("regions",std::vector<std::uint16_t>{}),
+            target.dump(2)};
+        item.owner = value.at("owner").get<std::string>();
+        item.generation = value.value("generation",std::uint64_t{0});
+        item.shared = value.at("shared").get<bool>();
+        item.delivered = value.at("delivered").get<bool>();
+        item.definitionFamily = target.value("family","");
+        const auto& area = value.at("working_area");
+        if (area.is_object() && area.contains("x") && area.contains("y") && area.contains("plane")) {
+            const auto x = area.at("x").get<int>() + area.value("width",1)/2;
+            const auto y = area.at("y").get<int>() + area.value("height",1)/2;
+            const auto plane = area.at("plane").get<int>();
+            if (x >= 0 && x < 16384 && y >= 0 && y < 16384 && plane >= 0 && plane <= 3)
+                item.workingTile = std::array{x,y,plane};
+        }
+        if (item.family == "world" && value.value("reservations_enabled",false)) {
+            if (const auto region = followedRegion(item.regions,item.workingTile))
+                item.workingController = value.at("reservations").value(std::to_string(*region),"");
+        }
+        current.emplace(name,std::move(item));
+    }
+    // Keep diagnostics across coalesced UI frames. The service retains a
+    // bounded error history even when this events response is empty.
+    const auto& errors = status.contains("errors") ? status.at("errors") : status.at("events");
+    for (const auto& value : status.at("agents")) {
+        LiveAgentObservation agent;
+        agent.name = value.at("agent").get<std::string>();
+        agent.connected = value.at("connected").get<bool>();
+        agent.activityOrder = value.value("last_change",std::uint64_t{0});
+        if (const auto& active = value.at("active_draft"); active.is_string()) {
+            agent.draft = current.at(active.get<std::string>());
+        }
+        agent.role = agent.name == status.at("world_builder").get<std::string>() ? "World builder" :
+            agent.draft ? agent.draft->family : "Author";
+        for (const auto& operation : status.at("operations")) {
+            const auto draftName = operation.at("draft").get<std::string>();
+            const auto owner = drafts.find(draftName);
+            if (owner == drafts.end() || owner->at("owner").get<std::string>() != agent.name || operation.at("kind") == "capture" ||
+                operation.at("kind") == "pick") continue;
+            const auto phase = operation.at("state").get<std::string>();
+            const auto summary = operation.at("kind").get<std::string>();
+            if (phase == "running") agent.operation = summary;
+            if (phase == "completed" || phase == "failed") {
+                const auto duration = operation.value("operation_duration_us",0ll);
+                agent.activity.push_back({.generation=owner->at("revision").get<std::uint64_t>(),
+                    .asset=draftName,.operation=summary,.diagnostic=operation.value("message",""),
+                    .received=std::chrono::system_clock::now(),
+                    .preparation=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::microseconds(duration)),
+                    .valid=phase=="completed",.measured=operation.contains("operation_duration_us")});
+            }
+        }
+        for (const auto& event : errors) {
+            if (event.value("type","") != "error" || event.value("agent","") != agent.name) continue;
+            agent.activity.push_back({.generation=agent.draft ? agent.draft->revision : 0,
+                .asset=agent.draft ? agent.draft->name : "",.operation="Forge rejected an operation",
+                .diagnostic=event.value("message",""),.received=std::chrono::system_clock::now(),
+                .sourceEvent=event.at("event").get<std::uint64_t>(),.measured=false});
+        }
+        next.agents.push_back(std::move(agent));
+    }
+    synced_ = true;
+    epoch_ = next.resyncEpoch;
+    event_ = latest;
+    refreshId_ = refresh;
+    return next;
+}
+
 void LiveObservation::poll(std::stop_token stop) {
     forge::LiveConnection connection(socket_,1500ms);
+    LiveObservationFeed feed;
     while (!stop.stop_requested()) {
+        const auto refresh = refreshId_.load();
         try {
-            const auto status = checked(connection.request({{"op","status"},{"client","elforge-observer"}})).document;
-            if (status.at("version") != 1) throw std::runtime_error("Unsupported Forge live status version");
-            LiveObservationSnapshot next;
-            const auto& drafts = status.at("drafts");
-            std::map<std::string,LiveDraft> current;
-            for (const auto& [name,value] : drafts.items()) {
-                const auto& target = value.at("target");
-                LiveDraft item{name,target.at("type").get<std::string>(),value.at("revision").get<std::uint64_t>(),
-                    value.at("preview_revision").get<std::uint64_t>(),target.value("regions",std::vector<std::uint16_t>{}),
-                    target.dump(2)};
-                const auto& area = value.at("working_area");
-                if (area.is_object() && area.contains("x") && area.contains("y") && area.contains("plane")) {
-                    const auto x = area.at("x").get<int>() + area.value("width",1)/2;
-                    const auto y = area.at("y").get<int>() + area.value("height",1)/2;
-                    const auto plane = area.at("plane").get<int>();
-                    if (x >= 0 && x < 16384 && y >= 0 && y < 16384 && plane >= 0 && plane <= 3)
-                        item.workingTile = std::array{x,y,plane};
-                }
-                current.emplace(name,std::move(item));
-            }
-            for (const auto& value : status.at("agents")) {
-                LiveAgentObservation agent;
-                agent.name = value.at("agent").get<std::string>();
-                agent.connected = value.at("connected").get<bool>();
-                if (const auto& active = value.at("active_draft"); active.is_string()) {
-                    agent.draft = current.at(active.get<std::string>());
-                }
-                agent.role = agent.name == status.at("world_builder").get<std::string>() ? "World builder" :
-                    agent.draft ? agent.draft->family : "Author";
-                for (const auto& operation : status.at("operations")) {
-                    const auto draftName = operation.at("draft").get<std::string>();
-                    const auto owner = drafts.find(draftName);
-                    if (owner == drafts.end() || owner->at("owner").get<std::string>() != agent.name || operation.at("kind") == "capture" ||
-                        operation.at("kind") == "pick") continue;
-                    const auto phase = operation.at("state").get<std::string>();
-                    const auto summary = operation.at("kind").get<std::string>();
-                    if (phase == "running") agent.operation = summary;
-                    if (phase == "completed" || phase == "failed") {
-                        const auto duration = operation.value("operation_duration_us",0ll);
-                        agent.activity.push_back({.generation=owner->at("revision").get<std::uint64_t>(),
-                            .asset=draftName,.operation=summary,.diagnostic=operation.value("message",""),
-                            .received=std::chrono::system_clock::now(),
-                            .preparation=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::microseconds(duration)),
-                            .valid=phase=="completed",.measured=operation.contains("operation_duration_us")});
-                    }
-                }
-                for (const auto& event : status.at("events")) {
-                    if (event.value("type","") != "error" || event.value("agent","") != agent.name) continue;
-                    agent.activity.push_back({.generation=agent.draft ? agent.draft->revision : 0,
-                        .asset=agent.draft ? agent.draft->name : "",.operation="Forge rejected an operation",
-                        .diagnostic=event.value("message",""),.received=std::chrono::system_clock::now(),
-                        .sourceEvent=event.at("event").get<std::uint64_t>(),.measured=false});
-                }
-                next.agents.push_back(std::move(agent));
-            }
+            const auto reply = checked(connection.request(feed.request(refresh)));
+            auto next = feed.receive(reply.document,refresh);
+            if (!next || refresh != refreshId_.load()) continue;
             const std::lock_guard lock(mutex_);
-            next.serial = latest_.serial+1;
-            latest_ = std::move(next);
+            next->serial = latest_.serial + 1;
+            latest_ = std::move(*next);
         } catch (const std::exception& error) {
-            const std::lock_guard lock(mutex_);
-            latest_.error = error.what();
-            ++latest_.serial;
+            feed.disconnected();
+            {
+                const std::lock_guard lock(mutex_);
+                latest_ = LiveObservationSnapshot{.error=error.what(),.serial=latest_.serial+1};
+            }
+            for (int i = 0; i < 15 && !stop.stop_requested() && refresh == refreshId_.load(); ++i)
+                std::this_thread::sleep_for(20ms);
         }
-        for (int i = 0; i < 15 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(20ms);
     }
 }
 
@@ -150,13 +223,15 @@ std::optional<math::Vec3> LiveObservation::pick(const StudioFrame& frame, float 
 StudioFrame LiveObservation::preview(std::shared_ptr<const ObservedScene> draft, const StudioPreviewOptions& options) const {
     const auto& live = std::get<LiveDraft>(draft->draft);
     StudioFrame frame{.draft=draft,.regions=live.regions};
-    if (live.family == "definition" || live.family == "new_definition" ||
-        live.family == "duplicate_definition" || live.family == "frame_set") {
+    const auto inspectFields = [&] {
         forge::LiveConnection connection(socket_,1500ms);
         const auto result = checked(connection.request({{"op","inspect"},{"draft",live.name},{"client","elforge-observer"}})).document;
         if (result.at("revision") != live.revision) throw std::runtime_error("Asset draft advanced during inspection");
         const auto& summary = result.at("result");
         frame.detail = summary.at(live.family == "frame_set" ? "frame_ids" : "fields").dump(2);
+    };
+    if (live.family == "frame_set" || (!live.hasAppearance() && !live.definitionFamily.empty())) {
+        inspectFields();
         return frame;
     }
     const auto request = options.camera.request(options.width,options.height);
@@ -180,7 +255,16 @@ StudioFrame LiveObservation::preview(std::shared_ptr<const ObservedScene> draft,
         worldView(spec,options.worldOrigin,options.worldPlane);
     }
     if (options.compiled) spec["model_preview"] = "compiled";
-    const auto response = captureReply(socket_, {{"op","capture"},{"draft",live.name},{"capture",std::move(spec)}});
+    forge::LiveReply response;
+    try {
+        response = captureReply(socket_, {{"op","capture"},{"draft",live.name},{"capture",std::move(spec)}});
+    } catch (const std::runtime_error& error) {
+        if (!live.hasAppearance()) throw;
+        // A new NPC can be followed before the author links its first model.
+        inspectFields();
+        frame.detail = std::string("Preview unavailable. ") + error.what() + "\n" + frame.detail;
+        return frame;
+    }
     const auto& result = response.document;
     frame.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::microseconds(result.at("operation_duration_us").get<std::int64_t>()));

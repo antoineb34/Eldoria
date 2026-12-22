@@ -179,12 +179,22 @@ DefinitionTarget DefinitionSession::writeDraft() const {
     const auto validation = validate();
     if (!validation.valid()) throw ForgeError(validation.errors.front().kind, validation.errors.front().message);
 
+    return writeTo(cache_);
+}
+
+void DefinitionSession::writePreview(const cache::Cache& destination) const {
+    destination.requireStagedWrite();
+    if (!target_.id) throw ForgeError(ErrorKind::Target, "Working preview needs an existing native definition");
+    writeTo(destination);
+}
+
+DefinitionTarget DefinitionSession::writeTo(const cache::Cache& destination) const {
     auto result = target_;
     try {
         dispatch(target_.family, [&]<class Family> {
             using Store = std::tuple_element_t<0, Family>;
             using Definition = typename Store::DefinitionType;
-            Store store(cache_);
+            Store store(destination);
             const auto& value = std::get<Definition>(draft_);
             if (target_.id) {
                 store.update(*target_.id, value, &std::get<Definition>(original_));

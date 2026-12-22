@@ -32,6 +32,10 @@ namespace eld::game
         const Slots& slots() const noexcept { return slots_; }
         std::uint64_t revision() const noexcept { return revision_; }
 
+        static constexpr bool canFitEmpty(const ItemDefinition& item, std::uint32_t quantity) noexcept {
+            return item.id != ItemId{} && item.stackLimit != 0 && quantity != 0 &&
+                quantity <= (item.stackLimit == 1 ? SlotCount : item.stackLimit);
+        }
         bool canAdd(const ItemDefinition& item, std::uint32_t quantity) const noexcept;
         bool add(const ItemDefinition& item, std::uint32_t quantity) noexcept;
         std::optional<ItemStack> remove(std::size_t slot, std::uint32_t quantity) noexcept;

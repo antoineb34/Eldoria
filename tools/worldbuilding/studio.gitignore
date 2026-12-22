@@ -1,0 +1,7 @@
+.studio/
+__pycache__/
+*.pyc
+work/
+captures/
+reports/
+references/

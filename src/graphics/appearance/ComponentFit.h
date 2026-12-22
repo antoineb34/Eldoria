@@ -92,4 +92,54 @@ inline assets::model::Model fitNativeComponent(const assets::model::Model& sourc
     return fitted;
 }
 
+// Held weapons move as a rigid part of the player. Match the reference's
+// equipped centre and longest dimension, leaving the donor's orientation
+// and proportions intact. Bake the reference's Y offset exactly once.
+inline assets::model::Model fitRigidWeapon(const assets::model::Model& source,
+                                           const assets::model::Model& reference,
+                                           std::int8_t offset, unsigned scalePercent) {
+    const auto from = componentBounds(source), to = componentBounds(reference);
+    if (!from || !to || source.faces.empty() || reference.faces.empty())
+        throw std::invalid_argument("A held weapon requires two non-empty, finite models");
+    const auto group = reference.vertices.front().skin;
+    if (!group || !std::ranges::all_of(reference.vertices, [&](const auto& v) { return v.skin == group; }))
+        throw std::invalid_argument("Choose a held reference with exactly one native vertex skin group");
+
+    const auto length = [](const ComponentBounds& b) {
+        return std::max({b.max[0]-b.min[0], b.max[1]-b.min[1], b.max[2]-b.min[2]});
+    };
+    if (length(*from) == 0 || length(*to) == 0 || scalePercent < 1 || scalePercent > 1000)
+        throw std::invalid_argument("Held weapons need nonzero dimensions and a scale of 1–1000 percent");
+    const auto scale = length(*to) / length(*from) * scalePercent / 100.;
+    const auto fit = [&](double coordinate, unsigned axis) {
+        const auto relative = coordinate - (from->max[axis] + from->min[axis]) / 2;
+        const auto centre = (to->max[axis] + to->min[axis]) / 2 + (axis == 1 ? offset : 0);
+        const auto value = std::round(centre + relative * scale);
+        if (!std::isfinite(value) || double(static_cast<float>(value)) != value)
+            throw std::invalid_argument("Held weapon coordinate exceeds the native integer grid");
+        return static_cast<float>(value);
+    };
+    auto result = source;
+    for (auto& v : result.vertices)
+        v = {fit(v.x, 0), fit(v.y, 1), fit(v.z, 2), group};
+    // Native copies retain the original face indices. Check that rounding
+    // did not collapse a triangle or the basis of a textured face.
+    const auto check = [&](auto i, auto j, auto k) {
+        const auto& a = result.vertices.at(i);
+        const auto& b = result.vertices.at(j);
+        const auto& c = result.vertices.at(k);
+        const double x = double(b.x)-a.x, y = double(b.y)-a.y, z = double(b.z)-a.z;
+        const double u = double(c.x)-a.x, v = double(c.y)-a.y, w = double(c.z)-a.z;
+        if (x*v == y*u && y*w == z*v && z*u == x*w)
+            throw std::invalid_argument("A held weapon triangle collapsed on the native grid. Increase the scale or simplify the donor");
+    };
+    for (auto& face : result.faces) {
+        check(face.a, face.b, face.c);
+        face.provenance.reset();
+    }
+    for (const auto& basis : result.textureMappings)
+        check(basis.originVertex, basis.uVertex, basis.vVertex);
+    return result;
+}
+
 }

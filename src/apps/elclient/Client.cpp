@@ -22,6 +22,7 @@
 #include <cmath>
 #include <iomanip>
 #include <sstream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -157,10 +158,14 @@ constexpr float PlayerModelScale =
 
 
 float playerGroundOffset(
-    const eld::assets::model::Model& model
+    const eld::assets::model::Model& model,
+    std::size_t bodyVertices = std::dynamic_extent
 )
 {
-    if (model.vertices.empty()) {
+    // Worn parts are appended after the body. A long weapon reaching below
+    // the feet during a swing must not lift the entire character.
+    const auto vertices = std::span(model.vertices).first(std::min(bodyVertices, model.vertices.size()));
+    if (vertices.empty()) {
         return 0.0f;
     }
 
@@ -176,13 +181,13 @@ float playerGroundOffset(
     // enough to put that point at terrain height.
 
     float lowestRenderedY =
-        -model.vertices.front().y *
+        -vertices.front().y *
         PlayerModelScale;
 
 
     for (
         const auto& vertex :
-        model.vertices
+        vertices
     ) {
         const float renderedY =
             -vertex.y *
@@ -235,9 +240,11 @@ std::optional<float> playerSupportHeight(
         auto height = WorldScene::supportHeight(*region, sampleTile, sampleLocal);
         if (!height) {
             // Some walkable native terrain has no floor material.
-            const eld::world::TerrainLayerPosition layer{sampleTile.x, sampleTile.y, sampleTile.plane};
-            if (region->contains(layer) && region->tile(layer).scenePlane == tile.plane) {
-                height = region->heightAt(layer, sampleLocal);
+            for (std::size_t plane = 0; plane < eld::world::Region::PlaneCount; ++plane) {
+                const eld::world::TerrainLayerPosition layer{sampleTile.x, sampleTile.y, static_cast<int>(plane)};
+                if (!region->contains(layer) || region->tile(layer).scenePlane != tile.plane) continue;
+                const auto candidate = region->heightAt(layer, sampleLocal);
+                if (!height || candidate > *height) height = candidate;
             }
         }
         if (height && (!highest || *height > *highest)) {
@@ -857,17 +864,23 @@ void Client::buildPlayerIdleAnimation(
 
 
 
-void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
+void Client::syncMeleePlayerModels()
 {
+    if (!meleeBody_ || !confirmedGameplay_ || !confirmedGameplay_->combat) return;
+    const auto& players = confirmedGameplay_->combat->players;
     const auto& melee = *project_.melee;
-    const auto sword = assets_.items.find(project_.item(melee.weapon)->nativeItem);
-    const auto armed = sword ? eld::graphics::ItemAppearanceBuilder{}.attachWornMale(body, *sword, assets_.models) : std::nullopt;
-    if (!armed) {
-        throw std::runtime_error("Missing native worn weapon for melee");
-    }
+    // Keep one pose set for each currently equipped weapon. Baking every
+    // item in the profile at launch would scale memory with the catalogue.
+    std::erase_if(meleeAnimations_, [&players](const auto& entry) {
+        const auto weapon = entry.first.first;
+        return weapon && std::ranges::none_of(players, [weapon](const auto& player) {
+            return player.weaponItemId == weapon;
+        });
+    });
 
     const auto prepare = [this](std::uint32_t weapon, std::uint16_t sequenceId,
                                 const eld::assets::model::Model& appearance) {
+        if (meleeAnimations_.contains({weapon, sequenceId})) return;
         const auto sequence = animations_.find(sequenceId);
         if (!sequence || sequence->frames.empty()) {
             throw std::runtime_error("Missing melee player sequence " + std::to_string(sequenceId));
@@ -883,15 +896,28 @@ void Client::prepareMeleePlayerModels(const eld::assets::model::Model& body)
             const auto animated = animator.apply(appearance, frame.frame(), frame.skeleton().slots);
             clock += timeline.currentFrameDurationMilliseconds();
             frames.push_back({modelLibrary_.create(animated.mesh),
-                              playerGroundOffset(animated.mesh), clock});
+                              playerGroundOffset(animated.mesh, meleeBody_->vertices.size()), clock});
             timeline.stepForward();
         }
     };
-    prepare(melee.weapon, project_.movement.idle, *armed);
-    prepare(melee.weapon, playerRunAnimationModels_.empty() ? project_.movement.walk : project_.movement.run, *armed);
-    prepare(melee.weapon, melee.attack, *armed);
-    prepare(melee.weapon, melee.death, *armed);
-    prepare(0, melee.death, body);
+    prepare(0, melee.death, *meleeBody_);
+    for (const auto& actor : players) {
+        const auto weapon = actor.weaponItemId;
+        if (!weapon || meleeAnimations_.contains({weapon, project_.movement.idle})) continue;
+        const auto* binding = project_.item(weapon);
+        const auto attack = project_.weaponAttack(weapon);
+        if (!binding || !attack)
+            throw std::runtime_error("Missing melee appearance for gameplay item " + std::to_string(weapon));
+        const auto item = assets_.items.find(binding->nativeItem);
+        const auto armed = item ? eld::graphics::ItemAppearanceBuilder{}.attachWornMale(*meleeBody_, *item, assets_.models)
+                                : std::nullopt;
+        if (!armed)
+            throw std::runtime_error("Missing native worn model for weapon " + std::to_string(binding->nativeItem));
+        prepare(weapon, project_.movement.idle, *armed);
+        prepare(weapon, playerRunAnimationModels_.empty() ? project_.movement.walk : project_.movement.run, *armed);
+        prepare(weapon, *attack, *armed);
+        prepare(weapon, melee.death, *armed);
+    }
 }
 
 void Client::updatePlayerAnimation(
@@ -1413,31 +1439,27 @@ void Client::dispatch(InterfaceAction action, InterfacePoint point)
     } else if (auto* examine = std::get_if<ExamineSelection>(&action)) {
         interface_.message(std::move(examine->description));
     } else if (const auto* intent = std::get_if<GameplayIntent>(&action)) {
-        if (const auto* attack = std::get_if<AttackIntent>(intent); attack && online_ && !currentNpc(attack->npc)) {
-            interface_.message("That target is no longer available.");
-            return;
-        }
-        const auto* mine = std::get_if<MineIntent>(intent);
-        if (mine && !interface_.canSubmit(*mine)) {
-            interface_.message("That target is no longer available.");
-            return;
-        }
-        if (const auto* light = std::get_if<LightLogIntent>(intent); light && !interface_.canSubmit(*light)) {
-            interface_.message("Your inventory has changed.");
-            return;
-        }
-        if (gameplay_.submit && !disconnected_ && gameplay_.submit(*intent)) {
-            if (isSkillingIntent(*intent)) {
-                onlineMovement_.discardQueuedWalk();
-            }
-            if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent) ||
-                std::holds_alternative<AttackIntent>(*intent) || mine) {
-                showCross(true);
-            }
-        } else {
-            interface_.message("That action is unavailable in this session.");
+        if (auto error = submitGameplayIntent(*intent)) {
+            interface_.message(std::move(*error));
+        } else if (std::holds_alternative<ChopIntent>(*intent) || std::holds_alternative<TakeIntent>(*intent) ||
+                   std::holds_alternative<AttackIntent>(*intent) || std::holds_alternative<MineIntent>(*intent)) {
+            showCross(true);
         }
     }
+}
+
+std::optional<std::string> Client::submitGameplayIntent(const GameplayIntent& intent)
+{
+    if (const auto* attack = std::get_if<AttackIntent>(&intent); attack && online_ && !currentNpc(attack->npc))
+        return "That target is no longer available.";
+    if (const auto* mine = std::get_if<MineIntent>(&intent); mine && !interface_.canSubmit(*mine))
+        return "That target is no longer available.";
+    if (const auto* light = std::get_if<LightLogIntent>(&intent); light && !interface_.canSubmit(*light))
+        return "Your inventory has changed.";
+    if (!gameplay_.submit || disconnected_ || !gameplay_.submit(intent))
+        return "That action is unavailable in this session.";
+    if (isSkillingIntent(intent)) onlineMovement_.discardQueuedWalk();
+    return std::nullopt;
 }
 
 void Client::syncCameraToPlayer()
@@ -1741,16 +1763,14 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
     const auto& terrain = *world_.regionAt(spawn);
     const auto localX = static_cast<std::size_t>(spawn.x - terrain.origin().x);
     const auto localY = static_cast<std::size_t>(spawn.y - terrain.origin().y);
-    constexpr int sourcePlane = 0;
-    const auto terrainPosition = terrain.layerPosition(sourcePlane, localX, localY);
+    // TilePosition is already an effective movement plane. Projecting source
+    // layer zero here used to silently move offline spawns to the ground.
     player_.tile = spawn;
-    if (!online_) {
-        player_.tile.plane = terrain.tile(terrainPosition).scenePlane;
-    }
     player_.local = {0.5f, 0.5f};
 
     const auto support = playerSupportHeight(world_, player_.tile, player_.local);
-    const float groundHeight = support ? *support : terrain.heightAt(terrainPosition, player_.local);
+    if (!support) throw std::runtime_error("No terrain on the requested spawn plane");
+    const float groundHeight = *support;
 
 
     const auto& origin =
@@ -1800,7 +1820,9 @@ void Client::spawnPlayer(const eld::world::TilePosition& spawn)
             prepareSkillingPlayerModels(*appearance);
         }
         if (meleeEnabled()) {
-            prepareMeleePlayerModels(*appearance);
+            meleeBody_ = *appearance;
+            meleeAnimations_.clear();
+            syncMeleePlayerModels();
         }
 
         if (!playerAnimationModels_.empty()) {

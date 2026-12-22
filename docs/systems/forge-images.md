@@ -7,6 +7,9 @@ Assets, conversion and raster I/O remain in Graphics, and Render receives
 only completed immutable textures. ElClient and ElServer use the ordinary
 cache and graphics libraries.
 
+See [Model and pixel tools](elforge-model-and-pixel-tools.md) for direct
+painting, sampling, frame selection and live conversion previews.
+
 ## Command recipes
 
 Version 1 uses `format: "eldoria.forge"`, `version: 1`, one typed target,
@@ -33,12 +36,16 @@ Target objects have these forms.
 | `sprite` | `archive` (`media` or `title`), archive `member`, `frame` (defaults to 0) |
 | `title` | The fixed JPEG background member `title.dat` |
 | `new` | `width`, `height`, optional RGBA `fill`, optional `destination` |
-| `import` | PNG or JPEG `file`, optional `destination` |
+| `import` | PNG, JPEG or still WebP via `file` or staged `input`, optional `destination` |
 
 Destinations are `{"type":"texture"}` or
 `{"type":"sprite","archive":"media","name":"example.dat"}`. A relative import
-file is resolved from the recipe's directory. Command JSON accepts only
-known fields and values. Recipes have no include or execution directive.
+file is resolved from the recipe's directory. Live imports use the staged
+`input` form. The client reads up to 6 MiB and stores the image bytes with
+a content ID, format, decoder version and options. Replay uses those bytes
+even after the original file moves. A target must supply exactly one of
+`file` and `input`. Command JSON accepts only known fields and values.
+Recipes have no include or execution directive.
 Use `CommandSequence::append` or the explicit `--append` CLI flag to combine
 recipes for the same target. A combined recipe applies atomically to one draft
 and writes only after a separate commit action. Canonical output sorts object
@@ -76,6 +83,9 @@ use the same draft data. Model and widget reference indexing remains future work
 | Command | Fields |
 |---|---|
 | `fill` | `selection`, `colour` |
+| `pencil` | `points`, `colour`, optional `radius` and `selection` |
+| `erase` | `points`, optional `radius` and `selection` |
+| `connected_fill` | `seed`, `colour`, optional `tolerance` and `selection` |
 | `replace_colour` | `selection`, `from`, `to`, optional `tolerance` |
 | `hue_shift` | `selection`, `degrees` |
 | `saturation`, `brightness`, `contrast` | `selection`, `amount` in [-1, 1] |
@@ -87,7 +97,8 @@ use the same draft data. Model and widget reference indexing remains future work
 | `replace_image` | `width`, `height`, row-major `pixels` |
 | `apply_mask` | `selection` |
 | `duplicate_frame` | None. Appends the draft frame to the sprite group |
-| `reorder_frames` | `order`, a permutation for a new unpublished sprite group |
+| `select_frame` | `frame`, zero-based. Supply `frame_count` for an appended frame of an existing native group |
+| `reorder_frames` | `order`, a full permutation that preserves all published slots |
 
 Colour arrays are four integers `[r,g,b,a]` in [0, 255]. Fill and colour
 adjustments default to `all`. Blit applies source-over alpha compositing.
@@ -107,16 +118,13 @@ build/bin/forge cache validate wood.json
 build/bin/forge cache execute wood.json draft.png
 build/bin/forge cache export wood.json canvas.png --canvas
 build/bin/forge cache canonicalize wood.json canonical.json
-build/bin/forge cache commit wood.json
-build/bin/forge cache duplicate wood.json
 ```
 
 Preview also accepts `original`, `modified`, `side-by-side`, `difference`,
 `palette`, and `sheet`. It writes a deterministic PNG and emits JSON metadata.
 Export uses stored frame bounds by default. `--canvas` includes native offsets.
-Execute writes the draft PNG, leaving the cache untouched. Duplicate allocates
-a new texture by default, or a sprite with trailing arguments `media name.dat`
-or `title name.dat`.
+Execute writes the draft PNG and leaves the source untouched. For a native
+edit, use a live image draft and [commit it to the project](forge-project-releases.md).
 
 Exact compilation is the default. `--quantize` enables deterministic palette
 reduction, `--alpha-threshold N` selects binary alpha, and

@@ -13,6 +13,7 @@ namespace {
 eld::elforge::ForgeOptions options(int argc, char** argv) {
     eld::elforge::ForgeOptions result;
     std::filesystem::path checkpoint;
+    bool explicitBuilder = false;
     result.project = eld::app::content::defaultDirectory();
     if (const auto* font = std::getenv("ELDORIA_UI_FONT")) result.font = font;
     if (const auto* observe = std::getenv("ELDORIA_FORGE_OBSERVE_CHECKPOINT")) checkpoint = observe;
@@ -25,6 +26,10 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
         if (arg == "--cache") result.cache = value();
         else if (arg == "--project") result.project = value();
         else if (arg == "--world") result.world = value();
+        else if (arg == "--world-builder") {
+            result.worldBuilder = value();
+            explicitBuilder = true;
+        }
         else if (arg == "--profile") result.profile = value();
         else if (arg == "--workspace") result.workspace = value();
         else if (arg == "--observe") checkpoint = value();
@@ -46,6 +51,8 @@ eld::elforge::ForgeOptions options(int argc, char** argv) {
         else if (arg == "--title") result.title = value();
         else throw std::invalid_argument("Unknown option " + std::string(arg));
     }
+    if (explicitBuilder && result.authoringState.empty())
+        throw std::invalid_argument("--world-builder requires --host-authoring");
     if (!result.authoringState.empty()) {
         result.authoringState =
             std::filesystem::absolute(result.authoringState);
@@ -72,7 +79,7 @@ int main(int argc, char** argv) {
         std::cerr << "ElForge: " << error.what() << '\n'
                   << "Usage: elforge [--cache DIR] [--project DIR] [--world NAME] [--profile NAME] "
                      "[--workspace DIR [--revision NAME]] [--observe FILE] [--watch-checkpoint NAME FILE] "
-                     "[--watch-recipe NAME FILE] [--host-authoring DIR] [--live | --live-socket PATH] [--output DIR] [--font FILE] [--title TITLE]\n";
+                     "[--watch-recipe NAME FILE] [--host-authoring DIR [--world-builder NAME]] [--live | --live-socket PATH] [--output DIR] [--font FILE] [--title TITLE]\n";
         return 1;
     }
 }

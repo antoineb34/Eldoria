@@ -1,6 +1,7 @@
 #include "ArchiveReader.h"
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -120,6 +121,13 @@ ArchiveReadErrorKind ArchiveReadError::kind() const noexcept {
 Archive ArchiveReader::read(
     std::span<const std::uint8_t> bytes
 ) const {
+    return read(bytes, std::numeric_limits<std::size_t>::max());
+}
+
+Archive ArchiveReader::read(
+    std::span<const std::uint8_t> bytes,
+    std::size_t maxDecodedMemberBytes
+) const {
     ByteReader input(bytes);
     if (!input.canRead(format::HeaderSize)) {
         throw ArchiveReadError(ArchiveReadErrorKind::Header, "Truncated archive header");
@@ -154,6 +162,13 @@ Archive ArchiveReader::read(
         .fileData = {reader.position() + tableSize, reader.remaining() - tableSize}
     };
     auto files = readFileTable(reader, count, sections.fileData);
+    for (const auto& file : files) {
+        if (file.uncompressedSize > maxDecodedMemberBytes) {
+            throw ArchiveReadError(ArchiveReadErrorKind::PayloadSize,
+                                   "Decoded archive members exceed the requested limit");
+        }
+        maxDecodedMemberBytes -= file.uncompressedSize;
+    }
     for (ArchiveFile& file : files) {
         const auto memberBytes = reader.readSpan(file.data.size);
         if (file.compressed()) {

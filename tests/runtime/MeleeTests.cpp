@@ -181,6 +181,7 @@ TEST_CASE("A Goblin dies, disappears, and respawns under a fresh generation")
     content.npcDefinitions.front().maxHealth = 1;
     content.npcDefinitions.front().deathTicks = 2;
     content.npcDefinitions.front().respawnTicks = 3;
+    content.npcSpawns.front().facing = eld::world::FacingDirection::NorthEast;
     auto spatial = spatialWorld(content);
     std::size_t draws = 0;
     GameWorld world(std::move(spatial), {{9, 10, 0}}, 1, std::move(content),
@@ -204,6 +205,7 @@ TEST_CASE("A Goblin dies, disappears, and respawns under a fresh generation")
         player, 3, OutcomePhase::Receipt, OutcomeCode::StaleTarget));
     CHECK(npc.phase == LifePhase::Alive);
     CHECK(npc.ref == NpcRef{oldLife.id, oldLife.generation + 1});
+    CHECK(npc.facing == eld::world::FacingDirection::NorthEast);
     CHECK(npc.health.current == npc.health.maximum);
     REQUIRE(world.combatEvents().size() == 1);
     CHECK(std::get<LifeChanged>(world.combatEvents()[0]).actor == ActorRef{npc.ref});

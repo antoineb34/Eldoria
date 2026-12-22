@@ -6,6 +6,8 @@
 #include <memory>
 #include <stop_token>
 
+#include "live/LiveConnection.h"
+
 namespace eld::forge {
 
 struct LiveServiceOptions {
@@ -28,7 +30,14 @@ public:
     LiveServiceHost& operator=(const LiveServiceHost&) = delete;
     void run(std::stop_token token = {});
     void stop() noexcept;
-    // Callbacks must not retain workspace references or re-enter the host.
+    // Install once before run(). Only pumpPlaytest() calls the handler, on
+    // the editor thread and outside the workspace lock. Stop pumping before
+    // destroying captured UI state. No playtest is saved in the journal.
+    using PlaytestHandler = std::function<LiveReply(const std::string&, const nlohmann::json&)>;
+    void setPlaytestHandler(PlaytestHandler handler);
+    void pumpPlaytest();
+
+    // Workspace callbacks must not retain references or re-enter the host.
     void access(const std::function<void(live::Workspace&)>& action);
     bool tryAccess(const std::function<void(live::Workspace&)>& action);
 private:

@@ -65,8 +65,8 @@ the [developer setup](docs/development-setup.md).
 
 Install Git, CMake 3.20 or newer, a C and C++20 toolchain, and a build tool
 such as Make or Ninja. Install the development packages for SDL3, OpenGL, zlib,
-bzip2, and OpenSSL, plus Python 3 with Jinja2 for GLAD code generation. For MIDI
-playback, install FluidSynth development files and pkg-config. At runtime,
+bzip2, libwebp, and OpenSSL, plus Python 3 with Jinja2 for GLAD code generation.
+For MIDI playback, install FluidSynth development files and pkg-config. At runtime,
 install a system `.sf2` SoundFont or set `ELDORIA_SOUNDFONT` to its path.
 
 The first configure needs GitHub access for the pinned Asio, GLAD, and
@@ -123,6 +123,15 @@ cmake --build build --target elclient
 cmake --build build --target elserver
 cmake --build build --target eldoria_dataset_builder
 ```
+
+## Worldbuilding Studio
+
+[Install the standalone authoring workspace](tools/worldbuilding/README.md)
+to connect a fresh artist session to an existing ElForge project. Start with
+the [Birch Bend terrain study](tools/worldbuilding/art/BRIEF.md) and review
+matched captures in the [local reference board](tools/worldbuilding/art/README.md).
+See [project history and capacity](docs/systems/forge-project-releases.md)
+for native commit and recovery behavior.
 
 ## Development direction
 

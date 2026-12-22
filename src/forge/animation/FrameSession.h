@@ -19,6 +19,9 @@ public:
     FrameSession(const assets::animation::FrameStore& store, FrameTarget target);
 
     const assets::animation::FrameSet& draft() const { return draft_; }
+    bool isPublished(std::uint16_t frameId) const;
+    // Preflight new live transactions without changing recovery of older journals.
+    void checkPublishedIds(const CommandSequence& sequence) const;
     void edit(assets::animation::FrameSet candidate);
     void execute(const CommandSequence& sequence);
     bool undo() { return history_.undo(draft_); }

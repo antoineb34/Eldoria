@@ -3,17 +3,19 @@
 #include "explorer/CacheExplorer.h"
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <stdexcept>
 
 #include "command/CommandExecutor.h"
 #include "live/LiveWorkspace.h"
-#include "command/CommandReader.h"
 #include "views/map/MapView.h"
+#include "world/PlaytestSpawn.h"
+#include "cache/NativeLayout.h"
 
 namespace eld::elforge {
 
-std::optional<eld::world::TilePosition>
+std::optional<eld::world::TerrainLayerPosition>
 CacheExplorer::selectedWorldTile() const
 {
     if (!state_.activeMap || !state_.selectedMapTile) {
@@ -28,64 +30,108 @@ CacheExplorer::selectedWorldTile() const
         return std::nullopt;
     }
 
-    return eld::world::TilePosition{
+    return eld::world::TerrainLayerPosition{
         origin.x + tile.x,
         origin.y + tile.y,
         static_cast<int>(tile.plane)
     };
 }
 
-std::unique_ptr<eld::forge::PlaytestSnapshot>
+std::optional<eld::world::TilePosition> CacheExplorer::selectedPlayTile() const
+{
+    if (state_.gameplaySpawnMode && state_.studioWorldCanvas && state_.activeMap)
+        return state_.gameplaySpawnDestination;
+    const auto selected = selectedWorldTile();
+    if (!selected) return std::nullopt;
+    return forge::playtestSpawn(state_.activeMap->region,*selected);
+}
 
-CacheExplorer::createPlaytestSnapshot(
-    const std::filesystem::path& source)
+CacheExplorer::PlaytestReview
+CacheExplorer::preparePlaytestSnapshot(
+    const std::filesystem::path& source, bool committed, const std::string& profile,
+    std::uint64_t previewId, const std::string& agent)
 {
     using namespace eld::forge;
 
+    if (previewId && (committed || !authoringHost_))
+        throw std::runtime_error("Linked previews require a hosted working playtest.");
     if (authoringHost_) {
-        bool changes = false;
-
+        live::ProjectView working;
+        nlohmann::json status, gameplay;
         if (!authoringHost_->tryAccess([&](auto& workspace) {
-            const auto status = workspace.status();
-
-            for (const auto& [name, draft] :
-                    status.at("drafts").items()) {
-
-                if (draft.value("delivered", false) ||
-                    draft.value("history_cursor",
-                                std::size_t{0}) > 0) {
-                    changes = true;
+            // Pin both halves at one instant. The expensive private copy runs
+            // after releasing the live host lock.
+            status = workspace.status();
+            if (previewId)
+                working = workspace.previewView(previewId,agent.empty() ?
+                    status.at("local_editor").get<std::string>() : agent);
+            else working = committed ? workspace.committedProjectView() : workspace.projectView();
+            gameplay = workspace.run({{"op","gameplay"},{"action","inspect"},
+                {"session",workspace.localEditorSession()},
+                {"world",gameplayWorld_},{"profile",profile}});
+            if (!gameplay.value("ok",false))
+                throw std::runtime_error(gameplay.value("message","Cannot read gameplay profile"));
+        })) throw std::runtime_error("Forge is busy. Retry project playtest.");
+        // The working cache already omits records it could not encode.
+        // Preserve every diagnostic for explicit review before starting play.
+        std::vector<PlaytestIssue> omitted;
+        for (const auto& diagnostic : working.diagnostics) {
+            PlaytestIssue issue{{}, diagnostic};
+            for (const auto& [name, draft] : status.at("drafts").items()) {
+                if (draft.at("delivered")) continue;
+                if (diagnostic.starts_with(draft.at("document_id").get<std::string>() + ": ")) {
+                    // A document can have legacy duplicate drafts. Do not
+                    // pretend to know which one failed if the ID is ambiguous.
+                    if (!issue.draft.empty()) { issue.draft.clear(); break; }
+                    issue.draft = name;
+                }
+                if (diagnostic.starts_with("Multiple legacy edits for ") &&
+                    diagnostic.ends_with(", omitted " + name)) {
+                    issue.draft = name;
                     break;
                 }
             }
-        })) {
-            throw std::runtime_error(
-                "Forge busy; retry project playtest");
+            if (!issue.draft.empty()) {
+                const auto prefix = status.at("drafts").at(issue.draft).at("document_id").get<std::string>() + ": ";
+                if (issue.reason.starts_with(prefix)) issue.reason.erase(0, prefix.size());
+            }
+            omitted.push_back(std::move(issue));
         }
+        // Private NPC previews are not present in the native cache even when
+        // their mesh is encodable. They need a commit to allocate a model ID.
+        for (const auto& [npc, overrides] : working.npcOverrides)
+            for (const auto& [slot, override] : overrides)
+                omitted.push_back({override.draft,
+                    "Private NPC component has no committed native model ID. Commit asset to include it in gameplay."});
 
-        for (const auto& [key, session] :
-                studioDefinitionDrafts_) {
-            if (session && !sharedDefinitions_.contains(key))
-                changes = true;
-        }
-
-        if (!changes)
-            return nullptr;
-
-        return std::make_unique<PlaytestSnapshot>(
-            source,
-            PlaytestSnapshot::Publisher{
-                [this](const auto& destination) {
-                    publishStudioAssetDrafts(destination,true);
-                }
-            });
+        // Pin the requested native snapshot. Playtest owns
+        // a private temporary copy and never assembles or executes a release.
+        auto snapshot = std::make_unique<PlaytestSnapshot>(source,
+            PlaytestSnapshot::Publisher{[snapshot = std::move(working.cache)](const auto& destination) {
+                namespace fs = std::filesystem;
+                const auto& indexes = snapshot->list();
+                const auto root = indexes.at(0).path.parent_path();
+                if (!fs::create_directory(destination))
+                    throw std::runtime_error("Cannot create private playtest cache");
+                cache::NativeLayout::copyFiles(root,destination);
+                if (cacheFingerprint(destination) != cacheFingerprint(root))
+                    throw std::runtime_error("Working cache changed during playtest preparation");
+            }});
+        if (committed && snapshot->fingerprint() != status.at("committed_snapshot").get<std::string>())
+            throw std::runtime_error("Committed cache changed during playtest preparation");
+        return {std::move(snapshot), std::move(omitted), std::move(gameplay), working.revision, committed};
     }
 
-    if (!worldSession_)
-        return nullptr;
+    if (!worldSession_ || committed) {
+        return {std::make_unique<PlaytestSnapshot>(source,
+            PlaytestSnapshot::Publisher{[&](const auto& destination) {
+                std::filesystem::create_directory(destination);
+                cache::NativeLayout::copyFiles(source,destination);
+            }}), {}, nlohmann::json::object(), 0, committed};
+    }
 
-    return std::make_unique<PlaytestSnapshot>(
-        source, worldSession_->session());
+    return {std::make_unique<PlaytestSnapshot>(
+        source, worldSession_->session()),{}};
 }
 
 void CacheExplorer::refreshWorldDraft()
@@ -111,8 +157,6 @@ void CacheExplorer::refreshWorldDraft()
         state_.selection = {.type = CacheTreeNodeType::MapRegion, .label = "Region " + std::to_string(*id),
                             .regionId = *id, .indexId = 4};
         handleSelectionChanged();
-        const auto origin = world.region(*id)->origin();
-        worldEditArea_ = {origin.x + 32, origin.y + 32, 1, 1};
     }
     const MapView view(assets_.regions, assets_.floors, assets_.locations, assets_.models, modelLibrary_, textureLibrary_);
     state_.activeMap = view.build(entry, worldSession_->session().sourceRegion(*id), *world.region(*id));
@@ -133,12 +177,8 @@ void CacheExplorer::renderStudioProjectMenu() {
         ImGui::Separator();
 
         if (authoringHost_) {
-            ImGui::TextDisabled(
-                "Live recovery journal; asset tabs save explicitly");
-
-            ImGui::Text("Revision %llu",
-                static_cast<unsigned long long>(
-                    sharedRevision_));
+            ImGui::TextDisabled("Save checkpoints the current draft.");
+            ImGui::TextDisabled("Choose playtest settings in Gameplay.");
         } else {
             ImGui::TextDisabled("Local draft");
         }
@@ -179,7 +219,7 @@ void CacheExplorer::renderStudioProjectMenu() {
                     if (!authoringHost_->tryAccess(
                         [&](auto& workspace) {
                             const auto revision =
-                                workspace.worldRevision();
+                                workspace.worldRevision(static_cast<std::uint16_t>(state_.selection.regionId));
 
                             if (!revision)
                                 return;
@@ -232,85 +272,396 @@ void CacheExplorer::renderStudioProjectMenu() {
         if (!worldForgeStatus_.empty()) ImGui::TextWrapped("%s",worldForgeStatus_.c_str());
         ImGui::EndPopup();
     }
+    renderProjectReview();
+}
+
+void CacheExplorer::refreshProjectReview() {
+    using Json = nlohmann::json;
+    projectReview_ = {};
+    try {
+        Json status;
+        if (!authoringHost_ || !authoringHost_->tryAccess([&](auto& workspace) {
+                status = workspace.status();
+            })) throw std::runtime_error("Forge is busy. Refresh to retry.");
+
+        ProjectReview next;
+        next.scenes = std::make_shared<const Json>(status.at("linked_previews"));
+        if (const auto tile = selectedWorldTile()) {
+            next.anchor[0] = tile->x;
+            next.anchor[1] = tile->y;
+            next.anchor[2] = tile->sourcePlane;
+        }
+        next.revision = status.at("commit_revision").get<std::uint64_t>();
+        next.change = status.at("change").get<std::uint64_t>();
+        next.readyForRelease = status.value("ready_for_release", false);
+        const auto& usage = status.at("publication");
+        constexpr double MiB = 1024.0 * 1024.0;
+        next.steps = usage.at("steps").get<std::size_t>();
+        next.planMiB = usage.at("bytes").get<double>() / MiB;
+        next.maxPlanMiB = usage.at("max_bytes").get<double>() / MiB;
+        next.journalMiB = usage.at("journal_bytes").get<double>() / MiB;
+        next.maxJournalMiB = usage.at("max_journal_bytes").get<double>() / MiB;
+        const auto& owner = status.at("local_editor");
+        next.canCompensate = status.value("can_compensate", false) &&
+            status.at("compensation_owner") == owner;
+        const auto& history = status.at("commits");
+        const auto describe = [](const Json& entry) {
+            std::string text = "r" + entry.at("commit_revision").dump() + " · " +
+                entry.at("agent").get<std::string>();
+            text += entry.at("kind") == "compensate" ? " reversed " : " committed ";
+            const auto& names = entry.at("drafts");
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (i == 4) return text + " and " + std::to_string(names.size()-i) + " more";
+                if (i) text += ", ";
+                text += names.at(i).get<std::string>();
+            }
+            return text;
+        };
+        if (!history.empty()) next.latest = describe(history.back());
+        if (next.canCompensate) {
+            if (status.contains("compensation_target")) {
+                for (const auto& entry : history)
+                    if (entry.at("commit_revision") == status.at("compensation_target"))
+                        next.undoTarget = describe(entry);
+            }
+            if (next.undoTarget.empty())
+                next.undoTarget = "Latest active commit at project revision " + std::to_string(next.revision);
+        }
+
+        for (const auto& [name, draft] : status.at("drafts").items()) {
+            if (draft.at("owner") != owner || draft.value("delivered", false)) continue;
+            const auto& target = draft.at("target");
+            const auto type = target.at("type").get<std::string>();
+            auto label = target.value("family", type);
+            if (target.contains("id")) label += " #" + target.at("id").dump();
+            if (const auto link = draft.find("npc_link"); link != draft.end() && link->is_object()) {
+                // Opening the editor and undoing the first command both leave
+                // the original native reference intact. Nothing to deliver yet.
+                if (!link->value("active",false)) continue;
+                label = "NPC #" + link->at("id").dump() +
+                    (link->at("part") == "head" ? " · Dialogue head " : " · Body model ") +
+                    std::to_string(link->at("slot").get<unsigned>() + 1) + " · Private copy";
+            }
+            const bool world = type == "world";
+            if (world && !draft.value("history_cursor", std::size_t{0}) && name != sharedDraft_) continue;
+            if (world) label = "Map · regions " + target.at("regions").dump();
+            ProjectReview::Member item{name, label, draft.at("revision").get<std::uint64_t>(), world};
+            item.generation = draft.at("generation").get<std::uint64_t>();
+            item.family = target.value("family", type);
+            if (type == "new_model" || type == "import_model") item.family = "model";
+            if (target.contains("destination")) item.family = target.at("destination").value("type",type);
+            auto options=Json::object();
+            for (const auto& [key, doc] : auxiliaryDocuments_) {
+                if (doc.name==name && doc.revision==item.revision) options=doc.canvas.options();
+            }
+            const auto modelKey=std::string(ModelDraftPrefix)+name;
+            if (explorerDisplayedKey_==modelKey) options=modelView_.tools.options();
+            else if (const auto it=explorerDocumentViews_.find(modelKey);it!=explorerDocumentViews_.end())
+                options=it->second.model.tools.options();
+            if (!options.empty()) item.options=std::make_shared<const Json>(std::move(options));
+            next.members.push_back(std::move(item));
+        }
+        next.available = true;
+        projectReview_ = std::move(next);
+    } catch (const std::exception& error) {
+        projectReview_.message = error.what();
+    }
+}
+
+void CacheExplorer::captureLinkedMap(std::uint64_t id, const std::string& map) {
+    using Json = nlohmann::json;
+    auto& review = projectReview_;
+    review.picture.reset();
+    if (!thumbnailRenderer_) throw std::runtime_error("Open the editor viewport before capturing.");
+    const auto [x,y,plane] = review.anchor;
+    if (x < 0 || x >= 16384 || y < 0 || y >= 16384 || plane < 0 || plane > 3)
+        throw std::runtime_error("Choose a valid map tile and plane.");
+    Json spec{{"preview_id",id},{"style","software_preview"},{"view","orbit"},
+              {"width",720u},{"height",405u},{"orbit_yaw",.65},{"orbit_pitch",.67},{"plane",unsigned(plane)}};
+    std::pair<forge::CaptureScene,forge::CaptureRequest> scene;
+    if (!authoringHost_ || !authoringHost_->tryAccess([&](auto& workspace) {
+            const auto& regions = workspace.worldInspection(map).session().target().regions;
+            const auto region = x / 64 * 256 + y / 64;
+            if (std::ranges::find(regions,region) != regions.end()) {
+                spec["region"] = unsigned(region);
+                spec["focus_tile"] = {{"x",unsigned(x)},{"y",unsigned(y)},{"source_plane",unsigned(plane)}};
+                spec["distance"] = 12;
+            }
+            scene = workspace.prepareCapture({{"op","capture"},{"session",workspace.localEditorSession()},
+                                              {"draft",map},{"capture",spec}});
+        })) throw std::runtime_error("Forge is busy. Retry the snapshot.");
+    // Release the workspace before rendering the immutable scene.
+    const auto image = forge::capture(scene.first,scene.second).color;
+    std::shared_ptr<SDL_Texture> texture(SDL_CreateTexture(thumbnailRenderer_,SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_STATIC,image.width,image.height),SDL_DestroyTexture);
+    if (!texture || !SDL_UpdateTexture(texture.get(),nullptr,image.bytes().data(),image.width*4))
+        throw std::runtime_error(SDL_GetError());
+    review.picture = std::move(texture);
+    review.caption = map + " · " + scene.first.revision.substr(0,12) +
+        (spec.contains("focus_tile") ? " · " + std::to_string(x) + ", " + std::to_string(y) : " · overview");
+}
+
+void CacheExplorer::renderProjectReview() {
+    using Json = nlohmann::json;
     ImGui::SameLine();
     ImGui::BeginDisabled(!authoringHost_);
-    static bool omitUncommittedModels=false;
-    if (ImGui::Button("Publish cache…")) {
-        omitUncommittedModels=false;
-        ImGui::OpenPopup("PublishUnifiedProject");
+    if (ImGui::Button("Project changes…")) {
+        refreshProjectReview();
+        ImGui::OpenPopup("ProjectChanges");
     }
     ImGui::EndDisabled();
-    if (ImGui::BeginPopup("PublishUnifiedProject")) {
-        ImGui::TextWrapped("Export committed assets, definition edits and world changes into a new cache. Commit edited model drafts first.");
-        ImGui::TextDisabled("The original cache remains unchanged.");
-        ImGui::InputText("Destination",studioPublishPath_.data(),studioPublishPath_.size());
-        ImGui::Checkbox("Leave uncommitted models as drafts",&omitUncommittedModels);
-        if (ImGui::Button("Publish")) {
-            try {
-                publishStudioAssetDrafts(studioPublishPath_.data(),omitUncommittedModels);
-                worldForgeStatus_=studioDefinitionStatus_;
-                ImGui::CloseCurrentPopup();
-            } catch (const std::exception& error) { worldForgeStatus_=error.what(); }
-        }
+    if (!ImGui::BeginPopup("ProjectChanges")) return;
+    auto& review = projectReview_;
+    const auto width = std::min(510.f, ImGui::GetMainViewport()->WorkSize.x * .78f);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    if (ImGui::SmallButton("Refresh")) refreshProjectReview();
+
+    Json request;
+    if (review.available) {
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        if (!worldForgeStatus_.empty()) ImGui::TextWrapped("%s",worldForgeStatus_.c_str());
-        ImGui::EndPopup();
+        ImGui::Text("Committed revision %llu", static_cast<unsigned long long>(review.revision));
+        if (!review.latest.empty()) ImGui::TextWrapped("%s", review.latest.c_str());
+        ImGui::TextDisabled("%zu active steps · Plan %.2f / %.0f MiB · Journal %.2f / %.0f MiB",
+            review.steps, review.planMiB, review.maxPlanMiB, review.journalMiB, review.maxJournalMiB);
+        if (review.planMiB >= .8 * review.maxPlanMiB || review.journalMiB >= .8 * review.maxJournalMiB)
+            ImGui::TextWrapped("Storage is near its limit. Back up the host state before starting a large build.");
+        if (review.scenes && !review.scenes->empty()) {
+            ImGui::SeparatorText("Linked previews");
+            for (const auto& scene : *review.scenes) {
+                const auto id = scene.at("preview_id").dump();
+                ImGui::PushID(id.c_str());
+                ImGui::TextWrapped("%s · %s · %s",scene.at("owner").get_ref<const std::string&>().c_str(),
+                    scene.at("maps").dump().c_str(),scene.at("dirty").get<bool>() ? "Refresh on next use" : "Ready");
+                for (const auto& map : scene.at("maps")) {
+                    ImGui::PushID(map.get_ref<const std::string&>().c_str());
+                    if (ImGui::SmallButton(("View " + map.get<std::string>()).c_str())) {
+                        try {
+                            captureLinkedMap(scene.at("preview_id").get<std::uint64_t>(),map.get<std::string>());
+                            review.message.clear();
+                        } catch (const std::exception& error) { review.message=error.what(); }
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(("Audit " + map.get<std::string>()).c_str()))
+                        request = {{"op","inspect"},{"draft",map},{"query","audit"},
+                            {"arguments",{{"preview_id",scene.at("preview_id")},{"plane",review.anchor[2]},{"limit",4}}}};
+                    ImGui::PopID();
+                }
+                if (ImGui::SmallButton("Close preview"))
+                    request = {{"op","preview_clear"},{"preview_id",scene.at("preview_id")}};
+                ImGui::PopID();
+            }
+            ImGui::TextWrapped("View uses the selected tile or a region overview. Choose Gameplay → Linked preview to play.");
+        }
+        ImGui::SeparatorText("Your drafts");
+        if (review.members.empty()) {
+            ImGui::TextDisabled("No open assets or pending world edits");
+        } else {
+            ImGui::TextWrapped("Commit only selected revisions. Assets are sealed; map documents stay editable.");
+            const auto height = ImGui::GetFrameHeightWithSpacing() *
+                static_cast<float>(std::min<std::size_t>(review.members.size(), 6));
+            if (ImGui::BeginChild("##ReviewMembers", {width, height})) {
+                for (auto& item : review.members) {
+                    const auto label = item.name + " · " + item.description +
+                        " · r" + std::to_string(item.revision) + (item.options ? " · conversion" : "");
+                    ImGui::Checkbox(label.c_str(), &item.selected);
+                }
+            }
+            ImGui::EndChild();
+
+            for (const auto& item : review.members) if (item.selected && item.options) {
+                ImGui::TextWrapped("%s · native conversion",item.name.c_str());
+                for (const auto& [key,value] : item.options->items())
+                    ImGui::TextWrapped("%s = %s",key.c_str(),value.dump().c_str());
+            }
+            const bool pending = pendingDefinitionTransaction_ || state_.worldEditor.pendingStroke ||
+                state_.sharedTransformDrag || state_.studioPendingMove;
+            const auto selected = std::ranges::count(review.members, true, &ProjectReview::Member::selected);
+            // Build the same symbolic member list for both actions. Preview
+            // does not assign permanent IDs or alter any of these documents.
+            const auto one = [&](std::string_view family) -> std::string {
+                std::string name;
+                for (const auto& item : review.members) if (item.selected && item.family == family) {
+                    if (!name.empty()) return {};
+                    name = item.name;
+                }
+                return name;
+            };
+            const auto texture = one("texture"), model = one("model");
+            const auto location = one("location"), map = one("world");
+            const auto links = !texture.empty() + !model.empty() + !location.empty() + !map.empty();
+            const bool chain = selected == links && links >= 2 &&
+                (texture.empty() || !model.empty()) && (map.empty() || !location.empty());
+            if (chain) {
+                ImGui::Checkbox("Link selected scenery", &review.link);
+                if (review.link) {
+                    if (!texture.empty()) {
+                        ImGui::TextWrapped("Apply %s to every face of a mesh in %s.",texture.c_str(),model.c_str());
+                        ImGui::InputText("Mesh name",review.mesh,sizeof(review.mesh));
+                    }
+                    if (!model.empty() && !location.empty())
+                        ImGui::TextWrapped("Replace the models in %s with %s.",location.c_str(),model.c_str());
+                    if (!map.empty()) {
+                        ImGui::TextWrapped("Place %s on %s as shape 10.",location.c_str(),map.c_str());
+                        ImGui::InputInt3("X / Y / plane",review.anchor);
+                        ImGui::SliderInt("Quarter turns",&review.rotation,0,3);
+                    }
+                }
+            } else review.link = false;
+            const bool needsMesh = review.link && !texture.empty() && !review.mesh[0];
+            ImGui::BeginDisabled(pending || selected == 0 || selected > 32 || needsMesh);
+            const bool preview = ImGui::Button("Preview selected");
+            ImGui::SameLine();
+            if (ImGui::Button("Commit selected") || preview) {
+                auto members = Json::array();
+                for (const auto& item : review.members) {
+                    if (!item.selected) continue;
+                    Json member{{"draft",item.name},{"revision",item.revision},{"generation",item.generation}};
+                    if (item.options) member["options"] = *item.options;
+                    if (review.link && item.name == model && !texture.empty()) {
+                        const Json choose{{"type","select_geometry"},{"mesh",std::string(review.mesh)},
+                            {"element","face"},{"query",{{"type","all"}}},{"save_as","linkedSurface"}};
+                        const Json paint{{"type","retexture"},{"selection","linkedSurface"},
+                            {"texture",{{"ref",texture},{"kind","texture"}}},{"prepare_native",true},{"fit_missing_uvs",true}};
+                        member["commands"] = Json::array({choose,paint});
+                    } else if (review.link && item.name == location && !model.empty()) {
+                        const Json record{{"id",{{"ref",model},{"kind","model"}}},{"type",nullptr}};
+                        const Json bind{{"type","definition.set"},{"fields",{{"models",Json::array({record})}}}};
+                        member["commands"] = Json::array({bind});
+                    } else if (review.link && item.name == map) {
+                        const Json place{{"type","place"},{"shape",10},{"rotation",review.rotation},
+                            {"definition",{{"ref",location},{"kind","location"}}},
+                            {"anchor",{review.anchor[0],review.anchor[1],review.anchor[2]}}};
+                        member["commands"] = Json::array({place});
+                    }
+                    members.push_back(std::move(member));
+                }
+                request = {{"op",preview ? "preview_set" : "commit_set"},{"members",std::move(members)}};
+            }
+            ImGui::EndDisabled();
+            const auto world = std::ranges::find_if(review.members,[&](const auto& member) {
+                return member.world && member.name == sharedDraft_ &&
+                    state_.selection.type == CacheTreeNodeType::MapRegion &&
+                    sharedRenderedRegion_ == state_.selection.regionId;
+            });
+            if (world != review.members.end()) {
+                ImGui::SameLine();
+                ImGui::BeginDisabled(pending);
+                if (ImGui::Button("Commit current map")) {
+                    request = {{"op","deliver"},{"draft",world->name},{"revision",world->revision}};
+                }
+                ImGui::EndDisabled();
+            }
+            if (pending) ImGui::TextDisabled("Finish the current edit and refresh before committing.");
+            if (selected > 32) ImGui::TextDisabled("Select at most 32 drafts per commit.");
+        }
+        ImGui::SeparatorText("Committed project");
+        ImGui::BeginDisabled(!review.canCompensate);
+        ImGui::PushID(std::to_string(review.revision).c_str());
+        if (ImGui::Button("Undo project commit…")) ImGui::OpenPopup("Compensate");
+        if (ImGui::BeginPopup("Compensate")) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.f);
+            ImGui::TextWrapped("%s", review.undoTarget.c_str());
+            ImGui::TextWrapped("Reverse this commit? Forge records the reversal as a new project revision.");
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button("Confirm undo")) {
+                request = {{"op","compensate"}};
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!review.readyForRelease);
+        if (ImGui::Button("Prepare release review")) request = {{"op","prepare_release"}};
+        ImGui::EndDisabled();
+        if (review.readyForRelease)
+            ImGui::TextWrapped("Review includes committed records only. A separate publisher account must approve the release.");
+        else
+            ImGui::TextWrapped("Release review requires committed records and a project directory.");
     }
 
+    // Submit after rendering the snapshot so refresh cannot invalidate a row in use.
+    if (!request.is_null()) {
+        try {
+            const auto op = request.at("op").get<std::string>();
+            request["id"] = "editor-" + op + "-" + std::to_string(review.change);
+            request["commit_revision"] = review.revision;
+            Json result;
+            if (!authoringHost_ || !authoringHost_->tryAccess([&](auto& workspace) {
+                    request["session"] = workspace.localEditorSession();
+                    result = workspace.run(request);
+                })) throw std::runtime_error("Forge is busy. Retry the operation.");
+            if (!result.value("ok",false))
+                throw std::runtime_error(result.value("message","Project request rejected") + ". Refresh to review changes.");
+
+            if (op == "preview_set" || op == "preview_clear") {
+                Json scenes;
+                if (authoringHost_->tryAccess([&](auto& workspace){scenes = workspace.previewList();}))
+                    review.scenes = std::make_shared<const Json>(std::move(scenes));
+                review.picture.reset();
+                review.message = op == "preview_set" ?
+                    "Staged preview " + result.at("preview_id").dump() + ". Open Gameplay to play it." : "Preview closed.";
+            } else if (op == "inspect") {
+                const auto& audit = result.at("result");
+                review.message = "Scenery checked on plane " + audit.at("plane").dump() + " · " +
+                    audit.at("total").dump() + " findings";
+                for (const auto& item : audit.at("findings")) {
+                    const auto& pos = item.contains("anchor") ? item.at("anchor") : item.at("tile");
+                    review.message += "\n" + item.at("kind").get<std::string>() + " " + pos.dump();
+                }
+            } else if (op == "prepare_release") {
+                review.message = "Prepared revision " + result.at("commit_revision").dump() +
+                    "\n" + result.at("manifest").get<std::string>() +
+                    "\nSource " + result.at("source_snapshot").get<std::string>() +
+                    "\nCandidate " + result.at("candidate_snapshot").get<std::string>() +
+                    "\nRun elforge-publish as the publisher to review and approve.";
+            } else {
+                refreshProjectReview();
+                if (review.available)
+                    review.message = "Recorded project revision " + result.at("commit_revision").dump();
+            }
+        } catch (const std::exception& error) {
+            review.message = error.what();
+        }
+    }
+    if (review.picture) {
+        ImGui::TextDisabled("Snapshot · %s",review.caption.c_str());
+        ImGui::Image(reinterpret_cast<ImTextureID>(review.picture.get()), {width, width*9.f/16.f});
+    }
+    if (!review.message.empty()) ImGui::TextWrapped("%s", review.message.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndPopup();
 }
 
 void CacheExplorer::openSharedWorld()
 {
-    if (!state_.activeMap || !authoringHost_) return;
+    // Follow attaches in updateSharedWorld. Opening or expanding a region
+    // here would change an agent's draft just by observing its viewport.
+    if (!state_.activeMap || !authoringHost_ || followingAgent()) return;
 
     const auto id = state_.activeMap->indexEntry.regionId;
 
     if (!authoringHost_->tryAccess([&](auto& workspace) {
         sharedSession_ = workspace.localEditorSession();
 
-        if (!workspace.worldRevision()) {
+        auto revision = workspace.worldRevision(id);
+        if (!revision) {
+            const auto serial = std::to_string(workspace.status().at("change").template get<std::uint64_t>());
             const auto result = workspace.run({
                 {"op", "open"},
                 {"session", sharedSession_},
-                {"id", "editor-open-world"},
-                {"draft", "world"},
-                {"shared", true},
-                {"target", {
-                    {"type", "world"},
-                    {"regions", nlohmann::json::array({id})}
-                }}
+                {"id", "editor-open-map-" + serial},
+                {"draft", "map-" + std::to_string(id) + "-" + serial},
+                {"document", true},
+                {"target", {{"type", "world"}, {"regions", nlohmann::json::array({id})}}}
             });
-
             if (!result.value("ok", false))
-                throw std::runtime_error(
-                    result.value("message", "Cannot open shared draft"));
+                throw std::runtime_error(result.value("message", "Cannot open map document"));
+            revision = workspace.worldRevision(id);
         }
-
-        auto revision = workspace.worldRevision();
-
-        const auto& targets =
-            workspace.worldInspection(revision->name)
-                .session().target().regions;
-
-        if (std::find(targets.begin(), targets.end(), id)
-            == targets.end()) {
-            const auto result = workspace.run({
-                {"op", "expand_world"},
-                {"session", sharedSession_},
-                {"draft", revision->name},
-                {"revision", revision->revision},
-                {"regions", nlohmann::json::array({id})},
-                {"id", "editor-expand-" +
-                    std::to_string(revision->revision)}
-            });
-
-            if (!result.value("ok", false))
-                throw std::runtime_error(
-                    result.value("message", "Expansion rejected"));
-
-            revision = workspace.worldRevision();
-        }
+        if (!revision) throw std::runtime_error("Map document unavailable");
 
         sharedRenderedRegion_.reset();
         sharedDraft_ = revision->name;
@@ -321,7 +672,7 @@ void CacheExplorer::openSharedWorld()
         throw std::runtime_error("Forge is busy; try again");
     }
 
-    worldForgeStatus_ = "Shared world draft opened";
+    worldForgeStatus_ = "Map document opened";
 }
 
 void CacheExplorer::updateSharedWorld()
@@ -330,10 +681,13 @@ void CacheExplorer::updateSharedWorld()
 
     try {
         authoringHost_->tryAccess([&](auto& workspace) {
-            const auto revision = workspace.worldRevision();
+            const auto revision = state_.activeMap
+                ? workspace.worldRevision(state_.activeMap->indexEntry.regionId)
+                : std::nullopt;
 
             sharedDraftOpen_ = revision.has_value();
             editor.draftOpen = false;
+            editor.editableRegions.clear();
 
             if (!revision || !state_.activeMap) {
                 sharedRenderedRegion_.reset();
@@ -373,12 +727,12 @@ void CacheExplorer::updateSharedWorld()
 
             const auto rebuild = [&](const auto& geometry) {
                 const MapView view(
-                    assets_.regions, assets_.floors,
-                    assets_.locations, assets_.models,
-                    modelLibrary_, textureLibrary_);
+                    projectAssets().regions, projectAssets().floors,
+                    projectAssets().locations, projectAssets().models,
+                    projectModels(), projectTextures());
 
                 auto next = view.build(
-                    entry, session.sourceRegion(id), geometry);
+                    entry, workspace.worldInspection(revision->name).session().sourceRegion(id), geometry);
 
                 next.averagePlaneHeights =
                     state_.activeMap->averagePlaneHeights;
@@ -401,12 +755,21 @@ void CacheExplorer::updateSharedWorld()
                 state_.objectDrag.reset();
                 studio_.selection.clear();
                 state_.worldClick.reset();
+                editor.undoRequested = editor.redoRequested = false;
                 editor.gesture.cancel();
                 editor.pendingStroke.reset();
                 editor.livePreviewVisible = false;
                 editor.previewDabCount = 0;
                 state_.selectedMapLocationOrdinal.reset();
+                state_.positionOrdinal.reset();
                 rebuild(*region);
+                const auto saved = explorerDocumentViews_.find(state_.selection.key);
+                if (sharedRenderedRegion_ != id && saved != explorerDocumentViews_.end() &&
+                    saved->second.worldDraft == revision->name &&
+                    saved->second.worldRevision == revision->revision) {
+                    studio_.selection = saved->second.placements;
+                    state_.selectedMapLocationOrdinal = saved->second.location;
+                }
                 sharedRenderedRegion_ = id;
             }
 
@@ -414,13 +777,9 @@ void CacheExplorer::updateSharedWorld()
             sharedRevision_ = revision->revision;
             sharedPreviewRevision_ = revision->previewRevision;
 
-            editor.draftOpen = revision->shared;
+            editor.draftOpen = true;
+            editor.editableRegions = targets;
             editor.generation = sharedRevision_;
-
-            if (!revision->shared) {
-                editor.status = "World draft is not shared";
-                return;
-            }
 
             const bool undo =
                 std::exchange(editor.undoRequested, false);
@@ -428,6 +787,9 @@ void CacheExplorer::updateSharedWorld()
                 std::exchange(editor.redoRequested, false);
 
             if (undo || redo) {
+                state_.worldClick.reset();
+                state_.objectDrag.reset();
+                state_.paintStroke.reset();
                 editor.gesture.cancel();
                 editor.pendingStroke.reset();
                 editor.livePreviewVisible = false;
@@ -464,7 +826,7 @@ void CacheExplorer::updateSharedWorld()
                 using namespace eld::forge;
                 using eld::studio::Tool;
 
-                const auto click = *state_.worldClick;
+                const auto click = std::move(*state_.worldClick);
                 state_.worldClick.reset();
 
                 if (click.region != id ||
@@ -490,26 +852,9 @@ void CacheExplorer::updateSharedWorld()
                             click.tool == Tool::Rotate ||
                             (click.tool == Tool::Move && click.tile)) {
 
-                            const auto& locations =
-                                state_.activeMap->region.locations();
-
-                            const auto location = std::find_if(
-                                locations.begin(), locations.end(),
-                                [&](const auto& item) {
-                                    return item.ordinal == *click.object;
-                                });
-
-                            if (location == locations.end()) {
-                                editor.status = "Object no longer available";
-                                return;
-                            }
-
-                            const int pivotX =
-                                static_cast<int>((*location).tile.x);
-                            const int pivotY =
-                                static_cast<int>((*location).tile.y);
-                            const int pivotPlane =
-                                static_cast<int>((*location).tile.plane);
+                            // Bridge locations are drawn on the effective plane.
+                            // Forge transforms use the native spawn's source layer.
+                            const auto pivot = WorldSession::anchor(*placement);
 
                             SelectWorld selection{
                                 WorldSelectionKind::Locations,
@@ -532,26 +877,20 @@ void CacheExplorer::updateSharedWorld()
                                   ? PlacementOperation::Move
                                   : PlacementOperation::Rotate;
 
-                            int destinationX = pivotX;
-                            int destinationY = pivotY;
-
+                            auto destination = pivot;
                             if (click.tool == Tool::Move && click.tile) {
-                                const auto origin =
-                                    state_.activeMap->region.origin();
-
-                                destinationX = int(origin.x) + click.tile->x;
-                                destinationY = int(origin.y) + click.tile->y;
-
-                                if (destinationX == pivotX &&
-                                    destinationY == pivotY)
-                                    return;
+                                const auto origin = state_.activeMap->region.origin();
+                                destination = {origin.x + click.tile->x,
+                                               origin.y + click.tile->y,
+                                               int(click.tile->plane)};
+                                if (destination == pivot) return;
                             }
 
                             commands.emplace_back(EditPlacements{
                                 operation,
                                 "studio-selection",
-                                {pivotX, pivotY, pivotPlane},
-                                {destinationX, destinationY, pivotPlane},
+                                pivot,
+                                destination,
                                 click.tool == Tool::Rotate ? 1 : 0,
                                 "Studio selection"
                             });
@@ -561,76 +900,21 @@ void CacheExplorer::updateSharedWorld()
                     studio_.selection.clear();
                 }
 
-                if (!click.paintedTiles.empty()) {
-                    const auto origin =
-                        state_.activeMap->region.origin();
-
-                    auto tiles = click.paintedTiles;
-
-                    std::sort(tiles.begin(), tiles.end(),
-                        [](const auto& a, const auto& b) {
-                            if (a.plane != b.plane)
-                                return a.plane < b.plane;
-                            if (a.y != b.y)
-                                return a.y < b.y;
-                            return a.x < b.x;
-                        });
-
-                    for (std::size_t i = 0; i < tiles.size();) {
-                        const auto first = tiles[i++];
-                        int width = 1;
-
-                        while (i < tiles.size() &&
-                               tiles[i].plane == first.plane &&
-                               tiles[i].y == first.y &&
-                               tiles[i].x == first.x + width) {
-                            ++width;
-                            ++i;
-                        }
-
-                        commands.emplace_back(EditSurface{
-                            SurfaceOperation::PaintUnderlay,
-                            WorldArea{
-                                int(origin.x) + first.x,
-                                int(origin.y) + first.y,
-                                width, 1, int(first.plane)
-                            },
-                            click.material
-                        });
+                if (click.tool == Tool::Paint && click.paint) {
+                    commands = click.paint->commands();
+                } else if (click.tool == Tool::Place && click.tile) {
+                    if (!click.asset) {
+                        editor.status = "Choose a location from the asset library";
+                        return;
                     }
-                }
-
-                if (click.tile) {
-                    const auto origin =
-                        state_.activeMap->region.origin();
-
-                    const int x =
-                        static_cast<int>(origin.x) + click.tile->x;
-                    const int y =
-                        static_cast<int>(origin.y) + click.tile->y;
-                    const int plane =
-                        static_cast<int>(click.tile->plane);
-
-                    const auto asset = click.asset
-                        ? click.asset : studio_.placementAsset;
-
-                    if (click.tool == Tool::Place && asset) {
-
-                        commands.emplace_back(PlaceLocation{
-                            *asset,
-                            {x, y, plane},
-                            10,
-                            static_cast<std::uint8_t>(click.rotation)
-                        });
-
-                    } else if (click.tool == Tool::Paint) {
-
-                        commands.emplace_back(EditSurface{
-                            SurfaceOperation::PaintUnderlay,
-                            WorldArea{x, y, 1, 1, plane},
-                            worldEditValue_
-                        });
-                    }
+                    const auto origin = state_.activeMap->region.origin();
+                    commands.emplace_back(PlaceLocation{
+                        *click.asset,
+                        {origin.x + click.tile->x, origin.y + click.tile->y,
+                         int(click.tile->plane)},
+                        static_cast<std::uint8_t>(click.shape),
+                        static_cast<std::uint8_t>(click.rotation)
+                    });
                 }
 
                 if (!commands.empty()) {
@@ -660,7 +944,10 @@ void CacheExplorer::updateSharedWorld()
 
                     studio_.selection.clear();
                     sharedRenderedRegion_.reset();
-                    editor.status = "World edit applied";
+                    editor.status = click.paint
+                        ? "Painted " + std::to_string(click.paint->tiles.size()) +
+                            " tiles in one stroke"
+                        : "World edit applied";
                     return;
                 }
             }
@@ -694,7 +981,7 @@ void CacheExplorer::updateSharedWorld()
                     throw std::runtime_error(
                         result.value("message", "Stroke rejected"));
 
-                const auto current = workspace.worldRevision();
+                const auto current = workspace.worldRevision(id);
 
                 sharedRevision_ = current->revision;
                 sharedPreviewRevision_ = current->previewRevision;
@@ -777,7 +1064,6 @@ void CacheExplorer::openSelectedWorldDraft()
     if (!state_.activeMap || worldSession_) return;
 
     const auto id = state_.activeMap->indexEntry.regionId;
-    const auto origin = state_.activeMap->region.origin();
 
     worldSession_ =
         std::make_unique<eld::forge::WorldInspection>(
@@ -786,7 +1072,6 @@ void CacheExplorer::openSelectedWorldDraft()
                 forge::WorldTarget{{id}}, {}
             });
 
-    worldEditArea_ = {origin.x + 32, origin.y + 32, 1, 1};
     worldForgeStatus_ = "Draft opened";
 }
 
@@ -1037,568 +1322,6 @@ void CacheExplorer::renderWorldEditorToolbar()
     if (!editor.status.empty()) {
         ImGui::TextWrapped("%s", editor.status.c_str());
     }
-}
-
-void CacheExplorer::renderWorldForge()
-{
-    using namespace eld::forge;
-    if (!worldForgeOpen_) return;
-
-    if (authoringHost_) {
-        if (!ImGui::Begin("World Forge", &worldForgeOpen_)) {
-            ImGui::End();
-            return;
-        }
-
-        authoringHost_->tryAccess([&](auto& workspace) {
-            const auto revision = workspace.worldRevision();
-            if (!revision) return;
-
-            const auto status = workspace.status();
-            const auto& draft =
-                status.at("drafts").at(revision->name);
-
-            const auto policy =
-                draft.value("history_policy", "personal");
-
-            const char* policies[] = {
-                "Personal history",
-                "Collaborative history",
-                "Owner only"
-            };
-
-            int selected = policy == "personal" ? 0 :
-                           policy == "collaborative" ? 1 : 2;
-
-            ImGui::SeparatorText("Collaboration");
-            bool enabled = draft.value("reservations_enabled", false);
-            if (ImGui::Checkbox("Enforce reservations", &enabled)) {
-                const auto result = workspace.run({
-                    {"op","reservations"},{"session",workspace.localEditorSession()},
-                    {"draft",revision->name},{"revision",revision->revision},
-                    {"id","editor-reservations-" + std::to_string(revision->revision)},
-                    {"enabled",enabled}});
-                worldForgeStatus_ = result.value("message", "Reservations updated");
-                return;
-            }
-            const auto& reservations = draft.at("reservations");
-            for (const auto& [region, assignee] : reservations.items()) {
-                const auto name = assignee.template get<std::string>();
-                ImGui::Text("Region %s: %s", region.c_str(), name.c_str());
-            }
-            if (state_.activeMap) {
-                const auto id = state_.activeMap->indexEntry.regionId;
-                if (ImGui::Button("Reserve selected region for me")) {
-                    const auto result = workspace.run({
-                        {"op","reserve_region"},{"session",workspace.localEditorSession()},
-                        {"draft",revision->name},{"revision",revision->revision},
-                        {"id","editor-reserve-" + std::to_string(revision->revision)},
-                        {"region",id},{"assignee",draft.at("owner")}});
-                    worldForgeStatus_ = result.value("message", "Region reserved");
-                    return;
-                }
-                if (ImGui::Button("Release selected reservation")) {
-                    const auto result = workspace.run({
-                        {"op","reserve_region"},{"session",workspace.localEditorSession()},
-                        {"draft",revision->name},{"revision",revision->revision},
-                        {"id","editor-release-" + std::to_string(revision->revision)},
-                        {"region",id},{"assignee",nullptr}});
-                    worldForgeStatus_ = result.value("message", "Reservation released");
-                    return;
-                }
-            }
-
-            if (ImGui::Combo("History permissions",
-                             &selected, policies, 3)) {
-                const char* values[] = {
-                    "personal", "collaborative", "owner_only"
-                };
-
-                const auto result = workspace.run({
-                    {"op", "history_policy"},
-                    {"session", workspace.localEditorSession()},
-                    {"draft", revision->name},
-                    {"revision", revision->revision},
-                    {"policy", values[selected]},
-                    {"id", "editor-policy-" +
-                        std::to_string(revision->revision)}
-                });
-
-                if (!result.value("ok", false)) {
-                    ImGui::OpenPopup("History policy rejected");
-                }
-            }
-
-            if (ImGui::BeginPopupModal(
-                    "History policy rejected", nullptr,
-                    ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::TextUnformatted(
-                    "Forge rejected the permission change.");
-                if (ImGui::Button("Close"))
-                    ImGui::CloseCurrentPopup();
-                ImGui::EndPopup();
-            }
-
-            const auto cursor =
-                draft.value("history_cursor", std::size_t{0});
-
-            const auto& authors =
-                draft.at("transaction_authors");
-
-
-            ImGui::SeparatorText("World construction");
-
-            if (state_.activeMap) {
-                if (const auto tile = selectedWorldTile()) {
-                    ImGui::Text("Selected tile: %d, %d, plane %d",
-                        tile->x, tile->y, tile->plane);
-
-                    if (ImGui::Button("Use selected tile")) {
-                        worldEditArea_[0] = tile->x;
-                        worldEditArea_[1] = tile->y;
-                    }
-                }
-
-                ImGui::InputInt4(
-                    "X, Y, width, height",
-                    worldEditArea_.data());
-
-                const int plane =
-                    static_cast<int>(state_.mapPlane);
-
-                const WorldArea area{
-                    worldEditArea_[0],
-                    worldEditArea_[1],
-                    worldEditArea_[2],
-                    worldEditArea_[3],
-                    plane
-                };
-
-                const auto applyBatch = [&](std::vector<Command> commands) {
-                    const auto current = workspace.worldRevision();
-
-                    const CommandSequence sequence{
-                        workspace.worldInspection(current->name)
-                            .session().target(),
-                        std::move(commands)
-                    };
-
-                    const auto result = workspace.applyWorld(
-                        workspace.localEditorSession(),
-                        current->name,
-                        current->revision,
-                        "editor-construction-" +
-                            std::to_string(current->revision),
-                        sequence);
-
-                    worldForgeStatus_ =
-                        result.value("ok", false)
-                        ? "Construction updated"
-                        : result.value("message",
-                                       "Construction rejected");
-                };
-
-                const auto apply = [&](WorldCommand command) {
-                    applyBatch({std::move(command)});
-                };
-
-                constexpr const char* surfaceOps[]{
-                    "Paint underlay",
-                    "Paint overlay",
-                    "Clear surface",
-                    "Set shape",
-                    "Rotate surface",
-                    "Set flags"
-                };
-
-                static int surfaceOperation = 0;
-
-                ImGui::Combo("Surface operation",
-                    &surfaceOperation, surfaceOps, 6);
-
-                ImGui::InputInt("Surface value",
-                    &worldEditValue_);
-
-                if (ImGui::Button("Apply surface")) {
-                    apply(EditSurface{
-                        static_cast<SurfaceOperation>(
-                            surfaceOperation),
-                        area,
-                        worldEditValue_
-                    });
-                }
-
-                ImGui::SeparatorText("Location placement");
-
-                ImGui::InputInt("Location definition",
-                    &worldEditDefinition_);
-
-                if (state_.selection.type ==
-                        CacheTreeNodeType::Location &&
-                    state_.selection.definitionId >= 0 &&
-                    state_.selection.definitionId <= 65535) {
-
-                    if (ImGui::Button("Use explorer asset")) {
-                        worldEditDefinition_ =
-                            state_.selection.definitionId;
-                    }
-                }
-
-
-                ImGui::SliderInt("Rotation",
-                    &worldEditTurn_, 0, 3);
-
-                if (ImGui::Button("Place location")) {
-                    if (worldEditDefinition_ < 0 ||
-                        worldEditDefinition_ > 65535) {
-                        worldForgeStatus_ =
-                            "Invalid location definition";
-                    } else {
-                        apply(PlaceLocation{
-                            static_cast<std::uint16_t>(
-                                worldEditDefinition_),
-                            {area.x, area.y, area.plane},
-                            10,
-                            static_cast<std::uint8_t>(
-                                worldEditTurn_)
-                        });
-                    }
-                }
-            }
-
-
-            ImGui::SeparatorText("Object manipulation");
-
-            if (state_.activeMap) {
-                const auto current = workspace.worldRevision();
-                const auto& session =
-                    workspace.worldInspection(current->name).session();
-
-                const auto tile = selectedWorldTile();
-
-                ImGui::InputInt2("Translation X/Y",
-                    worldTranslation_.data());
-
-                std::optional<std::uint64_t> picked;
-
-                if (state_.selectedMapLocationOrdinal) {
-                    const auto placement = session.placementAt(
-                        state_.activeMap->indexEntry.regionId,
-                        *state_.selectedMapLocationOrdinal);
-
-                    if (placement)
-                        picked = static_cast<std::uint64_t>(
-                            placement->id);
-                }
-
-                if (picked)
-                    ImGui::Text("Selected object: %llu",
-                        static_cast<unsigned long long>(*picked));
-                else
-                    ImGui::TextUnformatted(
-                        "Select an object in the viewport.");
-
-                const auto manipulate =
-                    [&](PlacementOperation operation) {
-                    const auto x = worldEditArea_[0];
-                    const auto y = worldEditArea_[1];
-
-                    const auto dx = worldTranslation_[0];
-                    const auto dy = worldTranslation_[1];
-
-                    if (x < 0 || x > 16383 ||
-                        y < 0 || y > 16383 ||
-                        dx < -16383 || dx > 16383 ||
-                        dy < -16383 || dy > 16383 ||
-                        x + dx < 0 || x + dx > 16383 ||
-                        y + dy < 0 || y + dy > 16383) {
-                        worldForgeStatus_ =
-                            "Invalid object coordinates";
-                        return;
-                    }
-
-                    const int plane =
-                        static_cast<int>(state_.mapPlane);
-
-                    SelectWorld selection{
-                        WorldSelectionKind::Locations,
-                        "editor-selection"
-                    };
-
-                    if (picked) {
-                        selection.placementIds.push_back(*picked);
-                    } else {
-                        selection = SelectWorld{
-                            WorldSelectionKind::Locations,
-                            "editor-selection",
-                            WorldArea{
-                                x,y,
-                                worldEditArea_[2],
-                                worldEditArea_[3],
-                                plane
-                            }
-                        };
-                    }
-
-                    const CommandSequence sequence{
-                        session.target(),
-                        {
-                            WorldCommand{std::move(selection)},
-                            WorldCommand{EditPlacements{
-                                operation,
-                                "editor-selection",
-                                {x,y,plane},
-                                {x+dx,y+dy,plane},
-                                worldEditTurn_,
-                                "Editor group"
-                            }}
-                        }
-                    };
-
-                    const auto result = workspace.applyWorld(
-                        workspace.localEditorSession(),
-                        current->name,
-                        current->revision,
-                        "editor-object-" +
-                            std::to_string(current->revision),
-                        sequence);
-
-                    worldForgeStatus_ =
-                        result.value("ok",false)
-                        ? "Object operation applied"
-                        : result.value("message",
-                                       "Object operation rejected");
-                };
-
-                if (tile && ImGui::Button("Use tile as pivot")) {
-                    worldEditArea_[0] = tile->x;
-                    worldEditArea_[1] = tile->y;
-                }
-
-                if (ImGui::Button("Move"))
-                    manipulate(PlacementOperation::Move);
-
-                ImGui::SameLine();
-
-                if (ImGui::Button("Rotate"))
-                    manipulate(PlacementOperation::Rotate);
-
-                ImGui::SameLine();
-
-                if (ImGui::Button("Duplicate"))
-                    manipulate(PlacementOperation::Duplicate);
-
-                if (ImGui::Button("Group"))
-                    manipulate(PlacementOperation::Group);
-
-                ImGui::SameLine();
-
-                if (ImGui::Button("Ungroup"))
-                    manipulate(PlacementOperation::Ungroup);
-
-                ImGui::BeginDisabled(!picked.has_value());
-
-                if (ImGui::Button("Delete selected object"))
-                    ImGui::OpenPopup("Confirm object deletion");
-
-                ImGui::EndDisabled();
-
-                if (ImGui::BeginPopupModal(
-                        "Confirm object deletion", nullptr,
-                        ImGuiWindowFlags_AlwaysAutoResize)) {
-                    ImGui::TextUnformatted(
-                        "Remove the selected object from the draft?");
-
-                    if (ImGui::Button("Delete") && picked) {
-                        manipulate(PlacementOperation::Remove);
-                        ImGui::CloseCurrentPopup();
-                    }
-
-                    ImGui::SameLine();
-
-                    if (ImGui::Button("Cancel"))
-                        ImGui::CloseCurrentPopup();
-
-                    ImGui::EndPopup();
-                }
-            }
-
-            ImGui::SeparatorText("Transaction history");
-
-            ImGui::Text("Applied transactions: %zu", cursor);
-            ImGui::Text("Total transactions: %zu", authors.size());
-
-            if (cursor > 0 && cursor <= authors.size()) {
-                const auto author =
-                    authors.at(cursor - 1).template get<std::string>();
-                ImGui::Text("Latest edit: %s", author.c_str());
-            }
-
-            if (cursor < authors.size()) {
-                const auto author =
-                    authors.at(cursor).template get<std::string>();
-                ImGui::Text("Next redo: %s", author.c_str());
-            }
-
-            ImGui::Separator();
-        });
-
-        {
-            if (ImGui::Button("Add selected region to shared world")) {
-                try {
-                    openSharedWorld();
-                } catch (const std::exception& error) {
-                    worldForgeStatus_ = error.what();
-                }
-            }
-
-            ImGui::Text("Shared revision: %llu",
-                static_cast<unsigned long long>(sharedRevision_));
-
-            ImGui::TextWrapped("%s", worldForgeStatus_.c_str());
-        }
-        ImGui::End();
-        return;
-    }
-    ImGui::SetNextWindowSize({650, 580}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("World Forge", &worldForgeOpen_)) {
-        ImGui::End();
-        return;
-    }
-    const auto perform = [&](auto&& operation) {
-        try {
-            operation();
-        } catch (const std::exception& error) {
-            worldForgeStatus_ = error.what();
-        }
-    };
-    const auto preview = [&] { refreshWorldDraft(); };
-    const auto apply = [&](std::vector<Command> edits) {
-        worldSession_->execute({
-            worldSession_->session().target(), std::move(edits)});
-        preview();
-        worldForgeStatus_ = "Draft updated";
-    };
-
-    ImGui::BeginDisabled(!state_.activeMap || bool(worldSession_));
-    if (ImGui::Button("Open selected region")) {
-        perform([&] { openSelectedWorldDraft(); });
-    }
-    ImGui::EndDisabled();
-
-    ImGui::InputText("Recipe path", worldRecipePath_.data(), worldRecipePath_.size());
-    if (ImGui::Button("Replay recipe")) perform([&] {
-        const auto recipe = CommandReader{}.load(worldRecipePath_.data());
-        if (worldSession_) {
-            worldSession_->execute(recipe);
-        } else {
-            worldSession_ = std::make_unique<WorldInspection>(
-                assets_.cache(), recipe);
-        }
-        preview();
-        worldForgeStatus_ = "Recipe applied to draft";
-    });
-
-    if (worldSession_) {
-        if (state_.selectedMapTile && state_.activeMap && ImGui::Button("Use picked tile")) {
-            const auto origin = state_.activeMap->region.origin();
-            const auto point = *state_.selectedMapTile;
-            worldEditArea_[0] = origin.x + point.x;
-            worldEditArea_[1] = origin.y + point.y;
-        }
-        int sourcePlane = static_cast<int>(state_.mapPlane);
-        if (ImGui::SliderInt("Source plane", &sourcePlane, 0, 3)) {
-            state_.mapPlane = sourcePlane;
-            state_.mapViewportDirty = true;
-        }
-        ImGui::InputInt4("World x, y, width, height", worldEditArea_.data());
-        const WorldArea area{worldEditArea_[0], worldEditArea_[1], worldEditArea_[2], worldEditArea_[3], sourcePlane};
-        constexpr const char* terrainOps[]{"Raise", "Lower", "Flatten", "Smooth", "Paint underlay", "Paint overlay",
-                                           "Clear surface", "Set shape", "Rotate surface", "Set flags"};
-        ImGui::Combo("Terrain operation", &worldEditOperation_, terrainOps, std::size(terrainOps));
-        ImGui::InputInt(worldEditOperation_ < 4 ? "Elevation ticks or blend percent" : "Definition ID or native value",
-                        &worldEditValue_);
-        if (ImGui::Button("Apply terrain operation")) perform([&] {
-            if (worldEditOperation_ < 4) {
-                EditElevation edit{static_cast<TerrainBrushOperation>(worldEditOperation_), area};
-                edit.strength = worldEditOperation_ < 2 ? worldEditValue_ / 16.0 :
-                    worldEditOperation_ == 2 ? 1.0 : worldEditValue_ / 100.0;
-                if (worldEditOperation_ == 2) edit.heightTicks = worldEditValue_;
-                apply({WorldCommand{edit}});
-            } else {
-                apply({WorldCommand{EditSurface{static_cast<SurfaceOperation>(worldEditOperation_ - 4), area,
-                                                worldEditValue_}}});
-            }
-        });
-        ImGui::InputInt("Location definition", &worldEditDefinition_);
-        ImGui::SliderInt("Quarter turns", &worldEditTurn_, 0, 3);
-        const world::TerrainLayerPosition anchor{area.x, area.y, area.plane};
-        if (ImGui::Button("Place location")) perform([&] {
-            if (worldEditDefinition_ < 0 || worldEditDefinition_ > 65535) {
-                throw ForgeError(ErrorKind::Operation, "Invalid location definition ID");
-            }
-            apply({WorldCommand{PlaceLocation{static_cast<std::uint16_t>(worldEditDefinition_), anchor, 10,
-                                               static_cast<std::uint8_t>(worldEditTurn_)}}});
-        });
-        if (ImGui::Button("Select area locations")) perform([&] {
-            apply({WorldCommand{SelectWorld{WorldSelectionKind::Locations, "viewport", area}}});
-        });
-        if (state_.activeMap && state_.selectedMapLocationOrdinal && ImGui::Button("Select picked location")) {
-            perform([&] {
-                const auto id = state_.activeMap->indexEntry.regionId;
-                const auto placement = worldSession_->session().placementAt(id, *state_.selectedMapLocationOrdinal);
-                if (!placement) throw ForgeError(ErrorKind::Selection, "Picked location is unavailable in this draft");
-                SelectWorld select{WorldSelectionKind::Locations, "viewport"};
-                select.placementIds.push_back(static_cast<std::uint64_t>(placement->id));
-                apply({WorldCommand{std::move(select)}});
-            });
-        }
-        ImGui::InputInt2("Move by x, y", worldTranslation_.data());
-        const auto editLocations = [&](PlacementOperation operation) {
-            if (area.x < 0 || area.x > 16383 || area.y < 0 || area.y > 16383 ||
-                worldTranslation_[0] < -16383 || worldTranslation_[0] > 16383 ||
-                worldTranslation_[1] < -16383 || worldTranslation_[1] > 16383) {
-                throw ForgeError(ErrorKind::Operation, "Location pivot or offset is outside the world");
-            }
-            const world::TerrainLayerPosition target{area.x + worldTranslation_[0],
-                                                    area.y + worldTranslation_[1], area.plane};
-            apply({WorldCommand{EditPlacements{operation, "viewport", anchor, target, worldEditTurn_, "Viewport group"}}});
-        };
-        if (ImGui::Button("Move / rotate")) perform([&] { editLocations(PlacementOperation::Move); });
-        ImGui::SameLine();
-        if (ImGui::Button("Duplicate")) perform([&] { editLocations(PlacementOperation::Duplicate); });
-        ImGui::SameLine();
-        if (ImGui::Button("Group")) perform([&] { editLocations(PlacementOperation::Group); });
-        ImGui::SameLine();
-        if (ImGui::Button("Ungroup")) perform([&] { editLocations(PlacementOperation::Ungroup); });
-        if (ImGui::Button("Undo")) perform([&] { worldSession_->undo(); preview(); });
-        ImGui::SameLine();
-        if (ImGui::Button("Redo")) perform([&] { worldSession_->redo(); preview(); });
-        ImGui::SameLine();
-        if (ImGui::Button("Preview")) perform(preview);
-        ImGui::SameLine();
-        if (ImGui::Button("Validate")) perform([&] {
-            const auto validation = worldSession_->session().validate();
-            worldForgeStatus_ = validation.valid() ? "Draft is representable" : validation.errors.front().message;
-        });
-        ImGui::SameLine();
-        if (ImGui::Button("Discard draft")) perform([&] {
-            worldSession_.reset();
-            handleSelectionChanged();
-            worldForgeStatus_ = "Draft discarded";
-        });
-        ImGui::Checkbox("This cache is an isolated authoring copy", &isolatedWorldCopy_);
-        ImGui::BeginDisabled(!isolatedWorldCopy_);
-        if (ImGui::Button("Publish region batch")) perform([&] {
-            const auto changed = worldSession_->commit(assets_.regions);
-            state_.rootNode = treeBuilder_.build(assets_);
-            preview();
-            worldForgeStatus_ = "Published " + std::to_string(changed.size()) + " regions";
-        });
-        ImGui::EndDisabled();
-    }
-    if (!worldForgeStatus_.empty()) ImGui::TextWrapped("%s", worldForgeStatus_.c_str());
-    ImGui::End();
 }
 
 }

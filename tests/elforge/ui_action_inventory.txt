@@ -1,0 +1,481 @@
+# Relative C++ source, then stable operation ID, disposition, route(s), and marker counts.
+# A ~N suffix records repeated sites. See ui_action_inventory.py for scope and checks.
+# Record a reason in ui_action_limits.json for every partial, gap or unknown operation.
+
+[app/ElForgeApp.cpp]
+app.play-preview mapped live.playtest | BeginCombo:Linked_preview Selectable:None Selectable:$label.c_str()
+app.shell local - | SDL_EVENT_KEY_DOWN~6 SDL_EVENT_MOUSE_BUTTON_DOWN SDLK_F1 SDLK_F6 BeginMenu:Gameplay SDL_KMOD_SHIFT
+app.watch local - | SDLK_F8 Button:Editor Button:Watch__F8 Button:Watch_files IsItemHovered~2
+app.quit local - | SDL_EVENT_QUIT~2
+app.cancel-tool local - | SDLK_ESCAPE
+app.playtest partial live.inspect,live.playtest | SDLK_F5 SDL_KMOD_CTRL MenuItem:Play_Here Checkbox:Custom_spawn InputInt:X InputInt:Y InputInt:Plane BeginCombo:Profile Selectable:$profile.c_str() Checkbox:Local_server Checkbox:Committed_only MenuItem:New_playtest SmallButton:Playtest_error BeginPopupModal:Playtest_review Button:Open_draft Button:Play_available_changes Button:Cancel_playtest BeginPopupModal:Playtest_failed Button:Close_playtest_error
+
+[inspection/CacheProfilePanel.cpp]
+profile.inspect mapped cli.profile | MenuItem:Cache_profile InputTextWithHint:##CacheDirectory Button:Refresh Button:Use_source
+profile.verify mapped cli.profile | Button:Verify_storage
+profile.tabs local - | BeginTabItem:Storage BeginTabItem:Capabilities
+
+[diagnostics/DiagnosticsPanel.cpp]
+diagnostic.reports mapped cli.diagnostics | Selectable:$label.c_str() IsKeyPressed:$ImGuiKey_F9 InputText:Agent InputText:Draft_target InputText:Operation_or_command InputText:Category InputText:Source InputText:Event_status BeginTabItem:Session BeginTabItem:Timeline BeginTabItem:Errors BeginTabItem:Performance BeginTabItem:Findings CollapsingHeader:Connected_agents CollapsingHeader:Agent_comparison CollapsingHeader:Draft_progress CollapsingHeader:Command_counts
+diagnostic.pause local - | Checkbox:Pause_feed
+
+[explorer/CacheExplorer.cpp]
+spawn.mode local - | SmallButton:$state_.gameplaySpawnMode?"Exit_NPC_spawns":"NPC_spawns"
+explorer.freeze-npc local - | IsMouseClicked:$ImGuiMouseButton_Left
+explorer.reload-shortcut gap - | SDL_EVENT_KEY_DOWN SDLK_F5 SDL_KMOD_CTRL
+composition.target gap - | SDL_EVENT_MOUSE_BUTTON_DOWN SDL_BUTTON_LEFT
+asset.save-shortcut partial live.save_document | IsKeyPressed:$ImGuiKey_S
+world.layout local - | IsKeyPressed:$ImGuiKey_Tab IsKeyPressed:$ImGuiKey_1 IsKeyPressed:$ImGuiKey_2 IsKeyPressed:$ImGuiKey_3 SmallButton:$immersiveLayout_?"Restore":"Maximize" IsItemHovered~6 SmallButton:Hierarchy SmallButton:Inspector SmallButton:Library BeginPopupContextWindow:StudioLayout SliderFloat:Hierarchy SliderFloat:Inspector SliderFloat:Asset_library Button:Reset_layout KeyCtrl~2
+world.camera partial live.capture | Button:Perspective Button:Top Button:Frame_region SliderInt:Plane
+world.brush mapped world.terrain_stroke | Combo:Brush SliderFloat:Radius SliderFloat:Strength Combo:Falloff InputInt:Target_height
+world.enable partial live.open,live.expand_world | Button:Enable_editing
+world.placement-angle mapped world.place | IsKeyPressed:$ImGuiKey_R SliderInt:Rotation SliderInt:Shape
+world.move mapped world.move | InputInt3:##ObjectPosition Button:Move_to_coordinates Button:Move_object
+world.duplicate mapped world.duplicate | Button:Duplicate
+world.rotate mapped world.rotate | Button:Rotate_90_degrees
+world.delete mapped world.remove | Button:Delete_object Button:Delete BeginPopupModal:DeleteStudioObject
+world.cancel local - | Button:Cancel
+world.paint mapped world.paint_underlay,world.paint_overlay,world.clear_surface,world.set_shape,world.rotate_surface,world.set_flags | SliderInt:Brush_radius Combo:Surface Combo:Clear SliderInt:Overlay_shape SliderInt:Quarter_turns SliderInt:Native_flags InputInt:Floor_ID ColorButton:##Material Button:Clear_material Button:Sample_selected_tile
+world.palette partial cli.list-assets,live.project | Button:Trees Button:Rocks Button:Furniture Button:All Button:Refresh_catalog Button:##AssetCard
+world.drag-place partial world.place | BeginDragDropSource SetDragDropPayload:ELFORGE_LOCATION
+
+[explorer/CacheExplorerAnimation.cpp]
+animation.model-preview mapped live.inspect | nativeIdPicker:##PlaybackModel
+animation.frame-source mapped live.inspect | BeginCombo:##Frames Selectable:Project_frames Selectable:$name.c_str()
+composition.preview partial live.project,live.inspect | Button:$presetLabel.c_str() InputInt:Body_sequence InputInt:SpotAnim Checkbox:Projectile InputInt:Effect_delay_ms InputInt:Projectile_duration_ms Checkbox:Click_viewport_to_set_target Checkbox:Lock_NPC_facing_to_target DragFloat2:Target_world_X_/_Z Button:Reset_target SliderFloat:Arc_height SliderFloat:Effect/source_height Button:Play_composed_action CollapsingHeader:Action_composer
+composition.grid local - | Checkbox:Show_editor_grid
+composition.scrub partial live.inspect,live.capture,live.project | InvisibleButton:##AnimationTimeline IsItemHovered IsItemClicked iconButton:$id mediaButton:##AnimationStepBackward mediaButton:##AnimationPlayPause mediaButton:##AnimationStepForward mediaButton:##AnimationRestart Button:LOOP DragFloat:##AnimationSpeed IsItemHovered:$ImGuiHoveredFlags_DelayShort
+composition.npc-preset partial live.project,live.inspect | SmallButton:Next_NPC_w/_projectile Button:$label.c_str()~2
+
+[explorer/SequenceTimeline.cpp]
+sequence.seek mapped live.inspect | BeginCombo:##TimelineRow Selectable:$caption(index).c_str()
+sequence.references mapped definition.set | Button:$label nativeIdPicker:##TimelineSet BeginCombo:$label Selectable:None Selectable:$text.c_str() InputInt:Primary_ID InputInt:Secondary_ID InputInt:Cycles InputInt:Loop_length
+
+[explorer/CacheExplorerAnimationForge.cpp]
+frames.preview partial live.inspect | Button:$player.isPlaying()?"Pause":"Play" Button:Prev Button:Next Checkbox:Loop SliderScalar:##FrameTimeline SliderFloat:##PlaybackSpeed editRow:Frames editRow:Skeleton_slots BeginCombo:$label Selectable:$row.c_str()~2
+frames.create mapped frame_set.create_frame | TreeNodeEx:Add_frame InputInt:New_ID Button:Create_frame
+frames.delay mapped frame_set.set_delay | editRow:ID editRow:Native_delay InputInt:Delay Button:Set_delay
+frames.duplicate mapped frame_set.duplicate_frame | Button:Duplicate
+frames.delete mapped frame_set.delete_frame | Button:Delete_frame
+frames.copy mapped frame_set.copy_transforms | Button:Copy_transforms
+frames.inspect mapped live.inspect | BeginCombo:Slot CollapsingHeader:Channels CollapsingHeader:Frames CollapsingHeader:Skeleton
+frames.transform mapped frame_set.set_transform | InputInt3:X_/_Y_/_Z Button:Set_transform
+frames.clear-transform mapped frame_set.remove_transform | Button:Remove_transform
+frames.insert-slot mapped frame_set.insert_slot | Button:Append_slot Button:Insert_before
+frames.set-type mapped frame_set.set_transform_type | Combo:Type Button:Set_type
+frames.groups mapped frame_set.assign_groups | InputTextWithHint:Groups Button:Set_groups
+frames.remove-slot mapped frame_set.remove_slot | Button:Remove_slot… BeginPopup:RemoveSlot Button:Remove_slot Button:Cancel
+frames.validate mapped live.inspect | Button:Validate
+
+[explorer/CacheExplorerAssets.cpp]
+assets.new mapped live.asset | Button:New… InputInt2:##ImageSize ColorEdit4:##InitialColor
+assets.item mapped live.asset | Button:Create_item… Checkbox:Start_from_a_committed_model InputInt:##SourceModel InputTextWithHint:##ItemName Checkbox:Right-hand_weapon Checkbox:Use_separate_held_models InputInt2:##HeldModels InputInt2:##HeldOffsets
+assets.held mapped live.asset | InputInt:##WeaponReference RadioButton:Male RadioButton:Female InputInt:##WeaponScale
+assets.copy mapped live.asset | Button:Copy…
+assets.import mapped live.asset | Button:Import…
+assets.export mapped live.asset | Button:Export… Checkbox:Allow_geometry_only_and_drop_unsupported_attributes
+assets.options mapped live.asset | BeginCombo:##Choice Selectable:$choice.label InputTextWithHint:##DraftName
+assets.sprite mapped live.asset | InputTextWithHint:##SpriteGroup RadioButton:Media_archive RadioButton:Title_archive
+assets.region mapped live.asset | InputInt:##Region
+assets.path mapped live.asset | InputTextWithHint:##Path
+assets.submit mapped live.asset | Button:$label
+assets.dialog local - | BeginPopupModal:$title.c_str() IsKeyPressed:$ImGuiKey_Escape Button:Cancel Button:Browse… IsItemHovered:$ImGuiHoveredFlags_AllowWhenDisabled~2
+
+[explorer/CacheExplorerDefinitions.cpp]
+definition.open partial live.open | Button:Open_selected_definition Button:Edit_asset
+definition.copy partial target.definition.duplicate_definition,live.asset | Button:Duplicate_selected_definition iconButton:CanvasActionCopy
+definition.create partial target.definition.new_definition,live.asset | BeginCombo:New_definition_family Selectable:$definitionFamilyName(family).data() Button:New_definition iconButton:CanvasActionPlus MenuItem:NPC MenuItem:World_object BeginPopup:CreateStudioAsset
+definition.recipe partial live.apply,live.export | InputText:Recipe_file Button:Open_and_apply_recipe Button:Save_draft_recipe
+definition.fields partial definition.set,live.reset_definition | InputTextMultiline:##DefinitionFields Button:Apply_fields Checkbox:##value InputTextMultiline:##entries Button:Apply~2 InputText:##value MenuItem:Unset_value MenuItem:Restore_original iconButton:ResetField BeginPopup:##structured IsItemActive
+definition.undo partial live.undo | Button:Undo~2 iconButton:Undo
+definition.redo partial live.redo | Button:Redo~2 iconButton:Redo IsKeyPressed:$ImGuiKey_Y
+definition.history mapped live.undo,live.redo | IsKeyPressed:$ImGuiKey_Z~2 KeyCtrl KeyShift~2
+definition.rollback partial live.reset_definition | Button:Rollback
+definition.compare mapped cli.compare | Button:Compare
+definition.preview partial cli.preview | Button:Preview_draft~2
+asset.save mapped live.save_document | Button:Save
+definition.hover local - | IsItemHovered:$ImGuiHoveredFlags_AllowWhenDisabled~4 Button:Cancel~7 IsItemHovered~3
+definition.dynamic-buttons partial live.deliver,live.npc_model,live.open,definition.set | Button:$caption.c_str()~3
+asset.commit mapped live.deliver | Button:Commit BeginPopup:##CommitAsset
+definition.restore mapped live.reset_definition | Button:Restore_original BeginPopup:##restore
+definition.restore-dialog partial live.reset_definition | Button:Restore~2
+definition.replace-model mapped definition.set | MenuItem:Replace_reference…
+definition.geometry partial live.open,live.npc_model | BeginPopupContextItem:##ComponentActions MenuItem:Edit_geometry
+definition.materials partial live.open,live.npc_model | MenuItem:Edit_textures_and_UVs
+definition.components partial definition.set | iconButton:RemoveModel editRow:__Location_type InputInt:##type Button:$value.empty()?"Choose_model…":"+_Add_model" controlRow:Typed_models Checkbox:##typed Button:Choose_model… nativeIdPicker:##asset Selectable:$title.c_str()
+definition.recolor partial definition.set | ColorButton:$id colorButton:##source colorButton:##destination iconButton:RemoveRecolor editRow:Add_recolor Button:+_Color BeginCombo:##source ColorButton:##swatch Selectable:$code.c_str() InputInt:Native_source ColorPicker3:Destination InputInt:Native_destination BeginPopup:##RecolorEditor
+definition.sequence-preview partial live.inspect,live.capture,live.project | iconButton:PreviewSequence SmallButton:Preview
+definition.field-menu local - | BeginPopupContextItem:##ValueActions
+definition.picker partial cli.list-assets,cli.asset | Button:$picker.sourceNpc?"Change_source_NPC…":"From_NPC…" Button:All_models InputTextWithHint:##npcsearch Selectable:$node->label.c_str() InputTextWithHint:##search BeginCombo:##Animation InputTextWithHint:##Search Selectable:None Selectable:$displayName(node).c_str() Button:$label InputTextWithHint:##ModelSearch Selectable:$name.c_str()~2 BeginPopup:##ChooseModel BeginPopup:##SourceNpc BeginPopup:ModelLibrary
+definition.legacy-fields partial definition.set | InputText:##Value InputInt:##Value~2 textField:Name~2 Checkbox:Clickable Checkbox:Visible_on_minimap studioModelPicker:Replace_model~2 SmallButton:Remove_component~2 studioModelPicker:Add_model_component~2 studioAnimationPicker:Idle studioAnimationPicker:Walk studioAnimationPicker:Turn_around studioAnimationPicker:Turn_left studioAnimationPicker:Turn_right Checkbox:Solid Checkbox:Impenetrable BeginCombo:##PlacementShape Selectable:$shapes[j] studioAnimationPicker:Animation optionalField:Combat_level integerField:Size integerField:Horizontal_scale integerField:Vertical_scale integerField:Width integerField:Length integerField:Scale_X integerField:Scale_Y integerField:Scale_Z integerField:Offset_X integerField:Offset_Y integerField:Offset_Z
+definition.validate mapped cli.validate | Button:Validate
+definition.discard partial live.discard_document,live.reset_definition | Button:Discard_changes Button:Discard BeginPopupModal:DiscardAssetDraft
+definition.project-save gap - | Button:Save_project iconButton:CanvasActionDownload
+definition.drafts partial live.status | iconButton:CanvasActionStorage BeginPopup:StudioOpenDrafts
+definition.project-restore gap - | iconButton:CanvasActionRestart InputText:Directory BeginPopupModal:RestoreStudioDrafts
+definition.specialized local - | Button:Advanced MenuItem:Model_authoring MenuItem:Definition_authoring BeginPopup:StudioAdvancedAssets
+
+[explorer/CacheExplorerFollow.cpp]
+explorer.follow partial live.events,live.status | BeginCombo:##FollowAgent Selectable:Most_recent_agent Selectable:$(agent.name+"__·__"+detail).c_str() Button:Follow IsItemHovered~4
+explorer.detach local - | Button:Detach
+explorer.take-over mapped live.take_over | Button:$claim.region?"Take_over_region":"Take_over"
+explorer.hand-off mapped live.take_over | Button:Hand_off… BeginPopup:##HandOff MenuItem:$recipient.c_str()
+
+[explorer/CacheExplorerCanvas.cpp]
+canvas.cancel local - | IsKeyPressed:$ImGuiKey_Escape
+canvas.navigate local - | MouseWheel~2 IsMouseDragging:$ImGuiMouseButton_Middle MouseDelta~2
+canvas.paint mapped live.open,live.apply,image.pencil,image.erase,image.connected_fill,image.select_rectangle,image.select_connected | IsMouseClicked:$ImGuiMouseButton_Left IsMouseReleased:$ImGuiMouseButton_Left~2 IsMouseDown:$ImGuiMouseButton_Left
+canvas.sample mapped live.inspect | IsMouseClicked:$ImGuiMouseButton_Right
+
+[explorer/CacheExplorerImages.cpp]
+auxiliary.drafts partial live.status | BeginMenu:$label MenuItem:$name.c_str()
+auxiliary.undo mapped live.undo | Button:Undo
+auxiliary.redo mapped live.redo | Button:Redo
+image.inspect mapped live.inspect | editRow:Width editRow:Height ColorButton:##IndexedColour
+image.preview partial cli.preview,live.inspect | BeginCombo:##ImagePreview Selectable:$modes[i] Button:Return_to_painting
+image.tools mapped image.pencil,image.erase,image.connected_fill,image.select_connected,image.select_rectangle,live.inspect | Button:$tools[i] ColorEdit4:##PaintColour SliderInt:Tolerance SliderInt:Radius
+image.view local - | CollapsingHeader:Paint SmallButton:Fit SmallButton:1:1 Checkbox:Grid Checkbox:Shade_outside CollapsingHeader:Sprite_frames CollapsingHeader:Transform_and_crop
+image.mask mapped image.apply_mask,image.select_ellipse,image.select_rectangle | BeginCombo:Mask Selectable:Whole_image Selectable:$name.c_str() Button:Clear_outside_mask Button:Ellipse_mask
+image.fill-rectangle mapped image.select_rectangle,image.fill | InputInt4:##Rectangle Button:Fill_rectangle
+image.fill-all mapped image.fill | Button:$canvas.mask=="all"?"Fill_all":"Fill_mask"
+image.brightness mapped image.brightness | SliderFloat:Brightness Button:Apply_brightness
+image.rotate mapped image.rotate | Button:Rotate_90°
+image.flip-horizontal mapped image.flip_horizontal | Button:Flip_horizontal
+image.flip-vertical mapped image.flip_vertical | Button:Flip_vertical
+image.resize mapped image.resize | InputInt2:Width_/_height Button:Resize Checkbox:Bilinear
+image.crop mapped image.crop | Button:Crop
+image.duplicate mapped image.duplicate_frame,image.select_frame | Button:Duplicate_and_edit
+image.select-frame mapped image.select_frame,live.inspect | SliderInt:Frame Button:Edit_frame
+image.frame-order mapped image.reorder_frames | Button:Move_here
+image.quantize mapped live.inspect,live.deliver,live.commit_set | CollapsingHeader:Native_conversion Checkbox:Quantize_palette Checkbox:Discard_hidden_RGB Checkbox:Threshold_alpha SliderInt:Cutoff Checkbox:Resize_native_canvas Checkbox:Rebuild_palette
+image.validate mapped live.inspect | Button:Validate
+image.png partial cli.export,live.asset | CollapsingHeader:Export_displayed_PNG InputText:PNG_path Button:Export_preview_PNG
+
+[explorer/CacheExplorerInterface.cpp]
+explorer.reference-tab local - | Button:References
+explorer.container partial live.project,cli.list-assets | Selectable:##OpenEntry
+explorer.drafts partial live.status | Button:Drafts BeginPopup:##SharedDrafts
+explorer.discard mapped live.discard_document | BeginMenu:Discard_unsaved_changes MenuItem:Confirm_discard
+explorer.abandon mapped live.abandon_document | MenuItem:Abandon_entire_draft… Button:Abandon_draft
+explorer.abandon-authority mapped live.take_over | Button:Take_over_draft
+explorer.advanced local - | Button:Tools MenuItem:Definition_recipes BeginPopup:##SpecializedTools
+explorer.browser local - | iconButton:CollapseBrowser RadioButton:Assets RadioButton:Cache iconButton:ExpandBrowser
+explorer.reload gap - | iconButton:ReloadCache
+explorer.tabs partial live.open | BeginPopupModal:Close_asset_draft Button:Keep_draft_&_close Button:Cancel_close BeginTabItem:$label.c_str() IsItemClicked~2 iconButton:HistoryBack iconButton:HistoryForward IsKeyPressed:$ImGuiKey_LeftArrow IsKeyPressed:$ImGuiKey_RightArrow KeyAlt~2
+explorer.pin-tab local - | IsMouseDoubleClicked:$ImGuiMouseButton_Left
+explorer.model-mode local - | Combo:##ModelContext
+explorer.region partial live.open,live.expand_world | SmallButton:Inspect_native_region iconButton:EditWorld
+explorer.component partial live.open,live.npc_model | Selectable:$label.c_str() Button:Edit_textures_and_UVs Selectable:$("Model_#"+std::to_string(id)).c_str() BeginPopup:##ChooseGeometry BeginPopup:##EditComponentMaterials
+explorer.inspector local - | Button:Cancel BeginTabItem:Inspector BeginTabItem:Materials iconButton:ToggleInspector
+explorer.tooltips local - | IsItemHovered~4
+explorer.field-filter partial live.inspect | InputTextWithHint:##propertySearch
+explorer.binary partial live.project,live.inspect | BeginTabItem:Binary
+explorer.references partial cli.uses,live.project | BeginTabItem:References
+explorer.highlight local - | iconButton:HighlightSettings Checkbox:Enable_highlighting ColorEdit3:Color SliderFloat:Opacity Button:Reset BeginPopup:##HighlightSettings
+
+[explorer/CacheExplorerItem.cpp]
+item.wearable partial live.project,live.capture | SmallButton:Next_wearable Button:Item Button:Male_equip Button:Female_equip
+item.animation partial live.inspect,live.capture | Button:Idle Button:Walk Button:$label.c_str() renderActionButton:$actionBindingLabel(binding)~2 renderActionButton:Defend renderActionButton:Death
+
+[explorer/CacheExplorerModels.cpp]
+map.drafts partial live.status,live.open | BeginMenu:Maps BeginMenu:$(name+"_·_"+summary.at("owner").get<std::string>()).c_str() MenuItem:$("Region_"+std::to_string(id)).c_str()
+map.include mapped live.expand_world | MenuItem:Include_selected_region
+map.release mapped live.abandon_document | MenuItem:Release_clean_legacy_world
+authority.requests mapped live.request_handoff,live.take_over | BeginMenu:Handoff_requests MenuItem:Approve_handoff
+model.drafts partial live.status | BeginMenu:Models MenuItem:$name.c_str() BeginMenu:Asset_definitions MenuItem:$(selection.label+"###"+selection.key).c_str()
+model.create partial target.model.new_model | Button:New_model~2
+model.open partial target.model.model | Button:Open_selected_model~2
+model.add-cube mapped model.primitive | Button:Add_cube
+model.dynamic-menu mapped model.extrude,model.inset,model.bevel_faces,model.subdivide,model.delete_faces,model.split_edges,model.dissolve_edge | MenuItem:$label
+model.undo mapped live.undo | iconButton:ModelUndo
+model.redo mapped live.redo | iconButton:ModelRedo
+model.collaboration mapped live.history_policy | Button:Enable_collaborative_history CollapsingHeader:Session_settings
+model.element-select mapped model.select_geometry,live.inspect,live.pick | Selectable:$mesh.name.c_str() Button:$appearanceWorkspace?"All_faces":"All" Button:Clear TreeNode:Element_IDs Selectable:$std::to_string(id).c_str() KeyShift~2 KeyCtrl~3 Combo:##PickMode Button:Edit_faces_and_UVs
+model.inspector local - | Selectable:Inspector
+model.binary partial live.project,live.inspect | Selectable:Binary
+model.clip-check mapped live.inspect | TreeNode:Native_frame_compatibility InputInt:##ClipBinding Button:Check_native_frames
+model.clip mapped model.animation_create_clip | InputText:##NewClip Button:Create_clip
+model.playback partial cli.preview-animation | Selectable:$clip.name.c_str() Button:Preview_clip Button:$player.isPlaying()?"Pause":"Play" Button:Restart Checkbox:Loop SliderFloat:##Speed SliderScalar:##Time BeginCombo:Animation_clip Selectable:$label.c_str() Button:Play_animation_preview Button:$preview.player.isPlaying()?"Pause_clip":"Resume_clip" SliderScalar:Time_(ms)
+model.skeleton partial live.inspect | TreeNode:$skeleton.name.c_str()
+model.hover local - | IsItemHovered~6
+model.retexture mapped model.retexture | BeginCombo:##faceTexture InputTextWithHint:##textureSearch Selectable:##textureChoice TreeNode:Texture_options Checkbox:Keep_existing_tint_and_UVs Button:$selectedFaces?"Apply_texture_to_selected_faces":"Apply_texture_to_mesh" Button:Apply_texture_to_whole_mesh Button:$selectedFaces?"Remove_texture_from_selection…":"Remove_texture_from_mesh…" BeginPopup:ClearTexture Button:Remove_texture_and_UVs Button:Cancel AcceptDragDropPayload:ELD_NATIVE_TEXTURE
+model.extrude mapped model.extrude | DragFloat3:##Extrude_offset Button:Extrude item:Extrude
+model.inset mapped model.inset | SliderFloat:##Inset_fraction Button:Inset item:Inset
+model.subdivide mapped model.subdivide | Button:Subdivide item:Subdivide
+model.triangulate mapped model.triangulate | Button:Triangulate
+model.flip-normals mapped model.flip_normals | Button:Flip_normals
+model.recolor mapped model.recolor | ColorEdit3:##Face_color Button:Recolor
+model.unwrap mapped model.unwrap_uv | Button:Unwrap_UVs SliderFloat:##Padding
+model.normals mapped model.recalculate_normals | Button:Recalculate_normals
+model.bevel mapped model.bevel_faces | DragFloat:##Bevel_depth Button:Bevel item:Bevel
+model.separate mapped model.separate_faces | Button:Separate_faces
+model.delete mapped model.delete_faces | Button:Delete_faces item:Delete_faces
+model.uv-controls local - | SmallButton:Reset_UV_view ImGuiKey_MouseWheelY MouseWheel~2 IsMouseDragging:$ImGuiMouseButton_Middle IsKeyPressed:$ImGuiKey_Escape CollapsingHeader:UV_mapping
+model.uv-drag mapped model.select_geometry,model.transform_uv,live.inspect | Combo:##UVTool InvisibleButton:UVCanvas IsItemActivated IsItemActive~3 MouseDelta~6 IsItemDeactivated
+model.project mapped model.project_uv | Combo:##Projection_axis DragFloat:##Units_per_tile Checkbox:Fit_U_to_selection Button:Project_UVs
+model.uv-transform mapped model.transform_uv | DragFloat2:##UV_offset DragFloat2:##UV_scale DragFloat:##UV_rotation Button:Transform_UVs
+model.material mapped model.assign_material | ColorButton:##MaterialSwatch Button:$material.name.c_str() CollapsingHeader:Color_materials
+model.new-material mapped model.create_material | TreeNode:New_material InputTextWithHint:##MaterialName ColorEdit3:##MaterialColor SliderFloat:##Opacity Button:Create_material
+model.split mapped model.split_edges | SliderFloat:##Split_fraction Button:Split_edges item:Split_edges
+model.dissolve mapped model.dissolve_edge | Button:Dissolve_edge item:Dissolve_edges
+model.loop-cut mapped model.loop_cut | Button:Loop_cut
+model.context local - | IsMouseReleased:$ImGuiMouseButton_Right GetMouseDragDelta:$ImGuiMouseButton_Right~2 BeginPopup:ViewportGeometryContext
+model.dock local - | InvisibleButton:##DockResize iconButton:ToggleBottomDock
+model.library partial cli.list-assets,live.project | Combo:##LibraryFamily InputTextWithHint:##LibrarySearch SmallButton:< SmallButton:> InvisibleButton:##Asset
+model.drag-texture partial model.retexture | BeginDragDropSource IsMouseClicked:$ImGuiMouseButton_Left SetDragDropPayload:ELD_NATIVE_TEXTURE
+model.load partial live.open | IsMouseDoubleClicked:$ImGuiMouseButton_Left
+model.legacy-recipe partial live.apply | InputText:Recipe_file Button:Open_and_apply_recipe
+model.legacy-undo partial live.undo,live.redo,live.discard_document | Button:Undo Button:Redo Button:Rollback_draft
+model.legacy-quantize mapped live.inspect,cli.validate | Checkbox:Quantize_native_colours_and_opacity
+model.preview partial cli.preview | Button:Show_editable_preview Button:Show_compiled_preview
+model.validate mapped cli.validate | Button:Validate
+
+[explorer/CacheExplorerNpc.cpp]
+npc.select mapped live.project | BeginCombo:##NpcModelSlot Selectable:$label(head,index,ids[index]).c_str()
+npc.scope mapped live.project,live.npc_model | RadioButton:This_NPC_only RadioButton:Shared_model Button:$dialog.shared?"Edit_shared_model":"Open_model"
+npc.replace mapped definition.set | Button:Replace_reference… IsItemHovered:$ImGuiHoveredFlags_AllowWhenDisabled
+npc.dialog local - | BeginPopupModal:$title Button:Cancel IsKeyPressed:$ImGuiKey_Escape
+
+[explorer/CacheExplorerWorld.cpp]
+project.preview mapped live.preview_set,live.preview_clear,live.commit_set | Button:Preview_selected SmallButton:Close_preview Checkbox:Link_selected_scenery InputText:Mesh_name InputInt3:X_/_Y_/_plane SliderInt:Quarter_turns
+project.linked-view mapped live.capture | SmallButton:$("View_"+map.get<std::string>()).c_str()
+project.audit mapped live.inspect | SmallButton:$("Audit_"+map.get<std::string>()).c_str()
+project.menu local - | Button:Project Button:Cancel BeginPopup:StudioProject
+asset.save-menu partial live.save_document | MenuItem:Save_current_asset
+project.restore gap - | Button:Restore_checkpoint... InputText:Directory Button:Restore BeginPopup:RestoreProjectCheckpoint
+project.playtest partial live.playtest | MenuItem:Playtest_project
+project.validate-world mapped live.inspect,cli.validate | MenuItem:Validate_world
+project.layout local - | MenuItem:Save_workspace_layout MenuItem:Reset_workspace_layout
+project.changes mapped live.status | Button:Project_changes… BeginPopup:ProjectChanges SmallButton:Refresh
+project.commit-set mapped live.commit_set | Checkbox:$label.c_str() Button:Commit_selected
+project.commit-world mapped live.deliver | Button:Commit_current_map
+project.compensate mapped live.compensate | Button:Undo_project_commit… BeginPopup:Compensate Button:Confirm_undo
+project.prepare-release mapped live.prepare_release | Button:Prepare_release_review
+project.terrain-entry partial target.world.world | Button:$editor.enabled?"Exit_terrain_editor":"Edit_terrain"
+project.terrain-menu local - | Button:$name
+project.tile partial live.pick,live.inspect | tool:Select
+project.terrain-stroke mapped world.terrain_stroke | tool:Raise tool:Lower tool:Flatten tool:Smooth SliderFloat:Radius SliderFloat:Strength Combo:Falloff InputInt:Target_height_(ticks)
+project.undo mapped live.undo | Button:Undo
+project.redo mapped live.redo | Button:Redo
+
+[explorer/CacheExplorerWorldTools.cpp]
+inspector-world.area mapped live.inspect | CollapsingHeader:Area_&_layers Checkbox:Follow_picked_tile InputInt2:East_/_north InputInt2:Tile_count SliderInt:Source_plane SmallButton:One_tile SmallButton:Whole_region
+inspector-world.tile mapped live.inspect | CollapsingHeader:Tile_&_collision InputInt2:Route_end Button:Test_path
+inspector-world.block mapped world.set_flags | Checkbox:Solid_terrain_on_this_tile SmallButton:Copy_flags_to_area_tool
+inspector-world.surface mapped world.paint_underlay,world.paint_overlay,world.clear_surface,world.set_shape,world.rotate_surface,world.set_flags | CollapsingHeader:Surfaces_&_flags Combo:Layer_edit InputInt:Floor_ID Combo:Remove SliderInt:Shape SliderInt:Quarter_turns SliderInt:Native_flags Button:Apply_to_area
+inspector-world.layer mapped world.copy_plane | CollapsingHeader:Copy_terrain_layer SliderInt:Destination Button:Copy_whole_layer... BeginPopup:Copy_layer Button:Replace_layer
+inspector-world.cancel local - | Button:Cancel~2
+inspector-world.placements mapped world.select_locations,live.inspect | CollapsingHeader:Placements_&_groups Combo:Select_by Checkbox:Filter_by_definition InputInt:Definition BeginCombo:Group Selectable:$name(id).c_str() BeginCombo:Selection SmallButton:Select_entire_group
+inspector-world.placement-action mapped world.move,world.rotate,world.duplicate,world.group,world.ungroup,world.replace_locations | Combo:Action InputInt2:Move_by SliderInt:Turns InputText:Group_name InputInt:New_definition Button:Apply_to_selection
+inspector-world.remove mapped world.remove | Button:Remove_objects... BeginPopup:Remove_objects Button:Confirm_removal
+inspector-world.shared mapped live.expand_world | CollapsingHeader:Shared_regions SmallButton:Use_missing_ID InputInt:Region_ID Button:Add_existing_region
+inspector-world.reservations mapped live.reservations,live.reserve_region | Checkbox:Enforce_reservations BeginCombo:Assign_to Button:Reserve_region Button:Release
+inspector-world.selection mapped live.status,live.inspect | Selectable:$name.c_str()~2
+inspector-world.history mapped live.history_policy | Combo:History
+
+[explorer/catalog/AssetBrowser.h]
+browser.search partial cli.list-assets,cli.aliases,live.project | InputTextWithHint:##AssetSearch Selectable:$label.c_str() iconButton:AllAssets iconButton:$label Button:$labels[i] BeginCombo:##AssetFamily Selectable:All_families Selectable:$family.label
+browser.alias mapped cli.aliases | InputTextWithHint:##InlineAlias InputTextWithHint:##AssetAlias Button:Save_alias Button:Clear_alias
+browser.hover local - | IsItemHovered~4 IsItemActive~2
+
+[explorer/raw/HexInspector.h]
+binary.representation partial live.project,live.inspect | BeginCombo:##Representation Selectable:$payloads_[i].name.c_str()
+binary.cursor local - | IsItemHovered~6 InputText:##RangeStart InputText:##RangeEnd SmallButton:Select IsMouseDown:$ImGuiMouseButton_Left~2 IsKeyPressed:$ImGuiKey_LeftArrow IsKeyPressed:$ImGuiKey_RightArrow IsKeyPressed:$ImGuiKey_UpArrow IsKeyPressed:$ImGuiKey_DownArrow IsKeyPressed:$ImGuiKey_A Selectable:$label~2 IsItemHovered:$ImGuiHoveredFlags_AllowWhenBlockedByActiveItem IsMouseClicked:$ImGuiMouseButton_Left IsMouseClicked:$ImGuiMouseButton_Right InvisibleButton:##StructureResize IsMouseDoubleClicked:$ImGuiMouseButton_Left iconButton:Range iconButton:AllBytes KeyShift~2 KeyCtrl~2 BeginPopup:ByteContext IsItemActive~2 MouseDelta
+binary.copy mapped live.project | IsKeyPressed:$ImGuiKey_C MenuItem:Copy_hex MenuItem:Copy_ASCII iconButton:CopyHex
+binary.structure partial live.project,live.inspect | Selectable:$section.name.c_str() iconButton:Structure
+binary.physical mapped live.project | iconButton:PhysicalStorage iconButton:Locate BeginPopup:PhysicalProvenance
+binary.export mapped live.asset | iconButton:ExportBytes InputText:Destination Button:Save_binary Button:Save_annotated_hex_dump BeginPopup:ExportNativeBytes
+
+[explorer/tree/CacheTreePanel.cpp]
+tree.navigation local - | IsKeyPressed:$ImGuiKey_DownArrow IsKeyPressed:$ImGuiKey_UpArrow IsKeyPressed:$ImGuiKey_RightArrow IsKeyPressed:$ImGuiKey_LeftArrow IsKeyPressed:$ImGuiKey_Enter IsItemHovered
+tree.physical mapped live.project | Selectable:$rowText.c_str()
+
+[inspection/AssetDetailsPanel.cpp]
+details.dump partial live.project,live.inspect | Button:Dump_Full_Asset
+details.midi-export mapped live.project,live.asset | Button:Export_normalized_.mid CollapsingHeader:Tracks
+details.interface-dump mapped live.project | Button:Copy_interface_dump Button:Print_interface_dump CollapsingHeader:Interface_Dump
+details.floor mapped cli.asset,live.project | ColorButton:##FloorPrimaryColor ColorButton:##FloorSecondaryColor
+details.model-report partial cli.inspect | Button:Copy_model_report
+
+[inspection/CameraBookmarks.cpp]
+bookmarks.camera partial live.capture | BeginMenu:Camera_bookmarks InputText:Name BeginCombo:Saved Selectable:$name.c_str() Button:Save_new Button:Restore Button:Copy_capture_JSON
+
+[inspection/ReferencePanel.cpp]
+# The local Studio board is shared with art/board.py find, show, add and review.
+board.browse local - | IsItemHovered~2 InputText:##StudioRoot Button:Refresh InputTextWithHint:##SearchStudies Combo:##StudyStatus Selectable:##Ref Button:Pin_as_A Button:Unpin_A Checkbox:Compare
+board.import local - | BeginPopupModal:Add_reference InputText:Image InputText:Title InputText:Source_and_use InputText:Camera InputText:Tags,_comma_separated InputText:Asset_(optional) InputText:Recipe_(optional) Checkbox:Compare_against_selected_study Button:Add_study Button:Add_image
+board.feedback local - | BeginPopupModal:Review_reference Combo:Decision Button:Save_review Button:Review
+board.dialogs local - | InputTextMultiline:Notes~2 Button:Cancel~2
+
+[inspection/RelationshipsPanel.h]
+references.navigate partial live.project,cli.uses,cli.asset | Button:$label InvisibleButton:##AssetCard IsItemClicked IsMouseDoubleClicked:$ImGuiMouseButton_Left~2
+references.hover local - | IsItemHovered~3
+
+[observation/ObservationPanel.cpp]
+observation.reference-image gap - | InputTextWithHint:##file Button:Open_image BeginCombo:##reference Selectable:$references[i].name.c_str() imageCanvas:Reference
+observation.layout local - | SmallButton:Reset_view SmallButton:Close_image SmallButton:Cache_Explorer__F8 Checkbox:References
+observation.follow partial live.events,live.status | Selectable:$channel.source.name.c_str() Selectable:$entry.c_str()
+observation.pause local - | Checkbox:Pause_preview
+observation.save-preview partial live.capture | SmallButton:Save_preview
+
+[observation/StudioViewport.cpp]
+preview.camera partial live.capture | InvisibleButton:$id IsItemHovered~2 MouseWheel~4 IsMouseDragging:$ImGuiMouseButton_Left~2 IsMouseDragging:$ImGuiMouseButton_Middle~2 MenuItem:$names[i] MenuItem:Reset_camera MenuItem:$world?"Focus_working_region":"Fit_model" SliderFloat:Movement_speed SmallButton:Camera IsMouseDragging:$ImGuiMouseButton_Right IsKeyDown:$positive IsKeyDown:$negative ImGuiKey_D ImGuiKey_A ImGuiKey_E ImGuiKey_Q ImGuiKey_W ImGuiKey_S IsItemActive MouseDelta~6 BeginPopup:Camera_controls
+preview.bookmark local - | MenuItem:Save_camera_bookmark MenuItem:$label.c_str()
+preview.pick partial live.pick | IsMouseClicked:$ImGuiMouseButton_Left IsMouseDoubleClicked:$ImGuiMouseButton_Left~2
+preview.playback partial cli.preview-animation,live.capture,live.inspect | SliderInt:Frame SmallButton:$player.isPlaying()?"Pause":"Play" Checkbox:Loop SliderFloat:Speed SliderInt:##timeline
+preview.materials partial live.inspect,cli.inspect | SmallButton:Materials ColorButton:##color BeginPopup:Model_materials
+preview.image partial live.inspect,cli.preview | Checkbox:Pixel_grid~2 Combo:##image Checkbox:Surface SliderInt:Sprite_frame imageCanvas:Canvas
+preview.follow-camera local - | Checkbox:Follow_camera
+preview.compiled partial cli.preview | Checkbox:Native_compiled~2
+preview.overlays partial cli.capture | Checkbox:Wireframe Checkbox:Vertices Checkbox:Normals
+
+[play/PlaytestRuns.cpp]
+play.control partial live.playtest | SmallButton:Take_control BeginCombo:##PlaytestController Selectable:$name.c_str()
+play.omissions local - | IsItemHovered
+
+[play/PlaySession.cpp]
+play.input partial live.playtest | SDL_EVENT_WINDOW_FOCUS_LOST SDL_EVENT_MOUSE_BUTTON_DOWN SDL_BUTTON_MIDDLE~2 SDL_EVENT_MOUSE_BUTTON_UP SDL_EVENT_MOUSE_MOTION SDL_EVENT_MOUSE_WHEEL SDL_EVENT_KEY_DOWN SDL_EVENT_KEY_UP
+
+[studio/StudioToolbar.cpp]
+toolbar.dynamic local - | iconButton:$label IsKeyPressed:$key KeyCtrl KeyAlt
+toolbar.select partial world.select_locations | tool:Select ImGuiKey_Q
+toolbar.move partial world.move | tool:Move ImGuiKey_W
+toolbar.rotate partial world.rotate | tool:Rotate ImGuiKey_E
+toolbar.place partial world.place | tool:Place ImGuiKey_P
+toolbar.sculpt partial world.terrain_stroke | tool:Sculpt ImGuiKey_T
+toolbar.paint partial world.paint_underlay,world.paint_overlay,world.clear_surface,world.set_shape,world.rotate_surface,world.set_flags | tool:Paint ImGuiKey_B
+toolbar.erase partial world.remove | tool:Erase ImGuiKey_X
+toolbar.undo mapped live.undo | iconButton:WorldUndo
+toolbar.redo mapped live.redo | iconButton:WorldRedo
+
+[ui/ActivityBar.h]
+bar.activity local - | iconButton:Activity
+
+[ui/Carousel.cpp]
+carousel.navigate local - | iconButton:##Previous Button:##Value IsItemHovered:$ImGuiHoveredFlags_DelayShort~2 iconButton:##Next
+
+[ui/IconButton.cpp]
+widget.icon local - | Button:##IconButton IsItemHovered:$ImGuiHoveredFlags_DelayShort
+
+[ui/InspectorCategories.h]
+categories.drawer local - | InvisibleButton:Drawer IsItemHovered
+
+[ui/NativeIdPicker.h]
+picker.lookup partial cli.list-assets | BeginCombo:##reference InputTextWithHint:##search Selectable:None Selectable:$caption(id).c_str() IsItemHovered
+
+[ui/PropertyTable.h]
+properties.byte-link partial live.project,live.inspect | IsItemHovered:$ImGuiHoveredFlags_AllowWhenDisabled IsMouseClicked:$ImGuiMouseButton_Left Selectable:$caption.c_str() IsItemHovered~3 IsMouseClicked:$ImGuiMouseButton_Right~3 CollapsingHeader:$title BeginPopup:##NativeRanges
+properties.swatch local - | ColorButton:$id
+
+[ui/SplitPane.h]
+split.resize local - | InvisibleButton:$id IsItemHovered IsItemActive MouseDelta
+
+[ui/WorkspaceUi.h]
+workspace.button local - | Button:$label iconButton:$id~2
+
+[viewport/ViewportPanel.cpp]
+spawn.viewport-drop mapped live.gameplay | AcceptDragDropPayload:ELFORGE_NPC_SPAWN
+viewport.gestures partial live.pick,world.terrain_stroke,world.paint_underlay,world.paint_overlay,world.clear_surface,world.set_shape,world.rotate_surface,world.set_flags,world.place,world.move,world.duplicate,world.rotate,world.remove,model.select_geometry,model.translate,model.rotate,model.scale,definition.set,live.project,live.npc_model,live.gameplay | IsMouseClicked:$ImGuiMouseButton_Left~13 IsMouseDown:$ImGuiMouseButton_Left~6 IsMouseReleased:$ImGuiMouseButton_Left~6 KeyShift~4 KeyCtrl~8 GetMouseDragDelta:$ImGuiMouseButton_Left~5
+viewport.camera partial live.capture,live.project | IsKeyPressed:$ImGuiKey_Home~2 IsMouseDown:$ImGuiMouseButton_Right~10 IsKeyDown:$ImGuiKey_W IsKeyDown:$ImGuiKey_S IsKeyDown:$ImGuiKey_D IsKeyDown:$ImGuiKey_A IsKeyDown:$ImGuiKey_E IsKeyDown:$ImGuiKey_Q IsMouseDragging:$ImGuiMouseButton_Right IsMouseDragging:$ImGuiMouseButton_Middle~3 MouseWheel~6 IsKeyPressed:$ImGuiKey_F~3 SmallButton:Focus_[F] SmallButton:Reset_View IsMouseDown:$ImGuiMouseButton_Middle~3 Selectable:$std::to_string(plane).c_str() Checkbox:Terrain Checkbox:Objects Button:Reset_view IsKeyPressed:$ImGuiKey_Keypad7 MouseDelta~16
+viewport.gizmo partial model.translate,model.rotate,model.scale,definition.set | SmallButton:$label modeButton:Move_[W] modeButton:Rotate_[E] modeButton:Scale_[R] IsKeyPressed:$ImGuiKey_W~2 IsKeyPressed:$ImGuiKey_E~2 IsKeyPressed:$ImGuiKey_R~3
+viewport.grid local - | SmallButton:$state.showEditorGrid?"Grid:_On":"Grid:_Off"
+viewport.reset-model local - | SmallButton:Reset_Model
+viewport.cancel local - | IsKeyPressed:$ImGuiKey_Escape~5
+viewport.map partial live.pick | InvisibleButton:##MapViewportCanvas IsItemHovered
+viewport.drop-location partial world.place | AcceptDragDropPayload:ELFORGE_LOCATION
+viewport.history mapped live.undo,live.redo | IsKeyPressed:$ImGuiKey_Z
+viewport.delete mapped world.remove | IsKeyPressed:$ImGuiKey_Delete
+
+[views/animation/AnimationViewPanel.cpp]
+animation.context local - | InvisibleButton:##ContextIcon IsItemHovered:$ImGuiHoveredFlags_DelayShort~3 iconButton:$buttonId
+animation.navigate local - | navigationButton:Previous navigationButton:Next
+
+[views/interface/InterfaceViewPanel.cpp]
+interface.display gap - | Checkbox:Show_hidden_widgets Checkbox:Rectangles Checkbox:Text Checkbox:Sprites Checkbox:Models Checkbox:Inventories Checkbox:Item_lists Checkbox:Canvas_bounds~2 Checkbox:Grid Combo:##InterfaceGridSpacing Checkbox:Widget_bounds Checkbox:Container_bounds~2 Checkbox:Clip_regions Checkbox:Scroll_extents~2 Checkbox:Widget_IDs Checkbox:Widget_types~2 Checkbox:Widget_origins Checkbox:Parent_links pillButton:InterfaceClean pillButton:InterfaceDebug pillButton:InterfaceModels pillButton:InterfaceRectangles pillButton:InterfaceText pillButton:InterfaceSprites pillButton:InterfaceModelsToggle pillButton:InterfaceInventories pillButton:InterfaceLists pillButton:InterfaceHidden pillButton:InterfaceGrid pillButton:InterfaceBounds pillButton:InterfaceClip pillButton:InterfaceIds pillButton:InterfaceOrigins pillButton:InterfaceParent pillButton:InterfaceMore pillButton:$("InterfaceGrid"+label).c_str() Button:Clean Button:Layout_debug Button:Models_only BeginPopup:##InterfaceWorkspaceMore
+
+[views/map/MapViewPanel.cpp]
+map.display partial live.capture | pillButton:$("MapPlane"+label).c_str() pillButton:MapTerrain pillButton:MapObjects pillButton:MapReset
+
+[views/midi/MidiViewPanel.cpp]
+midi.playback gap - | pillButton:MidiPlay pillButton:MidiPause pillButton:MidiStop SliderFloat:##MidiWorkspaceVolume Button:Play Button:Pause Button:Stop SliderFloat:Volume SliderInt:Position IsItemDeactivatedAfterEdit InvisibleButton:##MidiActivityViewport IsItemHovered IsMouseClicked:$ImGuiMouseButton_Left IsItemActive
+
+[views/model/ModelEditingTools.cpp]
+model.organic mapped model.organic | Button:+_Organic_mesh BeginPopup:OrganicMesh Combo:Shape InputTextWithHint:##OrganicName DragFloat3:Base SliderInt:Sink_below_base DragFloat3:Center DragFloat2:Radii SmallButton:Append_section SmallButton:Remove_last DragFloat3:Main_size SliderInt:Branches SliderInt:Stones InputInt:Seed SliderFloat:Variation SliderInt:Sides ColorEdit3:Base_color ColorEdit3:Leaves Button:Create_mesh
+model.primitives mapped model.primitive | Button:+_Add_primitive BeginPopup:ModelPrimitives Combo:##Shape InputTextWithHint:##Name DragFloat3:##Dimensions SliderInt:##Segments SliderInt:##Rings Button:Add_mesh
+model.mesh-tools local - | CollapsingHeader:Mesh_tools IsItemHovered~4
+model.duplicate mapped model.duplicate_mesh | Button:Duplicate_mesh
+model.merge mapped model.merge_meshes | BeginCombo:##OtherMesh Selectable:$item.name.c_str() Button:Merge_into_current_mesh
+model.boolean mapped model.boolean | Combo:##Boolean Checkbox:Keep_both_inputs Button:Apply_Boolean
+model.decimate mapped model.decimate | TreeNode:Decimate InputInt:##MaximumFaces Button:Reduce_faces
+model.selection-queries mapped model.select_geometry | Button:Connected BeginCombo:##ByMaterial Selectable:$material.name.c_str() TreeNode:Select_by_bounds DragFloat3:##Minimum DragFloat3:##Maximum Button:Select_inside
+model.translate mapped model.translate | controlRow:Move DragFloat3:##Translation
+model.rotate mapped model.rotate | controlRow:Rotate DragFloat3:##Rotation
+model.scale mapped model.scale | controlRow:Scale DragFloat3:##Scale
+model.pivot mapped model.rotate,model.scale | controlRow:Pivot DragFloat3:##Pivot
+model.confirm-transform mapped model.translate,model.rotate,model.scale | SmallButton:OK~3
+model.clear-controls local - | Button:Reset_inputs
+model.mirror-align mapped model.mirror,model.align | Combo:##Axis TreeNode:Mirror_or_align DragFloat:##Plane Button:Mirror Button:Align
+model.deform mapped model.deform | TreeNode:Deform Combo:##Deform SliderFloat:##Blend DragFloat:##Amount Button:Apply_deformation
+model.node-transform mapped model.set_node_transform | TreeNode:Replace_node_transform Button:$("Replace_on_"+node.name).c_str()
+model.weld mapped model.weld_vertices | DragFloat:##WeldDistance Button:Weld_vertices
+model.loops mapped model.fill_face,model.bridge_loops | Button:Fill_vertex_loop Button:Bridge_two_loops
+model.collapse mapped model.collapse_edge | Checkbox:Keep_second_endpoint Button:Collapse_edge
+model.conversion mapped live.inspect,live.deliver,live.commit_set | CollapsingHeader:Native_conversion Checkbox:Round_positions Checkbox:Quantize_face_colors Checkbox:Quantize_opacity Checkbox:Normalize_texture_sampling Checkbox:Drop_unsupported_attributes Checkbox:Allow_UV_approximation InputDouble:##UvTolerance Button:Restore_strict_encoding
+
+[views/model/ModelViewPanel.cpp]
+geometry.edit partial live.open,live.npc_model | add:EditGeometry
+geometry.scale-npc mapped definition.set | add:NpcScale
+geometry.color-pick partial live.project,cli.capture-pick,definition.set | add:PickColor
+geometry.select partial model.select_geometry | add:SelectionMode MenuItem:$names[mode] Checkbox:Box_select_(X-ray) MenuItem:Clear_selection BeginPopup:##GeometrySelectionMode
+geometry.gizmo partial model.translate,model.rotate,model.scale | mode:Move mode:Rotate mode:Scale
+geometry.focus partial live.capture | add:Focus
+geometry.dynamic partial live.open,live.npc_model,definition.set,model.select_geometry,model.translate,model.rotate,model.scale,model.extrude,model.inset,model.bevel_faces,model.subdivide,model.delete_faces,model.split_edges,model.dissolve_edge | iconButton:$action.id MenuItem:$label iconButton:$id
+geometry.extrude mapped model.extrude | item:Extrude
+geometry.inset mapped model.inset | item:Inset
+geometry.bevel mapped model.bevel_faces | item:Bevel
+geometry.subdivide mapped model.subdivide | item:Subdivide
+geometry.delete mapped model.delete_faces | item:Delete_faces
+geometry.split mapped model.split_edges | item:Split_edges
+geometry.dissolve mapped model.dissolve_edge | item:Dissolve_edges
+geometry.display partial cli.capture | toggle:Surface toggle:Wireframe toggle:Vertices toggle:Normals toggle:Bounds toggle:Grid toggle:Orbit toggle:Rotate Button:Display MenuItem:$backgroundLabel(bg) DragFloat:Rotation_speed BeginPopup:##DisplaySettings
+
+[views/model/UvViewPanel.h]
+uv.texture partial live.inspect,cli.inspect | BeginCombo:##UvTexture Selectable:All_textures Selectable:$label.c_str()
+uv.select partial live.inspect,model.select_geometry | InvisibleButton:##UvCanvas IsItemHovered IsMouseClicked:$ImGuiMouseButton_Left
+uv.navigation local - | MouseWheel~2 IsMouseDragging:$ImGuiMouseButton_Middle iconButton:FitUV iconButton:ResetUV IsItemActive MouseDelta~2
+uv.display local - | iconButton:$id toggle:UVTexture toggle:UVEdges toggle:UVGrid toggle:UVVertices iconButton:UVColors ColorEdit3:Edges ColorEdit3:Vertices ColorEdit3:Selection Checkbox:Contrast_outline SmallButton:Cyan SmallButton:Magenta SmallButton:Lime BeginPopup:UVColorSettings
+
+[views/texture/TextureViewPanel.cpp]
+texture.preview partial cli.preview | Combo:##TextureZoom Checkbox:Nearest Checkbox:R Checkbox:G Checkbox:B Checkbox:A Checkbox:Alpha_only Checkbox:Checkerboard Combo:##CheckerSize Checkbox:Pixel_grid Checkbox:Border pillButton:TextureDefault pillButton:TexturePixel pillButton:TextureAlphaPreset navigationButton:##TextureZoomPrevious pillButton:TextureZoomValue navigationButton:##TextureZoomNext pillButton:TextureNearest pillButton:$id pillButton:TextureAlphaOnly pillButton:TextureChecker pillButton:TextureGrid pillButton:TextureBorder pillButton:TextureMore pillButton:$("TextureChecker"+label).c_str() Button:Default Button:Pixel_inspect Button:Alpha BeginPopup:##TextureWorkspaceMore
+
+[workspaces/world/SceneHierarchy.h]
+hierarchy.scene partial live.inspect,cli.world-query | TreeNode:$label.c_str() Checkbox:Terrain Checkbox:Objects TreeNode:Scenery Selectable:$object.name.c_str()
+
+[explorer/WorldProceduralTools.cpp]
+project.procedural-tools local - | CollapsingHeader:Procedural_tools Combo:Operation DragInt:$label Checkbox:$label integerField:##value
+project.procedural-seed mapped world.terrain_profile,world.scatter | InputScalar:Seed~2
+project.procedural-path mapped world.grade_corridor,world.scatter,world.place_assembly | SmallButton:Reset_path InputInt3:##point InputInt2:##point SmallButton:Remove SmallButton:Add_point DragScalar:$label
+project.procedural-location mapped world.scatter,world.place_assembly | InputScalar:Location_ID SmallButton:Use_palette integerField:Shape~2
+project.terrain-profile mapped world.terrain_profile | Checkbox:Set_base integerField:Base_ticks integerField:Center_ticks DragInt2:Radii_E/N integerField:Blend_tiles Checkbox:Noise integerField:Wavelength integerField:Amplitude integerField:Octaves Button:Apply_profile
+project.grade-corridor mapped world.grade_corridor | optionalField:Underlay optionalField:Overlay Combo:Solid_flag Button:Grade_corridor
+project.fitted-contour mapped world.grade_corridor,live.inspect | Combo:Feature integerField:Overlay_floor optionalField:Base_floor Checkbox:Keep_existing_overlays Checkbox:Round_bends Checkbox:Grade_terrain integerField:Depth_in_ticks Combo:Collision SmallButton:Reset_contour DragFloat2:East_/_north integerField:Height SmallButton:Insert_bend SmallButton:Remove_point SmallButton:Extend_contour InvisibleButton:##ContourMap IsItemClicked IsItemActive IsMouseDragging:$ImGuiMouseButton_Left Button:Preview_contour Button:Apply_contour
+project.scatter mapped world.scatter | SmallButton:Add_variant SmallButton:Remove_variant integerField:Count integerField:Spacing Checkbox:Random_rotation optionalField:Minimum_count optionalField:Min_height_ticks optionalField:Max_height_ticks optionalField:Max_slope_ticks optionalField:Cluster_tiles optionalField:Underlay_filter optionalField:Overlay_filter Checkbox:Near_path Button:Scatter_locations
+project.capture-parts partial live.inspect,world.place_assembly | Button:Capture_selection
+project.place-assembly mapped world.place_assembly | integerField:Rotation DragInt2:Offset_E/N integerField:Plane_offset SmallButton:Add_part SmallButton:Load_part SmallButton:Update_part SmallButton:Remove_part InputText:Group_name Checkbox:Repeat_along_path Checkbox:Follow_path integerField:Quarter_turns Button:Place_assembly
+project.heightmap mapped world.stamp_heightmap | integerField:Zero_ticks
+project.layout-mask mapped world.select_layout_mask,world.paint_underlay,world.paint_overlay | Checkbox:Grayscale_mask integerField:Threshold Checkbox:Paint_overlay
+project.raster-source mapped cli.raster-recipe,world.stamp_heightmap,world.select_layout_mask | InputText:PNG_path Button:$mask?"Paint_mask":"Stamp_heightmap"
+
+[explorer/CacheExplorerGameplay.cpp]
+spawn.profile mapped live.gameplay | BeginCombo:##SpawnProfile Button:Open_spawn_profile Button:Take_over_spawns
+spawn.placement mapped live.gameplay | BeginCombo:##SpawnNpc Selectable:$label(npc).c_str() Combo:New_facing Button:Drag_NPC_onto_map BeginDragDropSource SetDragDropPayload:ELFORGE_NPC_SPAWN Button:Place_NPC_at_tile
+spawn.selection local - | Selectable:$spawnLabel(marker).c_str()
+spawn.transform mapped live.gameplay | Combo:Spawn_facing Button:$duplicate?"Duplicate_NPC_to_tile":"Move_NPC_to_tile" Button:Remove_spawn BeginPopupModal:Remove_NPC_spawn Button:Remove_instance Button:Keep_instance
+spawn.history mapped live.gameplay | Button:Undo_spawns Button:Redo_spawns Button:$popup Button:$commit?"Commit_gameplay_profile":"Revert_gameplay_profile" Button:Cancel_spawn_profile_action
+gameplay.profile mapped live.gameplay | CollapsingHeader:Gameplay BeginCombo:##GameplayProfile Selectable:$profile.c_str()~2 Button:Open_gameplay_profile
+gameplay.authority mapped live.gameplay | Button:Take_over_gameplay BeginCombo:Hand_off_gameplay
+gameplay.binding mapped live.gameplay | BeginCombo:##GameplayBinding Selectable:$label.c_str() TreeNode:Add_gameplay_binding InputScalar:Gameplay_ID Button:Create_gameplay_binding Button:Remove_gameplay_binding… BeginPopupModal:Remove_gameplay_binding Button:Remove_binding Button:Cancel_removal
+gameplay.fields mapped live.gameplay | InputScalar:$label Button:Reload_gameplay_fields TreeNodeEx:Combat TreeNodeEx:Behavior TreeNodeEx:Animation_bindings TreeNodeEx:Loot Checkbox:Drop_item BeginCombo:##GameplayLoot Selectable:$name.c_str()~2 Button:Apply_gameplay_changes
+gameplay.item mapped live.gameplay | Checkbox:Show_model_on_ground Checkbox:Melee_weapon TreeNode:Change_native_item nativeIdPicker:gameplayItem
+gameplay.local-buffer local - | Button:Discard_unapplied_fields BeginPopupModal:Discard_gameplay_fields Button:Discard_local_fields Button:Keep_fields
+gameplay.history mapped live.gameplay | Button:Undo_gameplay Button:Redo_gameplay Button:Commit_gameplay_changes Button:Revert_profile… BeginPopupModal:$popup~2 Button:$commit?"Commit_profile":"Revert_profile" Button:Cancel_profile_action

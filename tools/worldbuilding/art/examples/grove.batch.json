@@ -1,0 +1,177 @@
+[
+  {
+    "type": "organic",
+    "kind": "tree",
+    "name": "Birch",
+    "seed": 89,
+    "count": 5,
+    "base": [
+      -151,
+      0,
+      23
+    ],
+    "size": [
+      118,
+      180,
+      113
+    ],
+    "color": [
+      0.74,
+      0.68,
+      0.58
+    ],
+    "leaves": [
+      0.44,
+      0.59,
+      0.22
+    ],
+    "variation": 0.77,
+    "sides": 6
+  },
+  {
+    "type": "organic",
+    "kind": "tree",
+    "name": "Alder",
+    "seed": 4,
+    "count": 4,
+    "base": [
+      0,
+      0,
+      -55
+    ],
+    "size": [
+      164,
+      229,
+      140
+    ],
+    "color": [
+      0.54,
+      0.37,
+      0.2
+    ],
+    "leaves": [
+      0.22,
+      0.46,
+      0.2
+    ],
+    "variation": 0.9,
+    "sides": 7
+  },
+  {
+    "type": "organic",
+    "kind": "tree",
+    "name": "Rowan",
+    "seed": 5,
+    "count": 4,
+    "base": [
+      155,
+      0,
+      -4
+    ],
+    "size": [
+      115,
+      154,
+      96
+    ],
+    "color": [
+      0.51,
+      0.32,
+      0.17
+    ],
+    "leaves": [
+      0.72,
+      0.36,
+      0.12
+    ],
+    "variation": 0.97,
+    "sides": 6
+  },
+  {
+    "type": "organic",
+    "kind": "rock",
+    "name": "Outcrop",
+    "seed": 79,
+    "count": 4,
+    "base": [
+      -50,
+      0,
+      43
+    ],
+    "size": [
+      83,
+      43,
+      78
+    ],
+    "color": [
+      0.52,
+      0.52,
+      0.54
+    ],
+    "variation": 0.91,
+    "sides": 7
+  },
+  {
+    "type": "organic",
+    "kind": "crown",
+    "name": "Shrub",
+    "seed": 67,
+    "base": [
+      56,
+      0,
+      48
+    ],
+    "size": [
+      72,
+      39,
+      65
+    ],
+    "color": [
+      0.46,
+      0.54,
+      0.24
+    ],
+    "variation": 0.97,
+    "sides": 7
+  },
+  {
+    "type": "organic",
+    "kind": "sweep",
+    "name": "Log",
+    "seed": 42,
+    "base": [
+      106,
+      0,
+      55
+    ],
+    "sections": [
+      [
+        0,
+        8,
+        0,
+        7,
+        8
+      ],
+      [
+        37,
+        8,
+        14,
+        8,
+        7
+      ],
+      [
+        70,
+        10,
+        9,
+        7,
+        8
+      ]
+    ],
+    "color": [
+      0.62,
+      0.42,
+      0.23
+    ],
+    "variation": 0.45,
+    "sides": 7
+  }
+]

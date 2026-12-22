@@ -21,6 +21,8 @@ public:
     std::shared_ptr<const BitmapFont> read(std::string_view name) const;
     std::shared_ptr<const BitmapFont> find(std::uint16_t id) const;
     std::vector<std::uint16_t> listIds() const;
+    // A title archive member ID is independent of a widget's font slot.
+    std::string_view name(std::uint16_t id) const;
     bool contains(std::uint16_t id) const;
     std::size_t count() const;
     void refresh();

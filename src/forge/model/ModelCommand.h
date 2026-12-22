@@ -17,6 +17,32 @@ struct AddPrimitive {
     math::Vec3 size{16, 16, 16};
     std::uint16_t segments = 12;
     std::uint16_t rings = 8;
+    // Explicit opt-in preserves the winding of older serialized recipes.
+    bool faceUp = false;
+};
+
+// A sweep follows section centres in authoring coordinates. The two
+// radii lie in the parallel-transported plane normal to the centre line.
+struct SweepSection {
+    math::Vec3 center;
+    float radiusU = 8;
+    float radiusV = 8;
+};
+
+enum class OrganicKind { Tree, Rock, Crown, Sweep };
+struct AddOrganic {
+    OrganicKind kind = OrganicKind::Tree;
+    std::string name;
+    std::uint32_t seed = 1;
+    std::uint16_t sides = 7;
+    float variation = .55f;
+    math::Vec3 base{};
+    std::uint16_t sink = 0;
+    std::uint16_t count = 4;
+    std::optional<math::Vec3> size;
+    std::optional<math::Vec3> color;
+    std::optional<math::Vec3> leaves;
+    std::vector<SweepSection> sections;
 };
 
 enum class ElementKind { Vertex, Edge, Face };
@@ -87,6 +113,7 @@ struct RetextureFaces {
     std::string selection;
     std::optional<assets::image::TextureId> texture;
     bool prepareNative = false;
+    bool fitMissingUvs = false;
 };
 
 struct FlipFaceNormals { std::string selection; };
@@ -95,7 +122,7 @@ struct DuplicateModelMesh { NamedGeometry mesh; std::string name; };
 struct MergeModelMeshes { NamedGeometry destination; NamedGeometry source; };
 struct SeparateModelFaces { std::string selection; std::string name; };
 
-struct ProjectFaceUvs { std::string selection; std::uint8_t axis; float unitsPerTile = 1; };
+struct ProjectFaceUvs { std::string selection; std::uint8_t axis; float unitsPerTile = 1; bool fitU = false; };
 struct UnwrapFaceUvs { std::string selection; float padding = 0.05f; };
 struct TransformFaceUvs {
     std::string selection;
@@ -118,6 +145,6 @@ using ModelCommand = std::variant<AddPrimitive, SelectGeometry, TransformGeometr
     SplitEdges, DissolveEdge, WeldVertices, CollapseEdge, BevelFaces, LoopCut, BooleanModel,
     CreateModelMaterial, AssignModelMaterial, RecolorFaces, RetextureFaces, FlipFaceNormals,
     RecalculateFaceNormals, DuplicateModelMesh, MergeModelMeshes, SeparateModelFaces,
-    ProjectFaceUvs, UnwrapFaceUvs, TransformFaceUvs, DeformGeometry, DecimateMesh, AnimationCommand>;
+    ProjectFaceUvs, UnwrapFaceUvs, TransformFaceUvs, DeformGeometry, DecimateMesh, AnimationCommand, AddOrganic>;
 
 }

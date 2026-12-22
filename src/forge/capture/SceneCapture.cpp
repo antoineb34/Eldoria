@@ -16,6 +16,7 @@
 #include "graphics/region/RegionBuilder.h"
 #include "graphics/region/picking/TerrainPicker.h"
 #include "inspection/WorldInspection.h"
+#include "model/ModelPicking.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/camera/CameraView.h"
@@ -392,6 +393,12 @@ CaptureResult CaptureRenderer::render(const CaptureScene& submitted, const Captu
     }
     scene.environment = request.environment;
     CaptureResult result{.camera=scene.camera};
+    // Preview projection expects native model winding. A world capture uses
+    // scene axes (Z south) instead: terrain is upward-facing, and each placed
+    // model has the Z reflection from locationRenderTransform, baked into
+    // batched triangles or still in the instance transform. Correct culling
+    // here without changing index order, placement ranges or LitWorld.
+    const bool worldPreview = submitted.origin.has_value();
     if (request.style != CaptureStyle::SoftwarePreview) {
         auto& state = *resources_;
         const auto dimensions = std::tuple{scene.camera.viewportWidth, scene.camera.viewportHeight, request.style};
@@ -405,6 +412,8 @@ CaptureResult CaptureRenderer::render(const CaptureScene& submitted, const Captu
                 ? GL::Style::LitWorld : GL::Style::UnlitPreview);
             state.dimensions = dimensions;
         }
+        // The private capture context can be reused for a model after a map.
+        if (request.style == CaptureStyle::OpenGLPreview) glFrontFace(worldPreview ? GL_CW : GL_CCW);
         openGLCapture(scene, request, result, *state.renderer);
         return result;
     }
@@ -412,7 +421,9 @@ CaptureResult CaptureRenderer::render(const CaptureScene& submitted, const Captu
         throw std::invalid_argument("Normals, identification and wireframe require an OpenGL capture");
     }
     const auto bg = request.background;
-    const auto frame = SoftwareRenderer{}.render(scene,{bg.red,bg.green,bg.blue,bg.alpha});
+    using Winding = SoftwareRenderer::Winding;
+    const std::vector<Winding> winding(worldPreview ? scene.objects.size() : 0, Winding::Reversed);
+    const auto frame = SoftwareRenderer{}.render(scene,{bg.red,bg.green,bg.blue,bg.alpha},winding);
     result.renderer = "Eldoria SoftwareRenderer";
     result.driver = "CPU";
     result.color = makeImage(scene.camera);
@@ -490,11 +501,31 @@ std::optional<ScreenPoint> projectCapture(const CaptureScene& scene, const Captu
 }
 
 json pickCapture(const CaptureScene& input, const CaptureRequest& request, float x, float y) {
-    if (request.style != CaptureStyle::LitWorld) throw std::invalid_argument("Scene and terrain picking require LitWorld");
+    if (input.origin && request.style != CaptureStyle::LitWorld)
+        throw std::invalid_argument("Terrain picking requires LitWorld");
+    const auto projection = request.style == CaptureStyle::SoftwarePreview ? PickingProjection::SoftwarePreview :
+        request.style == CaptureStyle::OpenGLPreview ? PickingProjection::OpenGLPreview : PickingProjection::LitWorld;
     auto scene = input.scene;
     scene.camera = resolveCamera(input,request);
     json output{{"revision",input.revision},{"pixel",{x,y}},{"object",nullptr},{"terrain",nullptr}};
-    if (const auto hit = ScenePicker{}.pick(scene,x,y)) {
+    if (!input.origin) output["geometry"] = nullptr;
+    // Match the display pixel used by the editor for both the triangle hit
+    // and the subsequent nearest edge and vertex tests.
+    if (projection != PickingProjection::LitWorld) {
+        x = std::floor(x) + .5f;
+        y = std::floor(y) + .5f;
+    }
+    if (const auto hit = ScenePicker{}.pick(scene,x,y,projection)) {
+        if (!input.origin && request.style != CaptureStyle::LitWorld) {
+            if (const auto polygon = projectModelFace(scene,*hit)) {
+                const auto nearest = [&](ElementKind kind) {
+                    const auto id = polygon->pick(kind,x,y);
+                    return id ? json(*id) : json(nullptr);
+                };
+                output["geometry"] = {{"mesh",polygon->mesh},{"face",polygon->face},
+                    {"vertex",nearest(ElementKind::Vertex)},{"edge",nearest(ElementKind::Edge)}};
+            }
+        }
         output["object"] = {{"index",hit->objectIndex},{"mesh",hit->meshIndex},{"first_index",hit->firstIndex},{"depth",hit->depth}};
         if (hit->objectIndex < input.objects.size()) {
             const auto& obj = input.objects[hit->objectIndex];

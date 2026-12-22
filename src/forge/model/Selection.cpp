@@ -13,8 +13,9 @@ namespace eld::forge {
 namespace {
 using namespace graphics::model;
 
-template<class T>
-T& named(std::vector<T>& values, const NamedGeometry& reference) {
+template<class Range>
+auto& named(Range& values, const NamedGeometry& reference) {
+    using T = typename Range::value_type;
     if (const auto* id = std::get_if<GeometryId>(&reference)) {
         auto value = std::ranges::find(values, *id, &T::id);
         if (value != values.end()) {
@@ -121,11 +122,11 @@ std::vector<Face*> selectedFaces(Mesh& mesh, const ModelSelection& selection) {
     return result;
 }
 
-void apply(ModelDraft& draft, const SelectGeometry& command) {
+ModelSelection queryGeometry(const graphics::ModelDocument& document, const SelectGeometry& command) {
     if (command.name.empty()) {
         throw ForgeError(ErrorKind::Selection, "A geometry selection requires a name");
     }
-    const auto& mesh = meshFor(draft, command.mesh);
+    const auto& mesh = named(document.meshes, command.mesh);
     const auto available = elements(mesh, command.kind);
     ModelSelection result{mesh.id, command.kind, {}};
     if (const auto* ids = std::get_if<GeometryIds>(&command.query)) {
@@ -164,7 +165,7 @@ void apply(ModelDraft& draft, const SelectGeometry& command) {
         if (command.kind != ElementKind::Face) {
             throw ForgeError(ErrorKind::Selection, "Material selection applies to faces");
         }
-        const auto id = materialFor(draft, material->material).id;
+        const auto id = named(document.materials, material->material).id;
         for (const auto& [candidate, info] : available) {
             if (info.material == id) {
                 result.ids.push_back(candidate);
@@ -190,7 +191,11 @@ void apply(ModelDraft& draft, const SelectGeometry& command) {
             result.ids.push_back(id);
         }
     }
-    draft.selections.insert_or_assign(command.name, std::move(result));
+    return result;
+}
+
+void apply(ModelDraft& draft, const SelectGeometry& command) {
+    draft.selections.insert_or_assign(command.name, queryGeometry(draft.document, command));
 }
 
 }

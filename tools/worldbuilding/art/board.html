@@ -1,0 +1,214 @@
+<!doctype html>
+<!-- Eldoria reference board v1 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Eldoria · Art references</title>
+<style>
+:root {color-scheme:dark; --text:#f0ede3; --muted:#acb9b9; --sub:#879899; --edge:#35403f; --forest:#1f2e2b; --gold:#edc885; --green:#92d7b3}
+* {box-sizing:border-box}
+body {margin:0; background:#101718; color:var(--text); font:15px/1.5 system-ui,sans-serif}
+header {border-bottom:1px solid var(--edge)}
+.inner {max-width:1536px; margin:auto; padding:0 clamp(20px,5vw,78px)}
+header .inner,.line {display:flex; justify-content:space-between; align-items:center; gap:16px}
+header .inner {height:68px}
+.brand {display:flex; align-items:center; gap:15px; font:bold 17px Georgia,serif; letter-spacing:3px; color:var(--gold)}
+.brand span {font:500 14px system-ui; color:var(--muted); letter-spacing:0; border-left:1px solid var(--edge); padding-left:15px}
+h1,h2,p {margin:0}
+h1 {font:normal clamp(34px,4vw,52px)/1.08 Georgia,serif; letter-spacing:-.04em; padding:44px 0 28px}
+h2 {font-size:19px; font-weight:550; line-height:1.25}
+button,input,select {font:inherit; color:inherit; background:none; border:1px solid var(--edge); border-radius:7px; padding:9px 14px}
+button,select {cursor:pointer}
+button:hover,select:hover {border-color:var(--sub); background:var(--forest)}
+button:focus-visible,input:focus-visible,select:focus-visible {outline:2px solid var(--gold); outline-offset:3px}
+button {font-size:14px; font-weight:500}
+input,select {background:#192122; min-width:0}
+input {width:100%; padding-left:42px}
+input::placeholder {color:var(--muted)}
+.search {position:relative; flex:1}
+.search::before {content:""; position:absolute; border:2px solid var(--muted); border-radius:50%; width:11px; height:11px; left:15px; top:13px}
+.search::after {content:""; position:absolute; width:7px; height:2px; transform:rotate(45deg); left:26px; top:27px; background:var(--muted)}
+.filters {display:flex; gap:12px}
+#summary {margin:19px 0; display:flex; align-items:center; min-height:34px; flex-wrap:wrap; gap:10px; color:var(--muted); font-size:14px}
+#count {margin-right:auto}
+#grid {display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr)); gap:20px; padding-bottom:56px}
+article {border-radius:12px; border:1px solid var(--edge); overflow:hidden; background:#1a2324; min-width:0; overflow-wrap:anywhere}
+.picture {display:block; border:0; padding:0; width:100%; border-radius:0; background:#171a20}
+.picture:focus-visible {outline-offset:-4px}
+.picture:hover img {filter:brightness(1.09)}
+img {display:block; width:100%; object-fit:contain; background:#171a20}
+#grid img {aspect-ratio:1.6}
+.copy {padding:17px; display:grid; gap:12px}
+.meta {display:flex; align-items:center; justify-content:space-between; gap:10px; font:13px ui-monospace,monospace; color:var(--muted)}
+.state {color:#bfcade; font:500 13px system-ui; text-transform:capitalize}
+.state.approved {color:var(--green)}
+.state.revision,.warn {color:var(--gold)}
+.excerpt,p {color:var(--muted); line-height:1.55; font-size:14px}
+.excerpt {display:-webkit-box; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+.tags {display:flex; flex-wrap:wrap; gap:6px}
+.tag {background:#253330; color:#bcd4c8; padding:4px 8px; border:0; font-size:12px; max-width:100%; overflow-wrap:anywhere}
+.action {padding:6px 11px; color:var(--gold)}
+input[type=checkbox] {width:17px; height:17px; accent-color:var(--gold); margin:0}
+label {display:inline-flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; color:var(--muted)}
+dialog {width:min(94vw,1180px); max-height:92vh; border:1px solid #4d615e; border-radius:14px; padding:22px; background:#161e1f; color:var(--text)}
+dialog::backdrop {background:#010505cf}
+dialog .line {margin-bottom:17px}
+#details {display:grid; gap:18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+#details img {height:min(42vh,470px)}
+dl {display:grid; grid-template-columns:auto 1fr; gap:8px 16px; font-size:14px; margin:0}
+dt {color:var(--muted)}
+dd {margin:0; min-width:0; white-space:pre-wrap}
+pre {background:#0c1213; padding:14px; border-radius:7px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--green); font-size:14px}
+#instructions {width:min(94vw,650px)}
+#empty {grid-column:1/-1; padding:60px 0; text-align:center}
+@media(max-width:620px) {.brand span {display:none} .filters {flex-wrap:wrap} .search {flex-basis:100%} h1 {padding:26px 0 18px} dialog {padding:12px} .copy {padding:14px}}
+</style>
+</head>
+<body>
+<header><div class="inner"><div class="brand">ELDORIA <span>Worldbuilding Studio</span></div>
+<button id="help">Add a reference</button></div></header>
+<main class="inner">
+<h1>Art references</h1>
+<div class="filters">
+<div class="search"><input type="search" id="query" placeholder="Search by name, tag, asset or camera" aria-label="Search references"></div>
+<select id="filter" aria-label="Review status"><option value="">All statuses</option><option value="study">Study</option><option value="approved">Approved</option><option value="revision">Revision</option></select>
+<button id="reset">Clear</button>
+</div>
+<div id="summary">
+<span id="count" aria-live="polite"></span>
+<button class="action" hidden id="compare">Compare selected</button>
+</div>
+<section id="grid" aria-label="Reference images"></section>
+<noscript>Enable JavaScript locally or run python3 art/board.py find in your workspace.</noscript>
+</main>
+<dialog id="viewer" aria-labelledby="headline">
+<div class="line"><h2 id="headline">Study</h2><button id="close">Close</button></div>
+<div id="details"></div>
+</dialog>
+<dialog id="instructions" aria-labelledby="add-title">
+<div class="line"><h2 id="add-title">Add a reference</h2><button id="done">Close</button></div>
+<p>Run this from your worldbuilding folder. Replace the example image and details with your own.</p>
+<pre>python3 art/board.py add captures/fir.png --title 'River fir' --source 'Original scenery' --tags fir,river --camera 'Approach, 12 tiles' --notes 'Compare the lowest tier against the bank.'</pre>
+<p>Append <code>--variant fir</code> to compare with the included fir. Use the returned ID when recording a decision.</p>
+<pre>python3 art/board.py review ID --status revision --notes 'Raise the lowest tier.'</pre>
+<p>The commands rebuild this page. Refresh to see the saved changes.</p>
+</dialog>
+<script id="records" type="application/json"><!--RECORDS--></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const records = JSON.parse($("records").textContent);
+const byId = new Map(records.map(record => [record.id, record]));
+const selected = new Set();
+function element(parent, type, content, style) {
+    const el = document.createElement(type);
+    if (content !== undefined) el.textContent = content;
+    if (style) el.className = style;
+    parent.append(el);
+    return el;
+}
+function image(parent, record, thumb) {
+    const img = element(parent, "img");
+    img.alt = record.title;
+    if (thumb) img.loading = "lazy";
+    img.src = "../references/board/images/" + record.image;
+    img.onerror = () => { img.alt = "Missing or unreadable image for " + record.title; };
+}
+function caption(parent, record) {
+    const info = element(parent, "div", undefined, "meta");
+    element(info, "span", record.id);
+    element(info, "span", record.status, "state " + record.status);
+    element(parent, "h2", record.title);
+}
+function inspect(list) {
+    $("details").replaceChildren();
+    $("headline").textContent = list.length === 1 ? "Study" : "Comparison";
+    if (list.length === 2 && list[0].camera !== list[1].camera)
+        $("headline").textContent += " · Different cameras";
+    for (const record of list) {
+        const card = element($("details"), "article");
+        image(card,record,false);
+        const body = element(card,"div",undefined,"copy");
+        caption(body,record);
+        element(body,"p",record.notes);
+        const dl = element(body,"dl");
+        function field(name, val) {
+            if (!val) return;
+            element(dl,"dt",name);
+            element(dl,"dd",val);
+        }
+        field("Camera",record.camera);
+        field("Asset",record.asset);
+        field("Source",record.source);
+        field("Recipe",record.recipe);
+        field("Control",record.variant);
+        field("Tags",record.tags.join(", "));
+        for (const entry of record.reviews)
+            field(entry.at.slice(0,10),entry.status + " · " + entry.notes);
+    }
+    $("viewer").showModal();
+}
+function select(id, checked) {
+    if (checked) selected.add(id);
+    else selected.delete(id);
+    $("compare").hidden = selected.size !== 2;
+    for (const box of document.querySelectorAll("#grid input"))
+        box.disabled = !box.checked && selected.size === 2;
+}
+function render() {
+    const words = $("query").value.toLowerCase().split(/\s+/).filter(Boolean);
+    const state = $("filter").value;
+    const visible = records.filter(record => {
+        const text = JSON.stringify(Object.values(record)).toLowerCase();
+        return (!state || record.status === state) && words.every(word => text.includes(word));
+    });
+    $("grid").replaceChildren();
+    $("count").textContent = visible.length + (visible.length === 1 ? " reference" : " references");
+    if (!visible.length) element($("grid"),"p","No matches. Try fewer words or another status.").id = "empty";
+    for (const record of visible) {
+        const card = element($("grid"),"article");
+        const picture = element(card,"button",undefined,"picture");
+        picture.setAttribute("aria-label", "Inspect " + record.title);
+        image(picture,record,true);
+        picture.onclick = () => inspect([record]);
+        const body = element(card,"div",undefined,"copy");
+        caption(body,record);
+        const latest = record.reviews.at(-1) || record;
+        element(body,"p",latest.notes,"excerpt");
+        const tags = element(body,"div",undefined,"tags");
+        for (const label of record.tags) {
+            const tag = element(tags,"button",label,"tag");
+            tag.onclick = () => { $("query").value = label; render(); };
+        }
+        const row = element(body,"div",undefined,"line");
+        const label = element(row,"label");
+        const box = element(label,"input");
+        box.type = "checkbox";
+        box.checked = selected.has(record.id);
+        box.disabled = !box.checked && selected.size === 2;
+        box.onchange = () => select(record.id,box.checked);
+        label.append("Compare");
+        if (byId.has(record.variant)) {
+            const button = element(row,"button","View pair","action");
+            button.onclick = () => inspect([byId.get(record.variant),record]);
+        }
+    }
+}
+$("query").oninput = render;
+$("filter").onchange = render;
+$("reset").onclick = () => {
+    $("query").value = $("filter").value = "";
+    selected.clear();
+    $("compare").hidden = true;
+    render();
+};
+$("help").onclick = () => $("instructions").showModal();
+$("done").onclick = () => $("instructions").close();
+$("close").onclick = () => $("viewer").close();
+$("compare").onclick = () => inspect(Array.from(selected, id => byId.get(id)));
+render();
+</script>
+</body>
+</html>

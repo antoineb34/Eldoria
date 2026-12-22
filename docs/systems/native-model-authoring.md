@@ -105,8 +105,8 @@ vertices lie inside the bounds.
 
 A sequence is applied to one draft and can be undone as a unit. A failed
 sequence leaves the draft and history intact. Preview, validation, and OBJ
-export do not publish. Commit validates through the compiler and publishes
-through ModelStore. A second session can retrieve the compiled result into
+export do not publish. A [live project commit](forge-project-releases.md) validates
+through the compiler and writes the project copy through ModelStore. A second session can retrieve the compiled result into
 a new document and update the same ID. Both ElForge's Model Forge panel and
 the headless tool execute the same commands and use the same session.
 
@@ -121,7 +121,6 @@ forge CACHE preview "$recipe" editable editable.png
 forge CACHE preview "$recipe" compiled compiled.png --quantize
 forge CACHE validate "$recipe" --quantize
 forge CACHE export "$recipe" watchpost.obj --geometry-only
-forge CACHE commit "$recipe" --quantize
 ```
 
 The editing toolbox includes six primitives, component and node transforms,

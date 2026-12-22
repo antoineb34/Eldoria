@@ -76,6 +76,17 @@ std::shared_ptr<const Animation> AnimationBuilder::build(
 }
 
 std::shared_ptr<const Animation> AnimationBuilder::build(
+    const eld::sequence::SequenceDefinition& definition, const eld::assets::animation::FrameSet& draft,
+    const eld::assets::animation::FrameStore& fallback) const {
+    eld::assets::animation::FrameEncoder{}.encode(draft);
+    const auto snapshot = std::make_shared<const eld::assets::animation::FrameSet>(draft);
+    return resolveAnimation(definition, std::nullopt, [&](auto id) {
+        auto ref = eld::assets::animation::FrameReference::find(snapshot, id);
+        return ref ? ref : fallback.findFrame(id);
+    });
+}
+
+std::shared_ptr<const Animation> AnimationBuilder::build(
     std::shared_ptr<const ModelDocument> document, model::Id clipId) const {
     if (!document) {
         throw std::invalid_argument("Animation requires a model document");

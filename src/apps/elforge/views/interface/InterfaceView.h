@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <unordered_set>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "views/interface/InterfaceViewState.h"
 
 #include "widget/WidgetStore.h"
+#include "inspection/WidgetDump.h"
 
 namespace eld::elforge {
 
@@ -18,10 +20,9 @@ public:
   std::optional<InterfaceViewState>
   build(const eld::interface::WidgetDefinition &root,
         const eld::interface::WidgetStore &repository) const {
-    std::unordered_set<std::uint16_t> stack;
-
-    std::optional<InterfaceViewNode> rootNode =
-        buildNode(root, repository, 0, 0, stack);
+    Traversal traversal;
+    auto rootNode = buildNode(std::make_shared<const eld::interface::WidgetDefinition>(root),
+                              repository, 0, 0, traversal);
 
     if (!rootNode.has_value()) {
       return std::nullopt;
@@ -30,6 +31,7 @@ public:
     InterfaceViewState state;
 
     state.rootId = root.id;
+    state.truncated = traversal.truncated;
 
     const auto [width, height] = viewSize(root);
 
@@ -42,43 +44,36 @@ public:
     return state;
   }
 
-private:
-  static std::pair<int, int>
-  viewSize(const eld::interface::WidgetDefinition &widget) {
-    constexpr int SlotSize = 32;
+  static constexpr int SlotSize = 32;
 
-    if (widget.type == 2) {
-      const int columns = static_cast<int>(widget.width);
-
-      const int rows = static_cast<int>(widget.height);
-
-      return {std::max(columns * SlotSize +
-                           static_cast<int>(widget.inventoryPaddingX) *
-                               std::max(columns - 1, 0),
-                       1),
-              std::max(rows * SlotSize +
-                           static_cast<int>(widget.inventoryPaddingY) *
-                               std::max(rows - 1, 0),
-                       1)};
-    }
-
-    if (widget.type == 7) {
-      const int columns = static_cast<int>(widget.width);
-
-      const int rows = static_cast<int>(widget.height);
-
-      return {
-          std::max(columns * SlotSize + static_cast<int>(widget.itemPaddingX) *
-                                            std::max(columns - 1, 0),
-                   1),
-          std::max(rows * SlotSize + static_cast<int>(widget.itemPaddingY) *
-                                         std::max(rows - 1, 0),
-                   1)};
-    }
-
-    return {std::max(static_cast<int>(widget.width), 1),
-            std::max(static_cast<int>(widget.height), 1)};
+  static std::pair<int,int> viewSize(const eld::interface::WidgetDefinition& widget) {
+    if (widget.type != 2 && widget.type != 7)
+      return {std::max<int>(1,widget.width),std::max<int>(1,widget.height)};
+    // Type 7 uses signed 16-bit padding. Keep extreme layouts representable
+    // when adding the canvas origin to their dimensions during clipping.
+    const auto extent = [](int slots, std::int64_t padding) {
+      const auto pixels = slots * SlotSize + padding * std::max(slots - 1, 0);
+      return static_cast<int>(std::clamp<std::int64_t>(pixels,1,std::numeric_limits<int>::max()/2));
+    };
+    return {extent(widget.width,widget.type == 2 ? widget.inventoryPaddingX : widget.itemPaddingX),
+            extent(widget.height,widget.type == 2 ? widget.inventoryPaddingY : widget.itemPaddingY)};
   }
+
+  static std::pair<int,int> inventoryOffset(const eld::interface::WidgetDefinition& widget,
+                                            const eld::interface::WidgetSpriteSlot& slot) {
+    if (!widget.width) return {slot.x,slot.y};
+    return {slot.x + (slot.slot % widget.width) * (SlotSize + widget.inventoryPaddingX),
+            slot.y + (slot.slot / widget.width) * (SlotSize + widget.inventoryPaddingY)};
+  }
+
+private:
+  // Shared subtrees can expand exponentially even without a cycle. Limit
+  // child references per frame and retain each source record by reference.
+  struct Traversal {
+    std::unordered_set<std::uint16_t> stack;
+    std::size_t remaining = 4096;
+    bool truncated = false;
+  };
 
   static constexpr float Pi = 3.14159265358979323846f;
 
@@ -134,9 +129,15 @@ private:
   }
 
   std::optional<InterfaceViewNode>
-  buildNode(const eld::interface::WidgetDefinition &widget,
+  buildNode(std::shared_ptr<const eld::interface::WidgetDefinition> source,
             const eld::interface::WidgetStore &repository, int x, int y,
-            std::unordered_set<std::uint16_t> &stack) const {
+            Traversal& traversal) const {
+    const auto& widget = *source;
+    auto& stack = traversal.stack;
+    if (stack.size() >= forge::WidgetHierarchyDepth) {
+      traversal.truncated = true;
+      return std::nullopt;
+    }
     if (stack.contains(widget.id)) {
       return std::nullopt;
     }
@@ -145,16 +146,19 @@ private:
 
     InterfaceViewNode node;
 
-    node.widget = widget;
+    node.widget = std::move(source);
 
     node.x = x;
     node.y = y;
 
     node.model = buildModel(widget);
 
-    node.children.reserve(widget.children.size());
-
     for (const eld::interface::WidgetChild &child : widget.children) {
+      if (!traversal.remaining) {
+        traversal.truncated = true;
+        break;
+      }
+      --traversal.remaining;
       const auto childWidget =
           repository.find(child.id);
 
@@ -163,7 +167,7 @@ private:
       }
 
       std::optional<InterfaceViewNode> childNode =
-          buildNode(*childWidget, repository, child.x, child.y, stack);
+          buildNode(childWidget, repository, child.x, child.y, traversal);
 
       if (childNode.has_value()) {
         node.children.push_back(std::move(*childNode));

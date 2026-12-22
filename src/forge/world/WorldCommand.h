@@ -1,11 +1,13 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "command/StagedInput.h"
 #include "region/Region.h"
 #include "world/terrain/TerrainEditing.h"
 #include "world/procedural/ProceduralCommands.h"
@@ -85,10 +87,23 @@ struct CopyPlane {
 
 struct CreateRegion { assets::region::RegionId id; };
 struct CopyRegion { assets::region::RegionId source, id; };
+struct StagedRegion {
+    StagedInput terrain;
+    StagedInput locations;
+};
+
 struct ImportRegion {
     assets::region::RegionId id;
+    // Standalone file recipes use both paths. Live commands carry both
+    // immutable inputs together and never fall back to a path.
     std::filesystem::path terrain;
     std::filesystem::path locations;
+    std::shared_ptr<const StagedRegion> staged;
+
+    bool selfContained() const {
+        return staged && terrain.empty() && locations.empty() &&
+               staged->terrain.format == "terrain" && staged->locations.format == "locations";
+    }
 };
 
 using WorldCommand = std::variant<SelectWorld, EditElevation, EditSurface, PlaceLocation, EditPlacements,

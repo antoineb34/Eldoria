@@ -281,13 +281,29 @@ TEST_CASE("Forge catalogue examples use the authoritative recipe parser and writ
     CHECK(names.contains({"frame_set", "duplicate_frame"}));
     CHECK(names.contains({"image", "duplicate_frame"}));
     CHECK(names.contains({"world", "place"}));
-    CHECK(catalogue["actions"]["publish-plan"]["effect"] == "publish");
+    CHECK(catalogue["actions"]["publish-plan"]["effect"] == "disabled");
     for (const auto name : {"families","asset","world-query","checkpoint-plan","checkpoint-query",
                            "capture-checkpoint","checkpoint-pick","compare-images","inspect-plan"}) {
         CAPTURE(name);
         REQUIRE(catalogue["actions"].contains(name));
         CHECK(catalogue["actions"][name]["parameters"].is_array());
         CHECK(catalogue["actions"][name]["output"].is_string());
+    }
+}
+
+TEST_CASE("Forge catalogue definition fields round-trip individually", "[unit][forge-catalogue]") {
+    const auto catalogue = Json::parse(CommandCatalogue{}.json());
+    for (const auto& [family, fields] : catalogue.at("definition_fields").items()) {
+        for (const auto& [field, value] : fields.items()) {
+            CAPTURE(family, field);
+            const Json edit{{"type","definition.set"}, {"fields",{{field,value}}}};
+            const Json recipe{{"format","eldoria.forge"}, {"version",1},
+                {"target",{{"type","new_definition"}, {"family",family}}},
+                {"commands",Json::array({edit})}};
+            const auto parsed = CommandReader{}.read(recipe.dump());
+            const auto written = Json::parse(CommandWriter{}.write(parsed));
+            CHECK(written.at("commands").at(0) == edit);
+        }
     }
 }
 

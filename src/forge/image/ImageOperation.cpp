@@ -108,6 +108,56 @@ const ImageSelection* lookup(const ImageSelections& selections, const std::strin
     return &found->second;
 }
 
+std::uint32_t segmentSteps(Point a, Point b) {
+    const auto distance = [](auto x, auto y) { return x < y ? y - x : x - y; };
+    return std::max(distance(a.x, b.x), distance(a.y, b.y));
+}
+
+void stroke(RgbaImage& image, const ImageSelection* selected, const std::vector<Point>& path, int radius, Rgba colour) {
+    if (path.empty() || path.size() > MaxStrokePoints || radius > MaxStrokeRadius)
+        throw ForgeError(ErrorKind::Operation, "A stroke needs 1 to 4096 points and radius 0 to 31");
+    if (std::uint64_t{image.width} * image.height != image.pixels.size() ||
+        (selected && (selected->mask.width != image.width || selected->mask.height != image.height ||
+                      selected->mask.pixels.size() != image.pixels.size())))
+        throw ForgeError(ErrorKind::Selection, "Invalid image or stroke selection mask");
+
+    // Validate the whole gesture before modifying a single pixel, including
+    // the interpolated work between distant samples.
+    std::uint64_t stamps = 1;
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        requireRectangle(image, {path[i], 1, 1});
+        if (i) stamps += segmentSteps(path[i - 1], path[i]);
+    }
+    const auto diameter = 2 * radius + 1;
+    if (stamps * diameter * diameter > 16 * 1024 * 1024)
+        throw ForgeError(ErrorKind::Operation, "Stroke exceeds the work limit. Reduce the radius or path length.");
+
+    const auto stamp = [&](Point p) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            const auto y = std::int64_t{p.y} + dy;
+            if (y < 0 || y >= image.height) continue;
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const auto x = std::int64_t{p.x} + dx;
+                if (x < 0 || x >= image.width || dx * dx + dy * dy > radius * radius) continue;
+                const auto index = static_cast<std::size_t>(y * image.width + x);
+                if (!selected || selected->mask.pixels[index]) image.pixels[index] = colour;
+            }
+        }
+    };
+    stamp(path.front());
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const auto from = path[i - 1], to = path[i];
+        const std::uint64_t count = segmentSteps(from, to);
+        for (std::uint64_t j = 1; j <= count; ++j) {
+            // Symmetric integer rounding keeps the path identical in reverse.
+            const auto interpolateAxis = [&](std::uint32_t a, std::uint32_t b) {
+                return static_cast<std::uint32_t>(((count - j) * a + j * b + count / 2) / count);
+            };
+            stamp({interpolateAxis(from.x, to.x), interpolateAxis(from.y, to.y)});
+        }
+    }
+}
+
 void amount(double value, double max) {
     if (!std::isfinite(value) || std::abs(value) > max) throw ForgeError(ErrorKind::Operation, "Adjustment amount is out of range");
 }
@@ -178,8 +228,18 @@ void applyImageOperation(RgbaImage& image, ImageSelections& selections, const Im
                     pixel = over(op.source.pixels[y * op.source.width + x], pixel);
                 }
             }
-        } else if constexpr (std::is_same_v<T, DuplicateFrame> || std::is_same_v<T, ReorderFrames>) {
+        } else if constexpr (std::is_same_v<T, DuplicateFrame> || std::is_same_v<T, ReorderFrames> ||
+                             std::is_same_v<T, SelectSpriteFrame>) {
             throw ForgeError(ErrorKind::Operation, "Frame operations require a sprite session");
+        } else if constexpr (std::is_same_v<T, PencilStroke>) {
+            stroke(image, lookup(selections, op.selection), op.points, op.radius, op.colour);
+        } else if constexpr (std::is_same_v<T, EraseStroke>) {
+            stroke(image, lookup(selections, op.selection), op.points, op.radius, {});
+        } else if constexpr (std::is_same_v<T, ConnectedFill>) {
+            const auto* selected = lookup(selections, op.selection);
+            const auto region = connectedPixels(image, {op.seed, op.tolerance}, selected ? &selected->mask : nullptr);
+            for (std::size_t i = 0; i < region.pixels.size(); ++i)
+                if (region.pixels[i]) image.pixels[i] = op.colour;
         } else {
             const auto* selected = lookup(selections, op.selection);
             if constexpr (std::is_same_v<T, HueShift>) amount(op.degrees, 360);

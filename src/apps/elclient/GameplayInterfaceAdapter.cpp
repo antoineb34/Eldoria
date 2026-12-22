@@ -166,7 +166,7 @@ namespace eld::client
             if (const auto& slot = tick.owner.inventory[index]) {
                 update.player.inventory[index] = InventoryStack{
                     nativeGameplayItem(project, slot->itemId), slot->quantity,
-                    melee && tick.combat && slot->itemId == melee->weapon};
+                    tick.combat && project.weaponAttack(slot->itemId)};
             }
         }
         const bool consumeSkillingEvents = skills && tick.owner.tick > skilling->lastTick;

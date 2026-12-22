@@ -1,4 +1,5 @@
 #include "inspection/AssetDetailsPanel.h"
+#include "definition/NativeText.h"
 #include "ui/PropertyTable.h"
 #include "inspection/ContextualInspector.h"
 #include "dump/AnimationDumper.h"
@@ -276,6 +277,24 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
       ImGui::EndChild();
       return;
     }
+  }
+
+  switch (state.selection.type) {
+  case CacheTreeNodeType::Widget:
+    ImGui::TextWrapped("Widget layout and hierarchy are read-only. You can copy the subtree dump.");
+    break;
+  case CacheTreeNodeType::Font:
+    ImGui::TextWrapped("The glyph atlas and font metrics are read-only.");
+    break;
+  case CacheTreeNodeType::Midi:
+    ImGui::TextWrapped("Music is read-only. You can play the track or export a MIDI file.");
+    break;
+  case CacheTreeNodeType::File:
+  case CacheTreeNodeType::ArchiveFile:
+    ImGui::TextWrapped("Cache bytes are read-only. You can inspect or export a byte range.");
+    break;
+  default:
+    break;
   }
 
   if (ui::propertySection("Identity")) {
@@ -618,6 +637,13 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Size: %u x %u", static_cast<unsigned int>(widget.width),
                 static_cast<unsigned int>(widget.height));
 
+    if (widget.type == 2 || widget.type == 7) {
+      ImGui::Text("Slot padding: %d x %d",
+                  widget.type == 2 ? widget.inventoryPaddingX : widget.itemPaddingX,
+                  widget.type == 2 ? widget.inventoryPaddingY : widget.itemPaddingY);
+      ImGui::TextWrapped("Items populate at runtime. The preview shows the slot layout.");
+    }
+
     ImGui::Text("Children: %zu", widget.children.size());
 
     ImGui::Text("Conditions: %zu", widget.conditions.size());
@@ -625,15 +651,15 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     ImGui::Text("Scripts: %zu", widget.scripts.size());
 
     if (!widget.text.empty()) {
-      ImGui::TextWrapped("Text: %s", widget.text.c_str());
+      ImGui::TextWrapped("Text: %s", forge::nativeTextUtf8(widget.text).c_str());
     }
 
     if (!widget.secondaryText.empty()) {
-      ImGui::TextWrapped("Secondary text: %s", widget.secondaryText.c_str());
+      ImGui::TextWrapped("Secondary text: %s", forge::nativeTextUtf8(widget.secondaryText).c_str());
     }
 
     if (!widget.sprite.empty()) {
-      ImGui::Text("Sprite: %s", widget.sprite.c_str());
+      ImGui::Text("Sprite: %s", forge::nativeTextUtf8(widget.sprite).c_str());
 
       const auto parsedSprite = parseSpriteReference(widget.sprite);
 
@@ -646,7 +672,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     }
 
     if (!widget.secondarySprite.empty()) {
-      ImGui::Text("Secondary Sprite: %s", widget.secondarySprite.c_str());
+      ImGui::Text("Secondary Sprite: %s", forge::nativeTextUtf8(widget.secondarySprite).c_str());
 
       const auto parsedSprite = parseSpriteReference(widget.secondarySprite);
 
@@ -669,7 +695,7 @@ void AssetDetailsPanel::render(CacheExplorerState &state, float width,
     }
 
     if (!widget.tooltip.empty()) {
-      ImGui::Text("Tooltip: %s", widget.tooltip.c_str());
+      ImGui::Text("Tooltip: %s", forge::nativeTextUtf8(widget.tooltip).c_str());
     }
   }
 

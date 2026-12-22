@@ -281,3 +281,20 @@ TEST_CASE("Server refuses incompatible and out-of-phase peers without admitting 
     CHECK(outOfPhase.disconnected);
     CHECK(server.world.players().empty());
 }
+
+TEST_CASE("A paused playtest keeps its client connected and advances no simulation ticks")
+{
+    RunningServer server;
+    Peer peer(server);
+    const auto joined = peer.join();
+    peer.nextTick();
+    server.loop.pause(true);
+    const auto pausedAt = server.world.tick();
+    server.io.run_for(150ms);
+    CHECK(server.world.tick() == pausedAt);
+    server.loop.pause(false);
+    const auto resumed = peer.snapshot([&](const auto& state) { return state.tick > pausedAt; });
+    CHECK(resumed.tick == pausedAt + 1);
+    REQUIRE(resumed.players.size() == 1);
+    CHECK(resumed.players.front().playerId == joined.selfId);
+}

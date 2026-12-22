@@ -93,13 +93,28 @@ directory. A tile is a three-integer array `[x, y, effectivePlane]`.
 | `gameplay`, `appearance` | Versioned rule and native-binding files |
 
 Gameplay files provide items, starting stacks, equipment, tree and axe
-rules, NPC rules and spawns, and optional mining and firemaking. NPC
+rules, NPC rules and spawns, and optional mining and firemaking. NPC spawn
+records use an effective-plane home tile and optional facing (0–7 clockwise
+from north, default 4/south). NPC
 `loot` is the existing single-stack reward. Durations are expressed in
 classic 600 ms ticks and converted to the same 300 ms server running tick
 used before the migration. Experience retains the native game's existing
 tenths convention. The Game validation remains authoritative and the
 loader checks numeric range, references, placement and spawn compatibility
 before accepting the configuration.
+
+Each melee equipment rule points to a gameplay item. The primary weapon
+keeps its original presentation fields `melee.weapon` and `melee.attack`.
+Additional weapons carry an `attack` sequence on their presentation item row.
+The loader verifies equipment and animation bindings in both directions.
+Stab attack affects accuracy and melee strength affects maximum damage,
+even when the native model depicts a hammer. Player death uses the profile's `melee.death`.
+The server sends the equipped gameplay ID and identifies the weapon on
+each swing. The client resolves the sequence and native model per weapon,
+including remote players. It retains poses for weapons in active use.
+The current player uses male worn models. Native inventory and worn parts
+remain separate, with the ground pile using the inventory model when
+`ground_model` is enabled. See [item authoring](forge-live.md#items-weapons-and-loot).
 
 Appearance files map project item and NPC IDs to native IDs. Resource
 placements bind a project key and definition to a precise native anchor,
@@ -140,7 +155,7 @@ observe each Store before or after its refresh, so this is not an atomic
 multi-Store transaction. Existing immutable owners remain usable.
 
 ElForge resynchronizes its selection after successful publication and
-refresh. F5 refreshes its native views in the current cache at the SDL
+refresh. Ctrl+F5 refreshes its native views in the current cache at the SDL
 frame boundary, then rebuilds the selection and invalidates prepared
 animation and model-material caches. The image reload action preserves
 live texture reload and refreshes title JPEG bytes explicitly. Forge

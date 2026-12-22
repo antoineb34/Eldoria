@@ -8,6 +8,8 @@ namespace eld::forge {
 
 graphics::model::Mesh& meshFor(ModelDraft& draft, const NamedGeometry& reference);
 graphics::model::Material& materialFor(ModelDraft& draft, const NamedGeometry& reference);
+// Used by selection previews as well as the revisioned select_geometry operation.
+ModelSelection queryGeometry(const graphics::ModelDocument& document, const SelectGeometry& command);
 const ModelSelection& selectionFor(const ModelDraft& draft, const std::string& name, bool requireFaces = false);
 std::unordered_set<GeometryId> selectedVertices(const graphics::model::Mesh& mesh, const ModelSelection& selection);
 std::vector<graphics::model::Face*> selectedFaces(graphics::model::Mesh& mesh, const ModelSelection& selection);
@@ -15,6 +17,7 @@ void reverseFace(graphics::model::Face& face);
 void requireIndependentTopology(const graphics::ModelDocument& document, const graphics::model::Mesh& mesh);
 
 void apply(ModelDraft& draft, const AddPrimitive& command);
+void apply(ModelDraft& draft, const AddOrganic& command);
 void apply(ModelDraft& draft, const SelectGeometry& command);
 void apply(ModelDraft& draft, const TransformGeometry& command);
 void apply(ModelDraft& draft, const SetNodeTransform& command);

@@ -68,13 +68,13 @@ void CacheExplorer::showItemInventoryView() {
 
   const eld::graphics::ItemAppearanceBuilder view;
   std::optional<eld::assets::model::Model> model =
-      view.buildInventory(*state_.activeItem, assets_.models);
+      view.buildInventory(*state_.activeItem, projectAssets().models);
 
   if (!model.has_value()) {
     return;
   }
 
-  const auto renderModel = modelLibrary_.create(*model);
+  const auto renderModel = projectModels().create(*model);
   resetAnimationView();
   state_.activeRenderModel = renderModel;
   state_.activeModel = std::move(*model);
@@ -88,13 +88,13 @@ void CacheExplorer::showItemEquippedView(eld::graphics::AppearanceGender gender)
 
   const eld::graphics::ItemAppearanceBuilder view;
   std::optional<eld::assets::model::Model> model = view.buildEquipped(
-      *state_.activeItem, gender, assets_.identityKits, assets_.models);
+      *state_.activeItem, gender, projectAssets().identityKits, projectAssets().models);
 
   if (!model.has_value()) {
     return;
   }
 
-  const auto renderModel = modelLibrary_.create(*model);
+  const auto renderModel = projectModels().create(*model);
   resetAnimationView();
   state_.activeRenderModel = renderModel;
   state_.activeModel = std::move(*model);
@@ -151,6 +151,7 @@ void CacheExplorer::selectNextWearableItem() {
       state_.selection.key = "obj/" + std::to_string(id);
     }
 
+    browseCurrentDocument();
     // Apply the new selection immediately so hammering Next wearable
     // feels instant, and mark the key consumed so update() does not
     // rebuild the same selection again on the following frame.
@@ -186,10 +187,10 @@ void CacheExplorer::selectNextWearableItem() {
     }
   };
 
-  const auto ids = assets_.items.listIds();
+  const auto ids = projectAssets().items.listIds();
 
   for (const auto id : ids) {
-    const eld::item::ItemDefinition item = *assets_.items.read(id);
+    const eld::item::ItemDefinition item = *projectAssets().items.read(id);
     if (id > currentId && isWearable(item)) {
       selectItem(id, item);
       return;
@@ -198,7 +199,7 @@ void CacheExplorer::selectNextWearableItem() {
 
   // Wrap so the button can be used continuously while reviewing equipment.
   for (const auto id : ids) {
-    const eld::item::ItemDefinition item = *assets_.items.read(id);
+    const eld::item::ItemDefinition item = *projectAssets().items.read(id);
     if (id <= currentId && isWearable(item)) {
       selectItem(id, item);
       return;
@@ -270,7 +271,7 @@ void CacheExplorer::renderItemAnimationControls() {
   using Action = eld::animation::presentation::AnimationAction;
 
   const auto sequenceAvailable = [this](std::uint16_t id) {
-    const auto sequence = animationLibrary_.find(id);
+    const auto sequence = projectAnimations().find(id);
 
     return sequence && !sequence->frames.empty();
   };

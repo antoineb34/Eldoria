@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <variant>
 #include "image/RgbaImage.h"
@@ -8,6 +9,8 @@
 #include "image/texture/TextureStore.h"
 
 namespace eld::forge {
+
+struct StagedInput;
 
 struct TextureTarget {
     assets::image::TextureId id;
@@ -49,7 +52,8 @@ struct BlankImage {
 struct ImportedImage {
     std::filesystem::path file;
     ImageDestination destination;
-    bool operator==(const ImportedImage&) const = default;
+    std::shared_ptr<const StagedInput> input{};
+    bool operator==(const ImportedImage& other) const;
 };
 
 using ImageTarget = std::variant<TextureTarget, SpriteTarget, TitleBackground, BlankImage, ImportedImage>;

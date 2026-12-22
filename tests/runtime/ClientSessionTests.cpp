@@ -1,9 +1,13 @@
 #include <array>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/NativeFixtures.h"
+#include "app/PlaytestServer.h"
+#include "apps/content/ProjectContent.h"
 #include "HelloPackets.h"
 #include "ProtocolVersion.h"
 #include "network/ClientSession.h"
@@ -70,4 +74,53 @@ TEST_CASE("Idle snapshots collapse while client startup preserves join and roste
     CHECK(std::get<GameplayTick>(messages[1]).world.players.size() == 1);
     CHECK(std::get<GameplayTick>(messages[2]).world.players == snapshot.world.players);
     CHECK(std::holds_alternative<eld::client::Disconnected>(messages[3]));
+}
+
+TEST_CASE("Two private playtest servers send their own player and NPC state over loopback",
+          "[integration][native-cache]")
+{
+    using namespace std::chrono_literals;
+    using namespace eld;
+    const auto cache = test::nativeFixturePath("ELDORIA_ASSET_TEST_CACHE");
+    if (!cache) SKIP("Set ELDORIA_ASSET_TEST_CACHE to exercise the embedded game servers");
+    const auto root = app::content::defaultDirectory();
+    const auto melee = app::content::load(root, "eldoria", "melee");
+    const auto oak = app::content::load(root, "eldoria", "oakwatch");
+    elserver::PlaytestServer first;
+    elserver::PlaytestServer second;
+    first.start(*cache, melee, melee.initialTile);
+    second.start(*cache, oak, oak.initialTile);
+    REQUIRE(first.port() != 0);
+    REQUIRE(second.port() != 0);
+    CHECK(first.port() != second.port());
+
+    const auto connect = [](const auto& server, const auto& profile) {
+        client::ClientSession session(profile.compatibilityId);
+        session.connect("127.0.0.1", server.port());
+        const auto deadline = std::chrono::steady_clock::now() + 3s;
+        do {
+            for (auto& message : session.takeMessages()) {
+                if (const auto* err = std::get_if<client::Disconnected>(&message)) {
+                    throw std::runtime_error(err->reason);
+                }
+                if (auto* tick = std::get_if<protocol::GameplayTick>(&message)) return std::move(*tick);
+            }
+            std::this_thread::sleep_for(5ms);
+        } while (std::chrono::steady_clock::now() < deadline);
+        throw std::runtime_error("No gameplay snapshot received. " + server.error());
+    };
+    const auto snapshot = connect(first, melee);
+    REQUIRE(snapshot.world.players.size() == 1);
+    CHECK(snapshot.world.players.front().tile == protocol::Tile{3232, 3232, 0});
+    REQUIRE(snapshot.combat);
+    REQUIRE(snapshot.combat->npcs.size() == 1);
+    CHECK(snapshot.combat->npcs.front().definitionId == 1);
+    first.stop();
+    CHECK(first.port() == 0);
+
+    const auto other = connect(second, oak);
+    REQUIRE(other.world.players.size() == 1);
+    REQUIRE(other.combat);
+    CHECK(other.combat->npcs.empty());
+    CHECK(second.error().empty());
 }

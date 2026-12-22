@@ -133,8 +133,8 @@ Production publication is an explicit separate operation.
 
 The [live socket service](forge-live.md) accepts the same typed commands
 through `forge live apply` and `forge live batch`. Use delivered symbolic
-floor and location references in procedural commands and export the resulting
-world and deliveries with `forge live export-plan`.
+floor and location references in procedural commands. Commit the world
+with `forge live deliver NAME REVISION` before `forge live export-plan`.
 
 ## Four-region example
 
@@ -155,7 +155,7 @@ project="$PWD/content"
 ```
 
 Use ElForge's existing observation workflow for the resulting checkpoint.
-Use its qualified snapshot values for an explicit `publish-plan`.
+Release requests follow the [committed project workflow](forge-project-releases.md).
 For cold capture, load the same four regions with an empty world recipe.
 Keep camera, dimensions, origin, renderer, requested time and loaded region
 coverage the same when comparing a draft to its published result.

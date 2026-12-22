@@ -1,5 +1,10 @@
 #include "explorer/CacheExplorer.h"
 #include "ui/ElForgeTheme.h"
+#include "ui/NativeIdPicker.h"
+#include "explorer/NativePlayback.h"
+#include "animation/ModelCompatibility.h"
+#include "live/LiveWorkspace.h"
+#include "viewport/ViewerCamera.h"
 #include "views/animation/AnimationHudLayout.h"
 
 #include <algorithm>
@@ -8,11 +13,13 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <imgui.h>
+#include <nlohmann/json.hpp>
 
 #include "ui/IconButton.h"
 #include "appearance/LocationAppearanceBuilder.h"
@@ -40,6 +47,9 @@ std::string actionBindingLabel(
 void CacheExplorer::resetAnimationView() {
   clearNpcActionView();
 
+  sequencePreview_.reset();
+  animationPreviewStatus_.clear();
+  animationPoseError_.clear();
   animationPlayer_.clear();
   animationSequenceId_.reset();
 
@@ -48,6 +58,181 @@ void CacheExplorer::resetAnimationView() {
   animationSource_.reset();
   animationModels_.clear();
   state_.activeRenderModel.reset();
+}
+
+void CacheExplorer::renderAnimationModelPicker(int& modelId) {
+  ImGui::TextUnformatted("Preview model");
+  std::optional<std::uint16_t> selected;
+  if (modelId >= 0 && modelId <= UINT16_MAX) selected = static_cast<std::uint16_t>(modelId);
+  const auto ids = [&] { return projectAssets().models.listIds(); };
+  const auto hover = [&](std::uint16_t id) {
+    const auto source = projectAssets().models.read(id);
+    const auto& motion = animationPlayer_.animation();
+    const auto match = motion ? forge::animation::modelCompatibility(*source, *motion).message
+                              : std::string("No animation loaded.");
+    auto* image = assetThumbnail({eld::asset::AssetKind::Model, id});
+    ImGui::BeginTooltip();
+    if (image) ImGui::Image(reinterpret_cast<ImTextureID>(image), ImVec2(96, 96));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 270.f);
+    ImGui::TextUnformatted(match.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+  };
+  if (ui::nativeIdPicker("##PlaybackModel", "Model", ids, selected, true, hover)) {
+    modelId = selected ? static_cast<int>(*selected) : -1;
+    animationOptions_.modelId = modelId;
+  } else if (!animationPoseError_.empty()) {
+    ImGui::TextWrapped("%s", animationPoseError_.c_str());
+  } else if (!animationPreviewStatus_.empty()) {
+    ImGui::TextWrapped("%s", animationPreviewStatus_.c_str());
+  }
+}
+
+void CacheExplorer::previewAnimationModel(int modelId, bool focus) {
+  animationOptions_.modelId = modelId;
+  if (modelId < 0) return;
+  const auto source = projectAssets().models.read(static_cast<std::uint16_t>(modelId));
+  const auto match = forge::animation::modelCompatibility(*source, *animationPlayer_.animation());
+  animationPreviewStatus_ = match.message;
+  if (!match.compatible) return;
+
+  animationSource_ = *source;
+  state_.activeModel = *source;
+  if (animationPlayer_.frameCount())
+    rebuildAnimationFrame();
+  else
+    state_.activeRenderModel = projectModels().create(*source);
+  if (focus) {
+    const auto orbit = state_.viewerAutoOrbit;
+    viewer::focusAsset(state_);
+    state_.viewerAutoOrbit = orbit;
+  }
+}
+
+void CacheExplorer::prepareFramePreview(AuxiliaryDocument& doc, const assets::animation::FrameSet& frames) {
+  const auto saved = explorerDocumentViews_.find(doc.selection.key);
+  const bool switching = auxiliaryPreviewKey_ != doc.selection.key;
+  const bool returning = switching && saved != explorerDocumentViews_.end();
+  const bool hadModel = state_.activeRenderModel != nullptr;
+  std::optional<DocumentPlayback> playback;
+  if (returning) playback = saved->second.playback;
+  else if (!switching && animationPlayer_.animation())
+    playback = DocumentPlayback::capture(animationPlayer_);
+
+  resetAnimationView();
+  state_.activeModel.reset();
+  state_.activeNpc.reset();
+  state_.activeLocation.reset();
+  state_.activeItem.reset();
+  state_.activeSpotAnimation.reset();
+  // Preserve the native usage inventory for navigation. Its cached sequence
+  // must never replace the frame set under edit.
+  if (!state_.activeAnimation) state_.activeAnimation.emplace();
+  auto& inspection = *state_.activeAnimation;
+  inspection.fileId = static_cast<std::uint16_t>(std::max(0, state_.selection.fileId));
+  inspection.animation = std::make_shared<const assets::animation::FrameSet>(frames);
+  state_.animationView = {};
+
+  try {
+    const auto selected = returning ? saved->second.nativeFrameId : doc.frameEditor.frameId;
+    restoreNativePlayback(animationPlayer_, graphics::AnimationBuilder{}.build(frames),
+                          playback, playback && playback->playing ? -1 : selected);
+    // Start a native file with one of its related model components, when possible.
+    // Only inspect the first use to avoid a scan of every model in the project.
+    if (switching && !returning && doc.modelId < 0 && !inspection.uses.empty()) {
+      const auto& use = inspection.uses.front();
+      try {
+        if (use.source == "NPC") {
+          if (const auto npc = projectAssets().npcs.find(use.sourceId); npc && !npc->modelIds.empty())
+            doc.modelId = npc->modelIds.front();
+        } else if (use.source == "Location") {
+          if (const auto object = projectAssets().locations.find(use.sourceId); object && !object->models.empty())
+            doc.modelId = object->models.front().id;
+        } else if (use.source == "SpotAnim") {
+          if (const auto spot = projectAssets().spotAnimations.find(use.sourceId); spot && spot->modelId)
+            doc.modelId = *spot->modelId;
+        }
+      } catch (const std::exception& error) {
+        animationPreviewStatus_ = error.what();
+      }
+    }
+    previewAnimationModel(doc.modelId, !returning && (switching || !hadModel || auxiliaryPreviewModel_ != doc.modelId));
+  } catch (const std::exception& error) {
+    animationPreviewStatus_ = error.what();
+  }
+}
+
+void CacheExplorer::prepareSequencePreview(const sequence::SequenceDefinition& definition,
+                                           forge::live::Workspace* workspace) {
+  const auto& draft = animationOptions_.frameDraft;
+  std::optional<std::uint64_t> revision;
+  if (workspace && !draft.empty()) {
+    const auto source = workspace->documentRevision(draft);
+    if (source && !source->delivered) revision = source->previewRevision;
+  }
+  if (sequencePreview_ && sequencePreview_->projectRevision == projectRevision_ &&
+      sequencePreview_->definition == definition &&
+      sequencePreview_->options == animationOptions_ && sequencePreview_->frameRevision == revision)
+    return;
+
+  std::optional<DocumentPlayback> playback;
+  bool focus = true;
+  if (sequencePreview_) {
+    if (animationPlayer_.animation()) playback = DocumentPlayback::capture(animationPlayer_);
+    focus = !state_.activeRenderModel || sequencePreview_->options.modelId != animationOptions_.modelId;
+  } else if (const auto it = explorerDocumentViews_.find(state_.selection.key);
+             it != explorerDocumentViews_.end()) {
+    playback = it->second.playback;
+    focus = false;
+  }
+  resetAnimationView();
+  state_.activeModel.reset();
+  sequencePreview_ = SequencePreview{definition, animationOptions_, revision, projectRevision_};
+
+  if (!draft.empty() && !revision) {
+    animationPreviewStatus_ = "This frame draft is no longer open. Choose Project frames.";
+    return;
+  }
+  try {
+    const graphics::AnimationBuilder builder;
+    auto motion = draft.empty()
+        ? builder.build(definition, projectAssets().frames)
+        : builder.build(definition, workspace->frameInspection(draft).draft(), projectAssets().frames);
+    restoreNativePlayback(animationPlayer_, std::move(motion), playback);
+    previewAnimationModel(animationOptions_.modelId, focus);
+  } catch (const std::exception& error) {
+    animationPreviewStatus_ = error.what();
+  }
+}
+
+void CacheExplorer::renderSequencePreview(const sequence::SequenceDefinition& definition,
+                                          forge::live::Workspace* workspace) {
+  auto& draft = animationOptions_.frameDraft;
+  ImGui::PushID("SequencePreview");
+  if (workspace || !draft.empty()) {
+    ImGui::TextUnformatted("Frame source");
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##Frames", draft.empty() ? "Project frames" : draft.c_str())) {
+      if (ImGui::Selectable("Project frames", draft.empty())) draft.clear();
+      if (workspace) {
+        const auto status = workspace->status();
+        for (const auto& [name, summary] : status.at("drafts").items()) {
+          if (summary.value("delivered", false) || summary.at("target").at("type") != "frame_set")
+            continue;
+          if (ImGui::Selectable(name.c_str(), draft == name)) draft = name;
+        }
+      }
+      ImGui::EndCombo();
+    }
+    if (!draft.empty())
+      ImGui::TextWrapped("Preview only. Draft frames override matching IDs. Commit the frame set, "
+                         "then switch to Project frames and verify the assigned IDs.");
+  }
+  if (std::ranges::any_of(definition.frames, [](const auto& row) { return row.secondaryFrameId.has_value(); }))
+    ImGui::TextWrapped("Playback uses primary frames. Secondary references are checked and preserved.");
+  renderAnimationModelPicker(animationOptions_.modelId);
+  renderAuxiliaryPlayback();
+  ImGui::PopID();
 }
 
 void CacheExplorer::rebuildAnimationPreviewUses() {
@@ -110,7 +295,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   // every frame.
   viewState.activePreviewUseIndex = previewIndex;
 
-  const auto sequence = animationLibrary_.find(use.sequenceId);
+  const auto sequence = projectAnimations().find(use.sequenceId);
 
   if (!sequence || sequence->frames.empty()) {
     viewState.previewStatus = "Sequence " + std::to_string(use.sequenceId) +
@@ -132,7 +317,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   state_.activeRenderModel.reset();
 
   if (use.source == "NPC") {
-    const auto definition = assets_.npcs.find(use.sourceId);
+    const auto definition = projectAssets().npcs.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -144,7 +329,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const eld::graphics::NpcAppearanceBuilder view;
 
     std::optional<eld::assets::model::Model> model =
-        view.build(*definition, assets_.models);
+        view.build(*definition, projectAssets().models, false, npcOverrides(use.sourceId));
 
     if (!model.has_value()) {
       viewState.previewStatus =
@@ -161,7 +346,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     animationTargetKind_ = AnimationTargetKind::Npc;
   } else if (use.source == "Location") {
-    const auto definition = assets_.locations.find(use.sourceId);
+    const auto definition = projectAssets().locations.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -171,10 +356,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     }
 
     std::optional<eld::assets::model::Model> model =
-        eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, assets_.models);
+        eld::graphics::LocationAppearanceBuilder::buildPreview(*definition, projectAssets().models);
 
     std::optional<eld::assets::model::Model> animationSource =
-        eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, assets_.models);
+        eld::graphics::LocationAppearanceBuilder::buildAnimationSource(*definition, projectAssets().models);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -191,7 +376,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
 
     animationTargetKind_ = AnimationTargetKind::Location;
   } else if (use.source == "SpotAnim") {
-    const auto definition = assets_.spotAnimations.find(use.sourceId);
+    const auto definition = projectAssets().spotAnimations.find(use.sourceId);
 
     if (!definition) {
       viewState.previewStatus =
@@ -203,10 +388,10 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
     const SpotAnimationView view;
 
     std::optional<eld::assets::model::Model> model =
-        view.build(*definition, assets_.models);
+        view.build(*definition, projectAssets().models);
 
     std::optional<eld::assets::model::Model> animationSource =
-        view.buildAnimationSource(*definition, assets_.models);
+        view.buildAnimationSource(*definition, projectAssets().models);
 
     if (!model.has_value() || !animationSource.has_value()) {
       viewState.previewStatus =
@@ -229,7 +414,7 @@ bool CacheExplorer::activateAnimationPreviewUse(std::size_t previewIndex) {
   }
 
   state_.activeRenderModel =
-      modelLibrary_.create(*state_.activeModel);
+      projectModels().create(*state_.activeModel);
 
   startAnimationView(use.sequenceId);
 
@@ -253,7 +438,7 @@ void CacheExplorer::startAnimationView(
     return;
   }
 
-  const auto sequence = animationLibrary_.find(*sequenceId);
+  const auto sequence = projectAnimations().find(*sequenceId);
 
   if (!sequence || sequence->frames.empty()) {
     return;
@@ -269,7 +454,8 @@ void CacheExplorer::startAnimationView(
   rebuildAnimationFrame();
 }
 
-void CacheExplorer::rebuildAnimationFrame() {
+void CacheExplorer::rebuildAnimationFrame() try {
+  animationPoseError_.clear();
   if (!animationSource_.has_value() || !state_.activeModel.has_value()) {
     return;
   }
@@ -306,11 +492,19 @@ void CacheExplorer::rebuildAnimationFrame() {
   }
 
   const auto renderModel =
-      modelLibrary_.create(displayMesh);
+      projectModels().create(displayMesh);
 
-  animationModels_.emplace(key, renderModel);
+  // A raw frame set can contain thousands of poses. Avoid retaining one
+  // full mesh per visited frame on long timelines.
+  if (animationPlayer_.frameCount() <= 128)
+    animationModels_.emplace(key, renderModel);
 
   state_.activeRenderModel = renderModel;
+} catch (const std::exception& error) {
+  animationPlayer_.pause();
+  state_.activeRenderModel.reset();
+  animationPoseError_ = error.what();
+  state_.animationView.previewStatus = error.what();
 }
 
 void CacheExplorer::clearNpcActionView() {
@@ -382,7 +576,7 @@ void CacheExplorer::ensureActionGrid() {
     addStrip(offset, -extent, offset, extent, false, color);
   }
 
-  actionGridModel_ = modelLibrary_.create(grid);
+  actionGridModel_ = projectModels().create(grid);
 }
 
 bool CacheExplorer::placeActionTargetFromViewport(float mouseX, float mouseY) {
@@ -498,7 +692,7 @@ void CacheExplorer::ensureActionTargetMarker() {
   addFace(1, 4, 3);
   addFace(1, 3, 2);
 
-  actionTargetModel_ = modelLibrary_.create(marker);
+  actionTargetModel_ = projectModels().create(marker);
 }
 
 void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
@@ -514,17 +708,20 @@ void CacheExplorer::rebuildNpcActionEffect(std::size_t effectIndex) {
     const auto resolved = effect.player->currentFrame();
 
     if (resolved) {
-      displayMesh =
-          modelAnimator_
-              .apply(effect.sourceMesh, resolved->frame(), resolved->skeleton().slots)
-              .mesh;
+      try {
+        displayMesh = modelAnimator_.apply(effect.sourceMesh, resolved->frame(), resolved->skeleton().slots).mesh;
+      } catch (const std::overflow_error& error) {
+        // Keep the source appearance and stop sampling an invalid effect.
+        effect.player.reset();
+        cacheReloadStatus_ = error.what();
+      }
     }
   }
 
   const SpotAnimationView view;
   view.prepareAnimatedMesh(effect.definition, displayMesh);
 
-  effect.model = modelLibrary_.create(displayMesh);
+  effect.model = projectModels().create(displayMesh);
 }
 
 void CacheExplorer::faceNpcTowardActionTarget() {
@@ -558,14 +755,14 @@ void CacheExplorer::appendActionEffects(
   for (const eld::animation::presentation::AnimationEffectBinding
            &effectBinding : binding.effects) {
     const auto definition =
-        assets_.spotAnimations.find(effectBinding.spotAnimationId);
+        projectAssets().spotAnimations.find(effectBinding.spotAnimationId);
 
     if (!definition) {
       continue;
     }
 
     std::optional<eld::assets::model::Model> source =
-        view.buildAnimationSource(*definition, assets_.models);
+        view.buildAnimationSource(*definition, projectAssets().models);
 
     if (!source.has_value()) {
       continue;
@@ -577,7 +774,7 @@ void CacheExplorer::appendActionEffects(
     effect.sourceMesh = std::move(*source);
 
     if (definition->sequenceId.has_value()) {
-      const auto sequence = animationLibrary_.find(*definition->sequenceId);
+      const auto sequence = projectAnimations().find(*definition->sequenceId);
 
       if (sequence && !sequence->frames.empty()) {
         effect.player = std::make_unique<eld::graphics::AnimationPlayer>();
@@ -1485,7 +1682,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
               [this](const eld::animation::presentation::AnimationEffectBinding
                          &effect) {
                 return effect.projectile &&
-                       assets_.spotAnimations.contains(effect.spotAnimationId);
+                       projectAssets().spotAnimations.contains(effect.spotAnimationId);
               });
         });
   };
@@ -1517,12 +1714,13 @@ void CacheExplorer::selectNextNpcWithProjectile() {
       // needs the type + definition id.
       state_.selection.key = "npc/" + std::to_string(id);
     }
+    browseCurrentDocument();
   };
 
-  const auto npcIds = assets_.npcs.listIds();
+  const auto npcIds = projectAssets().npcs.listIds();
 
   for (const auto id : npcIds) {
-    const auto npcOwner = assets_.npcs.read(id);
+    const auto npcOwner = projectAssets().npcs.read(id);
     const eld::npc::NpcDefinition &npc = *npcOwner;
     if (id > currentId && hasProjectile(id, npc)) {
       selectNpc(id, npc);
@@ -1532,7 +1730,7 @@ void CacheExplorer::selectNextNpcWithProjectile() {
 
   // Wrap so the button can be hammered continuously while reviewing NPCs.
   for (const auto id : npcIds) {
-    const auto npcOwner = assets_.npcs.read(id);
+    const auto npcOwner = projectAssets().npcs.read(id);
     const eld::npc::NpcDefinition &npc = *npcOwner;
     if (id <= currentId && hasProjectile(id, npc)) {
       selectNpc(id, npc);

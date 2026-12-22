@@ -53,15 +53,16 @@ const std::set<std::string, std::less<>>& commandNames() {
 bool field(std::string_view key) {
     constexpr std::string_view privateNames =
         "token session password passphrase secret credential credentials authorization cookie api_key access_key "
-        "private_key file path directory uri url import project workspace source file_path source_path text description";
+        "private_key file path directory uri url import input data source_native project workspace source file_path source_path text description";
     constexpr std::string_view names =
         "type family id ref kind ordinal modelId textureId animationId primaryFrameId secondaryFrameId "
         "regions region plane source_plane min max x y z width height distance yaw pitch roll from to frame "
+        "part slot model face sequence scope project_revision uses native preview "
         "anchor area position depth style view destination camera focus focus_tile focus_group focus_placement "
         "target zoom pixels colour color bounds size strength scale model_preview animation_time_ms normals "
         "identification wireframe fov near far orthographic origin offset limit group name files fields "
         "frames models duration archive changed_regions ids frame_ids working_area preview_revision "
-        "revision actual_revision expected_revision built_regions valid native_bytes delivered "
+        "revision actual_revision expected_revision generation actual_generation expected_generation built_regions valid native_bytes delivered "
         "rendered_width rendered_height triangle_count vertices faces objects centre quantize_colour "
         "version commands options dimensions rotation_radians vertical_fov_radians background_rgba effective_plane "
         "environment ambient sun_colour sun_direction fog shadows pixel_mipmaps water_time_seconds sun_direction "
@@ -71,9 +72,9 @@ bool field(std::string_view key) {
 
 std::string enumText(std::string_view key, std::string_view value) {
     if (key == "ref") return label(value);
-    constexpr std::string_view enumKeys = "type family kind archive view style model_preview projection falloff operation axis mode shape";
+    constexpr std::string_view enumKeys = "type family kind archive view style model_preview projection falloff operation axis mode shape part scope";
     constexpr std::string_view values =
-        "world model new_model fit_model image new image_file frame_set definition new_definition region "
+        "world model new_model fit_model image new image_file frame_set definition new_definition region body head private shared "
         "sprite texture media title location floor item npc sequence spot_animation message "
         "message_animation parameter varbit varp identity_kit frame "
         "tile path regions placements summary validate orbit front back left right top bottom iso isometric "
@@ -109,7 +110,7 @@ Json safe(const Json& input, std::string_view key, unsigned depth, std::size_t& 
 }
 
 std::string knownOperation(std::string_view action) {
-    if (listed(action, "status events wait join leave open apply deliver inspect capture pick export export-plan annotate "
+    if (listed(action, "status events wait join leave open asset npc_model project take_over apply deliver commit_set compensate prepare_release inspect capture pick export export-plan annotate "
                        "start stop request read write dataset")) return std::string(action);
     const auto& standalone = catalogue().at("actions");
     return standalone.contains(action) ? std::string(action) : "unknown";
@@ -117,16 +118,16 @@ std::string knownOperation(std::string_view action) {
 
 std::string categoryFor(std::string_view operation, const Json& request) {
     if (listed(operation, "join leave")) return "connection";
-    if (operation == "open") return "draft";
+    if (listed(operation, "open npc_model take_over") || (operation == "asset" && request.contains("action"))) return "draft";
     if (listed(operation, "apply execute commit")) return "authoring";
-    if (operation == "deliver") return "delivery";
-    if (operation == "publish-plan") return "publication";
+    if (listed(operation, "deliver commit_set compensate")) return "delivery";
+    if (listed(operation, "publish-plan prepare_release")) return "publication";
     if (listed(operation, "validate validate-plan") ||
         (operation == "inspect" && request.contains("query") && request["query"] == "validate")) return "validation";
     if (listed(operation, "capture-pick capture-project checkpoint-pick checkpoint-asset checkpoint-query")) return "inspection";
     if (operation.starts_with("capture") || operation == "pick" || operation == "preview" ||
         operation == "compare-images" || operation.starts_with("checkpoint")) return "capture";
-    if (listed(operation, "inspect inspect-plan asset families uses list-assets world-query sample analyze checkpoint-asset checkpoint-query")) return "inspection";
+    if (listed(operation, "project inspect inspect-plan asset families uses list-assets world-query sample analyze checkpoint-asset checkpoint-query")) return "inspection";
     if (operation.starts_with("export") || operation == "canonicalize") return "export";
     if (operation == "annotate") return "annotation";
     if (listed(operation, "status events wait read write request")) return "socket";
@@ -204,14 +205,17 @@ Json requestFields(const Json& request) {
         (request["trigger"] == "camera-change" || request["trigger"] == "draft-refresh")) {
         result["trigger"] = request["trigger"];
     }
-    if (op == "inspect") {
+    if (op == "project") {
+        const auto query = request.value("query", "");
+        result["command"] = listed(query, "asset list uses npc") ? query : "unknown-query";
+    } else if (op == "inspect") {
         const auto query = request.value("query", "summary");
-        result["command"] = listed(query, "tile regions path placements summary validate") ? query : "unknown-query";
+        result["command"] = listed(query, "tile regions path placements summary validate model_native") ? query : "unknown-query";
     } else result["command"] = op;
     for (const auto key : {"target", "arguments", "capture", "options"}) {
         if (request.contains(key)) result["parameters"][key] = domainFields(request[key]);
     }
-    numberFields(result["parameters"], request, {"x","y"});
+    numberFields(result["parameters"], request, {"x","y","generation","region"});
     if (request.contains("commands") && request["commands"].is_array()) {
         const auto& commands = request["commands"];
         result["command_count"] = commands.size();
@@ -233,7 +237,8 @@ Json requestFields(const Json& request) {
 
 Json resultFields(const Json& reply) {
     Json result = Json::object();
-    numberFields(result, reply, {"revision","actual_revision","expected_revision","preview_revision","delivered"});
+    numberFields(result, reply, {"revision","actual_revision","expected_revision","preview_revision","delivered",
+                                 "generation","actual_generation","expected_generation","project_revision"});
     for (const auto key : {"working_area","changed_regions"}) {
         if (reply.contains(key)) result[key] = domainFields(reply[key]);
     }

@@ -13,7 +13,8 @@ git submodule update --init -- libs/imgui
 ```
 
 Install the compiler, CMake, Ninja, SDL3, OpenGL, compression libraries,
-OpenSSL, and Python dependencies listed in the [build requirements](../README.md#build).
+libwebp, OpenSSL, and Python dependencies listed in the
+[build requirements](../README.md#build).
 The ImGui commit comes from the checkout's submodule pin. The ordinary
 configure downloads pinned C++ dependencies. The commands below build and
 run the cache-independent tests. The renderer qualification uses Mesa's
@@ -24,6 +25,9 @@ tools/dev-heavy.sh configure --preset development
 tools/dev-heavy.sh build --preset development
 tools/dev-heavy.sh test --preset fast
 ```
+
+Graphics uses libwebp for still images. Install `libwebp-devel` on Fedora
+or `libwebp-dev` on Debian or Ubuntu before configuring.
 
 Forge requires the nlohmann JSON headers and CMake package, version 3.11 or newer.
 Install `json-devel` on Fedora or `nlohmann-json3-dev` on Debian or Ubuntu.

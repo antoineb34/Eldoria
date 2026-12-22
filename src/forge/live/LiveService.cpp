@@ -16,6 +16,7 @@
 #include "diagnostics/Telemetry.h"
 #include "image/PngWriter.h"
 #include "live/LiveWorkspace.h"
+#include "live/PlaytestBridge.h"
 #include "session/Validation.h"
 
 namespace eld::forge {
@@ -127,6 +128,13 @@ public:
 
     void requestStop() noexcept { stop(); }
 
+    void setPlaytestHandler(LiveServiceHost::PlaytestHandler handler) {
+        if (started_) throw std::logic_error("Register playtests before starting the Forge host");
+        playtests_.setHandler(std::move(handler));
+    }
+
+    void pumpPlaytest() { playtests_.pump(); }
+
     bool access(const std::function<void(live::Workspace&)>& action, bool nonblocking) {
         std::unique_lock lock(workspaceLock_, std::defer_lock);
         if (nonblocking) {
@@ -162,6 +170,7 @@ private:
 
     void stop() noexcept {
         closing_ = true;
+        playtests_.stop();
         changed_.notify_all();
     }
 
@@ -258,6 +267,14 @@ private:
         auto status = workspace_->status();
         std::lock_guard lock(mutex_);
         if (announce && status.at("change") != status_.at("change")) {
+            for (const auto& agent : status.at("agents")) {
+                const auto& notice = agent.at("last_handoff");
+                if (notice.is_object() && notice.at("change") > status_.at("change")) {
+                    auto message = notice;
+                    message["type"] = "handoff";
+                    event(std::move(message));
+                }
+            }
             event({{"type","workspace"},{"change",status.at("change")},{"world",status.at("world")}});
         }
         status_.swap(status);
@@ -265,6 +282,20 @@ private:
 
     LiveReply dispatch(const Json& input, diag::Operation& diagnostic, const diag::OperationIdentity& identity) {
         const auto op = input.at("op").get<std::string>();
+        if (op == "playtest") {
+            diagnostic.started();
+            std::string agent;
+            {
+                // Brief UI refreshes also read the workspace every frame.
+                // Give those readers a chance to finish before reporting busy.
+                std::unique_lock lock(workspaceLock_, 200ms);
+                if (!lock) throw ForgeError(ErrorKind::Conflict, "Workspace busy. Retry the playtest request");
+                agent = workspace_->playtestAgent(input);
+            }
+            // Only the requesting connection waits. The editor may need to
+            // acquire the workspace again while pinning a launch snapshot.
+            return playtests_.request(agent, input);
+        }
         if (op == "diagnostics-location") {
             const auto* store = telemetry_.store();
             return {{{"ok",true},{"enabled",store != nullptr},
@@ -282,6 +313,11 @@ private:
             if (op == "events" && after == event_) {
                 const auto timeout = std::min(input.value("timeout_ms",0u), 20000u);
                 changed_.wait_for(lock, std::chrono::milliseconds(timeout), [&] { return event_ != after || closing_; });
+            }
+            if (op == "status" && (input.value("compact", false) || input.contains("draft"))) {
+                auto status = live::compactStatus(status_, input);
+                status["event"] = event_;
+                return {std::move(status), {}};
             }
             auto status = status_;
             status["event"] = event_;
@@ -308,6 +344,7 @@ private:
             return {{{"ok",true},{"state",operation->state},{"operation",id}},{}};
         }
         if (op == "capture" || op == "pick" || op == "deliver" ||
+            op == "preview_set" || op == "commit_set" || op == "compensate" || op == "prepare_release" ||
             (op == "inspect" && input.value("query","") == "validate")) {
             std::lock_guard lock(mutex_);
             while (operations_.size() >= 16) {
@@ -324,13 +361,31 @@ private:
             event({{"type","operation"},{"operation",operationStatus(*operation)}});
             return {{{"ok",true},{"state","queued"},{"operation",operation->id}},{}};
         }
+        const auto queued = Clock::now();
         std::lock_guard lock(workspaceLock_);
+        const auto started = Clock::now();
         diagnostic.started();
         auto document = workspace_->run(input);
-        updateStatus(true);
+        const auto executed = Clock::now();
+        // Reads have no journal effects. A preview read can rebuild a dirty scene.
+        if ((op != "inspect" && op != "project") ||
+            (input.contains("arguments") && input.at("arguments").contains("preview_id")))
+            updateStatus(true);
+        if (op == "inspect" || op == "project") {
+            using Us = std::chrono::microseconds;
+            document["timing_us"] = {{"workspace_wait",std::chrono::duration_cast<Us>(started-queued).count()},
+                {"read",std::chrono::duration_cast<Us>(executed-started).count()},
+                {"status",std::chrono::duration_cast<Us>(Clock::now()-executed).count()}};
+        }
         if (!document.value("ok",false)) {
             std::lock_guard eventsLock(mutex_);
             event({{"type","error"},{"agent",document.value("agent","")},{"message",document.at("message")}});
+        }
+        if (op == "project" && document.contains("result") && document.at("result").contains("png")) {
+            auto& result = document.at("result");
+            auto bytes = std::move(result.at("png").get_binary());
+            result.erase("png");
+            return {std::move(document),std::move(bytes)};
         }
         return {std::move(document),{}};
     }
@@ -391,6 +446,7 @@ private:
         const auto start = Clock::now();
         std::optional<std::pair<graphics::RgbaImage, std::uint64_t>> image;
         std::optional<std::pair<CaptureScene, CaptureRequest>> snapshot;
+        std::uint64_t projectRevision = 0;
         {
             std::lock_guard lock(workspaceLock_);
             if (diag::Operation::enabled()) {
@@ -402,9 +458,10 @@ private:
             const auto op = request.at("op");
             if (op == "capture") image = workspace_->imageCapture(request);
             if (!image) snapshot = workspace_->prepareCapture(request);
+            projectRevision = workspace_->projectRevision();
         }
         const auto prepared = Clock::now();
-        Json meta{{"ok",true}};
+        Json meta{{"ok",true},{"project_revision",projectRevision}};
         if (request.at("op") == "pick") {
             meta["result"] = pickCapture(snapshot->first, snapshot->second,
                                          request.at("x").get<float>(), request.at("y").get<float>());
@@ -436,10 +493,11 @@ private:
         return {std::move(meta), std::move(png)};
     }
 
+    live::PlaytestBridge playtests_;
     live::Listener listener_;
     diag::Telemetry telemetry_;
     std::unique_ptr<live::Workspace> workspace_;
-    std::mutex workspaceLock_;
+    std::timed_mutex workspaceLock_;
     std::mutex mutex_;
     std::condition_variable changed_;
     std::atomic_bool closing_ = false;
@@ -478,6 +536,10 @@ LiveServiceHost::LiveServiceHost(const LiveServiceOptions& options)
 LiveServiceHost::~LiveServiceHost() = default;
 void LiveServiceHost::run(std::stop_token token) { impl_->service.serve(token); }
 void LiveServiceHost::stop() noexcept { impl_->service.requestStop(); }
+void LiveServiceHost::setPlaytestHandler(PlaytestHandler handler) {
+    impl_->service.setPlaytestHandler(std::move(handler));
+}
+void LiveServiceHost::pumpPlaytest() { impl_->service.pumpPlaytest(); }
 void LiveServiceHost::access(const std::function<void(live::Workspace&)>& action) {
     impl_->service.access(action, false);
 }

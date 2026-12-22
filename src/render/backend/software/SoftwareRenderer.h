@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include "Framebuffer.h"
 #include "SoftwareMeshProjector.h"
 #include "TriangleRasterizer.h"
@@ -9,9 +11,13 @@ namespace eld::render {
 
 class SoftwareRenderer {
 public:
+    // Optional per-object winding overrides for scenes with mixed conventions.
+    enum class Winding { Default, Reversed };
+
     [[nodiscard]] Framebuffer render(
         const RenderScene& scene,
-        ColorPixel clearColor = {}
+        ColorPixel clearColor = {},
+        std::span<const Winding> winding = {}
     ) const;
 
 private:
@@ -20,7 +26,8 @@ private:
         const RenderModel& model,
         const Pose* pose,
         const Transform& transform,
-        const Camera& camera
+        const Camera& camera,
+        Winding winding
     ) const;
 
     SoftwareMeshProjector projector_;

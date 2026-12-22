@@ -18,7 +18,11 @@ struct ScenePickHit {
 
 enum class PickingProjection {
     LitWorld,
-    ModelPreview
+    ModelPreview,
+    // Match preview rasterization for surface inspection. Pixel centers are
+    // (column + 0.5, row + 0.5). The two renderers differ on tied depths.
+    SoftwarePreview,
+    OpenGLPreview
 };
 
 class ScenePicker {

@@ -4,6 +4,8 @@
 #include <set>
 #include "graphics/appearance/FaceSelection.h"
 #include "explorer/CacheExplorer.h"
+#include "explorer/SpecialistPresentation.h"
+#include "explorer/AssetNavigation.h"
 #include "live/LiveWorkspace.h"
 #include <nlohmann/json.hpp>
 
@@ -15,10 +17,53 @@
 #include <utility>
 
 namespace eld::elforge {
+namespace {
+
+std::optional<CacheSelection> renderContainer(const CacheExplorerState& state) {
+    const auto* container = selectedContainer(state.rootNode, state.selection);
+    if (!container) {
+        ImGui::TextWrapped("This group is no longer present in the current cache view.");
+        return {};
+    }
+    const auto& entries = container->children;
+    ImGui::TextDisabled("%zu %s", entries.size(), entries.size() == 1 ? "entry" : "entries");
+    ImGui::Separator();
+    std::optional<CacheSelection> next;
+    if (ImGui::BeginChild("##ContainerEntries")) {
+        const float rowHeight = ImGui::GetFrameHeight();
+        ImGuiListClipper rows;
+        rows.Begin(static_cast<int>(entries.size()));
+        while (rows.Step()) {
+            for (int i = rows.DisplayStart; i < rows.DisplayEnd; ++i) {
+                const auto& entry = entries[i];
+                ImGui::PushID(entry.key.c_str());
+                const auto position = ImGui::GetCursorScreenPos();
+                if (ImGui::Selectable("##OpenEntry", false, 0, ImVec2(0, rowHeight)))
+                    next = assetnav::selection(entry);
+                const auto padding = ImGui::GetStyle().FramePadding;
+                ImGui::GetWindowDrawList()->AddText({position.x + padding.x, position.y + padding.y},
+                    ImGui::GetColorU32(ImGuiCol_Text), entry.label.c_str());
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s",entry.label.c_str(),entry.key.c_str());
+                ImGui::PopID();
+            }
+        }
+    }
+    ImGui::EndChild();
+    return next;
+}
+
+} // namespace
+
 
 std::optional<std::string> CacheExplorer::documentDraftName(const CacheSelection& selection) const {
+    if (selection.type == CacheTreeNodeType::MapRegion && editableRegionDocuments_.contains(selection.key)) {
+        if (const auto it = mapDocumentNames_.find(selection.regionId); it != mapDocumentNames_.end())
+            return it->second;
+    }
     if (isModelDraft(selection)) return selection.key.substr(ModelDraftPrefix.size());
     if (const auto it=sharedDefinitions_.find(selection.key);it!=sharedDefinitions_.end())
+        return it->second.name;
+    if (const auto it=auxiliaryDocuments_.find(selection.key);it!=auxiliaryDocuments_.end())
         return it->second.name;
     return std::nullopt;
 }
@@ -26,7 +71,8 @@ std::optional<std::string> CacheExplorer::documentDraftName(const CacheSelection
 const char* CacheExplorer::documentDraftStatus(const std::string& name) const {
     const auto it=documentSaveStates_.find(name);
     if (it==documentSaveStates_.end()) return "Working draft";
-    if (!it->second.managed) return "Shared live draft";
+    if (!it->second.owned) return "Agent draft";
+    if (!it->second.managed) return "Live draft";
     if (it->second.dirty) return "Unsaved changes";
     return "Saved draft";
 }
@@ -37,17 +83,33 @@ void CacheExplorer::refreshDocumentSaveStates() {
         authoringHost_->tryAccess([&](auto& workspace) {
             const auto status=workspace.status();
             std::map<std::string,DocumentSaveState> next;
-            const auto owner=status.at("world_builder");
-            for (const auto& [name,summary]:status.at("drafts").items())
+            const auto owner=status.at("local_editor");
+            mapDocumentNames_.clear();
+            pendingHandoffCount_ = 0;
+            for (const auto& request : status.at("handoff_requests"))
+                if (request.at("owner") == owner) ++pendingHandoffCount_;
+            for (const auto& [name,summary]:status.at("drafts").items()) {
+                if (summary.value("delivered",false)) continue;
+                if (summary.value("independent_world",false))
+                    for (const auto& id : summary.at("target").at("regions"))
+                        mapDocumentNames_.emplace(id.template get<std::uint16_t>(),name);
                 next.emplace(name,DocumentSaveState{summary.value("document_managed",false),
                     summary.value("document_dirty",false),summary.value("document_collaborator_edited",false),
-                    summary.at("owner")==owner});
+                    summary.at("owner")==owner,summary.at("revision").template get<std::uint64_t>()});
+            }
+            documentChange_=status.at("change").template get<std::uint64_t>();
+            documentCommitRevision_=status.at("commit_revision").template get<std::uint64_t>();
             documentSaveStates_.swap(next);
+            if (liveObservation_) {
+                observeFollowAuthority(status);
+                updateFollow(workspace,status);
+            }
         });
     } catch (const std::exception& error) { cacheReloadStatus_=error.what(); }
 }
 
 void CacheExplorer::saveCurrentDocument() {
+    if (activePlaytestTab()) return;
     const auto name=documentDraftName(state_.selection);
     if (!name || !authoringHost_) {
         if (!authoringHost_) saveStudioAssetDrafts();
@@ -57,82 +119,166 @@ void CacheExplorer::saveCurrentDocument() {
     if (pendingDefinitionTransaction_ && pendingDefinitionTransaction_->key==state_.selection.key)
         flushDefinitionTransaction(true);
     std::uint64_t revision=state_.studioModelRevision;
-    if (!isModelDraft(state_.selection)) {
+    if (const auto it=auxiliaryDocuments_.find(state_.selection.key);it!=auxiliaryDocuments_.end()) {
+        if (!it->second.fresh) throw std::runtime_error("Wait for the latest asset revision before saving");
+        revision=it->second.revision;
+    } else if (state_.selection.type == CacheTreeNodeType::MapRegion) {
+        if (sharedDraft_ != *name || sharedRenderedRegion_ != state_.selection.regionId)
+            throw std::runtime_error("Wait for the latest map revision before saving");
+        revision = sharedRevision_;
+    } else if (!isModelDraft(state_.selection)) {
         const auto& view=sharedDefinitions_.at(state_.selection.key);
         if (!view.fresh) throw std::runtime_error("Wait for the latest definition revision before saving");
         revision=view.revision;
     }
     if (!authoringHost_->tryAccess([&](auto& workspace) {
         const auto status=workspace.status();
-        const auto& draft=status.at("drafts").at(*name);
-        if (draft.value("delivered",false)) return;
+        if (!status.at("drafts").contains(*name) || status.at("drafts").at(*name).value("delivered",false))
+            throw std::runtime_error("Document is no longer active");
+        if (status.at("drafts").at(*name).at("owner")!=status.at("local_editor"))
+            throw std::runtime_error("Take over this draft before saving it");
         const auto result=workspace.run({{"op","save_document"},{"session",workspace.localEditorSession()},
             {"draft",*name},{"revision",revision},{"id","save-document-"+std::to_string(status.at("change").template get<std::uint64_t>())}});
         if (!result.value("ok",false))
             throw std::runtime_error(result.value("message","Save rejected"));
-        documentSaveStates_[*name]={true,false,false,true};
+        documentSaveStates_[*name]={true,false,false,true,result.at("revision").template get<std::uint64_t>()};
     })) throw std::runtime_error("Forge busy; retry saving");
     studioDefinitionStatus_=modelForgeStatus_="Document saved";
 }
 
-bool CacheExplorer::discardClosingDocument(const CacheSelection& selection) {
+bool CacheExplorer::discardDocument(const CacheSelection& selection, std::uint64_t expectedRevision, bool abandonEntire) {
     const auto name=documentDraftName(selection);
     if (!name || !authoringHost_) return true;
-    // This queued edit has not reached Forge, so never submit it after Close.
     if (pendingDefinitionTransaction_ && pendingDefinitionTransaction_->key==selection.key)
-        pendingDefinitionTransaction_.reset();
-    bool removed=false, discarded=false;
+        return false;
+    bool removed=false;
     try {
         if (!authoringHost_->tryAccess([&](auto& workspace) {
             const auto status=workspace.status();
-            if (!status.at("drafts").contains(*name)) { removed=true; return; }
-            const auto& summary=status.at("drafts").at(*name);
-            if (summary.value("delivered",false) || !summary.value("document_managed",false) ||
-                !summary.value("document_dirty",false)) return;
-            if (summary.at("owner")!=status.at("world_builder")) return;
-            const auto revision=summary.at("revision").template get<std::uint64_t>();
-            const auto result=workspace.run({{"op","discard_document"},{"session",workspace.localEditorSession()},
-                {"draft",*name},{"revision",revision},{"id","discard-document-"+std::to_string(status.at("change").template get<std::uint64_t>())}});
-            if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Close rejected"));
+            if (!status.at("drafts").contains(*name) || status.at("drafts").at(*name).at("owner")!=status.at("local_editor"))
+                throw std::runtime_error("Only the draft owner can discard changes");
+            const auto result=workspace.run({{"op",abandonEntire ? "abandon_document" : "discard_document"},{"session",workspace.localEditorSession()},
+                {"draft",*name},{"revision",expectedRevision},{"id","discard-document-"+std::to_string(status.at("change").template get<std::uint64_t>())}});
+            if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Discard rejected"));
             removed=result.value("removed",false);
-            discarded=true;
-        })) throw std::runtime_error("Forge busy; retry closing this tab");
+        })) throw std::runtime_error("Forge busy; retry discarding this document");
     } catch (const std::exception& error) {
         // Keep the tab open if a collaborator or revision prevents discard.
         cacheReloadStatus_=studioDefinitionStatus_=modelForgeStatus_=error.what();
         return false;
     }
-    if (removed || discarded) {
-        documentSaveStates_.erase(*name);
-        if (sharedModelName_==*name) {
-            sharedModelName_.clear();
-            sharedModelPreviewRevision_=UINT64_MAX;
-            state_.studioElements.clear();
-            state_.studioPendingMove.reset();
-            state_.sharedTransformDrag.reset();
+    if (removed && selection.type == CacheTreeNodeType::MapRegion) {
+        for (auto it = mapDocumentNames_.begin(); it != mapDocumentNames_.end();) {
+            if (it->second != *name) { ++it; continue; }
+            if (const auto* node = assetnav::find(state_.rootNode,{eld::asset::AssetKind::Region,it->first}))
+                editableRegionDocuments_.erase(assetnav::selection(*node).key);
+            it = mapDocumentNames_.erase(it);
         }
-        studioDefinitionDrafts_.erase(selection.key);
-        if (removed) {
-            sharedDefinitions_.erase(selection.key);
-            std::erase_if(studioCreatedAssets_,[&](const auto& asset){return asset.key==selection.key;});
-            if (newDefinitionModelPrompt_==selection.key) newDefinitionModelPrompt_.reset();
-            // Synthetic documents no longer have a backing draft.
-            if (isModelDraft(selection) || selection.key.starts_with("studio/draft/")) {
-                std::erase_if(explorerHistory_,[&](const auto& asset){return asset.key==selection.key;});
-                explorerHistoryIndex_=explorerHistory_.empty()?0:
-                    std::min(explorerHistoryIndex_,explorerHistory_.size()-1);
-            }
-        } else if (const auto it=sharedDefinitions_.find(selection.key);it!=sharedDefinitions_.end()) {
-            it->second.fresh=false;
-            it->second.previewRevision=UINT64_MAX;
-        }
-        hexInspector_.invalidate();
-        cacheReloadStatus_="Unsaved changes discarded";
+        sharedRenderedRegion_.reset();
+        sharedDraftOpen_ = false;
     }
+    documentSaveStates_.erase(*name);
+    if (sharedModelName_==*name) {
+        if (removed) sharedModelName_.clear();
+        sharedModelPreviewRevision_=UINT64_MAX;
+        state_.studioElements.clear();
+        state_.studioPendingMove.reset();
+        state_.sharedTransformDrag.reset();
+    }
+    studioDefinitionDrafts_.erase(selection.key);
+    if (removed) {
+        explorerOriginalKey_.clear();
+        explorerOriginalDefinition_.reset();
+        sharedDefinitions_.erase(selection.key);
+        auxiliaryDocuments_.erase(selection.key);
+        std::erase_if(studioCreatedAssets_,[&](const auto& asset){return asset.key==selection.key;});
+        if (newDefinitionModelPrompt_==selection.key) newDefinitionModelPrompt_.reset();
+        // Synthetic documents no longer have a backing draft.
+        if (isModelDraft(selection) || selection.key.starts_with("studio/draft/") || selection.key.starts_with("forge/shared-asset/")) {
+            std::erase_if(explorerHistory_,[&](const auto& asset){return asset.key==selection.key;});
+            explorerHistoryIndex_=explorerHistory_.empty()?0:
+                std::min(explorerHistoryIndex_,explorerHistory_.size()-1);
+            closeDocumentTab(selection.key);
+        }
+    } else if (const auto it=sharedDefinitions_.find(selection.key);it!=sharedDefinitions_.end()) {
+        it->second.fresh=false;
+        it->second.previewRevision=UINT64_MAX;
+    }
+    auxiliaryPreviewRevision_=UINT64_MAX;
+    hexInspector_.invalidate();
+    cacheReloadStatus_=abandonEntire ? "Draft abandoned" : "Unsaved changes discarded";
     return true;
 }
 
+void CacheExplorer::closeDocumentTab(const std::string& key) {
+    for (std::size_t i = 0; i < explorerTabs_.size(); ++i) {
+        if (explorerTabs_[i].selection.key != key) continue;
+        if (key == state_.selection.key) {
+            detachFollow();
+            cancelModelRequest();
+        }
+        explorerDocumentViews_.erase(key);
+        explorerTabs_.close(i, state_.selection);
+        return;
+    }
+}
+
+void CacheExplorer::requestDraftClose(const CacheSelection& selection) {
+    if (const auto name = documentDraftName(selection)) {
+        if (const auto found = documentSaveStates_.find(*name); found != documentSaveStates_.end()) {
+            pendingDraftClose_ = PendingDraftClose{selection, *name, found->second.revision,
+                found->second.owned, found->second.collaboratorEdited};
+            openDraftCloseDialog_ = true;
+            draftCloseError_.clear();
+            return;
+        }
+    }
+    closeDocumentTab(selection.key);
+}
+
+void CacheExplorer::openPlaytestTab(std::uint64_t id, std::string label) {
+    detachFollow();
+    cancelModelRequest();
+    explorerTabs_.openPlaytest(state_.selection, id, std::move(label));
+}
+
+void CacheExplorer::pinCurrentDocument() {
+    explorerTabs_.open(state_.selection, DocumentTabKind::Pinned);
+}
+
+void CacheExplorer::beginModelRequest(eld::studio::Workspace context) {
+    // Activation clears world picks before the new draft has a key.
+    rememberExplorerDocument();
+    explorerDisplayedKey_.clear();
+    cancelModelRequest();
+    studio_.activate(context);
+}
+
+void CacheExplorer::cancelModelRequest() {
+    pendingNpcModel_.reset();
+    studioRequestedModelDraft_.reset();
+    studioRequestedNativeModel_.reset();
+}
+
+void CacheExplorer::browseCurrentDocument() {
+    detachFollow();
+    cancelModelRequest();
+    explorerTabs_.open(state_.selection, DocumentTabKind::Browse);
+}
+
+void CacheExplorer::selectFollowDocument(const CacheSelection& selection) {
+    if (state_.selection.key != selection.key) cancelModelRequest();
+    explorerTabs_.follow(state_.selection, selection);
+}
+
+void CacheExplorer::leaveFollowDocument() {
+    cancelModelRequest();
+    explorerTabs_.leaveFollow(state_.selection);
+}
+
 void CacheExplorer::renderCacheExplorerUi() {
+    followAuthority_.reset();
+    if (liveObservation_) liveObservation_->readChanges(followSnapshot_);
     refreshDocumentSaveStates();
     auto* viewport = ImGui::GetMainViewport();
 
@@ -147,58 +293,64 @@ void CacheExplorer::renderCacheExplorerUi() {
 
     ImGui::Begin("ElForge Editor", nullptr, flags);
 
-    bool createModel=false;
-    std::optional<eld::forge::PrimitiveKind> createPrimitive;
     ImGui::BeginDisabled(!authoringHost_);
-    if (ImGui::Button("New…",ImVec2(0,24))) ImGui::OpenPopup("##CreateDocument");
-    if (ImGui::BeginPopup("##CreateDocument")) {
-        using P=eld::forge::PrimitiveKind;
-        if (ImGui::MenuItem("Empty model")) createModel=true;
-        if (ImGui::BeginMenu("Primitive")) {
-            for (const auto& [label,kind]:std::initializer_list<std::pair<const char*,P>>{
-                {"Cube",P::Cube},{"Plane",P::Plane},{"Sphere",P::Sphere},
-                {"Cylinder",P::Cylinder},{"Cone",P::Cone},{"Torus",P::Torus}})
-                if (ImGui::MenuItem(label)) { createModel=true; createPrimitive=kind; }
-            ImGui::EndMenu();
-        }
-        ImGui::Separator();
-        try {
-            if (ImGui::MenuItem("NPC")) createStudioAsset(eld::forge::DefinitionFamily::Npc);
-            if (ImGui::MenuItem("Location / scenery")) createStudioAsset(eld::forge::DefinitionFamily::Location);
-            const auto type=state_.selection.type;
-            const auto id=state_.selection.definitionId;
-            const bool duplicable=id>=0 && id<=65535 &&
-                (type==CacheTreeNodeType::Npc || type==CacheTreeNodeType::Location);
-            if (ImGui::MenuItem("Duplicate selected definition",nullptr,false,duplicable))
-                createStudioAsset(type==CacheTreeNodeType::Npc?eld::forge::DefinitionFamily::Npc:eld::forge::DefinitionFamily::Location,
-                    static_cast<std::uint16_t>(id));
-        } catch (const std::exception& error) { studioDefinitionStatus_=error.what(); }
-        ImGui::EndPopup();
-    }
+    renderAssetActions();
     ImGui::SameLine();
-    if (ImGui::Button("Drafts",ImVec2(0,24))) ImGui::OpenPopup("##SharedDrafts");
+    if (ImGui::Button("Drafts",ImVec2(0,24))) {
+        detachFollow();
+        ImGui::OpenPopup("##SharedDrafts");
+    }
     if (ImGui::BeginPopup("##SharedDrafts")) {
+        if (const auto name=documentDraftName(state_.selection)) {
+            const auto saved=documentSaveStates_.find(*name);
+            if (saved != documentSaveStates_.end() &&
+                ImGui::MenuItem("Abandon entire draft…", nullptr, false, saved->second.owned))
+                requestDraftClose(state_.selection);
+            if (saved!=documentSaveStates_.end() && saved->second.owned && saved->second.dirty) {
+                const auto revision=saved->second.revision;
+                // A change of document or revision invalidates an open confirmation.
+                const auto scope=*name+"@"+std::to_string(revision);
+                ImGui::PushID(scope.c_str());
+                if (ImGui::BeginMenu("Discard unsaved changes",!pendingDefinitionTransaction_)) {
+                    ImGui::Text("Draft %s · r%llu",name->c_str(),static_cast<unsigned long long>(revision));
+                    if (saved->second.collaboratorEdited) {
+                        ImGui::TextUnformatted("Save the collaborator's changes before discarding.");
+                    } else {
+                        ImGui::TextUnformatted("Restore the last save or remove this unsaved draft?");
+                        if (ImGui::MenuItem("Confirm discard"))
+                            discardDocument(state_.selection,revision);
+                    }
+                    ImGui::EndMenu();
+                }
+                ImGui::PopID();
+                ImGui::Separator();
+            }
+        }
         renderSharedDraftMenu();
         ImGui::EndPopup();
     }
     ImGui::EndDisabled();
+    if (pendingHandoffCount_) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.f,.8f,.35f,1.f),"%u handoff request(s) in Drafts",pendingHandoffCount_);
+    }
     renderStudioProjectMenu();
+    ImGui::SameLine();
+    if (ImGui::Button("References")) {
+        detachFollow();
+        cancelModelRequest();
+        pinCurrentDocument();
+        state_.selection = CacheSelection{.label="References",.key=ReferencePanel::TabKey};
+        pinCurrentDocument();
+    }
     ImGui::SameLine();
     if (ImGui::Button("Tools")) ImGui::OpenPopup("##SpecializedTools");
     if (ImGui::BeginPopup("##SpecializedTools")) {
-        if (ImGui::MenuItem("Image authoring")) imageForgeOpen_=true;
-        if (ImGui::MenuItem("Frame / animation authoring")) animationForgeOpen_=true;
+        references_.cameraMenu(state_);
         if (ImGui::MenuItem("Definition recipes")) definitionForgeOpen_=true;
         ImGui::EndPopup();
     }
-    if (createModel) {
-        studio_.activate(eld::studio::Workspace::Modeling);
-        studioRequestedNativeModel_.reset();
-        studioRequestedModelDraft_.reset();
-        studioNewModelRequested_=true;
-        studioRequestedPrimitive_=createPrimitive;
-        state_.viewportGizmoMode=ViewportGizmoMode::Move;
-    }
+    renderFollowControls();
     if (!cacheReloadStatus_.empty() && cacheReloadStatus_ != "Cache views refreshed") {
         ImGui::SameLine();
         ImGui::TextWrapped("%s",cacheReloadStatus_.c_str());
@@ -252,6 +404,7 @@ void CacheExplorer::renderCacheExplorerUi() {
         const auto navigationSpace =
             ImGui::GetContentRegionAvail();
 
+        const auto previous = state_.selection.key;
         if (explorerCatalogView_)
             assetBrowser_.render(
                 state_, assetCatalogPath(),
@@ -260,6 +413,8 @@ void CacheExplorer::renderCacheExplorerUi() {
             treePanel_.render(
                 state_,
                 navigationSpace.x, navigationSpace.y);
+
+        if (previous != state_.selection.key) browseCurrentDocument();
 
         ImGui::EndChild();
         ImGui::SameLine();
@@ -285,21 +440,11 @@ void CacheExplorer::renderCacheExplorerUi() {
         ImGui::SameLine();
     }
 
-    // Keep lightweight asset identities, not duplicate renderers.
-    if (!state_.selection.key.empty()) {
-        const auto found = std::find_if(
-            explorerTabs_.begin(), explorerTabs_.end(),
-            [&](const ExplorerTab& tab) {
-                return tab.selection.key ==
-                       state_.selection.key;
-            });
-
-        if (found == explorerTabs_.end())
-            explorerTabs_.push_back({state_.selection});
-    }
+    // Explicitly opened drafts and newly created assets get their own tabs.
+    if (!explorerTabs_.contains(state_.selection.key)) pinCurrentDocument();
 
     const auto pendingModel = [&] {
-        return studioNewModelRequested_ || studioRequestedNativeModel_.has_value() ||
+        return studioRequestedNativeModel_.has_value() ||
             studioRequestedModelDraft_.has_value();
     };
     const auto presentation = [&] {
@@ -308,6 +453,10 @@ void CacheExplorer::renderCacheExplorerUi() {
     };
     const auto synchronizeDocument = [&] {
         const auto document=presentation();
+        if (explorerDisplayedKey_ != state_.selection.key) {
+            rememberExplorerDocument();
+            explorerDisplayedKey_.clear();
+        }
         setDocumentInspection(document==DocumentPresentation::Native);
         if (document==DocumentPresentation::ModelDraft && isModelDraft(state_.selection) &&
             !pendingModel() && state_.selection.key!="forge/shared-model/"+sharedModelName_) {
@@ -316,12 +465,14 @@ void CacheExplorer::renderCacheExplorerUi() {
         }
         if (document==DocumentPresentation::WorldRegion)
             studio_.activate(eld::studio::Workspace::World);
+        // A cancelled or rejected model request leaves the old identity active.
+        if (!pendingModel() && explorerDisplayedKey_.empty() && !state_.selection.key.empty() &&
+            lastSelectedKey_ == state_.selection.key) restoreExplorerDocument();
     };
     synchronizeDocument();
 
     // Resolve navigation before rendering asset content.
     if (state_.selection.key != lastSelectedKey_) {
-        synchronizeDocument();
         lastSelectedKey_ = state_.selection.key;
         handleSelectionChanged();
         lastAnimationUpdateMs_ = SDL_GetTicks();
@@ -359,8 +510,9 @@ void CacheExplorer::renderCacheExplorerUi() {
             const bool active =
                 selection.key == state_.selection.key;
 
+            const bool browse = explorerTabs_[i].kind == DocumentTabKind::Browse;
             const std::string label =
-                selection.label + "###" + selection.key;
+                (browse ? "Browse · " : "") + selection.label + "###" + selection.key;
 
             ImGuiTabItemFlags tabFlags = active
                 ? ImGuiTabItemFlags_SetSelected
@@ -384,6 +536,11 @@ void CacheExplorer::renderCacheExplorerUi() {
                 activateTab = i;
             }
 
+            if (browse && ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Double-click to keep this tab. Editing pins it automatically.");
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    explorerTabs_.open(selection, DocumentTabKind::Pinned);
+            }
             if (!open)
                 closeTab = i;
         }
@@ -397,29 +554,83 @@ void CacheExplorer::renderCacheExplorerUi() {
     ImGui::GetStyle().TabCloseButtonMinWidthUnselected =
         previousUnselectedCloseWidth;
 
-    if (activateTab)
-        state_.selection =
-            explorerTabs_[*activateTab].selection;
+    if (activateTab && !closeTab) {
+        detachFollow();
+        cancelModelRequest();
+        state_.selection = explorerTabs_[*activateTab].selection;
+    }
 
-    if (closeTab && discardClosingDocument(explorerTabs_[*closeTab].selection)) {
-        const auto index = *closeTab;
+    if (closeTab) {
+        const auto closed = explorerTabs_[*closeTab].selection;
+        requestDraftClose(closed);
+    }
 
-        const bool closingActive =
-            explorerTabs_[index].selection.key ==
-            state_.selection.key;
-
-        explorerTabs_.erase(
-            explorerTabs_.begin() + index);
-
-        if (closingActive) {
-            if (explorerTabs_.empty())
-                state_.selection = CacheSelection{};
-            else
-                state_.selection =
-                    explorerTabs_[std::min(
-                        index,
-                        explorerTabs_.size() - 1)].selection;
+    if (std::exchange(openDraftCloseDialog_, false)) ImGui::OpenPopup("Close asset draft");
+    if (ImGui::BeginPopupModal("Close asset draft", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (!pendingDraftClose_) {
+            ImGui::CloseCurrentPopup();
+        } else {
+            const auto pending = *pendingDraftClose_;
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+420.f);
+            ImGui::TextUnformatted(pending.name.c_str());
+            ImGui::TextWrapped("Keep the working copy for later or abandon it completely? Abandon removes all uncommitted changes, including saved checkpoints. Committed assets and the source cache are unchanged.");
+            if (!pending.owned) {
+                ImGui::TextWrapped("This draft belongs to another participant. Taking over stops their write authority; it does not abandon the draft.");
+                if (ImGui::Button("Take over draft")) {
+                    try {
+                        if (!authoringHost_ || !authoringHost_->tryAccess([&](auto& workspace) {
+                            const auto status = workspace.status();
+                            const auto& drafts = status.at("drafts");
+                            if (!drafts.contains(pending.name)) throw std::runtime_error("Draft no longer active");
+                            const auto& summary = drafts.at(pending.name);
+                            if (summary.at("delivered") || summary.at("revision") != pending.revision)
+                                throw std::runtime_error("Draft changed; cancel and reopen this review");
+                            const auto claim = FollowAuthority::displayed(pending.selection.key, pending.name, summary);
+                            const auto result = workspace.run(claim.request(workspace.localEditorSession(),
+                                status.at("change").template get<std::uint64_t>()));
+                            if (!result.value("ok",false)) throw std::runtime_error(result.value("message","Takeover declined"));
+                            pendingDraftClose_->revision = result.at("revision").template get<std::uint64_t>();
+                            pendingDraftClose_->owned = true;
+                            pendingDraftClose_->collaboratorEdited = result.value("document_collaborator_edited",false);
+                        })) throw std::runtime_error("Forge busy; retry taking over");
+                        detachFollow();
+                        draftCloseError_.clear();
+                    } catch (const std::exception& error) { draftCloseError_ = error.what(); }
+                }
+            }
+            if (pending.collaboratorEdited)
+                ImGui::TextWrapped("This also abandons changes contributed by another participant.");
+            if (const auto state = documentSaveStates_.find(pending.name);
+                state == documentSaveStates_.end() || state->second.revision != pending.revision)
+                ImGui::TextWrapped("Draft changed since this dialog opened. Cancel and retry to abandon the current revision.");
+            const auto current = documentSaveStates_.find(pending.name);
+            const bool canAbandon = current != documentSaveStates_.end() &&
+                current->second.owned && current->second.revision == pending.revision &&
+                !pendingDefinitionTransaction_;
+            ImGui::BeginDisabled(!canAbandon);
+            if (ImGui::Button("Abandon draft")) {
+                if (discardDocument(pending.selection, pending.revision, true)) {
+                    closeDocumentTab(pending.selection.key);
+                    pendingDraftClose_.reset();
+                    ImGui::CloseCurrentPopup();
+                } else draftCloseError_ = cacheReloadStatus_;
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Keep draft & close")) {
+                closeDocumentTab(pending.selection.key);
+                pendingDraftClose_.reset();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel close")) {
+                pendingDraftClose_.reset();
+                ImGui::CloseCurrentPopup();
+            }
+            if (!draftCloseError_.empty()) ImGui::TextWrapped("%s", draftCloseError_.c_str());
+            ImGui::PopTextWrapPos();
         }
+        ImGui::EndPopup();
     }
 
     if (state_.selection.key != lastSelectedKey_) {
@@ -429,8 +640,28 @@ void CacheExplorer::renderCacheExplorerUi() {
         lastAnimationUpdateMs_ = SDL_GetTicks();
     }
 
+    if (state_.selection.key == ReferencePanel::TabKey) {
+        state_.viewportWidth = state_.viewportHeight = 0;
+        references_.render(thumbnailRenderer_);
+        ImGui::EndChild();
+        ImGui::End();
+        return;
+    }
+
+    // Playtest tabs are transient. The browser history must never resurrect a
+    // stopped session, and the play surface occupies the normal tab body.
+    if (const auto id = activePlaytestTab()) {
+        ImGui::PushID(state_.selection.key.c_str());
+        if (renderPlaytest_) renderPlaytest_(*id);
+        ImGui::PopID();
+        ImGui::EndChild();
+        ImGui::End();
+        return;
+    }
+
     const auto recordVisit = [&]() {
-        if (state_.selection.key.empty()) return;
+        // While a model is opening its old selection key can still be present.
+        if (state_.selection.key.empty() || followingAgent() || playtestId(state_.selection.key)) return;
         if (!explorerHistory_.empty() && explorerHistory_[explorerHistoryIndex_].key == state_.selection.key) return;
         if (!explorerHistory_.empty()) explorerHistory_.resize(explorerHistoryIndex_+1);
         explorerHistory_.push_back(state_.selection);
@@ -452,6 +683,10 @@ void CacheExplorer::renderCacheExplorerUi() {
         state_.selection = explorerHistory_[++explorerHistoryIndex_];
     }
     if (state_.selection.key != lastSelectedKey_) {
+        detachFollow();
+        cancelModelRequest();
+        explorerTabs_.open(state_.selection, documentDraftName(state_.selection)
+            ? DocumentTabKind::Pinned : DocumentTabKind::Browse);
         synchronizeDocument();
         lastSelectedKey_ = state_.selection.key;
         handleSelectionChanged();
@@ -473,8 +708,12 @@ void CacheExplorer::renderCacheExplorerUi() {
         ImGui::SetNextItemWidth(140.f);
         if (ImGui::Combo("##ModelContext",&mode,modes,3))
             studio_.activate(mode==1?W::Materials:mode==2?W::Animation:W::Modeling);
-        if (authoringHost_) renderSharedModelForge(true);
-        else ImGui::TextDisabled("Connect Forge to edit models.");
+        if (authoringHost_) {
+            if (!pendingModel()) modelView_.workspace = studio_.workspace;
+            ImGui::PushID(state_.selection.key.c_str());
+            renderSharedModelForge(true);
+            ImGui::PopID();
+        } else ImGui::TextDisabled("Connect Forge to edit models.");
         ImGui::EndChild();
         ImGui::End();
         return;
@@ -484,11 +723,15 @@ void CacheExplorer::renderCacheExplorerUi() {
         setDocumentInspection(false);
         studio_.activate(eld::studio::Workspace::World);
         if (ImGui::SmallButton("Inspect native region")) {
+            detachFollow();
             editableRegionDocuments_.erase(state_.selection.key);
             setDocumentInspection(true);
             handleSelectionChanged();
         } else {
+            focusFollowRegion();
+            ImGui::PushID(state_.selection.key.c_str());
             renderWorldDocumentUi();
+            ImGui::PopID();
             ImGui::EndChild();
             ImGui::End();
             return;
@@ -511,6 +754,7 @@ void CacheExplorer::renderCacheExplorerUi() {
         editRegion=ui::iconButton("EditWorld",ui::Icon::Geometry,"Edit region",ImVec2(26,24));
     }
     prepareExplorerDefinition();
+    prepareAuxiliaryDocument();
     const auto* definition=explorerDefinitionSnapshot();
     if (type==CacheTreeNodeType::Npc && definition && authoringHost_) {
         const auto& npc=std::get<eld::npc::NpcDefinition>(definition->draft());
@@ -521,8 +765,8 @@ void CacheExplorer::renderCacheExplorerUi() {
                 state_.selection.key,shared?binding->second.revision:UINT64_MAX,{npc.scaleX,npc.scaleY}};
         state_.npcScaleCanStart=(!shared || (binding->second.fresh && !binding->second.delivered)) && !pendingDefinitionTransaction_;
     }
-    // Component geometry is shared by every referencing definition, unlike
-    // per-NPC scale. Route geometry tools through the real model document.
+    // NPC editing selects the specific reference rather than deduplicating
+    // repeated slots. Other families still edit their native model directly.
     std::set<std::uint16_t> geometryModels;
     if (type==CacheTreeNodeType::Model && state_.selection.fileId>=0 && state_.selection.fileId<=65535)
         geometryModels.insert(static_cast<std::uint16_t>(state_.selection.fileId));
@@ -546,7 +790,9 @@ void CacheExplorer::renderCacheExplorerUi() {
         if (state_.activeItem && state_.activeItem->inventoryModelId)
             geometryModels.insert(*state_.activeItem->inventoryModelId);
     }
-    state_.explorerGeometryAvailable=authoringHost_ && !geometryModels.empty();
+    const bool npcComponents = type==CacheTreeNodeType::Npc && state_.activeNpc &&
+        (!state_.activeNpc->modelIds.empty() || !state_.activeNpc->headModelIds.empty());
+    state_.explorerGeometryAvailable=authoringHost_ && (npcComponents || !geometryModels.empty());
     state_.explorerRecolorAvailable=authoringHost_ && definition && state_.activeModel &&
         (type==CacheTreeNodeType::Npc || type==CacheTreeNodeType::Location ||
          (type==CacheTreeNodeType::Item && itemViewMode_==ItemViewMode::Inventory));
@@ -604,10 +850,76 @@ void CacheExplorer::renderCacheExplorerUi() {
             state_,assetCatalogPath());
     };
 
-    viewportPanel_.render(
-        state_,previewWidth,height,
-        midiPlayer_,
-        [this]() { renderAnimationControls(); });
+    state_.npcComponentProjectRevision = projectRevision_;
+    state_.npcModelLabel = [this](std::uint16_t id) { return npcModelAlias(id); };
+    const auto refreshBinaryDraft = [&] {
+        refreshAuxiliaryBinary();
+        if (editableDefinitionFamily(type) &&
+            sharedDefinitions_.contains(state_.selection.key) &&
+            studioDefinitionDrafts_.contains(state_.selection.key) &&
+            studioDefinitionDrafts_.at(state_.selection.key)) {
+            try {
+                const auto& snapshot = *studioDefinitionDrafts_.at(state_.selection.key);
+                const auto revision = sharedDefinitions_.at(state_.selection.key).previewRevision;
+                if (hexInspector_.needsDefinitionDraft(assets_.cache(),state_.selection,revision))
+                    hexInspector_.setDefinitionDraft(type,revision,snapshot.nativeEncoding());
+            } catch (const std::exception& error) {
+                hexInspector_.clearDefinitionDraft();
+                ImGui::TextWrapped("Draft encoding unavailable: %s",error.what());
+            }
+        }
+    };
+
+    // Clear the previous document's links before drawing either byte view.
+    // A click in the main canvas can also request a currently closed inspector.
+    static std::string propertyFocusAsset;
+
+    if (propertyFocusAsset != state_.selection.key) {
+        propertyFocusAsset = state_.selection.key;
+
+        ui::PropertyTable::focusedOpcode.reset();
+        ui::PropertyTable::requestedRange.reset();
+        ui::PropertyTable::scrollToFocusedProperty = false;
+        hexInspector_.requestedInspectorOpcode.reset();
+    }
+
+    const auto primary = nativeContent(type);
+    const bool browser = primary == NativeContent::Browser;
+    const bool observedMessage = renderObservedMessage();
+    const bool bytesInCanvas = !observedMessage && !browser &&
+        ViewportWorkspaceRouter::kindFor(state_) == ViewportViewKind::None;
+
+    if (!observedMessage && (bytesInCanvas || browser)) {
+        state_.viewportWidth = state_.viewportHeight = 0;
+        // Reuse the same native inspector for files, record-only definitions
+        // and failed previews. Each document has independent scroll positions.
+        ImGui::PushID(state_.selection.key.c_str());
+        if (state_.selection.key.empty()) {
+            ImGui::TextWrapped("Choose an asset or cache entry to inspect it.");
+        } else if (browser) {
+            relationshipNavigation = renderContainer(state_);
+        } else {
+            if (!state_.assetPreviewError.empty())
+                ImGui::TextWrapped("Preview unavailable. %s",state_.assetPreviewError.c_str());
+            else if (primary == NativeContent::Visual)
+                ImGui::TextWrapped("No decoded preview is available for this entry.");
+            if (nativeAsset) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted("Native bytes");
+                ImGui::SameLine();
+                viewportPanel_.explorerHeaderAction();
+            }
+            refreshBinaryDraft();
+            hexInspector_.render(assets_.cache(),state_.selection);
+            if (hexInspector_.requestedInspectorOpcode) explorerInspectorOpen_ = true;
+        }
+        ImGui::PopID();
+    } else if (!observedMessage) {
+        viewportPanel_.render(state_,previewWidth,height,midiPlayer_,[this]() {
+            if (auxiliaryDocuments_.contains(state_.selection.key)) renderAuxiliaryPlayback();
+            else renderAnimationControls();
+        });
+    }
 
     updateExplorerNpcGizmo();
     if (state_.viewerPickedColor) explorerInspectorOpen_=true;
@@ -616,12 +928,13 @@ void CacheExplorer::renderCacheExplorerUi() {
     std::optional<std::uint16_t> geometryTarget;
     if (auto requested=std::exchange(state_.explorerGeometryRequest,std::nullopt)) {
         state_.viewportGizmoMode=*requested;
-        if (type==CacheTreeNodeType::Model && geometryModels.size()==1) geometryTarget=*geometryModels.begin();
+        if (npcComponents) chooseNpcComponent(false);
+        else if (type==CacheTreeNodeType::Model && geometryModels.size()==1) geometryTarget=*geometryModels.begin();
         else if (!geometryModels.empty()) ImGui::OpenPopup("##ChooseGeometry");
     }
     if (ImGui::BeginPopup("##ChooseGeometry")) {
         ImGui::TextUnformatted("Edit component geometry");
-        ImGui::TextWrapped("Publishing a change to a shared model affects all assets that use it.");
+        ImGui::TextWrapped("Editing this model changes the preview of every asset that uses it.");
         for (auto id:geometryModels) {
             const auto label="Model #"+std::to_string(id);
             if (ImGui::Selectable(label.c_str())) { geometryTarget=id; ImGui::CloseCurrentPopup(); }
@@ -633,6 +946,8 @@ void CacheExplorer::renderCacheExplorerUi() {
         if (geometryTarget) {
             requestComponentEditor(*geometryTarget,eld::studio::Workspace::Modeling);
         } else {
+            detachFollow();
+            pinCurrentDocument();
             editableRegionDocuments_.insert(state_.selection.key);
             studio_.activate(eld::studio::Workspace::World);
         }
@@ -648,6 +963,7 @@ void CacheExplorer::renderCacheExplorerUi() {
     state_.viewerSelectedFace = -1;
     ui::PropertyTable::hoveredRecolor.reset();
     ui::PropertyTable::hoveredModel.reset();
+    state_.npcInspectorHoveredSlot.reset();
     if (inspectorWasOpen) {
         ImGui::SameLine();
         explorerInspectorWidth_ =
@@ -661,19 +977,10 @@ void CacheExplorer::renderCacheExplorerUi() {
 
         ImGui::SameLine();
 
+        // Child scroll positions and selected inspector tabs belong to this document.
+        ImGui::PushID(state_.selection.key.c_str());
         ImGui::BeginChild(
             "ExplorerInspection", ImVec2(inspectorWidth, height), true);
-
-        static std::string propertyFocusAsset;
-
-        if (propertyFocusAsset != state_.selection.key) {
-            propertyFocusAsset = state_.selection.key;
-
-            ui::PropertyTable::focusedOpcode.reset();
-            ui::PropertyTable::requestedRange.reset();
-            ui::PropertyTable::scrollToFocusedProperty = false;
-            hexInspector_.requestedInspectorOpcode.reset();
-        }
 
         const bool openNativeProperty =
             hexInspector_.requestedInspectorOpcode.has_value();
@@ -687,28 +994,11 @@ void CacheExplorer::renderCacheExplorerUi() {
             hexInspector_.requestedInspectorOpcode.reset();
         }
 
-        const auto refreshBinaryDraft = [&] {
-                if (editableDefinitionFamily(type) &&
-                    sharedDefinitions_.contains(state_.selection.key) &&
-                    studioDefinitionDrafts_.contains(state_.selection.key) &&
-                    studioDefinitionDrafts_.at(state_.selection.key)) {
-                    try {
-                        const auto& snapshot = *studioDefinitionDrafts_.at(state_.selection.key);
-                        const auto revision = sharedDefinitions_.at(state_.selection.key).previewRevision;
-                        if (hexInspector_.needsDefinitionDraft(assets_.cache(),state_.selection,revision))
-                            hexInspector_.setDefinitionDraft(type,revision,snapshot.nativeEncoding());
-                    } catch (const std::exception& error) {
-                        hexInspector_.clearDefinitionDraft();
-                        ImGui::TextWrapped("Draft encoding unavailable: %s",error.what());
-                    }
-                }
-        };
-
-        refreshBinaryDraft();
+        if (!bytesInCanvas) refreshBinaryDraft();
         if (ImGui::BeginTabBar("ExplorerInspectionTabs")) {
             if (ImGui::BeginTabItem(
                     "Inspector",nullptr,
-                    (openNativeProperty || state_.viewerPickedColor)
+                    (openNativeProperty || state_.viewerPickedColor || npcReplacement_)
                         ? ImGuiTabItemFlags_SetSelected
                         : ImGuiTabItemFlags_None)) {
                 explorerBinaryVisible_ = false;
@@ -719,11 +1009,15 @@ void CacheExplorer::renderCacheExplorerUi() {
                     explicit FilterScope(const char* filter) { ui::PropertyTable::filter = filter; }
                     ~FilterScope() { ui::PropertyTable::filter = {}; }
                 } propertyFilter(explorerPropertySearch_.data());
+                if ((type == CacheTreeNodeType::Npc || type == CacheTreeNodeType::Item) &&
+                    state_.selection.definitionId >= 0)
+                    renderGameplayInspector();
                 const auto size = ImGui::GetContentRegionAvail();
-                if (explorerDefinitionSnapshot())
+                if (renderAuxiliaryInspector()) {}
+                else if (explorerDefinitionSnapshot())
                     renderExplorerDefinitionEditor();
                 else {
-                    if (type == CacheTreeNodeType::Npc && !studioDefinitionStatus_.empty())
+                    if (editableDefinitionFamily(type) && !studioDefinitionStatus_.empty())
                         ImGui::TextWrapped("%s", studioDefinitionStatus_.c_str());
                     detailsPanel_.render(state_, size.x, size.y);
                 }
@@ -753,7 +1047,8 @@ void CacheExplorer::renderCacheExplorerUi() {
                 ui::PropertyTable::requestedOpcode.reset();
             }
 
-            if (ImGui::BeginTabItem(
+            if (!bytesInCanvas && type != CacheTreeNodeType::Root && type != CacheTreeNodeType::Index &&
+                ImGui::BeginTabItem(
                     "Binary",nullptr,
                     locateNativeProperty
                         ? ImGuiTabItemFlags_SetSelected
@@ -770,18 +1065,20 @@ void CacheExplorer::renderCacheExplorerUi() {
             if (state_.activeModel && state_.activeRenderModel) {
                 if (ImGui::BeginTabItem("Materials")) {
                     explorerBinaryVisible_=false;
-                    if (!geometryModels.empty()) {
+                    if (npcComponents || !geometryModels.empty()) {
                         ImGui::BeginDisabled(!authoringHost_);
                         if (ImGui::Button("Edit textures and UVs",ImVec2(-1,0))) {
-                            if (geometryModels.size()==1)
+                            if (npcComponents) chooseNpcComponent(true);
+                            else if (geometryModels.size()==1)
                                 requestComponentEditor(*geometryModels.begin(),eld::studio::Workspace::Materials);
                             else ImGui::OpenPopup("##EditComponentMaterials");
                         }
                         if (ImGui::IsItemHovered())
-                            ImGui::SetTooltip("Open the shared model draft. Publishing changes affects all assets that use it.");
+                            ImGui::SetTooltip("%s",npcComponents ? "Choose an NPC slot and who the edit affects."
+                                : "Open the shared model draft. Edits affect all linked previews.");
                         if (ImGui::BeginPopup("##EditComponentMaterials")) {
                             ImGui::TextUnformatted("Choose model to edit");
-                            ImGui::TextWrapped("Publishing a shared model affects every asset using it.");
+                            ImGui::TextWrapped("Editing a shared model affects every linked preview.");
                             for (const auto id:geometryModels) {
                                 if (ImGui::Selectable(("Model #"+std::to_string(id)).c_str())) {
                                     requestComponentEditor(id,eld::studio::Workspace::Materials);
@@ -840,12 +1137,12 @@ void CacheExplorer::renderCacheExplorerUi() {
                 }
 
                 if (const auto* draft=explorerDefinitionSnapshot(); draft && draft->modified()) {
-                    ImGui::TextDisabled("Native references");
+                    ImGui::TextDisabled("Project references · partial coverage");
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("References reflect the native cache, not unpublished definition changes.");
+                        ImGui::SetTooltip("Indexed references use the current project view. Some reverse links may be absent.");
                 }
                 relationshipNavigation = relationshipsPanel_.render(
-                    assets_,state_,[this](eld::asset::AssetIdentity id,bool hovered) {
+                    projectAssets(),state_,[this](eld::asset::AssetIdentity id,bool hovered) {
                         if (id.kind == eld::asset::AssetKind::Sequence)
                             return animationThumbnail(id.id,hovered);
 
@@ -856,7 +1153,7 @@ void CacheExplorer::renderCacheExplorerUi() {
                             return;
 
                         const auto sequence =
-                            animationLibrary_.find(sequenceId);
+                            projectAnimations().find(sequenceId);
 
                         if (!sequence || sequence->frames.empty())
                             return;
@@ -872,6 +1169,7 @@ void CacheExplorer::renderCacheExplorerUi() {
         }
 
         ImGui::EndChild();
+        ImGui::PopID();
     } else explorerBinaryVisible_=false;
 
     ImGui::SameLine();
@@ -928,8 +1226,19 @@ void CacheExplorer::renderCacheExplorerUi() {
                 *state_.activeModel,from,to);
     }
 
-    if (relationshipNavigation)
+    if (relationshipNavigation && npcComponents && authoringHost_ &&
+        relationshipNavigation->type == CacheTreeNodeType::Model && relationshipNavigation->fileId >= 0 &&
+        relationshipNavigation->fileId <= UINT16_MAX) {
+        chooseNpcComponent(false,static_cast<std::uint16_t>(relationshipNavigation->fileId));
+        if (state_.npcComponentRequest) relationshipNavigation.reset();
+    }
+    renderNpcComponentDialog();
+    if (relationshipNavigation) {
+        detachFollow();
+        pinCurrentDocument();
         state_.selection = *relationshipNavigation;
+        pinCurrentDocument();
+    }
 
     ImGui::EndChild();
     ImGui::End();

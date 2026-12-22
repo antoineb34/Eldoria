@@ -39,6 +39,7 @@ add_library(eldoria_forge STATIC
     capture/SceneCapture.cpp
     capture/CaptureRequest.cpp
     capture/WorldDiagnostics.cpp
+    command/StagedInput.cpp
     command/CommandExecutor.cpp
     command/CommandReader.cpp
     command/CommandWriter.cpp
@@ -51,10 +52,31 @@ add_library(eldoria_forge STATIC
     image/ImageSelection.cpp
     image/ImageSession.cpp
     inspection/AssetInspection.cpp
+    inspection/CacheProfile.cpp
+    inspection/AssetAliases.cpp
+    inspection/BinaryInspection.cpp
+    inspection/SpecialistInspection.cpp
+    inspection/WidgetDump.cpp
     inspection/WorldInspection.cpp
+    inspection/SceneAudit.cpp
+    live/ToolInspection.cpp
+    live/AnimationInspection.cpp
+    live/AssetActions.cpp
+    live/AssetFiles.cpp
+    live/AssetExport.cpp
+    live/ProjectCommit.cpp
+    live/ReleaseManifest.cpp
+    live/ProjectInspection.cpp
+    live/NpcInspection.cpp
+    live/NpcModelLink.cpp
+    live/DocumentIdentity.cpp
+    live/DraftAuthority.cpp
+    live/WorkingAssets.cpp
     live/LiveSocket.cpp
+    live/GameplayAuthoring.cpp
     live/LiveWorkspace.cpp
     live/LiveService.cpp
+    live/PlaytestBridge.cpp
     world/WorldSession.cpp
     world/WorldCommands.cpp
     world/WorldRecipe.cpp
@@ -62,7 +84,9 @@ add_library(eldoria_forge STATIC
     world/terrain/TerrainEditing.cpp
     world/procedural/LayoutGeometry.cpp
     world/procedural/ProceduralTerrain.cpp
+    world/procedural/Contour.cpp
     world/procedural/ProceduralPlacement.cpp
+    publication/CompileOptions.cpp
     publication/PublicationPlan.cpp
     model/ModelSession.cpp
     model/Boolean.cpp
@@ -70,6 +94,7 @@ add_library(eldoria_forge STATIC
     model/Material.cpp
     model/Mesh.cpp
     model/Primitive.cpp
+    model/Organic.cpp
     model/Selection.cpp
     model/Topology.cpp
     model/Transform.cpp

@@ -31,9 +31,9 @@ enum class ViewportViewKind {
 
 class ViewportWorkspaceRouter {
 public:
-    ViewportViewKind kindFor(
+    static ViewportViewKind kindFor(
         const CacheExplorerState& state
-    ) const;
+    );
 
     void update(
         CacheExplorerState& state,
@@ -64,6 +64,7 @@ public:
 
     const TextureViewOptions&
     textureOptions() const;
+    void setTextureOptions(const TextureViewOptions& options) { textureViewPanel_.setOptions(options); }
 
 
 private:

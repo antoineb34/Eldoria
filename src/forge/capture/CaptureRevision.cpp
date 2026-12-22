@@ -1,5 +1,7 @@
 #include "capture/SceneCapture.h"
 #include "../../diagnostics/Profile.h"
+#include "cache/LayoutProbe.h"
+#include "cache/NativeLayout.h"
 #include "command/CommandSequence.h"
 #include "command/CommandWriter.h"
 
@@ -71,10 +73,9 @@ std::string contentFingerprint(std::string_view bytes) {
 
 std::string cacheFingerprint(const std::filesystem::path& root) {
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::CacheFingerprint);
+    cache::requireNativeLayout(root);
     Sha256 digest;
-    constexpr std::array Names{"main_file_cache.dat","main_file_cache.idx0","main_file_cache.idx1",
-                         "main_file_cache.idx2","main_file_cache.idx3","main_file_cache.idx4"};
-    for (auto name : Names) {
+    for (const auto name : cache::NativeLayout::files) {
         addFile(digest,root/name,name);
     }
     return digest.result();
@@ -83,12 +84,19 @@ std::string cacheFingerprint(const std::filesystem::path& root) {
 std::string recipeFingerprint(const CommandSequence& recipe) {
     Sha256 digest;
     digest.add(CommandWriter{}.write(recipe));
+    // The writer already included every staged byte and decoder choice.
+    // Supplement only path-based recipes with their external file contents.
     if (const auto* model = std::get_if<ModelTarget>(&recipe.target)) {
-        if (const auto* imported = std::get_if<ImportedModel>(model)) addFile(digest,imported->file);
+        if (const auto* imported = std::get_if<ImportedModel>(model); imported && !imported->file.empty())
+            addFile(digest,imported->file);
+    }
+    if (const auto* image = std::get_if<ImageTarget>(&recipe.target)) {
+        if (const auto* imported = std::get_if<ImportedImage>(image); imported && !imported->file.empty())
+            addFile(digest,imported->file);
     }
     for (const auto& command : recipe.commands) {
         if (const auto* world = std::get_if<WorldCommand>(&command)) {
-            if (const auto* imported = std::get_if<ImportRegion>(world)) {
+            if (const auto* imported = std::get_if<ImportRegion>(world); imported && !imported->staged) {
                 addFile(digest,imported->terrain);
                 addFile(digest,imported->locations);
             }

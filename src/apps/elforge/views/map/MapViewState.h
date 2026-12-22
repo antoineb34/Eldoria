@@ -62,6 +62,8 @@ struct MapViewState {
   std::array<float, eld::world::Region::PlaneCount> averagePlaneHeights{};
   eld::render::RenderScene scene;
   std::array<std::size_t, eld::world::Region::PlaneCount> terrainObjectIndices{};
+  // A displayed plane may include meshes from several native bridge layers.
+  std::array<std::vector<int>, eld::world::Region::PlaneCount> terrainSourcePlanes;
   std::array<std::vector<std::size_t>, eld::world::Region::PlaneCount> locObjectIndices;
   std::vector<MapViewCameraVariant> cameraVariants;
   std::vector<std::uint16_t> missingNeighborRegionIds;
@@ -74,6 +76,11 @@ void updateMapViewScene(MapViewState &viewState, std::size_t plane,
                         bool showTerrain, bool showLocs, float yaw, float pitch,
                         float distance, std::uint32_t viewportWidth,
                         std::uint32_t viewportHeight);
+
+eld::render::RenderObject toPreviewObject(eld::render::RenderObject object);
+
+std::optional<eld::world::TerrainLayerPosition> pickMapTerrain(
+    const MapViewState& state, std::size_t plane, float viewportX, float viewportY);
 
 std::optional<std::size_t> pickMapLocation(const MapViewState &viewState, std::size_t plane,
                                            float viewportX, float viewportY);

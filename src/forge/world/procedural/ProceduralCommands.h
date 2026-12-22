@@ -48,6 +48,20 @@ struct GradePoint {
     int heightTicks;
 };
 
+// Opt in to fitting native overlay triangles along a winding route. An
+// omitted contour keeps the original whole-tile grade_corridor semantics.
+enum class ContourKind { Path, River };
+enum class ContourCollision { Keep, Center, All, Clear };
+struct CorridorContour {
+    ContourKind kind = ContourKind::Path;
+    ContourCollision collision = ContourCollision::Keep;
+    std::vector<double> widths; // Half widths in tiles, one per control.
+    int depthTicks = 0;
+    bool smooth = true;
+    bool grade = true;
+    bool preserveOverlay = true;
+};
+
 struct GradeCorridor {
     WorldArea area;
     std::vector<GradePoint> line;
@@ -56,6 +70,7 @@ struct GradeCorridor {
     std::optional<std::uint16_t> underlay;
     std::optional<std::uint16_t> overlay;
     std::optional<bool> solid;
+    std::optional<CorridorContour> contour;
 };
 
 struct StampHeightmap {
@@ -108,6 +123,8 @@ struct PlaceAssembly {
     int plane = 0;
     double spacing = 1;
     bool followPath = false;
+    // Omitted by older recipes, which rotated the anchor tile alone.
+    bool rotateFootprints = false;
     std::string name;
     std::string saveAs;
 };

@@ -197,18 +197,14 @@ PlacementEdit WorldSession::transform(std::span<const PlacementId> selection, La
         auto after = *before;
         const auto at = anchor(*before);
         const auto definition = definitions_.find(before->spawn.definitionId);
-        const auto [oldWidth, oldLength] = eld::world::LocationLoader::footprint(before->spawn, definition);
+        const auto footprint = eld::world::LocationLoader::footprint(before->spawn, definition);
         after.spawn.rotation = static_cast<std::uint8_t>((after.spawn.rotation + turns) % 4);
         const auto [width, length] = eld::world::LocationLoader::footprint(after.spawn, definition);
-        // Rotate the footprint midpoint on a doubled grid, then recover its
-        // southwest anchor. This preserves rectangular and even-width pieces.
-        const auto [east, north] = rotateLayoutOffset(2 * (at.x - origin.x) + oldWidth - 1,
-                                               2 * (at.y - origin.y) + oldLength - 1, turns);
         // Single-placement edits keep the native anchor on the cursor.
-        const int x = selection.size() == 1 ? target.x + at.x - origin.x : target.x + (east + 1 - width) / 2;
-        const int y = selection.size() == 1 ? target.y + at.y - origin.y : target.y + (north + 1 - length) / 2;
-        after = WorldSession::at(after, {x, y,
-                                           at.sourcePlane + target.sourcePlane - origin.sourcePlane});
+        const auto [east, north] = rotateLayoutOffset(at.x - origin.x, at.y - origin.y,
+                                                       selection.size() == 1 ? 0 : turns, footprint);
+        after = WorldSession::at(after, {target.x + east, target.y + north,
+                                         at.sourcePlane + target.sourcePlane - origin.sourcePlane});
         const auto destination = anchor(after);
         const auto last = World::regionCoordAt({destination.x + std::max(1, width) - 1,
                                                 destination.y + std::max(1, length) - 1, 0});

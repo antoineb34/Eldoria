@@ -10,6 +10,7 @@
 #include "definition/floor/FloorStore.h"
 #include "definition/location/LocationStore.h"
 #include "world/WorldSession.h"
+#include "world/procedural/Contour.h"
 #include "world/procedural/ProceduralTerrain.h"
 #include "world/collision/Pathfinder.h"
 
@@ -86,6 +87,93 @@ TEST_CASE("Procedural profiles agree at region seams and grade samples in ticks"
     CHECK(stroke.surfaces.front().paint.overlay == 6);
     CHECK(stroke.surfaces.front().solid == true);
     CHECK_THROWS_AS(corridorStroke({{West,South,1,1,0},{{{1,1},12},{{1,1},16}}},{},sample),ForgeError);
+}
+
+TEST_CASE("Fitted contours preserve the native footprint when clipped at a region seam", "[unit][forge-procedural]") {
+    GradeCorridor river{{West+52,South,24,16,0},
+        {{{West+53.,South+3.5},26},{{West+64.,South+12.5},28},{{West+75.,South+3.5},26}}};
+    river.overlay=1;
+    river.shoulder=2;
+    auto& fit=river.contour.emplace();
+    fit.kind=ContourKind::River;
+    fit.widths={1,2,1};
+    fit.collision=ContourCollision::Center;
+    fit.depthTicks=3;
+    const auto bare=[](auto){return ContourSource{40,0};};
+    const auto plan=planContour(river,bare);
+    REQUIRE(plan.partial>0);
+    CHECK(plan.partial<plan.tiles.size());
+    CHECK(plan.setSolid>0);
+    CHECK(plan.setSolid<plan.tiles.size());
+    CHECK(plan.clearSolid==0);
+    CHECK(std::ranges::any_of(plan.stroke.heights,[](auto h){return h.ticks==23;}));
+    CHECK(std::ranges::any_of(plan.stroke.heights,[](auto h){return h.ticks>28 && h.ticks<40;}));
+    REQUIRE(plan.stroke.surfaces.size()==plan.tiles.size());
+    for (std::size_t i=0; i<plan.tiles.size(); ++i) {
+        const auto& tile=plan.tiles[i];
+        const auto& surface=plan.stroke.surfaces[i];
+        CHECK(tile.coverage!=0);
+        CHECK(tile.shape<12);
+        CHECK((tile.coverage==UINT64_MAX)==(tile.shape==0));
+        CHECK(surface.paint.shape==tile.shape);
+        CHECK(surface.paint.turn==tile.turn);
+        CHECK(surface.paint.overlay==2);
+        CHECK(surface.solid==tile.solid);
+    }
+    const auto key=[](auto t){return std::tuple{t.position.x,t.position.y,t.shape,t.turn,t.solid,t.coverage};};
+    auto expected=plan.tiles;
+    auto half=river;
+    half.area.width=12;
+    auto actual=planContour(half,bare).tiles;
+    half.area.x+=12;
+    const auto east=planContour(half,bare).tiles;
+    actual.insert(actual.end(),east.begin(),east.end());
+    std::ranges::sort(actual,{},key);
+    std::ranges::sort(expected,{},key);
+    CHECK(std::ranges::equal(expected,actual,{},key,key));
+
+    fit.widths.pop_back();
+    CHECK_THROWS_AS(planContour(river,bare),ForgeError);
+    fit.widths.clear();
+    fit.grade=false;
+    CHECK_THROWS_AS(planContour(river,bare),ForgeError);
+    fit.depthTicks=0;
+    river.solid=false;
+    CHECK_THROWS_AS(planContour(river,bare),ForgeError);
+}
+
+TEST_CASE("A fitted pond protects existing overlays and shared corners unless explicitly replaced", "[unit][forge-procedural]") {
+    GradeCorridor pond{{West,South,10,10,0},{{{West+4.5,South+4.5},32}},3,1,0,5};
+    auto& fit=pond.contour.emplace();
+    fit.kind=ContourKind::River;
+    fit.collision=ContourCollision::All;
+    const auto occupied=[](auto p) {
+        return ContourSource{40,std::uint8_t(p.x==West+4 && p.y==South+4 ? 4 : 0)};
+    };
+    const auto shared=[](auto h) {
+        const auto p=h.position;
+        return p.x>=West+4 && p.x<=West+5 && p.y>=South+4 && p.y<=South+5;
+    };
+    const auto keep=planContour(pond,occupied);
+    REQUIRE(keep.preserved==1);
+    CHECK(keep.overwritten==0);
+    CHECK(keep.setSolid==keep.tiles.size()-1);
+    CHECK(std::ranges::none_of(keep.stroke.heights,shared));
+    CHECK(std::ranges::none_of(keep.stroke.surfaces,[](auto s) {
+        return s.position.x==West+4 && s.position.y==South+4;
+    }));
+    fit.preserveOverlay=false;
+    fit.collision=ContourCollision::Clear;
+    const auto replace=planContour(pond,occupied);
+    REQUIRE(replace.preserved==0);
+    CHECK(replace.overwritten==1);
+    CHECK(replace.clearSolid==keep.tiles.size());
+    CHECK(std::ranges::count_if(replace.stroke.heights,shared)==4);
+    fit.grade=false;
+    fit.collision=ContourCollision::Keep;
+    const auto paint=planContour(pond,occupied);
+    CHECK(paint.stroke.heights.empty());
+    CHECK(paint.setSolid+paint.clearSolid==0);
 }
 
 TEST_CASE("World raster recipes preserve southwest placement and north-up rows", "[unit][forge-procedural]") {

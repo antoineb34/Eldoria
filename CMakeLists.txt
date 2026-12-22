@@ -32,16 +32,16 @@ if(eldoria_graphical OR ELDORIA_BUILD_SERVER)
     eldoria_add_component(src/assets)
     eldoria_add_component(src/world)
 endif()
-if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_SERVER OR (eldoria_graphical AND BUILD_TESTING))
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_EDITOR OR ELDORIA_BUILD_SERVER OR (eldoria_graphical AND BUILD_TESTING))
     eldoria_add_component(src/protocol)
 endif()
-if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_SERVER)
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_EDITOR OR ELDORIA_BUILD_SERVER)
     eldoria_add_component(src/network)
 endif()
 if(eldoria_graphical OR ELDORIA_BUILD_SERVER)
     eldoria_add_component(src/apps/content)
 endif()
-if(ELDORIA_BUILD_SERVER)
+if(ELDORIA_BUILD_SERVER OR ELDORIA_BUILD_EDITOR)
     eldoria_add_component(src/game)
     eldoria_add_component(src/apps/elserver)
 endif()
@@ -52,7 +52,7 @@ if(eldoria_graphical)
     eldoria_add_component(src/graphics)
     eldoria_add_component(src/forge)
 endif()
-if(ELDORIA_BUILD_CLIENT)
+if(ELDORIA_BUILD_CLIENT OR ELDORIA_BUILD_EDITOR)
     eldoria_add_component(src/apps/elclient)
 endif()
 if(ELDORIA_BUILD_EDITOR)
@@ -109,6 +109,33 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(eldoria_frame_editor_tests tests/elforge/FrameEditorTests.cpp)
+    target_compile_features(eldoria_frame_editor_tests PRIVATE cxx_std_20)
+    target_include_directories(eldoria_frame_editor_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/assets
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/apps/elforge
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics)
+    add_test(NAME eldoria_frame_editor COMMAND eldoria_frame_editor_tests)
+    set_tests_properties(eldoria_frame_editor PROPERTIES LABELS "unit;elforge;animation-tools")
+
+    add_executable(eldoria_image_canvas_tests tests/elforge/ImageCanvasTests.cpp)
+    target_compile_features(eldoria_image_canvas_tests PRIVATE cxx_std_20)
+    target_include_directories(eldoria_image_canvas_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/apps/elforge
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/graphics)
+    add_test(NAME eldoria_image_canvas COMMAND eldoria_image_canvas_tests)
+    set_tests_properties(eldoria_image_canvas PROPERTIES LABELS "unit;elforge;pixel-tools")
+
+    add_executable(eldoria_workspace_tabs_tests tests/elforge/WorkspaceTabsTests.cpp)
+    target_compile_features(eldoria_workspace_tabs_tests PRIVATE cxx_std_20)
+    target_include_directories(eldoria_workspace_tabs_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/apps/elforge
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME eldoria_workspace_tabs COMMAND eldoria_workspace_tabs_tests)
+    set_tests_properties(eldoria_workspace_tabs PROPERTIES LABELS "unit;elforge;handoff")
+
     add_executable(eldoria_editor_foundation_tests tests/elforge/EditorFoundationTests.cpp)
     target_compile_features(eldoria_editor_foundation_tests PRIVATE cxx_std_20)
     target_include_directories(eldoria_editor_foundation_tests PRIVATE

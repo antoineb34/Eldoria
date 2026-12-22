@@ -23,6 +23,8 @@ constexpr std::array BrushNames{"raise"sv, "lower"sv, "flatten"sv, "smooth"sv, "
 constexpr std::array SurfaceNames{"paint_underlay"sv, "paint_overlay"sv, "clear_surface"sv,
                                   "set_shape"sv, "rotate_surface"sv, "set_flags"sv};
 constexpr std::array PlacementNames{"remove"sv, "move"sv, "rotate"sv, "duplicate"sv, "group"sv, "ungroup"sv};
+constexpr std::array ContourNames{"path"sv, "river"sv};
+constexpr std::array CollisionNames{"keep"sv, "center"sv, "all"sv, "clear"sv};
 constexpr std::array FalloffNames{"constant"sv, "linear"sv, "smooth"sv};
 
 [[noreturn]] void bad(const std::string& message)
@@ -363,6 +365,26 @@ WorldCommand readCommand(const Json& value)
         if (value.contains("underlay")) result.underlay = integer<std::uint16_t>(value.at("underlay"));
         if (value.contains("overlay")) result.overlay = integer<std::uint16_t>(value.at("overlay"));
         if (value.contains("solid")) result.solid = value.at("solid").get<bool>();
+        if (const auto it = value.find("contour"); it != value.end()) {
+            keys(*it, {"kind","collision","widths","depth_ticks","smooth","grade","preserve_overlay"});
+            if (result.solid) bad("Choose contour.collision instead of solid on fitted corridors");
+            if (!result.overlay) bad("A fitted corridor requires an overlay floor ID");
+            const auto kind = named<ContourKind>(ContourNames, it->value("kind","path"));
+            if (!kind) bad("Contour kind must be path or river");
+            const auto policy = named<ContourCollision>(CollisionNames, it->value("collision",
+                *kind == ContourKind::River ? "center" : "keep"));
+            if (!policy) bad("Contour collision must be keep, center, all or clear");
+            auto& fit = result.contour.emplace();
+            fit.kind = *kind;
+            fit.collision = *policy;
+            fit.depthTicks = number(*it,"depth_ticks",0);
+            fit.smooth = it->value("smooth",true);
+            fit.grade = it->value("grade",true);
+            fit.preserveOverlay = it->value("preserve_overlay",true);
+            for (const auto& radius : bounded(*it,"widths",64)) fit.widths.push_back(real(radius));
+            if (!fit.widths.empty() && fit.widths.size() != result.line.size())
+                bad("Contour widths must match the control point count");
+        }
         return result;
     }
     if (type == "stamp_heightmap") {
@@ -386,6 +408,7 @@ WorldCommand readCommand(const Json& value)
         if (value.contains("spacing")) result.spacing = real(value.at("spacing"));
         result.plane = number(value,"plane",0);
         result.followPath = value.value("follow_path",false);
+        result.rotateFootprints = value.value("rotate_footprints",false);
         result.name = value.value("name","");
         result.saveAs = value.value("save_as","");
         return result;
@@ -404,8 +427,19 @@ WorldCommand readCommand(const Json& value)
         return CopyRegion{integer<RegionId>(value.at("source")), integer<RegionId>(value.at("id"))};
     }
     if (type == "import_region") {
-        return ImportRegion{integer<RegionId>(value.at("id")), value.at("terrain").get<std::string>(),
-                            value.at("locations").get<std::string>()};
+        const auto id = integer<RegionId>(value.at("id"));
+        const auto& terrain = value.at("terrain");
+        const auto& locations = value.at("locations");
+        if (terrain.is_object() && locations.is_object()) {
+            ImportRegion result{id, {}, {}, std::make_shared<const StagedRegion>(
+                StagedInput::read(terrain), StagedInput::read(locations))};
+            if (!result.selfContained()) bad("Expected staged terrain then locations for this region");
+            return result;
+        }
+        if (!terrain.is_string() || !locations.is_string() ||
+            terrain.get_ref<const std::string&>().empty() || locations.get_ref<const std::string&>().empty())
+            bad("Region import requires two staged inputs or two file paths");
+        return ImportRegion{id, terrain.get<std::string>(), locations.get<std::string>(), {}};
     }
     bad("Unknown world command " + type);
 }
@@ -505,6 +539,13 @@ Json writeCommand(const WorldCommand& command)
             if (item.underlay) result["underlay"] = *item.underlay;
             if (item.overlay) result["overlay"] = *item.overlay;
             if (item.solid) result["solid"] = *item.solid;
+            if (item.contour) {
+                const auto& fit = *item.contour;
+                result["contour"] = {{"kind",named(ContourNames,fit.kind)},
+                    {"collision",named(CollisionNames,fit.collision)},{"depth_ticks",fit.depthTicks},
+                    {"smooth",fit.smooth},{"grade",fit.grade},{"preserve_overlay",fit.preserveOverlay}};
+                if (!fit.widths.empty()) result["contour"]["widths"] = fit.widths;
+            }
             return result;
         } else if constexpr (std::is_same_v<Type, StampHeightmap>) {
             return {{"type","stamp_heightmap"},{"area",area(item.area)},{"zero_ticks",item.zeroTicks},{"samples",item.samples}};
@@ -521,6 +562,7 @@ Json writeCommand(const WorldCommand& command)
                 result["plane"] = item.plane;
                 result["follow_path"] = item.followPath;
             }
+            if (item.rotateFootprints) result["rotate_footprints"] = true;
             if (!item.name.empty()) result["name"] = item.name;
             if (!item.saveAs.empty()) result["save_as"] = item.saveAs;
             return result;
@@ -533,6 +575,11 @@ Json writeCommand(const WorldCommand& command)
         } else if constexpr (std::is_same_v<Type, CopyRegion>) {
             return {{"type", "copy_region"}, {"source", item.source}, {"id", item.id}};
         } else {
+            if (item.staged) {
+                if (!item.selfContained()) bad("Invalid staged region input pair");
+                return {{"type", "import_region"}, {"id", item.id}, {"terrain", item.staged->terrain.describe()},
+                        {"locations", item.staged->locations.describe()}};
+            }
             return {{"type", "import_region"}, {"id", item.id}, {"terrain", item.terrain.generic_string()},
                     {"locations", item.locations.generic_string()}};
         }

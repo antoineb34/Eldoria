@@ -30,8 +30,9 @@ DIRECT = {
         "graphics", "world", "network", "protocol",
         "math", "diagnostics", "binary", "storage", "audio",
     },
+    # The editor owns the two endpoints of a private playtest.
     "elforge": {
-        "elclient", "app-content", "forge", "host",
+        "elserver", "elclient", "app-content", "forge", "host",
         "render", "assets", "graphics", "world",
         "audio", "math", "diagnostics", "binary", "storage",
         "network", "protocol",

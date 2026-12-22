@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <unordered_map>
 
@@ -19,12 +20,31 @@ void apply(ModelDraft& draft, const ProjectFaceUvs& command) {
     for (const auto& vertex : mesh.vertices) {
         points.emplace(vertex.id, vertex.position);
     }
-    for (auto* face : selectedFaces(mesh, selection)) {
+    const auto faces = selectedFaces(mesh, selection);
+    const auto coordinate = [&](GeometryId vertex, int component) {
+        const auto point = points.at(vertex);
+        return std::array{point.x, point.y, point.z}[(command.axis + component) % 3];
+    };
+    float start = 0, width = command.unitsPerTile;
+    if (command.fitU) {
+        // Fit once across the selection so shared corners retain the same U.
+        float end = std::numeric_limits<float>::lowest();
+        start = std::numeric_limits<float>::max();
+        for (const auto* face : faces) {
+            for (const auto& corner : face->corners) {
+                const auto u = coordinate(corner.vertex, 1);
+                start = std::min(start, u);
+                end = std::max(end, u);
+            }
+        }
+        width = end - start;
+        if (!(width > 0) || !std::isfinite(width))
+            throw ForgeError(ErrorKind::Operation, "Selection has no width on U. Choose another projection axis.");
+    }
+    for (auto* face : faces) {
         for (auto& corner : face->corners) {
-            const auto point = points.at(corner.vertex);
-            const std::array axes{point.x, point.y, point.z};
-            corner.uv = math::Vec2{axes[(command.axis + 1) % 3] / command.unitsPerTile,
-                                   axes[(command.axis + 2) % 3] / command.unitsPerTile};
+            corner.uv = math::Vec2{(coordinate(corner.vertex, 1) - start) / width,
+                                   coordinate(corner.vertex, 2) / command.unitsPerTile};
         }
     }
 }

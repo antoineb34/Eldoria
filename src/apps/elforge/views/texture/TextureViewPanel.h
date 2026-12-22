@@ -45,6 +45,7 @@ public:
     );
 
     const TextureViewOptions& options() const;
+    void setOptions(const TextureViewOptions& value) { options_ = value; }
 
 private:
     void renderPresets();

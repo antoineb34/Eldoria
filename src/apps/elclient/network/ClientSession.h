@@ -33,6 +33,7 @@ namespace eld::client
         std::uint32_t compatibilityId() const noexcept { return compatibilityId_; }
         // The main thread submits all commands. The return value correlates a queued request.
         std::optional<std::uint32_t> sendGameplay(eld::protocol::GameplayRequest request);
+        std::uint32_t lastSentSequence() const noexcept { return lastSentSequence_.load(); }
         std::deque<ServerMessage> takeMessages();
 
     private:

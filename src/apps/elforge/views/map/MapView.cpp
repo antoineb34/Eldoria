@@ -19,15 +19,6 @@ float averagePlaneHeight(const eld::world::Terrain &terrain) {
   return static_cast<int>(sum * 128.0 / terrain.tiles().size()) / 128.0f;
 }
 
-eld::render::RenderObject toPreviewObject(eld::render::RenderObject object) {
-  // The model preview projects positive Z north. The region builder emits
-  // positive Z south, with its location rotations around the vertical axis.
-  object.transform.position.z = -object.transform.position.z;
-  object.transform.rotation.y = -object.transform.rotation.y;
-  object.transform.scale.z = -object.transform.scale.z;
-  return object;
-}
-
 } // namespace
 
 MapView::MapView(const eld::assets::region::RegionStore &regions,
@@ -77,6 +68,7 @@ MapViewState MapView::build(const eld::assets::metadata::RegionIndexEntry &index
     auto build = regionBuilder_.build(view.region, center, {
         .plane = plane, .sceneryBatch = {.scope = eld::graphics::LocationBatchScope::Region, .combineBlended = true},
     });
+    view.terrainSourcePlanes[plane] = std::move(build.terrain->sourcePlanes);
     view.terrainObjectIndices[plane] = appendObject(std::move(build.terrain->object));
     view.averagePlaneHeights[plane] = averagePlaneHeight(view.region.plane(plane).terrain());
     for (std::size_t i = 0;

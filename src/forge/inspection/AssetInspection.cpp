@@ -10,13 +10,17 @@
 #include "definition/DefinitionFields.h"
 #include "definition/DefinitionReferences.h"
 #include "definition/DefinitionSession.h"
+#include "definition/NativeText.h"
 #include "definition/floor/FloorStore.h"
 #include "definition/location/LocationStore.h"
+#include "font/FontStore.h"
 #include "graphics/model/ModelDocumentBuilder.h"
 #include "graphics/image/JpegReader.h"
 #include "image/sprite/SpriteStore.h"
 #include "image/texture/TextureStore.h"
 #include "image/title/TitleStore.h"
+#include "inspection/AssetAliases.h"
+#include "midi/MidiStore.h"
 #include "model/ModelStore.h"
 #include "region/RegionStore.h"
 #include "widget/WidgetStore.h"
@@ -26,13 +30,9 @@ namespace {
 
 using nlohmann::json;
 using namespace assets;
-constexpr std::array NativeFamilies{"texture", "media_sprite", "title_sprite", "title_background", "model", "frame_set", "region", "widget"};
+constexpr std::array NativeFamilies{"texture", "media_sprite", "title_sprite", "title_background", "model", "frame_set", "region", "widget", "font", "midi"};
 constexpr std::array ReferenceFamilies{"model", "texture", "identity_kit", "item", "location", "npc",
                                        "sequence", "frame", "varbit", "varp", "invalid_appearance_slot"};
-
-json identity(std::string_view family, std::uint16_t id) {
-    return {{"family", family}, {"id", id}, {"identity", "native"}};
-}
 
 template<class T>
 json optional(const std::optional<T>& value) {
@@ -64,7 +64,7 @@ std::vector<std::uint16_t> ids(const cache::Cache& cache, std::string_view famil
     if (family == "model") return model::ModelStore(cache).listIds();
     if (family == "frame_set") return assets::animation::FrameStore(cache).listIds();
     if (family == "region") return region::RegionStore(cache).listIds();
-    if (family == "widget") return interface::WidgetStore(cache).listIds();
+    if (family == "midi") return midi::MidiStore(cache).listIds();
     throw ForgeError(ErrorKind::Target, "Unknown inspection family " + std::string(family));
 }
 
@@ -153,6 +153,13 @@ void checkQuery(const AssetQuery& query) {
 
 }
 
+json AssetInspection::identity(std::string_view family, std::uint16_t id) const {
+    json result{{"family", family}, {"id", id}, {"identity", "native"}};
+    auto key = assetCatalogKey(cache_,family,id);
+    if (!key.empty()) result["catalog_key"] = std::move(key);
+    return result;
+}
+
 std::vector<std::string_view> AssetInspection::families() {
     std::vector<std::string_view> names(NativeFamilies.begin(),NativeFamilies.end());
     for (std::size_t i=0; i<std::variant_size_v<DefinitionDraft>; ++i) {
@@ -166,7 +173,8 @@ json AssetInspection::list(const AssetQuery& query) const {
     checkQuery(query);
     json entries = json::array(), next;
     const auto needle = folded(query.name);
-    const auto add = [&](std::uint16_t id, json name, std::optional<std::uint32_t> hash = {}) {
+    const auto add = [&](std::uint16_t id, json name, std::optional<std::uint32_t> hash = {},
+                         std::string_view source = "native_definition") {
         if (!needle.empty() && (!name.is_string() || folded(name.get<std::string>()).find(needle) == std::string::npos)) return true;
         if (entries.size() == query.limit) {
             next = id;
@@ -174,7 +182,7 @@ json AssetInspection::list(const AssetQuery& query) const {
         }
         auto entry = identity(query.family,id);
         entry["name"] = name;
-        entry["name_source"] = name.is_null() ? "unknown" : "native_definition";
+        entry["name_source"] = name.is_null() ? "unknown" : source;
         if (hash) entry["member_hash"] = *hash;
         entries.push_back(std::move(entry));
         return true;
@@ -184,6 +192,25 @@ json AssetInspection::list(const AssetQuery& query) const {
         std::ranges::sort(members, {}, &image::SpriteMember::id);
         for (const auto& member : members) {
             if (member.id >= query.first && member.id <= query.last && !add(member.id, nullptr, member.nameHash)) break;
+        }
+    } else if (query.family == "font") {
+        const font::FontStore store(cache_);
+        auto all = store.listIds();
+        std::ranges::sort(all);
+        for (auto id : all)
+            if (id >= query.first && id <= query.last && !add(id,store.name(id),{},"title_member")) break;
+    } else if (query.family == "widget") {
+        const interface::WidgetStore store(cache_);
+        auto all = store.listIds();
+        std::ranges::sort(all);
+        for (auto id : all) {
+            if (id < query.first || id > query.last) continue;
+            const auto widget = store.read(id);
+            const bool tooltip = widget->text.empty();
+            const auto& label = tooltip ? widget->tooltip : widget->text;
+            json name;
+            if (!label.empty()) name = nativeTextUtf8(std::string_view(label).substr(0,256));
+            if (!add(id,name,{},tooltip ? "widget_tooltip" : "widget_text")) break;
         }
     } else if (std::ranges::find(NativeFamilies,query.family) != NativeFamilies.end()) {
         auto all = ids(cache_,query.family);
@@ -200,6 +227,7 @@ json AssetInspection::list(const AssetQuery& query) const {
 }
 
 json AssetInspection::inspect(std::string_view family, std::uint16_t id) const {
+    if (family == "widget" || family == "font" || family == "midi") return inspect(family,id,{});
     auto result = identity(family,id);
     if (family == "texture") {
         result["indexed"] = indexed(*image::TextureStore(cache_).read(id));
@@ -259,12 +287,6 @@ json AssetInspection::inspect(std::string_view family, std::uint16_t id) const {
         result.update(json{{"origin",{(id >> 8) * 64,(id & 255) * 64}},{"source_tiles",region->tiles.size()},
                            {"placements",region->locations.size()},{"distinct_location_ids",definitions.size()},
                            {"terrain_file",entry.terrainFileId},{"location_file",entry.locationFileId},{"references",refs}});
-    } else if (family == "widget") {
-        const auto widget = interface::WidgetStore(cache_).read(id);
-        result.update(json{{"widget_type",widget->type},{"dimensions",{widget->width,widget->height}},
-            {"parent",optional(widget->parentId)},{"child_count",widget->children.size()},
-            {"model",optional(widget->modelId)},{"sequence",optional(widget->animationId)},
-            {"sprite",widget->sprite},{"tooltip",widget->tooltip}});
     } else {
         visitDefinitions(cache_,definitionFamily(family),id,id,[&](auto, const DefinitionDraft& draft) {
             result["fields"] = definitionFields(draft);
@@ -309,6 +331,28 @@ json AssetInspection::usages(std::string_view family, std::uint16_t id, const As
             } catch (const std::exception& error) {
                 if (errors.size() < 32) errors.push_back({{"id",source},{"message",error.what()}});
             }
+        }
+    } else if (scope.family == "widget") {
+        if (family != "widget" && family != "model" && family != "sequence")
+            throw ForgeError(ErrorKind::Target,"Widget usage queries support widgets, models and sequences");
+        const interface::WidgetStore store(cache_);
+        for (unsigned source = scope.first; source <= scope.last; ++source) {
+            const auto widget = store.find(source);
+            if (!widget) continue;
+            auto fields = json::array();
+            if (family == "widget") {
+                if (widget->parentId == id) fields.push_back("parent");
+                if (widget->hoverId == id) fields.push_back("hover");
+                if (std::ranges::find(widget->children,id,&interface::WidgetChild::id) != widget->children.end())
+                    fields.push_back("children");
+            } else if (family == "model") {
+                if (widget->modelId == id) fields.push_back("model");
+                if (widget->secondaryModelId == id) fields.push_back("secondary_model");
+            } else {
+                if (widget->animationId == id) fields.push_back("sequence");
+                if (widget->secondaryAnimationId == id) fields.push_back("secondary_sequence");
+            }
+            if (!append(source,std::move(fields))) break;
         }
     } else if (scope.family == "region") {
         if (family != "location" && family != "floor") {

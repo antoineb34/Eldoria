@@ -38,6 +38,17 @@ struct LiveDraft {
     std::string target;
     std::optional<std::array<int,3>> workingTile;
 
+    std::string owner;
+    std::uint64_t generation = 0;
+    bool shared = false;
+    bool delivered = false;
+    std::string definitionFamily;
+    std::string workingController;
+
+    bool hasAppearance() const {
+        return definitionFamily == "npc" || definitionFamily == "location" || definitionFamily == "item";
+    }
+
     bool operator==(const LiveDraft&) const = default;
 };
 

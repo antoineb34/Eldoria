@@ -33,6 +33,7 @@
 #include "model/ModelLibrary.h"
 #include "PlayerActionPresentation.h"
 #include "GameplayInterfaceAdapter.h"
+#include "PlaytestControl.h"
 #include "texture/TextureLibrary.h"
 
 #include "render/backend/opengl/OpenGLRenderer.h"
@@ -58,6 +59,25 @@ public:
     ~Client();
 
     bool initialize();
+    // Embedders need the authoritative tile and connection outcome before
+    // accepting player input. A local prediction is not a join confirmation.
+    std::optional<world::TilePosition> confirmedTile() const noexcept {
+        return onlineMovement_.position();
+    }
+    const std::string& disconnectReason() const noexcept { return disconnectReason_; }
+    void releaseInput() noexcept {
+        pointerClicks_.clear();
+        pointerPosition_ = {-1.f, -1.f};
+        cameraController_.cancelDrag();
+    }
+
+    // Embedded playtest control is called on the SDL thread. Queries read
+    // only received state and actions use the ordinary client transport.
+    std::uint32_t playtestTick() const noexcept {
+        return confirmedGameplay_ ? confirmedGameplay_->world.tick : 0;
+    }
+    nlohmann::json playtestInspect(int radius) const;
+    nlohmann::json playtestAct(const nlohmann::json& request);
 
     void resizeViewport(int width, int height,
                         int drawableWidth, int drawableHeight);
@@ -102,6 +122,7 @@ private:
     WorldSelection selectWorld(InterfacePoint pixel);
     void updateMouseSelection();
     void dispatch(InterfaceAction action, InterfacePoint point);
+    std::optional<std::string> submitGameplayIntent(const GameplayIntent& intent);
 
     void buildPlayerIdleAnimation(
         const eld::assets::model::Model& appearance
@@ -134,7 +155,7 @@ private:
     const eld::protocol::CombatPlayerState* combatPlayer(std::uint32_t playerId) const;
     bool receiveCombat(const eld::protocol::GameplayTick& tick);
     void prepareSkillingPlayerModels(const eld::assets::model::Model& body);
-    void prepareMeleePlayerModels(const eld::assets::model::Model& body);
+    void syncMeleePlayerModels();
     std::optional<eld::client::PlayerActionFrame> meleeFrame(std::uint32_t playerId, bool walking) const;
     void presentGameplayScene();
     void bindGameplayScene();
@@ -142,7 +163,7 @@ private:
         const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel) const;
     std::optional<eld::client::PlayerActionFrame> workFrame(std::uint32_t playerId) const;
     void correctLocalPlayer();
-    void submitOnlineWalk(OnlineMovement::WalkIntent intent);
+    bool submitOnlineWalk(OnlineMovement::WalkIntent intent);
     bool dispatchOnlineWalk();
     bool startOnlineStep(bool allowPrediction = true);
     void updateRemoteRoster(const std::vector<eld::protocol::PlayerState>& players);
@@ -158,6 +179,7 @@ private:
     app::content::ProjectContent project_;
     bool logRegions_;
     bool disconnected_ = false;
+    std::string disconnectReason_;
     std::optional<eld::protocol::WorldJoined> joined_;
     OnlineMovement onlineMovement_;
     std::optional<eld::protocol::PlayerState> pendingCorrection_;
@@ -298,18 +320,21 @@ private:
     GameplayInput gameplay_;
     eld::client::PlayerActionPresentation actionPresentation_;
     std::optional<eld::protocol::GameplayTick> confirmedGameplay_;
+    playtest::EventLog playtestHistory_;
     std::chrono::steady_clock::time_point gameplayReceived_;
     bool gameplaySceneDirty_ = false;
     struct CombatPose {
         std::uint32_t generation;
         std::uint16_t sequence;
         std::chrono::steady_clock::time_point started;
+        std::uint32_t weapon = 0;
     };
     struct MeleeFrame {
         std::shared_ptr<const eld::render::RenderModel> model;
         float groundOffset;
         std::uint64_t endMilliseconds;
     };
+    std::optional<eld::assets::model::Model> meleeBody_;
     std::map<std::pair<std::uint32_t, std::uint16_t>, std::vector<MeleeFrame>> meleeAnimations_;
     std::map<std::uint32_t, CombatPose> combatPoses_;
     std::vector<NpcSwing> npcSwings_;

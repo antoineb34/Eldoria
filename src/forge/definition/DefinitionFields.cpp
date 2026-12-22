@@ -1,4 +1,5 @@
 #include "definition/DefinitionFields.h"
+#include "definition/NativeText.h"
 #include "session/Validation.h"
 
 #include <limits>
@@ -14,21 +15,6 @@ using Json = nlohmann::json;
 
 [[noreturn]] void invalid(std::string message) {
     throw ForgeError(ErrorKind::Operation, message);
-}
-
-// Native records expose byte strings. Latin-1 code points give each byte
-// a reversible representation in JSON's UTF-8 strings.
-std::string utf8(std::string_view bytes) {
-    std::string result;
-    for (const unsigned char byte : bytes) {
-        if (byte >= 128) {
-            result.push_back(static_cast<char>(0xc0 | (byte >> 6)));
-            result.push_back(static_cast<char>(0x80 | (byte & 63)));
-        } else {
-            result.push_back(static_cast<char>(byte));
-        }
-    }
-    return result;
 }
 
 std::string nativeText(const Json& node) {
@@ -391,9 +377,9 @@ template<class T> void readValue(const Json& node, T& value) {
 
 template<class T> Json writeValue(T value) {
     if constexpr (std::is_same_v<T, std::string>) {
-        return utf8(value);
+        return nativeTextUtf8(value);
     } else if constexpr (std::is_same_v<T, char>) {
-        return utf8(std::string_view(&value, 1));
+        return nativeTextUtf8(std::string_view(&value, 1));
     } else if constexpr (std::is_enum_v<T>) {
         return static_cast<std::underlying_type_t<T>>(value);
     } else if constexpr (std::is_integral_v<T>) {
@@ -438,10 +424,12 @@ void applyDefinitionCommand(DefinitionDraft& draft, const DefinitionCommand& com
     std::visit([&](auto& value) {
         using Definition = std::remove_cvref_t<decltype(value)>;
         const auto& incoming = std::get<Definition>(command.values);
-        const auto fieldCount = fields(value, [&](std::size_t index, const char*, auto member) {
+        // Validate the entire mask before applying any field to a caller's draft.
+        const auto fieldCount = fields(value, [](std::size_t, const char*, auto) {});
+        if ((*command.fields >> fieldCount).any()) invalid("Definition edit selects an unknown field");
+        fields(value, [&](std::size_t index, const char*, auto member) {
             if (command.fields->test(index)) value.*member = incoming.*member;
         });
-        if ((*command.fields >> fieldCount).any()) invalid("Definition edit selects an unknown field");
     }, draft);
 }
 

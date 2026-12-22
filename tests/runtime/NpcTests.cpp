@@ -14,7 +14,7 @@ namespace
 TEST_CASE("NPC spawns separate definition, world identity, and life generation")
 {
     auto content = goblinContent();
-    content.npcSpawns.push_back({Goblin, {12, 10, 0}});
+    content.npcSpawns.push_back({Goblin, {12, 10, 0}, eld::world::FacingDirection::NorthEast});
     auto spatial = spatialWorld(content);
     GameWorld world(std::move(spatial), {{5, 5, 0}}, 1, std::move(content));
     REQUIRE(world.npcs().size() == 2);
@@ -29,6 +29,8 @@ TEST_CASE("NPC spawns separate definition, world identity, and life generation")
     CHECK(first.health.maximum == 5);
     CHECK(first.position == TilePosition{10, 10, 0});
     CHECK(second.position == TilePosition{12, 10, 0});
+    CHECK(first.facing == eld::world::FacingDirection::South);
+    CHECK(second.facing == eld::world::FacingDirection::NorthEast);
 }
 
 TEST_CASE("NPC wandering uses the effective plane, world clipping, and authored bounds")

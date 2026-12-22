@@ -40,6 +40,7 @@ struct ImageSelection {
 };
 
 ImageSelection selectPixels(const graphics::RgbaImage& image, const SelectionShape& shape);
+BitmapMask connectedPixels(const graphics::RgbaImage& image, ConnectedRegion region, const BitmapMask* boundary = nullptr);
 bool withinColour(graphics::Rgba pixel, graphics::Rgba colour, std::uint8_t tolerance);
 
 }

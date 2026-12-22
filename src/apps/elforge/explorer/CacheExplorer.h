@@ -1,10 +1,17 @@
 #pragma once
 
 #include "views/model/UvViewPanel.h"
+#include "views/model/ModelEditingTools.h"
 #include "explorer/raw/HexInspector.h"
 #include "authoring/definition/DefinitionTransaction.h"
 #include "explorer/ExplorerPreferences.h"
+#include "explorer/SequenceTimeline.h"
+#include "explorer/WorldInspector.h"
+#include "explorer/ProjectResources.h"
+#include "editor/GameplayNpcForm.h"
+#include "editor/GameplayItemForm.h"
 #include "inspection/RelationshipsPanel.h"
+#include "inspection/ReferencePanel.h"
 
 
 #include "explorer/catalog/AssetBrowser.h"
@@ -17,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <set>
 #include <memory>
@@ -39,6 +47,9 @@
 
 #include "explorer/CacheExplorerState.h"
 #include "editor/EditorSession.h"
+#include "editor/FollowSession.h"
+#include "observation/LiveObservation.h"
+#include "editor/DocumentPresentation.h"
 #include "workspaces/world/SceneHierarchy.h"
 #include "explorer/tree/CacheTreeBuilder.h"
 #include "appearance/ItemAppearanceBuilder.h"
@@ -53,11 +64,15 @@
 #include "texture/TextureLibrary.h"
 #include "animation/FrameSession.h"
 #include "image/ImageSession.h"
+#include "explorer/ImageCanvas.h"
+#include "explorer/FrameEditor.h"
 #include "definition/DefinitionSession.h"
 #include "model/ModelSession.h"
 
 
 namespace eld::elforge {
+
+struct AssetActionDialog;
 
 class CacheExplorer {
 public:
@@ -71,6 +86,26 @@ public:
   void update();
   void renderUi();
   void renderCacheExplorerUi();
+  void setGameplayContext(std::string world, std::string profile) {
+    gameplayWorld_ = std::move(world);
+    gameplayProfile_ = std::move(profile);
+  }
+  const std::string& gameplayWorld() const { return gameplayWorld_; }
+  const std::string& gameplayProfile() const { return gameplayProfile_; }
+
+  void openPlaytestTab(std::uint64_t id, std::string label);
+  void closePlaytestTab(std::uint64_t id) { closeDocumentTab(playtestKey(id)); }
+  std::optional<std::uint64_t> activePlaytestTab() const {
+    if (studioRequestedNativeModel_ || studioRequestedModelDraft_) return std::nullopt;
+    return playtestId(state_.selection.key);
+  }
+  std::vector<std::uint64_t> takeClosedPlaytests() {
+    return explorerTabs_.takeClosedPlaytests();
+  }
+  void setPlaytestRenderer(std::function<void(std::uint64_t)> render) {
+    renderPlaytest_ = std::move(render);
+  }
+
   HexInspector hexInspector_;
   RelationshipsPanel relationshipsPanel_;
 
@@ -93,31 +128,100 @@ public:
   std::vector<CacheSelection> explorerHistory_;
   std::size_t explorerHistoryIndex_ = 0;
   UvViewPanel uvViewPanel_;
-  struct ExplorerTab {
-    CacheSelection selection;
-  };
-
-  std::vector<ExplorerTab> explorerTabs_;
+  DocumentTabs explorerTabs_;
+  ReferencePanel references_;
+  void pinCurrentDocument();
+  void browseCurrentDocument();
+  void beginModelRequest(eld::studio::Workspace context);
+  void cancelModelRequest();
+  void selectFollowDocument(const CacheSelection& selection);
+  void leaveFollowDocument();
+  void attachLiveObservation(LiveObservation* observation);
+  void resumeFollow();
+  void detachFollow();
+  bool followingAgent() const { return follow_.active.has_value(); }
   struct DocumentSaveState {
       bool managed=false, dirty=false, collaboratorEdited=false, owned=false;
+      std::uint64_t revision=0;
   };
   std::map<std::string,DocumentSaveState> documentSaveStates_;
+  std::uint64_t documentCommitRevision_ = 0;
+  std::map<std::uint16_t,std::string> mapDocumentNames_;
+  unsigned pendingHandoffCount_ = 0;
   std::optional<std::string> documentDraftName(const CacheSelection& selection) const;
   const char* documentDraftStatus(const std::string& name) const;
   void refreshDocumentSaveStates();
   void saveCurrentDocument();
-  bool discardClosingDocument(const CacheSelection& selection);
+  bool discardDocument(const CacheSelection& selection, std::uint64_t expectedRevision, bool abandonEntire = false);
+  struct PendingDraftClose {
+    CacheSelection selection;
+    std::string name;
+    std::uint64_t revision;
+    bool owned;
+    bool collaboratorEdited;
+  };
+  std::optional<PendingDraftClose> pendingDraftClose_;
+  bool openDraftCloseDialog_ = false;
+  std::string draftCloseError_;
+  void requestDraftClose(const CacheSelection& selection);
+  void closeDocumentTab(const std::string& key);
   bool explorerBinaryVisible_ = false;
   bool explorerNavigationOpen_ = true;
   bool explorerInspectorOpen_ = true;
   std::array<char,128> explorerPropertySearch_{};
+  struct ModelDocumentView {
+    eld::studio::Workspace workspace = eld::studio::Workspace::Modeling;
+    std::optional<std::uint32_t> mesh, clip;
+    std::uint64_t elementRevision = 0, clipRevision = UINT64_MAX;
+    std::vector<std::uint32_t> elements;
+    bool elementMode = false, boxSelect = false, binary = false;
+    int elementKind = 2;
+    ViewportGizmoMode gizmo = ViewportGizmoMode::Move;
+    std::optional<DocumentPlayback> resumeClip;
+    int clipBinding = -1;
+    std::string clipCheckKey, clipCheckResult;
+    std::optional<std::uint32_t> sections;
+    ModelEditingTools tools;
+    float uvZoom = 1.f;
+    ImVec2 uvPan{};
+  };
+  ModelDocumentView modelView_;
+  SequenceTimeline sequenceTimeline_;
+  struct AnimationPreviewOptions {
+    int modelId = -1;
+    std::string frameDraft;
+    bool operator==(const AnimationPreviewOptions&) const = default;
+  } animationOptions_;
   struct ExplorerDocumentView {
-    eld::math::Vec3 position, rotation, pivot;
+    AnimationPreviewOptions animationOptions;
+    SequenceTimeline timeline;
+    int nativeFrameId = -1;
+    eld::math::Vec3 position, rotation, pivot, mapOffset;
+    eld::render::Transform modelTransform;
     float distance;
     bool orbit;
     std::size_t plane;
     float mapYaw, mapPitch, mapDistance;
+    std::optional<MapTileSelection> tile;
+    std::optional<world::TilePosition> spawnDestination;
+    std::optional<GameplaySpawnKey> selectedSpawn;
+    std::string spawnScope;
+    std::optional<std::size_t> location;
+    std::vector<eld::studio::ObjectSelection> placements;
+    std::string worldDraft;
+    std::uint64_t worldRevision = 0;
+    std::optional<DocumentPlayback> playback;
+    std::optional<std::uint16_t> sequence;
+    std::size_t previewUse = 0, selectedSequence = 0;
+    bool animationDetails = true;
+    std::array<char,128> search{};
+    std::uint32_t sections = 1;
+    bool binary = false;
+    TextureViewOptions texture;
+    UvViewPanel uv;
+    ModelDocumentView model;
   };
+  std::optional<std::uint32_t> initialExplorerSections_;
   std::map<std::string, ExplorerDocumentView> explorerDocumentViews_;
   std::string explorerDisplayedKey_;
   void rememberExplorerDocument();
@@ -131,10 +235,8 @@ public:
     if (inspectingNativeDocument_ == enabled)
       return;
 
-    if (inspectingNativeDocument_) {
-      rememberExplorerDocument();
-      explorerDisplayedKey_.clear();
-    }
+    rememberExplorerDocument();
+    if (explorerDisplayedKey_ != state_.selection.key) explorerDisplayedKey_.clear();
     cancelStudioTool();
     inspectingNativeDocument_ = enabled;
     state_.studioPendingMove.reset();
@@ -177,33 +279,136 @@ public:
     state_.selectedMapTile.reset();
   }
 
-  std::optional<eld::world::TilePosition> selectedWorldTile() const;
+  std::optional<eld::world::TerrainLayerPosition> selectedWorldTile() const;
+  std::optional<eld::world::TilePosition> selectedPlayTile() const;
+  bool viewingMap() const { return state_.selection.type == CacheTreeNodeType::MapRegion; }
   bool hasWorldDraft() const {
     return authoringHost_ ? sharedDraftOpen_ : bool(worldSession_);
   }
 
   void attachAuthoringHost(eld::forge::LiveServiceHost* host) {
+    if (authoringHost_ == host) return;
+    if (authoringHost_) flushDefinitionTransaction(true);
     authoringHost_ = host;
+    projectRevision_.reset();
   }
 
-  std::unique_ptr<eld::forge::PlaytestSnapshot>
-      createPlaytestSnapshot(
-          const std::filesystem::path& source);
+  struct PlaytestIssue {
+    std::string draft;
+    std::string reason;
+  };
+  struct PlaytestReview {
+    std::unique_ptr<eld::forge::PlaytestSnapshot> snapshot;
+    std::vector<PlaytestIssue> omittedDrafts;
+    nlohmann::json gameplay = nlohmann::json::object();
+    std::uint64_t nativeRevision = 0;
+    bool committed = false;
+  };
+  // The caller must review omitted changes before starting a partial playtest.
+  PlaytestReview preparePlaytestSnapshot(const std::filesystem::path& source,
+                                         bool committed, const std::string& profile,
+                                         std::uint64_t previewId = 0, const std::string& agent = {});
+
+  void openPlaytestDraft(const std::string& name);
 
   void prepareViewport(SDL_Renderer *renderer);
 
   void renderViewport(SDL_Renderer *renderer);
 
 private:
+  std::function<void(std::uint64_t)> renderPlaytest_;
   void handleSelectionChanged();
+  void loadSelectionPreview();
   void reloadCacheViews();
-  void renderImageForge();
+  void checkExportDestination(const std::filesystem::path& destination) const;
+  void refreshProjectView();
+  void invalidateProjectViews();
+  eld::asset::Assets& projectAssets() { return project_ ? project_->assets : assets_; }
+  eld::graphics::ModelLibrary& projectModels() { return project_ ? project_->models : modelLibrary_; }
+  eld::graphics::TextureLibrary& projectTextures() { return project_ ? project_->textures : textureLibrary_; }
+  eld::graphics::AnimationLibrary& projectAnimations() { return project_ ? project_->animations : animationLibrary_; }
+  // Auxiliary asset presenters use the active native document and Forge revisions.
+  struct AuxiliaryDocument {
+      std::string name;
+      eld::forge::CommandTarget target;
+      CacheSelection selection;
+      std::uint64_t revision=0, previewRevision=UINT64_MAX;
+      bool fresh=false, delivered=false, canUndo=false, canRedo=false;
+      int previewMode=1, modelId=-1;
+      ImageCanvas canvas;
+      std::array<char,512> exportPath{};
+      FrameEditor frameEditor;
+      std::string status;
+  };
+  std::map<std::string,AuxiliaryDocument> auxiliaryDocuments_;
+  // Native images and frame sets stay local until the first accepted edit.
+  AuxiliaryDocument frameSource_;
+  std::unique_ptr<eld::forge::animation::FrameSession> frameSourceSession_;
+  AuxiliaryDocument imageSource_;
+  std::unique_ptr<eld::forge::ImageSession> imageSourceSession_;
+  std::optional<PixelGesture> pixelGesture_;
+  void renderImageCanvas(AuxiliaryDocument&, ImVec2 origin, ImVec2 extent);
+  void prepareImageCanvas(AuxiliaryDocument&, const eld::forge::ImageSession&);
+  std::shared_ptr<const eld::graphics::RgbaImage> canvasPixels_;
+  eld::forge::ImageSelections canvasMasks_;
+  std::string canvasMask_;
+  bool canvasShowsMask_=false;
+  std::string auxiliaryPreviewKey_;
+  std::uint64_t auxiliaryPreviewRevision_=UINT64_MAX;
+  int auxiliaryPreviewMode_=-1, auxiliaryPreviewModel_=-2;
+  std::optional<eld::forge::CommandTarget> auxiliaryTarget(const CacheSelection&) const;
+  void selectAuxiliaryDraft(const std::string&,const eld::forge::CommandTarget&);
+  void selectAuxiliaryDraft(eld::forge::live::Workspace&, const std::string&, const nlohmann::json& target);
+  CacheSelection bindDefinitionDraft(const std::string& name, const eld::forge::DefinitionSession& document);
+  void prepareAuxiliaryDocument();
+  bool renderAuxiliaryInspector();
+  void renderAuxiliaryDraftMenu(eld::forge::live::Workspace&);
+  void refreshAuxiliaryBinary();
+  void renderImageDocument(eld::forge::live::Workspace&, AuxiliaryDocument&);
+  void renderFrameDocument(eld::forge::live::Workspace&, AuxiliaryDocument&);
+  void applyAuxiliaryCommands(eld::forge::live::Workspace&,AuxiliaryDocument&,std::vector<eld::forge::Command>);
+  void auxiliaryHistory(eld::forge::live::Workspace&,AuxiliaryDocument&,const char*);
+  void renderAuxiliaryPlayback();
+  void prepareFramePreview(AuxiliaryDocument&, const eld::assets::animation::FrameSet&);
+  void renderAnimationModelPicker(int& modelId);
+  void previewAnimationModel(int modelId, bool focus);
+  void prepareSequencePreview(const eld::sequence::SequenceDefinition&, eld::forge::live::Workspace*);
+  void renderSequencePreview(const eld::sequence::SequenceDefinition&, eld::forge::live::Workspace* = nullptr);
+  struct SequencePreview {
+    eld::sequence::SequenceDefinition definition;
+    AnimationPreviewOptions options;
+    std::optional<std::uint64_t> frameRevision;
+    std::optional<std::uint64_t> projectRevision;
+  };
+  std::optional<SequencePreview> sequencePreview_;
+  std::string animationPreviewStatus_;
+  std::string animationPoseError_;
   void renderDefinitionForge();
   void renderStudioAssetInspector();
+  void renderGameplayInspector();
+  void refreshGameplaySpawnView();
+  void renderGameplaySpawnInspector();
+  bool changeGameplaySpawnProfile(const char* action, std::optional<std::uint64_t> revision,
+                                  nlohmann::json extra=nlohmann::json::object());
+  nlohmann::json gameplaySpawnView_;
+  std::string gameplaySpawnScope_, gameplaySpawnStatus_;
+  std::uint32_t gameplaySpawnNpc_=0;
+  int gameplaySpawnFacing_=4;
+  GameplayConfirmation gameplaySpawnConfirmation_;
+
+  std::string gameplayWorld_ = "eldoria", gameplayProfile_ = "oakwatch";
+  std::vector<std::string> gameplayProfiles_;
+  GameplayConfirmation gameplayConfirmation_;
+  std::map<std::string, GameplayNpcForm> gameplayForms_;
+  std::map<std::string, GameplayItemForm> gameplayItemForms_;
+  std::map<std::string, std::uint32_t> gameplaySelectedBinding_;
+  std::map<std::string, std::int64_t> gameplayNewIds_;
+  std::string gameplayInspectorStatus_;
   void renderExplorerDefinitionEditor();
   void prepareExplorerDefinition();
   bool renderAssetCommit(eld::forge::live::Workspace& workspace,const std::string& name,
-                         std::uint64_t revision,bool enabled,std::string& status);
+                         std::uint64_t revision,bool enabled,std::string& status, const nlohmann::json* options=nullptr,
+                         bool canCommit=true);
   std::optional<std::string> newDefinitionModelPrompt_;
   struct DefinitionModelPickerState {
     std::string identity, field;
@@ -211,6 +416,29 @@ private:
     std::array<char,96> search{},npcSearch{};
     std::optional<std::uint16_t> sourceNpc;
   } explorerModelPicker_;
+  std::optional<DefinitionModelPickerState> npcReplacement_;
+  std::map<std::uint16_t,eld::graphics::NpcModelOverrides> npcOverrides_;
+  const eld::graphics::NpcModelOverrides& npcOverrides(int id) const;
+  struct NpcComponentDialog {
+    CacheExplorerState::NpcComponentRequest pick;
+    bool shared = false;
+    std::string error;
+    std::vector<std::string> references;
+    std::string coverage;
+  };
+  struct PendingNpcModel {
+    std::string draft;
+    std::uint64_t revision;
+    std::optional<std::uint32_t> nativeFace;
+    eld::studio::Workspace context;
+  };
+  std::optional<NpcComponentDialog> npcComponentDialog_;
+  std::optional<PendingNpcModel> pendingNpcModel_;
+  std::map<std::uint16_t,std::string> npcModelKeys_;
+  std::string npcModelAlias(std::uint16_t id);
+  void chooseNpcComponent(bool materials, std::optional<std::uint16_t> model = {});
+  void renderNpcComponentDialog();
+  void openNpcModel(const NpcComponentDialog& dialog);
   const eld::forge::DefinitionSession* explorerDefinitionSnapshot() const;
   void submitExplorerDefinition(const eld::forge::DefinitionDraft& value, std::uint64_t expectedRevision);
   std::unique_ptr<eld::forge::DefinitionSession> explorerOriginalDefinition_;
@@ -267,11 +495,35 @@ private:
   void restoreStudioAssetDrafts(
       const std::filesystem::path& directory);
 
-  void publishStudioAssetDrafts(
-      const std::filesystem::path& destination,bool omitUncommittedModels=false);
-
   std::array<char, 1024> studioRestorePath_{};
-  std::array<char, 1024> studioPublishPath_{};
+
+  // Capture the revisions the user reviewed. A later edit must be rejected
+  // by Forge, never folded silently into this selection.
+  struct ProjectReview {
+      struct Member {
+          std::string name, description;
+          std::uint64_t revision = 0;
+          bool world = false, selected = false;
+          std::string family;
+          std::uint64_t generation = 0;
+          std::shared_ptr<const nlohmann::json> options;
+      };
+      std::uint64_t revision = 0, change = 0;
+      bool available = false, canCompensate = false, readyForRelease = false;
+      std::string latest, undoTarget, message;
+      std::size_t steps = 0;
+      double planMiB = 0, maxPlanMiB = 0, journalMiB = 0, maxJournalMiB = 0;
+      std::vector<Member> members;
+      bool link = false;
+      int anchor[3]{}, rotation = 0;
+      char mesh[96] = {};
+      std::shared_ptr<const nlohmann::json> scenes;
+      std::shared_ptr<SDL_Texture> picture;
+      std::string caption;
+  } projectReview_;
+  void refreshProjectReview();
+  void renderProjectReview();
+  void captureLinkedMap(std::uint64_t id, const std::string& map);
 
   std::uint64_t studioDraftSerial_ = 0;
   std::vector<CacheSelection> studioCreatedAssets_;
@@ -298,27 +550,28 @@ private:
   std::string studioDefinitionStatus_;
   std::array<char, 1024> studioDefinitionExport_{};
 
-  void renderAnimationForge();
   void renderModelForge();
   void renderSharedModelForge(bool docked = false);
   void renderWorldDocumentUi();
   void renderSharedDraftMenu();
+  void renderAssetActions();
+  void submitAssetAction(AssetActionDialog& dialog);
+  std::shared_ptr<AssetActionDialog> assetAction_;
+  std::uint64_t documentChange_ = 0;
+  std::optional<std::pair<std::uint16_t,std::uint64_t>> pendingAssetRegion_;
   std::set<std::string> editableRegionDocuments_;
   std::optional<std::string> studioRequestedModelDraft_;
   // Both native inspector and viewport route edits through the same shared model document.
   void requestComponentEditor(std::uint16_t model, eld::studio::Workspace workspace) {
-    studioNewModelRequested_=false;
-    studioRequestedPrimitive_.reset();
-    studioRequestedModelDraft_.reset();
+    detachFollow();
+    pinCurrentDocument();
+    beginModelRequest(workspace);
     studioRequestedNativeModel_=model;
-    studio_.activate(workspace);
   }
   std::optional<std::uint16_t> studioRequestedNativeModel_;
-  bool studioNewModelRequested_ = false;
-  std::optional<eld::forge::PrimitiveKind> studioRequestedPrimitive_;
   std::string sharedModelName_;
   std::uint64_t sharedModelPreviewRevision_ = UINT64_MAX;
-  void renderWorldForge();
+  void renderWorldInspectorTools();
   void refreshWorldDraft();
   void updateWorldEditor();
   void renderWorldEditorToolbar();
@@ -376,12 +629,14 @@ private:
   bool explorerCatalogView_ = true;
 
   std::filesystem::path assetCatalogPath() const {
-    return sourceCachePath_.parent_path() /
-        (sourceCachePath_.filename().string() +
-         ".asset-catalog.txt");
+    return AssetCatalog::pathFor(sourceCachePath_);
   }
 
+  // The source stays independent for native comparisons and standalone tools.
   eld::asset::Assets assets_;
+  std::unique_ptr<ProjectResources> project_;
+  std::optional<std::uint64_t> projectRevision_;
+  std::string projectWarning_;
   bool explorerPanelOpen_ = true;
   bool cacheReloadRequested_ = false;
   std::string cacheReloadStatus_;
@@ -465,7 +720,7 @@ private:
 
   SDL_Renderer* thumbnailRenderer_ = nullptr;
   std::map<eld::asset::AssetIdentity, SDL_Texture*> thumbnails_;
-  // Overlay textures are separate from immutable native thumbnails.
+  // Keep the model picker’s texture uploads separate from the browser thumbnails.
   std::map<std::uint16_t,SDL_Texture*> projectTexturePreviews_;
   std::uint64_t projectTexturePreviewChange_ = UINT64_MAX;
   std::string projectTexturePreviewProject_;
@@ -509,34 +764,30 @@ private:
   ViewportPanel viewportPanel_;
   AssetDetailsPanel detailsPanel_;
 
-  std::unique_ptr<eld::forge::ImageSession> imageSession_;
-  std::array<char, 512> imageRecipePath_{};
-  std::array<char, 512> imageExportPath_{};
-  std::array<int, 4> imageSelectionBounds_{0, 0, 1, 1};
-  std::array<float, 4> imageFillColour_{1, 1, 1, 1};
-  float imageBrightness_ = 0;
-  int imagePreviewKind_ = 1;
   bool definitionForgeOpen_ = false;
   int definitionNewFamily_ = 0;
   std::array<char, 1024> definitionRecipePath_{};
   std::vector<char> definitionFields_;
   std::string definitionForgeStatus_;
   std::unique_ptr<eld::forge::DefinitionSession> definitionSession_;
-  bool imageForgeOpen_ = false;
-  bool animationForgeOpen_ = false;
-  std::unique_ptr<eld::forge::animation::FrameSession> animationSession_;
-  std::array<char, 512> animationRecipePath_{};
-  std::string animationForgeStatus_;
-  bool imageQuantize_ = false;
-  std::string imageForgeStatus_;
   std::unique_ptr<eld::forge::ModelSession> modelSession_;
   std::optional<eld::forge::ModelAnimationPreview> modelAnimationPreview_;
   std::size_t modelAnimationClip_ = 0;
   std::array<char, 512> modelRecipePath_{};
-  bool worldForgeOpen_ = false;
-  bool isolatedWorldCopy_ = false;
   std::unique_ptr<eld::forge::WorldInspection> worldSession_;
   eld::forge::LiveServiceHost* authoringHost_ = nullptr;
+  LiveObservation* liveObservation_ = nullptr;
+  LiveObservationSnapshot followSnapshot_;
+  FollowSession follow_;
+  std::optional<FollowAuthority> followAuthority_;
+  std::optional<std::array<int,3>> followTile_, pendingFollowTile_;
+  std::string followMessage_;
+  void observeFollowAuthority(const nlohmann::json& status);
+  void updateFollow(eld::forge::live::Workspace&,const nlohmann::json& status);
+  void renderFollowControls();
+  void focusFollowRegion();
+  bool renderObservedMessage();
+  void transferAuthority(const FollowAuthority& claim, const std::string& assignee = {});
   bool sharedDraftOpen_ = false;
   std::string sharedSession_;
   std::string sharedDraft_;
@@ -547,13 +798,8 @@ private:
   void updateSharedWorld();
   void openSharedWorld();
   std::string worldForgeStatus_;
-  std::array<char, 1024> worldRecipePath_{};
-  std::array<int, 4> worldEditArea_{0, 0, 1, 1};
-  int worldEditOperation_ = 0;
-  int worldEditValue_ = 1;
-  int worldEditDefinition_ = 0;
-  int worldEditTurn_ = 0;
-  std::array<int, 2> worldTranslation_{};
+  WorldInspector worldInspector_;
+  int worldEditValue_ = 0;
 
   bool modelForgeOpen_ = false;
   bool modelQuantize_ = false;

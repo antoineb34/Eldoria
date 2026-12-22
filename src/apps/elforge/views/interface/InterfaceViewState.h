@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -18,7 +19,7 @@ struct InterfaceViewModel {
 };
 
 struct InterfaceViewNode {
-  eld::interface::WidgetDefinition widget;
+  std::shared_ptr<const eld::interface::WidgetDefinition> widget;
 
   int x = 0;
   int y = 0;
@@ -43,6 +44,7 @@ struct InterfaceViewState {
   float modelProjectionFocalLength = 512.0f;
 
   InterfaceViewNode root;
+  bool truncated = false;
 };
 
 } // namespace eld::elforge

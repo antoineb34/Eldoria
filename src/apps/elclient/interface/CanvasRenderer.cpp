@@ -60,7 +60,9 @@ void setTextureFiltering() {
 } // namespace
 
 CanvasRenderer::~CanvasRenderer() {
-    if (program_ != 0) {
+    // GL names are local to each tab's context. If that context was lost,
+    // its destruction releases the resources without touching another tab.
+    if (program_ != 0 && context_ == SDL_GL_GetCurrentContext()) {
         glDeleteProgram(program_);
         glDeleteVertexArrays(1, &vao_);
         glDeleteBuffers(1, &verticesBuffer_);
@@ -72,6 +74,7 @@ CanvasRenderer::~CanvasRenderer() {
 }
 
 void CanvasRenderer::initialize() {
+    context_ = SDL_GL_GetCurrentContext();
     const GLuint vertex = compile(GL_VERTEX_SHADER, VertexShader);
     GLuint fragment;
     try {

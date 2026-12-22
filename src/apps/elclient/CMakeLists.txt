@@ -9,6 +9,7 @@ add_library(eldoria_client_runtime STATIC
     interface/NativeCanvasAssets.cpp
     network/ClientSession.cpp
     GameplayInterfaceAdapter.cpp
+    PlaytestControl.cpp
     CameraController.cpp
     Client.cpp
     ClientMultiplayer.cpp
@@ -33,6 +34,10 @@ target_link_libraries(eldoria_client_runtime PUBLIC
     Eldoria::Graphics
     Eldoria::Network
 )
+
+if(NOT ELDORIA_BUILD_CLIENT)
+    return() # An editor-only build still embeds the client runtime.
+endif()
 
 add_executable(elclient main.cpp)
 

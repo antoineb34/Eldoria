@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <type_traits>
 
 #include "session/Validation.h"
@@ -37,13 +38,45 @@ bool withinColour(graphics::Rgba p, graphics::Rgba q, std::uint8_t tolerance) {
                      std::abs(int(p.blue) - q.blue), std::abs(int(p.alpha) - q.alpha)}) <= tolerance;
 }
 
+BitmapMask connectedPixels(const graphics::RgbaImage& image, ConnectedRegion region, const BitmapMask* boundary) {
+    requireBounds(image, {region.seed, 1, 1});
+    if (std::uint64_t{image.width} * image.height != image.pixels.size() ||
+        (boundary && (boundary->width != image.width || boundary->height != image.height ||
+                      boundary->pixels.size() != image.pixels.size()))) {
+        throw ForgeError(ErrorKind::Selection, "Invalid image or connected selection mask");
+    }
+    const auto initial = std::size_t{region.seed.y} * image.width + region.seed.x;
+    BitmapMask result{image.width, image.height, std::vector<std::uint8_t>(image.pixels.size())};
+    std::deque<std::size_t> pending;
+    // Masked pixels block traversal, even when another island matches the seed.
+    const auto push = [&](std::size_t index) {
+        if (!result.pixels[index] && (!boundary || boundary->pixels[index]) &&
+            withinColour(image.pixels[index], image.pixels[initial], region.tolerance)) {
+            result.pixels[index] = 1;
+            pending.push_back(index);
+        }
+    };
+    push(initial);
+    while (!pending.empty()) {
+        const auto index = pending.front();
+        pending.pop_front();
+        if (index % image.width) push(index - 1);
+        if (index % image.width + 1 < image.width) push(index + 1);
+        if (index >= image.width) push(index - image.width);
+        if (index + image.width < image.pixels.size()) push(index + image.width);
+    }
+    return result;
+}
+
 ImageSelection selectPixels(const graphics::RgbaImage& image, const SelectionShape& shape) {
     if (!image.width || !image.height || std::uint64_t{image.width} * image.height != image.pixels.size()) {
         throw ForgeError(ErrorKind::Selection, "Cannot select pixels of an invalid image");
     }
-    BitmapMask result{image.width, image.height, std::vector<std::uint8_t>(image.pixels.size())};
+    BitmapMask result{image.width, image.height, {}};
     std::visit([&](const auto& selection) {
         using T = std::decay_t<decltype(selection)>;
+        if constexpr (!std::is_same_v<T, ConnectedRegion> && !std::is_same_v<T, BitmapMask>)
+            result.pixels.resize(image.pixels.size());
         if constexpr (std::is_same_v<T, BitmapMask>) {
             if (selection.width != image.width || selection.height != image.height ||
                 selection.pixels.size() != image.pixels.size() ||
@@ -60,24 +93,7 @@ ImageSelection selectPixels(const graphics::RgbaImage& image, const SelectionSha
                 result.pixels[i] = withinColour(image.pixels[i], selection.colour, tolerance);
             }
         } else if constexpr (std::is_same_v<T, ConnectedRegion>) {
-            const auto seed = selection.seed;
-            requireBounds(image, {seed, 1, 1});
-            const auto initial = std::size_t{seed.y} * image.width + seed.x;
-            std::vector<std::size_t> pending{initial};
-            result.pixels[initial] = 1;
-            const auto push = [&](std::size_t index) {
-                if (!result.pixels[index] && withinColour(image.pixels[index], image.pixels[initial], selection.tolerance)) {
-                    result.pixels[index] = 1;
-                    pending.push_back(index);
-                }
-            };
-            for (std::size_t i = 0; i < pending.size(); ++i) {
-                const auto index = pending[i];
-                if (index % image.width) push(index - 1);
-                if (index % image.width + 1 < image.width) push(index + 1);
-                if (index >= image.width) push(index - image.width);
-                if (index + image.width < image.pixels.size()) push(index + image.width);
-            }
+            result = connectedPixels(image, selection);
         } else if constexpr (std::is_same_v<T, Polygon>) {
             if (selection.points.size() < 3 || selection.points.size() > 4096 ||
                 std::ranges::any_of(selection.points, [&](Point p) { return p.x > image.width || p.y > image.height; })) {

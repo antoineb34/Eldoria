@@ -51,6 +51,9 @@ namespace eld::client
 
 
         bool locked() const noexcept;
+        float distance() const noexcept { return distance_; }
+        void setOrbit(eld::render::Camera& camera, float yaw, float pitch, float distance);
+        void cancelDrag() noexcept { dragging_ = false; }
         void resumeFollow() noexcept { locked_ = true; dragging_ = false; }
 
 

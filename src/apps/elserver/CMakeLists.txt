@@ -1,5 +1,7 @@
 add_library(eldoria_server STATIC
     app/ServerRunLoop.cpp
+    app/PlaytestServer.cpp
+    app/ServerWorld.cpp
     session/Session.cpp
     session/GameplayIngress.cpp
     app/GameplayGateway.cpp
@@ -16,14 +18,16 @@ target_link_libraries(eldoria_server PUBLIC
     PRIVATE eldoria_project_content
 )
 
-add_executable(elserver
-    main.cpp
-    app/ElServerApp.cpp
-    app/MultiplayerDemo.cpp
-)
+if(ELDORIA_BUILD_SERVER)
+    add_executable(elserver
+        main.cpp
+        app/ElServerApp.cpp
+        app/MultiplayerDemo.cpp
+    )
 
-target_link_libraries(elserver PRIVATE
-    eldoria_project_content
-    eldoria_server
-    Eldoria::Assets
-)
+    target_link_libraries(elserver PRIVATE
+        eldoria_project_content
+        eldoria_server
+        Eldoria::Assets
+    )
+endif()

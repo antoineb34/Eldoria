@@ -56,7 +56,8 @@ void validatePayload(const DraftCheckpoint& checkpoint) {
     }
     for (const auto& command : checkpoint.recipe.commands) {
         const auto* world = std::get_if<WorldCommand>(&command);
-        if (!world || std::holds_alternative<ImportRegion>(*world)) {
+        const auto* imported = world ? std::get_if<ImportRegion>(world) : nullptr;
+        if (!world || (imported && !imported->selfContained())) {
             throw ForgeError(ErrorKind::Recipe,"Observation accepts self-contained world recipes without external reads");
         }
     }

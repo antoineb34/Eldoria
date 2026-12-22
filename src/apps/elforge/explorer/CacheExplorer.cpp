@@ -1,8 +1,12 @@
 #include "views/spot_animation/SpotAnimationView.h"
 #include "explorer/CacheExplorer.h"
+#include "live/LiveWorkspace.h"
+#include "cache/NativeLayout.h"
 #include "ui/InspectorCategories.h"
 #include "studio/StudioToolbar.h"
 #include "graphics/appearance/LocationAppearanceBuilder.h"
+#include "graphics/region/location/LocationBuilder.h"
+#include "world/location/LocationLoader.h"
 #include "graphics/appearance/NpcAppearanceBuilder.h"
 #include "graphics/appearance/ItemAppearanceBuilder.h"
 #include "graphics/appearance/PlayerAppearanceBuilder.h"
@@ -22,6 +26,7 @@
 #include <fstream>
 #include <cstdlib>
 #include <string>
+#include <stdexcept>
 
 #include <imgui.h>
 
@@ -39,15 +44,11 @@ CacheExplorer::CacheExplorer(const std::filesystem::path& cache, const std::file
 }
 
 void CacheExplorer::shutdown() {
-  // A normal window close closes its asset documents too. If a collaborator
-  // or busy workspace prevents discard, preserve the recovery journal.
-  for (const auto& tab:explorerTabs_)
-    if (!discardClosingDocument(tab.selection))
-      SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Unsaved document preserved for recovery: %s",tab.selection.key.c_str());
-  if (std::none_of(explorerTabs_.begin(),explorerTabs_.end(),[&](const auto& tab){return tab.selection.key==state_.selection.key;}))
-    (void)discardClosingDocument(state_.selection);
-  pendingDefinitionTransaction_.reset();
+  // Explicit discard owns the draft lifetime. Closing only detaches views.
+  if (authoringHost_) flushDefinitionTransaction(true);
   saveStudioSettings();
+  projectReview_.picture.reset();
+  references_.clear();
   clearAssetThumbnails();
   thumbnailRenderer_ = nullptr;
   midiPlayer_.shutdown();
@@ -95,7 +96,8 @@ bool CacheExplorer::initialize() {
 }
 
 void CacheExplorer::handleEvent(const SDL_Event &event) {
-  if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F5 && !event.key.repeat) {
+  if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F5 &&
+      (event.key.mod & SDL_KMOD_CTRL) && !event.key.repeat) {
     cacheReloadRequested_ = true;
     return;
   }
@@ -126,14 +128,82 @@ void CacheExplorer::handleEvent(const SDL_Event &event) {
   placeActionTargetFromViewport(mouseX, mouseY);
 }
 
-void CacheExplorer::reloadCacheViews() {
+void CacheExplorer::invalidateProjectViews() {
   explorerOriginalDefinition_.reset();
   explorerOriginalKey_.clear();
   clearAssetThumbnails();
   relationshipsPanel_.invalidate();
-  hexInspector_.invalidate();
-  state_.previewAsset.reset();
-  state_.placementPreview.reset();
+  hexInspector_.setProjectCache(project_ ? project_->cache : nullptr, projectRevision_);
+  auxiliaryPreviewRevision_ = UINT64_MAX;
+  sharedModelPreviewRevision_ = UINT64_MAX;
+  sharedRenderedRegion_.reset();
+  definitionTransientPreview_.reset();
+  state_.previewShape = -1;
+  state_.placementPreview.clear();
+  // Active model, frame and world presenters refresh through their revision
+  // checks. Rebuilding them as native selections would cancel active gestures.
+  if (inspectingNativeDocument_ && !auxiliaryDocuments_.contains(state_.selection.key) &&
+      state_.selection.key == lastSelectedKey_ && !state_.selection.key.empty())
+    handleSelectionChanged();
+}
+
+void CacheExplorer::refreshProjectView() {
+  if (!authoringHost_) return;
+  std::optional<eld::forge::live::ProjectView> next;
+  // Pin just the snapshot under the lock. Build the UI's readers and tree
+  // after releasing it, so browsing never requests a draft or an editor token.
+  authoringHost_->tryAccess([&](auto& workspace) {
+    if (projectRevision_ != workspace.projectRevision())
+      next = workspace.projectView();
+  });
+  if (!next) return;
+  if (!next->cache || next->cache->list().empty())
+    throw std::runtime_error("Forge project cache unavailable");
+
+  if (cacheReloadStatus_ == projectWarning_) cacheReloadStatus_.clear();
+  projectWarning_.clear();
+  if (!next->diagnostics.empty()) {
+    projectWarning_ = "Project preview incomplete: " + next->diagnostics.front();
+    cacheReloadStatus_ = projectWarning_;
+  }
+
+  const bool hasSymbolicChanges = !npcOverrides_.empty() || !next->npcOverrides.empty();
+  const bool isSource = next->cache->list().front().path == assets_.cache().list().front().path;
+  if (!projectRevision_ || (project_ ? project_->cache != next->cache : !isSource)) {
+    auto resources = isSource ? nullptr : std::make_unique<ProjectResources>(next->cache);
+    auto root = treeBuilder_.build(resources ? resources->assets : assets_);
+    project_ = std::move(resources);
+    state_.rootNode = std::move(root);
+    projectRevision_ = next->revision;
+    npcOverrides_ = std::move(next->npcOverrides);
+    invalidateProjectViews();
+  } else {
+    projectRevision_ = next->revision;
+    npcOverrides_ = std::move(next->npcOverrides);
+    // Before commit a private model has no native ID or backing cache entry.
+    if (hasSymbolicChanges) invalidateProjectViews();
+  }
+}
+
+// Keep user-entered export paths away from native cache data, including
+// aliases to index and data files. Release access is enforced outside ElForge.
+void CacheExplorer::checkExportDestination(const std::filesystem::path& destination) const {
+  namespace fs = std::filesystem;
+  const auto file = fs::weakly_canonical(fs::absolute(destination));
+  const auto check = [&](const cache::Cache& source) {
+    const auto& indexes = source.list();
+    const auto root = fs::canonical(indexes.at(0).path.parent_path());
+    const auto relative = file.lexically_relative(root);
+    if ((!relative.empty() && *relative.begin() != "..") ||
+        (fs::exists(file) && std::ranges::any_of(cache::NativeLayout::files,
+            [&](auto name) { return fs::equivalent(file, root / name); })))
+      throw std::runtime_error("Choose an export path outside the native cache.");
+  };
+  check(assets_.cache());
+  if (project_) check(*project_->cache);
+}
+
+void CacheExplorer::reloadCacheViews() {
   assets_.refreshDefinitions();
   assets_.models.refresh();
   assets_.frames.refresh();
@@ -147,8 +217,12 @@ void CacheExplorer::reloadCacheViews() {
   assets_.midi.refresh();
   animationLibrary_.invalidate();
   modelLibrary_.invalidateMaterials();
-  state_.rootNode = treeBuilder_.build(assets_);
-  handleSelectionChanged();
+  if (authoringHost_) {
+    projectRevision_.reset();
+  } else {
+    state_.rootNode = treeBuilder_.build(assets_);
+    invalidateProjectViews();
+  }
 }
 
 void CacheExplorer::update() {
@@ -160,6 +234,12 @@ void CacheExplorer::update() {
     } catch (const std::exception& error) {
       cacheReloadStatus_ = error.what();
     }
+  }
+  try {
+    refreshProjectView();
+  } catch (const std::exception& error) {
+    projectWarning_ = std::string("Project view update failed: ") + error.what();
+    cacheReloadStatus_ = projectWarning_;
   }
   const std::uint64_t now = SDL_GetTicks();
 
@@ -183,11 +263,12 @@ void CacheExplorer::update() {
 
     try {
       const AnimationInspector relations(
-          assets_.frames, assets_.sequences, animationLibrary_, assets_.npcs, assets_.locations,
-          assets_.spotAnimations, assets_.items, assets_.widgets,
+          projectAssets().frames, projectAssets().sequences, projectAnimations(), projectAssets().npcs, projectAssets().locations,
+          projectAssets().spotAnimations, projectAssets().items, projectAssets().widgets,
           animationPresentationCatalog_);
 
       const std::filesystem::path path = state_.exportPath(defaultAnimationRelationsExportPath());
+      checkExportDestination(path);
 
       std::string error;
 
@@ -209,7 +290,12 @@ void CacheExplorer::update() {
     activateAnimationPreviewUse(state_.animationView.selectedPreviewUseIndex);
   }
 
-  if (animationSource_.has_value() && animationPlayer_.update(delta)) {
+  // Freeze the frame that was actually clicked while the user chooses scope.
+  // Keep the play/pause state so returning to the parent restores its timeline.
+  const bool choosingComponent = npcComponentDialog_.has_value() ||
+      (state_.npcHoveredSurface && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
+  // Native timelines also run while choosing a compatible preview model.
+  if (!choosingComponent && animationPlayer_.update(delta)) {
     rebuildAnimationFrame();
   }
   if (modelAnimationPreview_ && modelAnimationPreview_->player.update(delta)) {
@@ -221,7 +307,7 @@ void CacheExplorer::update() {
     }
   }
 
-  updateNpcActionEffects(delta);
+  if (!choosingComponent) updateNpcActionEffects(delta);
 
   // An active semantic/composed action owns facing while this lock is on.
   // Moving the NPC or moving the target therefore recomputes yaw every
@@ -234,6 +320,8 @@ void CacheExplorer::update() {
 
 void CacheExplorer::prepareViewport(SDL_Renderer *renderer) {
   if (thumbnailRenderer_ != renderer) {
+    projectReview_.picture.reset();
+    references_.clear();
     clearAssetThumbnails();
     thumbnailRenderer_ = renderer;
   }
@@ -247,6 +335,7 @@ void CacheExplorer::prepareViewport(SDL_Renderer *renderer) {
 }
 
 void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
+  if (state_.selection.key == ReferencePanel::TabKey) return;
   if (state_.viewportWidth<=0 || state_.viewportHeight<=0) return;
   const auto savedModel = state_.activeRenderModel;
   if (inspectingNativeDocument_ && definitionTransientPreview_)
@@ -254,9 +343,9 @@ void CacheExplorer::renderViewport(SDL_Renderer *renderer) {
   viewportPanel_.renderViewport(
       renderer,
       state_,
-      modelLibrary_,
-      assets_.widgets,
-      assets_.sprites);
+      projectModels(),
+      projectAssets().widgets,
+      projectAssets().sprites);
   state_.activeRenderModel = savedModel;
 }
 
@@ -298,7 +387,7 @@ SDL_Texture* CacheExplorer::animationThumbnail(
   }
 
   try {
-    const auto sequence = animationLibrary_.find(sequenceId);
+    const auto sequence = projectAnimations().find(sequenceId);
 
     if (!sequence || sequence->frames.empty())
       return nullptr;
@@ -351,7 +440,7 @@ SDL_Texture* CacheExplorer::animationThumbnail(
           displayMesh);
     }
 
-    const auto model = modelLibrary_.create(displayMesh);
+    const auto model = projectModels().create(displayMesh);
 
     if (!model || !model->bounds)
       return preview.texture;
@@ -473,7 +562,7 @@ SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
     };
 
     if (identity.kind == K::Texture) {
-      if (const auto image = textureLibrary_.find(id)) {
+      if (const auto image = projectTextures().find(id)) {
         texture = upload(
             image->width, image->height, image->rgba.data());
       }
@@ -485,7 +574,7 @@ SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
     if (identity.kind == K::Sprite ||
         identity.kind == K::TitleSprite) {
       auto& store = identity.kind == K::TitleSprite
-          ? assets_.titleSprites : assets_.sprites;
+          ? projectAssets().titleSprites : projectAssets().sprites;
 
       if (const auto group = store.find(id, 0)) {
         const auto image =
@@ -503,48 +592,48 @@ SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
 
     switch (identity.kind) {
       case K::Model:
-        model = modelLibrary_.get(id);
+        model = projectModels().get(id);
         break;
 
       case K::Location:
-        if (const auto definition = assets_.locations.find(id)) {
+        if (const auto definition = projectAssets().locations.find(id)) {
           eld::graphics::LocationAppearanceBuilder builder(
-              assets_.models, modelLibrary_);
+              projectAssets().models, projectModels());
 
           model = builder.build(id, *definition, 10, 0);
 
           if (!model) {
             if (const auto mesh = builder.buildPreview(
-                    *definition, assets_.models))
-              model = modelLibrary_.create(*mesh);
+                    *definition, projectAssets().models))
+              model = projectModels().create(*mesh);
           }
         }
         break;
 
       case K::Npc:
-        if (const auto definition = assets_.npcs.find(id)) {
+        if (const auto definition = projectAssets().npcs.find(id)) {
           if (const auto mesh =
                   eld::graphics::NpcAppearanceBuilder{}.build(
-                      *definition, assets_.models))
-            model = modelLibrary_.create(*mesh);
+                      *definition, projectAssets().models, false, npcOverrides(id)))
+            model = projectModels().create(*mesh);
         }
         break;
 
       case K::Item:
-        if (const auto definition = assets_.items.find(id)) {
+        if (const auto definition = projectAssets().items.find(id)) {
           if (const auto mesh =
                   eld::graphics::ItemAppearanceBuilder{}.buildInventory(
-                      *definition, assets_.models))
-            model = modelLibrary_.create(*mesh);
+                      *definition, projectAssets().models))
+            model = projectModels().create(*mesh);
         }
         break;
 
       case K::IdentityKit:
-        if (const auto definition = assets_.identityKits.find(id)) {
+        if (const auto definition = projectAssets().identityKits.find(id)) {
           if (const auto mesh =
                   eld::graphics::PlayerAppearanceBuilder{}.buildKit(
-                      *definition, assets_.models))
-            model = modelLibrary_.create(*mesh);
+                      *definition, projectAssets().models))
+            model = projectModels().create(*mesh);
         }
         break;
 
@@ -752,15 +841,24 @@ void CacheExplorer::renderUi() {
 
   renderCacheExplorerUi();
   // Specialized legacy tools are auxiliary dialogs, not a separate workspace.
-  renderImageForge();
   renderDefinitionForge();
-  renderAnimationForge();
 }
 
 void CacheExplorer::renderWorldDocumentUi() {
   using eld::studio::Workspace;
   using eld::studio::Tool;
-  const auto actions = eld::studio::renderWorldToolbar(studio_);
+  const auto actions = state_.gameplaySpawnMode ? eld::studio::ToolbarActions{} : eld::studio::renderWorldToolbar(studio_);
+  if (authoringHost_) {
+    if (!state_.gameplaySpawnMode) ImGui::SameLine();
+    if (ImGui::SmallButton(state_.gameplaySpawnMode?"Exit NPC spawns":"NPC spawns")) {
+      state_.gameplaySpawnMode=!state_.gameplaySpawnMode;
+      state_.gameplaySpawnGesture.reset();
+      state_.gameplaySpawnDrop.reset();
+      state_.gameplaySpawnSelection.reset();
+      state_.gameplaySpawnDestination.reset();
+      studio_.activate(eld::studio::Tool::Select);
+    }
+  }
   studioPlayRequested_ |= actions.play;
 
   if (studio_.workspace == Workspace::World) {
@@ -877,7 +975,11 @@ void CacheExplorer::renderWorldDocumentUi() {
       ImGui::SetNextItemWidth(100.0f);
 
       int plane = static_cast<int>(state_.mapPlane);
-      if (ImGui::SliderInt("Plane", &plane, 0, 3)) {
+      if (ImGui::SliderInt("Plane", &plane, 0, 3, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+        state_.gameplaySpawnGesture.reset();
+        state_.gameplaySpawnDrop.reset();
+        state_.gameplaySpawnSelection.reset();
+        state_.gameplaySpawnDestination.reset();
         state_.paintStroke.reset();
         state_.objectDrag.reset();
         state_.worldClick.reset();
@@ -908,18 +1010,22 @@ void CacheExplorer::renderWorldDocumentUi() {
           state_.worldEditor.tool =
               static_cast<WorldEditorTool>(brush + 1);
 
+        if (state_.worldEditor.tool == WorldEditorTool::Flatten &&
+            !state_.worldEditor.brush.flattenTicks)
+          state_.worldEditor.brush.flattenTicks = 16;
+
         float radius =
             static_cast<float>(state_.worldEditor.brush.radius);
         float strength =
             static_cast<float>(state_.worldEditor.brush.strength);
 
         ImGui::SetNextItemWidth(160.0f);
-        if (ImGui::SliderFloat("Radius", &radius, 1.0f, 12.0f))
+        if (ImGui::SliderFloat("Radius", &radius, 1.0f, 12.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
           state_.worldEditor.brush.radius = radius;
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
-        if (ImGui::SliderFloat("Strength", &strength, 0.0625f, 1.0f))
+        if (ImGui::SliderFloat("Strength", &strength, 0.0625f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
           state_.worldEditor.brush.strength = strength;
 
       } else {
@@ -928,7 +1034,7 @@ void CacheExplorer::renderWorldDocumentUi() {
       }
 
 
-      if (!state_.worldEditor.draftOpen) {
+      if (!state_.gameplaySpawnMode && !state_.worldEditor.draftOpen) {
         static std::optional<std::uint16_t> attemptedRegion;
 
         const auto region =
@@ -963,7 +1069,6 @@ void CacheExplorer::renderWorldDocumentUi() {
     }
 
     state_.studioTool = studio_.tool;
-    state_.paintMaterial = worldEditValue_;
 
     if (studio_.tool == Tool::Place &&
         !ImGui::GetIO().WantTextInput &&
@@ -985,26 +1090,45 @@ void CacheExplorer::renderWorldDocumentUi() {
       }
     }
 
-    if (state_.previewAsset != previewAsset) {
+    if (state_.previewAsset != previewAsset ||
+        state_.previewShape != state_.placementShape ||
+        state_.previewRotation != state_.placementRotation) {
+      const bool assetChanged = state_.previewAsset != previewAsset;
       state_.previewAsset = previewAsset;
-      state_.placementPreview.reset();
+      state_.placementPreview.clear();
+      state_.previewWidth = state_.previewLength = 1;
 
       if (previewAsset) {
         try {
-          const auto definition =
-              assets_.locations.find(*previewAsset);
-
+          const auto definition = projectAssets().locations.find(*previewAsset);
           if (definition) {
-            eld::graphics::LocationAppearanceBuilder builder(
-                assets_.models, modelLibrary_);
+            if (assetChanged && !definition->models.empty())
+              state_.placementShape = std::min<int>(
+                  definition->models.front().type.value_or(10), 63);
 
-            state_.placementPreview = builder.build(
-                *previewAsset, *definition, 10, 0);
+            // Build ordinary objects, walls and decorations using the same
+            // native shape, rotation and footprint rules as the map.
+            const eld::assets::region::Region::Location spawn{
+                *previewAsset, 0, {}, std::uint8_t(state_.placementShape),
+                std::uint8_t(state_.placementRotation)};
+            auto location = world::LocationLoader{}.loadClipping(spawn, definition, {}, 0);
+            state_.previewWidth = location.footprintWidth;
+            state_.previewLength = location.footprintLength;
+            location.position = {(location.footprintWidth - 1) * .5f, 0,
+                                 (location.footprintLength - 1) * .5f};
+            auto parts = graphics::LocationBuilder{}.build(
+                {}, std::span(&location, 1), 0, projectAssets().models, projectModels());
+            for (auto& part : parts.objects)
+              state_.placementPreview.push_back(toPreviewObject(std::move(part.object)));
+            for (auto& variant : parts.cameraDependent)
+              state_.placementPreview.push_back(toPreviewObject(std::move(variant.inset)));
           }
         } catch (const std::exception& error) {
           state_.worldEditor.status = error.what();
         }
       }
+      state_.previewShape = state_.placementShape;
+      state_.previewRotation = state_.placementRotation;
     }
 
     if (studio_.tool != Tool::Paint)
@@ -1172,6 +1296,7 @@ void CacheExplorer::renderWorldDocumentUi() {
   state_.compactWorldCanvas =
       world && compactLayout_;
 
+  if (world && state_.gameplaySpawnMode) refreshGameplaySpawnView();
   viewportPanel_.render(
       state_, canvasWidth, height, midiPlayer_,
       [this]() { renderAnimationControls(); });
@@ -1194,10 +1319,17 @@ void CacheExplorer::renderWorldDocumentUi() {
           unsigned(state_.activeMap->indexEntry.regionId));
 
       ImGui::Text("Plane %zu", state_.mapPlane);
+      if (state_.gameplaySpawnMode) {
+        renderGameplaySpawnInspector();
+      } else {
+
 
       ImGui::Spacing();
       ImGui::TextUnformatted("Selection");
       ImGui::Separator();
+
+      if (!state_.selectedMapLocationOrdinal)
+        state_.positionOrdinal.reset();
 
       if (state_.selectedMapLocationOrdinal) {
         const auto ordinal =
@@ -1221,7 +1353,10 @@ void CacheExplorer::renderWorldDocumentUi() {
           ImGui::Separator();
           ImGui::Text("X: %d", int(location.tile.x));
           ImGui::Text("Y: %d", int(location.tile.y));
-          ImGui::Text("Plane: %d", int(location.tile.plane));
+          ImGui::Text("Source layer %u  |  Scene %d",
+              unsigned(location.sourcePlane), location.tile.plane);
+          ImGui::Text("Shape %u  |  Rotation %u", unsigned(location.shape),
+              unsigned(world::quarterTurns(location.rotation)));
 
           if (state_.worldEditor.draftOpen) {
             const auto action = [&](Tool tool) {
@@ -1238,53 +1373,40 @@ void CacheExplorer::renderWorldDocumentUi() {
 
             ImGui::Spacing();
 
-            int destination[2] = {
-                int(location.tile.x),
-                int(location.tile.y)
-            };
+            if (state_.positionOrdinal != ordinal) {
+              state_.positionOrdinal = ordinal;
+              state_.placementPosition[0] = location.tile.x;
+              state_.placementPosition[1] = location.tile.y;
+              state_.placementPosition[2] = location.sourcePlane;
+            }
 
-            ImGui::PushID(int(location.ordinal));
-
-            const auto origin =
-                state_.activeMap->region.origin();
-
+            const auto origin = state_.activeMap->region.origin();
+            auto& destination = state_.placementPosition;
+            ImGui::TextDisabled("World X, Y, source layer");
             ImGui::SetNextItemWidth(-1);
+            ImGui::InputInt3("##ObjectPosition", destination);
 
-            ImGui::InputInt2(
-                "##ObjectPosition", destination);
-
-            if (ImGui::IsItemDeactivatedAfterEdit()) {
-              const int x = destination[0] - origin.x;
-              const int y = destination[1] - origin.y;
-
-              if (eld::world::Terrain::contains({x, y})) {
-                action(Tool::Move);
-                state_.worldClick->tile = MapTileSelection{
-                    state_.mapPlane, x, y
-                };
-              } else {
-                state_.worldEditor.status =
-                    "Position must be inside the current region";
+            const auto move = [&](bool duplicate) {
+              const bool same = destination[0] == location.tile.x &&
+                  destination[1] == location.tile.y &&
+                  destination[2] == location.sourcePlane;
+              if (duplicate && same)
+                destination[0] += location.tile.x - origin.x < 63 ? 1 : -1;
+              constexpr int limit = 256 * eld::world::Terrain::Size;
+              if (destination[0] < 0 || destination[0] >= limit ||
+                  destination[1] < 0 || destination[1] >= limit ||
+                  destination[2] < 0 || destination[2] >= int(eld::world::Region::PlaneCount)) {
+                state_.worldEditor.status = "Use valid world coordinates and source layer 0 to 3";
+                return;
               }
-            }
-
-            ImGui::PopID();
-
-            if (ImGui::Button("Duplicate", ImVec2(-1, 0))) {
-              const int x = int(location.tile.x) - origin.x;
-              const int y = int(location.tile.y) - origin.y;
-
-              if (x >= 0 && x < 64 && y >= 0 && y < 64) {
-                action(Tool::Move);
-
-                state_.worldClick->duplicate = true;
-                state_.worldClick->tile = MapTileSelection{
-                    state_.mapPlane,
-                    x < 63 ? x + 1 : x - 1,
-                    y
-                };
-              }
-            }
+              action(Tool::Move);
+              state_.worldClick->duplicate = duplicate;
+              state_.worldClick->tile = MapTileSelection{
+                  std::size_t(destination[2]), destination[0] - origin.x, destination[1] - origin.y};
+              state_.positionOrdinal.reset();
+            };
+            if (ImGui::Button("Move to coordinates", ImVec2(-1, 0))) move(false);
+            if (ImGui::Button("Duplicate", ImVec2(-1, 0))) move(true);
 
             if (ImGui::Button(
                     "Rotate 90 degrees", ImVec2(-1, 0)))
@@ -1334,7 +1456,7 @@ void CacheExplorer::renderWorldDocumentUi() {
           ImGui::TextUnformatted("Terrain tile");
           ImGui::Text("X: %d", int(tile->x));
           ImGui::Text("Y: %d", int(tile->y));
-          ImGui::Text("Plane: %d", int(tile->plane));
+          ImGui::Text("Source layer %d", tile->sourcePlane);
         }
       } else {
         ImGui::TextDisabled("Click an object or terrain.");
@@ -1344,12 +1466,13 @@ void CacheExplorer::renderWorldDocumentUi() {
       ImGui::TextUnformatted("Active tool");
       ImGui::Separator();
 
+      ImGui::PushID("WorldGestureControls");
       switch (studio_.tool) {
         case Tool::Select:
           ImGui::TextWrapped("Click to select.");
           break;
         case Tool::Move:
-          ImGui::TextWrapped("Drag an object to its new position.");
+          ImGui::TextWrapped("Drag to move. Hold Ctrl when starting a drag to duplicate.");
           break;
         case Tool::Rotate:
           ImGui::TextWrapped("Click an object to rotate it.");
@@ -1357,7 +1480,7 @@ void CacheExplorer::renderWorldDocumentUi() {
         case Tool::Place:
           if (studio_.placementAsset) {
             const auto asset =
-                assets_.locations.find(*studio_.placementAsset);
+                projectAssets().locations.find(*studio_.placementAsset);
 
             if (asset)
               ImGui::TextWrapped("%s", asset->name.c_str());
@@ -1368,9 +1491,11 @@ void CacheExplorer::renderWorldDocumentUi() {
             ImGui::TextDisabled("Choose an asset below.");
           }
 
-          ImGui::SetNextItemWidth(-1);
-          ImGui::SliderInt("Rotation", &studio_.rotation, 0, 3);
-          ImGui::TextWrapped("Click terrain to place the object.");
+          ImGui::SliderInt("Shape", &state_.placementShape, 0, 63, "%d", ImGuiSliderFlags_AlwaysClamp);
+          ImGui::SliderInt("Rotation", &studio_.rotation, 0, 3, "%d", ImGuiSliderFlags_AlwaysClamp);
+          if (studio_.placementAsset && state_.placementPreview.empty())
+            ImGui::TextWrapped("No model for this shape. The outline shows the footprint.");
+          ImGui::TextWrapped("Press R to rotate. Click terrain to place.");
           break;
         case Tool::Sculpt: {
           auto& brush = state_.worldEditor.brush;
@@ -1393,17 +1518,54 @@ void CacheExplorer::renderWorldDocumentUi() {
               brush.flattenTicks = height;
           }
 
-          ImGui::TextWrapped(
-              "Click and drag to sculpt terrain.");
+          ImGui::TextWrapped("Drag to sculpt. Esc cancels. One stroke is one undo.");
 
           break;
         }
         case Tool::Paint: {
           ImGui::SetNextItemWidth(-1);
           ImGui::SliderInt(
-              "Brush radius", &state_.paintRadius, 1, 8);
+              "Brush radius", &state_.paintRadius, 1, 8, "%d", ImGuiSliderFlags_AlwaysClamp);
 
-          ImGui::TextUnformatted("Ground materials");
+          using forge::SurfaceOperation;
+          const char* operations[] = {
+              "Underlay", "Overlay", "Clear", "Overlay shape", "Rotate overlay", "Tile flags"};
+          int operation = int(state_.paintOperation);
+          if (ImGui::Combo("Surface", &operation, operations, 6)) {
+            state_.paintOperation = static_cast<SurfaceOperation>(operation);
+            state_.paintMaterial = state_.paintOperation == SurfaceOperation::RotateSurface ? 1 : 0;
+          }
+
+          if (state_.paintOperation == SurfaceOperation::ClearSurface) {
+            const char* layers[] = {"Both layers", "Underlay", "Overlay"};
+            ImGui::Combo("Clear", &state_.paintMaterial, layers, 3);
+            break;
+          }
+          if (state_.paintOperation == SurfaceOperation::SetShape) {
+            ImGui::SliderInt("Overlay shape", &state_.paintMaterial, 0, 11, "%d", ImGuiSliderFlags_AlwaysClamp);
+            break;
+          }
+          if (state_.paintOperation == SurfaceOperation::RotateSurface) {
+            ImGui::SliderInt("Quarter turns", &state_.paintMaterial, 1, 3, "%d", ImGuiSliderFlags_AlwaysClamp);
+            break;
+          }
+          if (state_.paintOperation == SurfaceOperation::SetFlags) {
+            ImGui::SliderInt("Native flags", &state_.paintMaterial, 0, 32, "%d", ImGuiSliderFlags_AlwaysClamp);
+            break;
+          }
+
+          const bool overlay = state_.paintOperation == SurfaceOperation::PaintOverlay;
+          const int maxFloor = overlay ? 254 : 173;
+          ImGui::InputInt("Floor ID", &state_.paintMaterial);
+          state_.paintMaterial = std::clamp(state_.paintMaterial, 0, maxFloor);
+          if (state_.selectedMapTile) {
+            const auto tile = *state_.selectedMapTile;
+            const auto& surface = state_.activeMap->region.plane(tile.plane)
+                .terrain().tile({tile.x, tile.y}).surface;
+            const auto floor = overlay ? surface.overlay : surface.underlay;
+            if (floor && *floor <= maxFloor && ImGui::Button("Sample selected tile"))
+              state_.paintMaterial = *floor;
+          }
 
           ImGui::BeginChild(
               "StudioMaterials", ImVec2(0, 200), true);
@@ -1413,20 +1575,19 @@ void CacheExplorer::renderWorldDocumentUi() {
 
           int index = 0;
 
-          for (const auto id : assets_.floors.listIds()) {
-            if (id >= 255)
+          for (const auto id : projectAssets().floors.listIds()) {
+            if (id > maxFloor)
               continue;
 
             try {
-              const auto floor = assets_.floors.find(id);
+              const auto floor = projectAssets().floors.find(id);
 
-              if (!floor || floor->overlay || !floor->rgb)
-                continue;
+              if (!floor) continue;
 
               if (index++ % columns != 0)
                 ImGui::SameLine();
 
-              const auto rgb = *floor->rgb;
+              const auto rgb = floor->rgb.value_or(floor->secondaryRgb.value_or(0x777777));
 
               const ImVec4 color{
                   float((rgb >> 16) & 255) / 255,
@@ -1441,17 +1602,17 @@ void CacheExplorer::renderWorldDocumentUi() {
                       "##Material", color,
                       ImGuiColorEditFlags_NoTooltip,
                       ImVec2(26, 26))) {
-                worldEditValue_ = int(id) + 1;
+                state_.paintMaterial = int(id);
               }
 
               if (ImGui::IsItemHovered())
                 ImGui::SetTooltip(
-                    "%s (material %u)",
+                    "%s (floor #%u)",
                     floor->name.empty()
                         ? "Ground" : floor->name.c_str(),
-                    unsigned(id + 1));
+                    unsigned(id));
 
-              if (worldEditValue_ == int(id) + 1)
+              if (state_.paintMaterial == int(id))
                 ImGui::GetWindowDrawList()->AddRect(
                     ImGui::GetItemRectMin(),
                     ImGui::GetItemRectMax(),
@@ -1467,19 +1628,24 @@ void CacheExplorer::renderWorldDocumentUi() {
 
           ImGui::EndChild();
 
-          if (ImGui::Button("Clear material", ImVec2(-1, 0)))
-            worldEditValue_ = 0;
+          if (ImGui::Button("Clear material", ImVec2(-1, 0))) {
+            state_.paintOperation = SurfaceOperation::ClearSurface;
+            state_.paintMaterial = overlay ? 2 : 1;
+          }
 
           ImGui::TextWrapped(
-              "Choose a material, then drag across the ground.");
+              "Drag to paint. Esc cancels. One stroke is one undo.");
           break;
         }
         case Tool::Erase:
           ImGui::TextWrapped("Click an object to remove it.");
           break;
       }
+      ImGui::PopID();
 
       ImGui::Spacing();
+      renderWorldInspectorTools();
+      }
       ImGui::TextUnformatted("World status");
       ImGui::Separator();
 
@@ -1565,9 +1731,9 @@ void CacheExplorer::renderWorldDocumentUi() {
       clearAssetThumbnails();
       catalog.clear();
 
-      for (const auto id : assets_.locations.listIds()) {
+      for (const auto id : projectAssets().locations.listIds()) {
         try {
-          const auto definition = assets_.locations.find(id);
+          const auto definition = projectAssets().locations.find(id);
 
           if (!definition ||
               definition->models.empty() ||

@@ -7,6 +7,7 @@
 #include "explorer/raw/NativePropertyLink.h"
 #include "explorer/raw/BinaryLayoutDiff.h"
 #include <map>
+#include <memory>
 #include "explorer/raw/BinaryExport.h"
 #include <limits>
 #include <charconv>
@@ -17,6 +18,7 @@
 #include "archive/ArchiveReader.h"
 #include "assets/definition/DefinitionIndex.h"
 #include "binary/BinaryLayout.h"
+#include "binary/ByteText.h"
 #include "definition/npc/NpcDecoder.h"
 #include "definition/location/LocationDecoder.h"
 #include "definition/item/ItemDecoder.h"
@@ -31,6 +33,7 @@
 #include "definition/message_animation/MessageAnimationDecoder.h"
 #include "model/ModelDecoder.h"
 #include "animation/FrameDecoder.h"
+#include "image/IndexedImageDecoder.h"
 
 #include <iomanip>
 #include <sstream>
@@ -63,6 +66,8 @@ class HexInspector {
     };
 
     std::vector<Payload> payloads_;
+    std::shared_ptr<const eld::cache::Cache> projectCache_;
+    std::optional<std::uint64_t> projectRevision_;
     std::string key_;
     std::string status_;
     std::optional<std::uint64_t> draftRevision_;
@@ -243,8 +248,11 @@ class HexInspector {
         if (selection.fileId >= 0 &&
             selection.fileId <= 65535) {
 
-            const auto& member = archive.get(
-                static_cast<std::uint16_t>(selection.fileId));
+            // Texture keys are name-based. Sprite keys are member ordinals.
+            // Both depend on a second stream for palette and frame metadata.
+            const auto& member = selection.type == CacheTreeNodeType::Texture
+                ? archive.get(std::to_string(selection.fileId) + ".dat")
+                : archive.get(static_cast<std::uint16_t>(selection.fileId));
 
             const auto mapping = member.storageMapping();
 
@@ -260,6 +268,22 @@ class HexInspector {
                     : "Selected member";
 
             add("Asset",member.payload);
+            if (selection.type == CacheTreeNodeType::Texture ||
+                selection.type == CacheTreeNodeType::Sprite ||
+                selection.type == CacheTreeNodeType::SpriteFrame) {
+                const auto dataIndex = payloads_.size()-1;
+                add("Image index",archive.get("index.dat").payload);
+                auto& data = payloads_[dataIndex];
+                auto& index = payloads_.back();
+                try {
+                    eld::assets::image::IndexedImageDecoder{}.decode(
+                        data.bytes,index.bytes,&data.layout,&index.layout);
+                } catch (const std::exception& error) {
+                    data.layout.clear();
+                    index.layout.clear();
+                    status_ = error.what();
+                }
+            }
         }
 
         const char* family = nullptr;
@@ -432,6 +456,9 @@ class HexInspector {
 
     static void decodeDefinitionLayout(CacheTreeNodeType type, Payload& definition) {
         switch (type) {
+            case CacheTreeNodeType::Animation:
+                eld::assets::animation::FrameDecoder{}.decode(definition.bytes,&definition.layout);
+                break;
             case CacheTreeNodeType::Model:
                 eld::assets::model::ModelDecoder{}.decode(definition.bytes,&definition.layout);
                 break;
@@ -534,24 +561,22 @@ class HexInspector {
         exportPath_.fill(0);
         jumpTo_ = 0;
 
-        try {
+        const auto readSelection = [&](const eld::cache::Cache& input) {
             if (selection.type == CacheTreeNodeType::MapRegion) {
-
-                readFile(cache, selection, 4,
-                    selection.terrainFileId, "Terrain / ");
-
-                readFile(cache, selection, 4,
-                    selection.locationFileId, "Locations / ");
-
-            } else {
-                readFile(
-                    cache, selection,
-                    selection.indexId,
-                    selection.archiveId >= 0
-                        ? selection.archiveId
-                        : selection.fileId);
+                readFile(input, selection, 4, selection.terrainFileId, "Terrain / ");
+                readFile(input, selection, 4, selection.locationFileId, "Locations / ");
+            } else if (selection.indexId >= 0) {
+                readFile(input, selection, selection.indexId,
+                    selection.archiveId >= 0 ? selection.archiveId : selection.fileId);
             }
+        };
 
+        try {
+            try {
+                readSelection(projectCache_ ? *projectCache_ : cache);
+            } catch (const std::exception& error) {
+                status_ = error.what();
+            }
             if (!payloads_.empty())
                 active_ = static_cast<int>(payloads_.size()) - 1;
 
@@ -561,6 +586,21 @@ class HexInspector {
                     active_=i;
                     break;
                 }
+            }
+            // Keep immutable source bytes addressable in the existing
+            // representation picker, even for assets with a working encoding.
+            // A new project ID may have no corresponding file in the source.
+            if (projectCache_) {
+                const auto firstSource = payloads_.size();
+                const auto projectStatus = status_;
+                try {
+                    readSelection(cache);
+                    for (auto i = firstSource; i < payloads_.size(); ++i)
+                        payloads_[i].name.insert(0, "Source / ");
+                } catch (const std::exception&) {
+                    payloads_.resize(firstSource);
+                }
+                status_ = projectStatus;
             }
             if (const auto found = savedSelections_.find(key_); found != savedSelections_.end()) {
                 for (int i=0; i<static_cast<int>(payloads_.size()); ++i) {
@@ -616,18 +656,7 @@ class HexInspector {
         const std::vector<std::uint8_t>& bytes,
         int first, int last) {
 
-        std::string result;
-        constexpr char digits[] = "0123456789ABCDEF";
-
-        for (int i = first; i < last; ++i) {
-            if (i != first)
-                result += ' ';
-
-            result += digits[bytes[i] >> 4];
-            result += digits[bytes[i] & 15];
-        }
-
-        return result;
+        return binary::hexText(std::span<const std::uint8_t>(bytes).subspan(first, last - first));
     }
 
 private:
@@ -647,7 +676,7 @@ public:
 
     void setDefinitionDraft(CacheTreeNodeType type, std::uint64_t revision, std::vector<std::uint8_t> encoded) {
         const auto original = std::find_if(payloads_.begin(),payloads_.end(),
-            [](const Payload& p) { return p.name == "Asset"; });
+            [&](const Payload& p) { return p.name == (projectCache_ ? "Source / Asset" : "Asset"); });
         Payload next;
         next.name = "Draft encoding";
         next.bytes = std::move(encoded);
@@ -680,7 +709,41 @@ public:
         draftRevision_ = revision;
     }
 
+    // Indexed assets consist of two real native streams. The standalone
+    // encode uses index offset zero; publication relocates it in the archive.
+    void setIndexedImageDraft(std::uint64_t revision,std::vector<std::uint8_t> data,
+                              std::vector<std::uint8_t> index) {
+        const auto oldName=payloads_.empty()?std::string{}:payloads_.at(active_).name;
+        Payload pixels; pixels.name="Draft image data"; pixels.bytes=std::move(data);
+        pixels.storageNote="Standalone native encoding; index pointer is relocated at commit.";
+        Payload meta; meta.name="Draft image index"; meta.bytes=std::move(index);
+        meta.storageNote="Standalone native canvas, palette and frame metadata.";
+        eld::assets::image::IndexedImageDecoder{}.decode(pixels.bytes,meta.bytes,&pixels.layout,&meta.layout);
+        if (!pixels.layout.covers(pixels.bytes.size()) || !meta.layout.covers(meta.bytes.size()))
+            throw std::runtime_error("Native image layouts do not cover the two encoded streams");
+        std::erase_if(payloads_,[](const Payload& p) {
+            return p.name=="Draft image data" || p.name=="Draft image index";
+        });
+        payloads_.push_back(std::move(pixels));
+        payloads_.push_back(std::move(meta));
+        auto selected=std::find_if(payloads_.begin(),payloads_.end(),[&](const Payload& p){return p.name==oldName;});
+        activatePayload(selected==payloads_.end()?static_cast<int>(payloads_.size()-2):static_cast<int>(selected-payloads_.begin()));
+        draftRevision_=revision;
+        definitionDiff_={};
+    }
+
     void clearDefinitionDraft() {
+        const auto activeName=payloads_.empty()?std::string{}:payloads_.at(active_).name;
+        const auto count=std::erase_if(payloads_,[](const Payload& p){
+            return p.name=="Draft image data" || p.name=="Draft image index";
+        });
+        if (count) {
+            if (payloads_.empty()) { active_=first_=last_=cursor_=0; byteSelection_.reset(); jumpTo_=-1; }
+            else {
+                const auto selected=std::find_if(payloads_.begin(),payloads_.end(),[&](const Payload& p){return p.name==activeName;});
+                activatePayload(selected==payloads_.end()?0:static_cast<int>(selected-payloads_.begin()));
+            }
+        }
         const auto old = std::find_if(payloads_.begin(),payloads_.end(),
             [](const Payload& p) { return p.name == "Draft encoding"; });
         if (old != payloads_.end()) {
@@ -715,8 +778,20 @@ public:
         std::vector<NativePropertyLink> links;
         for (const auto& fieldRange:definitionFieldRanges(source->layout,field,codes,source->bytes.size()))
             links.push_back({key_,source->name,
-                source->name=="Draft encoding"?draftRevision_:std::nullopt,
+                source->name=="Draft encoding"?draftRevision_:projectRevision_,
                 fieldRange.name,{fieldRange.offset,fieldRange.size}});
+        return links;
+    }
+
+    std::vector<NativePropertyLink> draftFieldLinks(std::string_view field,std::uint64_t revision) const {
+        std::vector<NativePropertyLink> links;
+        if (draftRevision_!=revision) return links;
+        for (const auto& payload:payloads_) if (payload.name.starts_with("Draft ")) {
+            for (const auto& f:payload.layout.fields()) if (f.name==field)
+                links.push_back({key_,payload.name,revision,f.name,{f.offset,f.size}});
+            for (const auto& section:payload.layout.sections()) if (section.name==field)
+                links.push_back({key_,payload.name,revision,section.name,{section.offset,section.size}});
+        }
         return links;
     }
 
@@ -724,7 +799,7 @@ public:
                         const NativePropertyLink& link) {
         if (invalidated_ || key_ != selection.key) load(cache,selection);
         if (link.assetKey==key_ &&
-            (link.payload!="Draft encoding" || link.revision==draftRevision_)) {
+            link.revision == (link.payload.starts_with("Draft ") ? draftRevision_ : projectRevision_)) {
             for (std::size_t i=0;i<payloads_.size();++i) {
                 const auto& payload=payloads_[i];
                 if (payload.name!=link.payload || !link.range.fits(payload.bytes.size()) ||
@@ -826,6 +901,15 @@ public:
         return false;
     }
 
+    void setProjectCache(std::shared_ptr<const eld::cache::Cache> cache,
+                         std::optional<std::uint64_t> revision) {
+        projectCache_ = std::move(cache);
+        projectRevision_ = revision;
+        // A new generation can move offsets even if the asset key is stable.
+        savedSelections_.clear();
+        invalidate();
+    }
+
     void invalidate() {
         requestedInspectorOpcode.reset();
         invalidated_ = true;
@@ -894,7 +978,12 @@ public:
         const auto& current = payloads_[active_];
 
         ImGui::TextDisabled("%zu bytes",bytes.size());
-        const bool definitionBytes = current.name == "Asset" || current.name == "Draft encoding";
+        if (projectCache_ && !current.name.starts_with("Source / ") && !current.name.starts_with("Draft ")) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("Project");
+        }
+        const bool definitionBytes = current.name == (projectCache_ ? "Source / Asset" : "Asset") ||
+                                     current.name == "Draft encoding";
         const auto& modified = current.name == "Draft encoding" ? definitionDiff_.draft : definitionDiff_.original;
         if (definitionBytes && definitionDiff_.comparable) {
             ImGui::SameLine();
@@ -1251,11 +1340,8 @@ public:
             }
 
             if (ImGui::MenuItem("Copy ASCII")) {
-                std::string text;
-
-                for (int i=first_;i<last_;++i)
-                    text += bytes[i]>=32 && bytes[i]<=126
-                        ? static_cast<char>(bytes[i]) : '.';
+                const auto text = binary::asciiText(
+                    std::span<const std::uint8_t>(bytes).subspan(first_, last_ - first_));
 
                 ImGui::SetClipboardText(text.c_str());
             }
@@ -1669,30 +1755,8 @@ public:
 
                     out << '\n';
 
-                    for (int offset = first_;
-                         offset < last_; offset += 16) {
-
-                        const int end =
-                            std::min(offset + 16, last_);
-
-                        out << std::hex
-                            << std::uppercase
-                            << std::setw(8)
-                            << std::setfill('0')
-                            << offset << "  ";
-
-                        out << hex(bytes, offset, end)
-                            << "  ";
-
-                        for (int i = offset; i < end; ++i)
-                            out << (
-                                bytes[i] >= 32 &&
-                                bytes[i] <= 126
-                                ? static_cast<char>(bytes[i])
-                                : '.');
-
-                        out << '\n';
-                    }
+                    binary::writeHexRows(out,
+                        std::span<const std::uint8_t>(bytes).subspan(first_, last_ - first_), first_);
 
                     const auto dump = out.str();
 

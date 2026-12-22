@@ -43,8 +43,18 @@ main_file_cache.idx3
 main_file_cache.idx4
 ```
 
-It validates that those files exist. `Cache::open` opens one index as a
-`Store` and supplies the complete set of indexes that share the DAT.
+`NativeLayout` owns the ordered names used by cache opening, snapshots,
+staging and project fingerprints. `probeLayout` reads directory metadata
+without opening assets. It distinguishes a compatible DAT layout from
+unknown, incomplete, mixed and unsupported inputs. Cache construction,
+mutation and native copies require the compatible layout. Unrelated
+sidecars stay outside the six-file fingerprint.
+
+`Cache::open` opens one index as a `Store` and supplies the complete set
+of indexes that share the DAT. The optional `checkIntegrity` scan checks
+referenced chains under the shared DAT lock. It uses the existing
+reader and does not decode game assets. See the [profile guide](../../../docs/systems/cache-profiles.md)
+for evidence, limits and diagnostic commands.
 
 ### Store
 

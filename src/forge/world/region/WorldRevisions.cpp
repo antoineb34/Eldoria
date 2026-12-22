@@ -22,6 +22,7 @@
 #include "binary/ByteReader.h"
 #include "binary/Compression.h"
 #include "cache/Cache.h"
+#include "cache/NativeLayout.h"
 #include "model/ModelStore.h"
 #include "publication/CacheFingerprint.h"
 #include "image/texture/TextureStore.h"
@@ -30,11 +31,6 @@ namespace eld::forge {
 namespace {
 namespace fs = std::filesystem;
 using eld::binary::CompressionType;
-
-constexpr std::array CacheFiles{
-    "main_file_cache.dat", "main_file_cache.idx0", "main_file_cache.idx1",
-    "main_file_cache.idx2", "main_file_cache.idx3", "main_file_cache.idx4"
-};
 
 class FileDescriptor {
 public:
@@ -82,10 +78,7 @@ std::string readLatest(const fs::path& root)
 void copyCache(const fs::path& from, const fs::path& to)
 {
     fs::create_directory(to);
-    for (const auto* name : CacheFiles) {
-        fs::copy_file(from / name, to / name);
-        fs::permissions(to / name, fs::perms::owner_write, fs::perm_options::add);
-    }
+    cache::NativeLayout::copyFiles(from, to, fs::perms::owner_write);
 }
 
 void write(const fs::path& path, const auto& emit)
@@ -463,7 +456,7 @@ std::string WorldRevisions::publish(const std::function<void(const fs::path&)>& 
     try {
         prepare(stage);
         const auto destination = stage / "cache";
-        for (const auto* file : CacheFiles) {
+        for (const auto file : eld::cache::NativeLayout::files) {
             sync(destination / file);
         }
         sync(destination, true);

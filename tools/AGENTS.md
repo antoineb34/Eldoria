@@ -1,5 +1,9 @@
 # Machine-readable Eldoria tools
 
+For live content work, use the [standalone Worldbuilding Studio](worldbuilding/README.md).
+From an installed workspace, run `python3 studio.py check` and read its AGENTS.md.
+The commands below also cover offline engine and fixture testing.
+
 Use the headless `forge` executable for native discovery, inspection, recipe
 execution and visual evidence. Build from the repository root with
 `tools/dev-heavy.sh configure --preset qualification` and
@@ -49,6 +53,38 @@ describes CLI actions, recipe operations, target families, definition fields,
 parameters, outputs and limits. ElForge and the CLI execute the same typed
 recipes and sessions. Keep recipes and capture requests as explicit artifacts.
 
+For [NPC components](../docs/systems/elforge-npc-components.md), inspect
+`forge live project npc` and use the returned slot, model and revision with
+`forge live npc_model`. Default to private edits. Check the partial usage
+list before an intentional shared edit. Preserve pose and capture arguments
+for a pixel pick. Reinspect on conflict.
+
+Use [asset actions](../docs/systems/elforge-asset-actions.md) for New, Copy,
+Import and Export. Join the host, then use `forge live asset` with the family
+and draft name. Keep the returned name, revision and generation. Pass local
+paths to the CLI, which stages inputs before sending the request. Choose new
+export paths outside the cache. Validate before committing to the project.
+Leave cache publication to the operator.
+
+Use [model and pixel tools](../docs/systems/elforge-model-and-pixel-tools.md)
+to inspect stable IDs and UVs with `geometry`, pixels and masks with `pixels`,
+and conversion loss with `palette` or `model_native`. Use the observed
+revision. Send a complete stroke in one command. Preview and review any
+lossy settings before including them in project delivery.
+
+## Working with a hosted editor
+
+When ElForge hosts the project, use its socket and your own session. Keep
+the same token after reconnecting. Read the draft's owner, revision,
+generation and reservations together from `forge live status`. Supply
+`--generation N` before a single-draft write after a handoff. Include
+`generation` in the affected members of a `commit_set` request.
+
+If a handoff event or `last_handoff` tells you to stop, drop pending writes
+for that draft or region. Continue other jobs. Check current authority and
+inspect the new contents before resuming work that has been handed back.
+See [handoff commands](../docs/systems/forge-live.md#transfer-a-draft-or-region).
+
 ## Inspection, editing and publication
 
 | Workflow | Cache effect |
@@ -58,9 +94,15 @@ recipes and sessions. Keep recipes and capture requests as explicit artifacts.
 | `checkpoint` and ElForge observation | Replays a standalone world draft. |
 | `checkpoint-plan`, `checkpoint-query`, `checkpoint-asset`, `capture-checkpoint`, `checkpoint-pick` | Inspects the verified private candidate of a coordinated plan. |
 | `inspect-plan`, `validate-plan` | Resolves dependencies and cold-verifies a private candidate. |
-| `publish-plan` | Explicit native exchange and cold verification. |
+| `live prepare_release REVISION` | Prepare the committed candidate for human review. |
 | Existing `inspect`, `execute`, `validate`, `preview`, `export`, `canonicalize` | Replay a recipe. Drafts may be changed in memory and some actions write named outputs. |
-| Existing `commit` and image `duplicate` | Explicit Store publication. Use a disposable cache. |
+| `live commit_set REVISION FILE` | Commit a JSON array of owned draft revisions together. |
+| `live compensate REVISION` | Record the inverse of your last active project commit. |
+
+Use `commit_revision` from `forge live status` for these three commands.
+The author CLI disables direct standalone `commit`, image `duplicate` and
+`publish-plan`. Keep publication with the human operator. See the
+[project workflow](../docs/systems/forge-project-releases.md).
 
 For authored models, run the existing model `validate` and `preview` or the
 new capture command on the same recipe. Native quantization requires explicit
@@ -107,7 +149,7 @@ preview. Disable follow to orbit independently. Click the lit preview to
 inspect submitted geometry or terrain. Close the panel to return to the
 usual editor and press F8 to reopen it.
 
-## Observe and publish a coordinated asset collection
+## Observe a coordinated asset collection
 
 Use a disposable cache carrying `.asset-pipeline-copy`. Place the checkpoint
 and captures next to the project, outside the cache directory. The sample plan
@@ -123,11 +165,7 @@ build/qualification/bin/elforge --cache "$cache" --project "$project" --observe 
 "$forge" "$cache" capture-checkpoint "$out/current.json" "$request" "$out/draft"
 "$forge" "$cache" checkpoint-pick "$out/current.json" "$request" 384 256
 
-source=$(jq -r .base_revision "$out/current.json")
-candidate=$(jq -r .candidate_revision "$out/current.json")
-"$forge" "$cache" publish-plan "$plan" "$source" "$candidate"
-"$forge" "$cache" capture "$base" "$request" "$out/published"
-"$forge" "$cache" compare-images aligned "$out/draft.json" "$out/published.json" "$out/parity"
+"$forge" "$cache" inspect-plan "$plan"
 ```
 
 Use a higher generation for each refinement. Inspect the allocated IDs in

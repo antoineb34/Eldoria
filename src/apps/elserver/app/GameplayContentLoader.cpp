@@ -1,6 +1,7 @@
 #include "app/GameplayContentLoader.h"
 
 #include "apps/content/ContentJson.h"
+#include "apps/content/NpcContent.h"
 #include "app/LiveGameplayTiming.h"
 #include "world/World.h"
 
@@ -24,25 +25,6 @@ ItemStack stack(const Json& row) {
 bool walkable(const world::World& world, world::TilePosition tile) {
     const auto* region = world.regionAt(tile);
     return region && !region->collision.blocked(tile);
-}
-
-NpcDefinition npc(const Json& n) {
-    NpcDefinition result;
-    result.id = NpcDefinitionId{number<std::uint32_t>(n, "id")};
-    result.maxHealth = number(n, "health", result.maxHealth);
-    result.defenceLevel = number(n, "defence_level", result.defenceLevel);
-    result.stabDefence = number(n, "stab_defence", result.stabDefence);
-    result.attackRoll = number(n, "attack_roll", result.attackRoll);
-    result.maxHit = number(n, "max_hit", result.maxHit);
-    result.attackTicks = number(n, "attack_ticks", result.attackTicks);
-    result.retaliationDelayTicks = number(n, "retaliation_ticks", result.retaliationDelayTicks);
-    result.leashRadius = number(n, "leash", result.leashRadius);
-    result.wanderRadius = number(n, "wander_radius", result.wanderRadius);
-    result.wanderTicks = number(n, "wander_ticks", result.wanderTicks);
-    result.deathTicks = number(n, "death_ticks", result.deathTicks);
-    result.respawnTicks = number(n, "respawn_ticks", result.respawnTicks);
-    if (n.contains("loot")) result.loot = stack(n.at("loot"));
-    return result;
 }
 
 FiremakingSettings firemaking(const Json& f, const world::World& world) {
@@ -77,8 +59,12 @@ FiremakingSettings firemaking(const Json& f, const world::World& world) {
 }
 
 game::GameplayContent loadGameplayContent(const app::content::ProjectContent& project, const world::World& world) {
+    return loadGameplayContent(project, world, readJson(project.gameplay));
+}
+
+game::GameplayContent loadGameplayContent(const app::content::ProjectContent& project, const world::World& world,
+                                          const Json& data) {
     try {
-        const auto data = readJson(project.gameplay);
         version(data);
         GameplayContent content;
         content.items = array<ItemDefinition>(data, "items", [](const Json& row) {
@@ -121,10 +107,8 @@ game::GameplayContent loadGameplayContent(const app::content::ProjectContent& pr
                 number<std::int16_t>(row, "stab_attack", 0), number<std::int16_t>(row, "melee_strength", 0),
                 number<std::int16_t>(row, "crush_defence", 0), number<std::uint16_t>(row, "attack_ticks")};
         });
-        content.npcDefinitions = array<NpcDefinition>(data, "npcs", npc);
-        content.npcSpawns = array<NpcSpawn>(data, "npc_spawns", [](const Json& row) {
-            return NpcSpawn{NpcDefinitionId{number<std::uint32_t>(row, "npc")}, tile(row.at("tile"))};
-        });
+        content.npcDefinitions = array<NpcDefinition>(data, "npcs", readNpcRule);
+        content.npcSpawns = array<NpcSpawn>(data, "npc_spawns", readNpcSpawn);
         if (data.contains("player_death")) {
             const auto& row = data.at("player_death");
             if (row.contains("respawn")) content.playerDeath.respawn = tile(row.at("respawn"));
@@ -163,11 +147,20 @@ game::GameplayContent loadGameplayContent(const app::content::ProjectContent& pr
              project.skilling->fuelItem != static_cast<std::uint32_t>(content.firemaking->logs)))) {
             throw std::invalid_argument("Skilling rules and presentation bind different tools");
         }
-        if (project.melee && !content.findEquipment(ItemId{project.melee->weapon})) {
-            throw std::invalid_argument("Melee presentation references a weapon without equipment rules");
+        for (const auto& appearance : project.items) {
+            if (project.weaponAttack(appearance.item) && !content.findEquipment(ItemId{appearance.item})) {
+                throw std::invalid_argument("Missing equipment rules for melee weapon " + std::to_string(appearance.item));
+            }
+        }
+        for (const auto& weapon : content.equipment) {
+            const auto id = static_cast<std::uint32_t>(weapon.item);
+            if (!project.weaponAttack(id))
+                throw std::invalid_argument("Missing melee attack sequence for equipment item " + std::to_string(id));
         }
         if (content.playerDeath.respawn && !walkable(world, *content.playerDeath.respawn)) {
-            throw std::invalid_argument("Player respawn tile is blocked or unloaded");
+            const auto t = *content.playerDeath.respawn;
+            throw std::invalid_argument("Player respawn tile is blocked or unloaded at " +
+                std::to_string(t.x) + ", " + std::to_string(t.y) + ", plane " + std::to_string(t.plane));
         }
         content.validate();
         useRunningTick(content);
