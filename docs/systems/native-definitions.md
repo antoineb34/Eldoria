@@ -77,7 +77,7 @@ the authored fields, their changes, encoded size, and validation findings.
 Preview, recipe replay, undo, redo and rollback work in memory.
 
 Headless Forge and ElForge both use
-[`DefinitionSession`](../../src/forge/definition/DefinitionSession.h).
+[`DefinitionSession`](../../src/apps/editor/forge/definition/DefinitionSession.h).
 C++ callers can inspect or replace the typed `DefinitionDraft`. JSON recipes
 use `definition.set` to assign named fields. The reader converts input into
 typed values and a field selection. Omitted fields retain their current

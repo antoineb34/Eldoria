@@ -12,19 +12,19 @@ use the [live Forge workflow](forge-live.md).
 
 ## Modules and contracts
 
-- `src/forge/inspection/AssetInspection.*` provides asset enumeration,
+- `src/apps/editor/forge/inspection/AssetInspection.*` provides asset enumeration,
   bounded detail and reverse usage. It reuses the typed definition traversal
   and the definition validator's reference extraction. The selected
   definition fields keep their native meaning. Sprite addresses consist of
   archive category, member ordinal and frame index.
-- `src/forge/inspection/WorldInspection.*` replays an ordinary world
+- `src/apps/editor/forge/inspection/WorldInspection.*` replays an ordinary world
   `CommandSequence` through `WorldSession`. It exposes absolute and
   region-local tile data, source and effective planes, collision queries
   and Pathfinder routes. Footprint bounds are half-open world tile bounds.
   Placement and group IDs use decimal strings to preserve 64-bit identities
   in JSON readers using IEEE-754 numbers. Placement queries intersect the
   full footprint and use stable region and native placement order.
-- `src/forge/capture/SceneCapture.*` accepts a `CaptureScene` and a
+- `src/apps/editor/forge/capture/SceneCapture.*` accepts a `CaptureScene` and a
   `CaptureRequest`. `CaptureResult` owns its image and depth data and
   includes the resolved camera, driver and optional identification ranges.
   The world scene uses RegionBuilder batching. The model scene accepts

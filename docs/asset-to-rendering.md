@@ -89,7 +89,7 @@ document, the same native codec, and explicit isolated cache publication.
 ## Forge and publication
 
 ```text
-src/apps/elforge and tools/forge -> src/forge/{command,session,image,model,definition,animation,world,publication,inspection,capture}
+src/apps/elforge and tools/forge -> src/apps/editor/forge/{command,session,image,model,definition,animation,world,publication,inspection,capture}
                                -> Assets / Graphics / World / Render
 ```
 

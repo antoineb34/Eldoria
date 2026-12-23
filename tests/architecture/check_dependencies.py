@@ -71,6 +71,8 @@ def layer(file, root):
     if not file.is_relative_to(root):
         return None
     parts = file.relative_to(root).parts
+    if parts[:4] == ("src", "apps", "editor", "forge"):
+        return "forge"
     if parts[:3] == ("src", "apps", "content"):
         return "app-content"
 

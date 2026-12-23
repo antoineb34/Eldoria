@@ -13,7 +13,7 @@ Forge opens the same source snapshots. `WorldSession` retains the baseline and e
 | [world/region](../../src/world/region/) | Constructed Region, terrain corners, tile surfaces and flags, source/effective plane projection |
 | [world](../../src/world/) and [world/collision](../../src/world/collision/) | Streaming, placement clipping, movement and pathfinding |
 | [graphics/region](../../src/graphics/region/) | Terrain, location and picking builders |
-| [forge/world](../../src/forge/world/) | World target, commands, session, terrain evaluation, workspace revisions |
+| [forge/world](../../src/apps/editor/forge/world) | World target, commands, session, terrain evaluation, workspace revisions |
 | [tools/forge](../../tools/forge/) and [ElForge](../../src/apps/elforge/) | Versioned recipe and interactive frontends |
 
 [Native region codecs](native-region-codecs.md) · [World coordinates](coordinate-system.md)

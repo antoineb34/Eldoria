@@ -20,7 +20,7 @@
 #include "graphics/model/ModelLibrary.h"
 #include "graphics/appearance/ComponentFit.h"
 #include "graphics/model/ModelDocumentBuilder.h"
-#include "forge/model/ModelOperations.h"
+#include "apps/editor/forge/model/ModelOperations.h"
 #include "assets/model/ModelEncoder.h"
 #include "assets/model/ModelDecoder.h"
 #include "model/ModelSession.h"

@@ -7,28 +7,30 @@ target_link_libraries(eldoria_render_resource_tests PRIVATE
 
 eldoria_discover_tests(eldoria_render_resource_tests)
 
-add_executable(eldoria_ground_pile_render_tests
-    GroundPileRenderTests.cpp
-    NpcSceneTests.cpp
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/CanvasRenderer.cpp
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/NativeCanvasAssets.cpp
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerActionPresentation.cpp
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerWorkPose.cpp
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldScene.cpp
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldSceneNpc.cpp
-)
-target_include_directories(eldoria_ground_pile_render_tests PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/apps/elclient
-)
-target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
-    Catch2::Catch2WithMain
-    Eldoria::Graphics
-    Eldoria::Host
-    eldoria_project_content
-    Eldoria::Forge
-    Eldoria::Protocol
-)
-eldoria_discover_tests(eldoria_ground_pile_render_tests)
+if(TARGET Eldoria::Forge)
+    add_executable(eldoria_ground_pile_render_tests
+        GroundPileRenderTests.cpp
+        NpcSceneTests.cpp
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/CanvasRenderer.cpp
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient/interface/NativeCanvasAssets.cpp
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerActionPresentation.cpp
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient/PlayerWorkPose.cpp
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldScene.cpp
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient/WorldSceneNpc.cpp
+    )
+    target_include_directories(eldoria_ground_pile_render_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/apps/elclient
+    )
+    target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
+        Catch2::Catch2WithMain
+        Eldoria::Graphics
+        Eldoria::Host
+        eldoria_project_content
+        Eldoria::Forge
+        Eldoria::Protocol
+    )
+    eldoria_discover_tests(eldoria_ground_pile_render_tests)
+endif()
 
 add_executable(eldoria_qualification_overlay_visual OverlayVisualFixture.cpp)
 target_link_libraries(eldoria_qualification_overlay_visual PRIVATE

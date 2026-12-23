@@ -100,7 +100,7 @@ players while existing players retain their resolved frames.
 
 ## Native editing and preview
 
-The Forge operations in `src/forge/animation` edit a mutable `FrameSet`
+The Forge operations in `src/apps/editor/forge/animation` edit a mutable `FrameSet`
 draft. Create and duplicate commands take explicit frame IDs. New sets can use
 provisional IDs until commit. Slot
 insertion and removal update frame transforms in order. A recipe executes
