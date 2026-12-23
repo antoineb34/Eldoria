@@ -1,4 +1,5 @@
 add_library(eldoria_host STATIC
+    Window.cpp
     sdl/SdlContext.cpp
     sdl/SdlOpenGLContext.cpp
 )

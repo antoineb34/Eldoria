@@ -1,27 +1,19 @@
 #pragma once
 
-#include "world/Position.h"
-
 #include <cstdint>
 #include <filesystem>
-#include <optional>
 #include <string>
 
-namespace eld::client {
+namespace eld::client
+{
+    struct ClientOptions
+    {
+        std::string host = "127.0.0.1";
+        std::uint16_t port = 43594;
 
-struct ClientOptions {
-    std::uint16_t port = 43594;
-    bool allowOffline = true;
-    bool offline = false;
-    bool logRegions = true;
-    std::string title = "Eldoria";
-    std::filesystem::path cache = "cache";
-    std::filesystem::path project;
-    std::string world = "eldoria";
-    std::string profile = "oakwatch";
-    std::optional<world::TilePosition> spawn;
-};
+        std::string title = "Eldoria";
+        std::filesystem::path cache = "cache";
+    };
 
-ClientOptions parseClientOptions(int argc, char** argv);
-
+    ClientOptions parseClientOptions(int argc, char** argv);
 }
