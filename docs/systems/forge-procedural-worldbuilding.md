@@ -138,16 +138,16 @@ with `forge live deliver NAME REVISION` before `forge live export-plan`.
 
 ## Four-region example
 
-[Procedural valley plan](../../tools/forge/examples/procedural-valley.plan.json)
-and its [capture request](../../tools/forge/examples/procedural-valley.capture.json)
+[Procedural valley plan](../../src/apps/editor/forge/cli/examples/procedural-valley.plan.json)
+and its [capture request](../../src/apps/editor/forge/cli/examples/procedural-valley.capture.json)
 build a ford, village, forests and outcrops on a **marked, isolated copy** of
 the World 005 fixture. The recipe creates native region IDs 46260, 46261,
 46516 and 46517. It uses native trees, rocks and fences plus an original
 copper lookout compiled with the standard model pipeline.
 
 ```bash
-plan=tools/forge/examples/procedural-valley.plan.json
-request=tools/forge/examples/procedural-valley.capture.json
+plan=src/apps/editor/forge/cli/examples/procedural-valley.plan.json
+request=src/apps/editor/forge/cli/examples/procedural-valley.capture.json
 project="$PWD/content"
 "$forge" "$cache" inspect-plan "$plan" > plan.json
 "$forge" "$cache" checkpoint-plan "$plan" current.json "$project" "$cache" 1 46260 0 "Built the valley and settlement" iso

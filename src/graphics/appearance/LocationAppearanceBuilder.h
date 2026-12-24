@@ -20,7 +20,7 @@ public:
         ModelLibrary& modelLibrary
     );
 
-    std::shared_ptr<const eld::render::RenderModel> build(
+    std::shared_ptr<const eld::render::Model> build(
         std::uint16_t locationId,
         const location::LocationDefinition& definition,
         std::uint8_t modelType,
@@ -60,7 +60,7 @@ private:
 
     std::unordered_map<
         VariantKey,
-        std::shared_ptr<const eld::render::RenderModel>,
+        std::shared_ptr<const eld::render::Model>,
         VariantKeyHash
     > variants_;
 

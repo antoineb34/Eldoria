@@ -392,7 +392,7 @@ LocationAppearanceBuilder::LocationAppearanceBuilder(
 }
 
 
-std::shared_ptr<const eld::render::RenderModel>
+std::shared_ptr<const eld::render::Model>
 LocationAppearanceBuilder::build(
     std::uint16_t locationId,
     const location::LocationDefinition& definition,

@@ -424,7 +424,7 @@ bool OpenGLViewportSurface::prepareMap(
 }
 
 bool OpenGLViewportSurface::prepare(
-    SDL_Renderer* renderer, const eld::render::RenderScene& scene, eld::math::Vec4 background
+    SDL_Renderer* renderer, const eld::render::Scene& scene, eld::math::Vec4 background
 ) {
     lastFrameWasMap_ = false;
     const auto width = static_cast<int>(scene.camera.viewportWidth);

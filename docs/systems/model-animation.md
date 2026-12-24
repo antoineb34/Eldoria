@@ -7,7 +7,7 @@ SequenceStore -> sequence definition
 FrameStore -> native FrameSet / owned frame references
 sequence definition + frames -> AnimationBuilder -> shared immutable Animation
 Animation -> AnimationPlayer -> sampled frame -> ModelAnimator
-deformed asset model -> ModelBuilder -> immutable runtime model -> RenderObject
+deformed asset model -> ModelBuilder -> immutable runtime model -> render::Object
 ```
 
 Graphics resolves the ordered primary and secondary frame references and
@@ -48,12 +48,12 @@ rotation uses shortest-path quaternion interpolation, and cubic rotation
 normalizes its Hermite result. Affine-only transforms can appear in the
 hierarchy, but an animation track cannot replace their TRS components.
 
-`ModelAnimator` binds one immutable document to one `RenderModel` built by
+`ModelAnimator` binds one immutable document to one `render::Model` built by
 `ModelBuilder`. The builder emits up to four joint influences per vertex in
 an optional mesh buffer. A vertex with zero influence follows its mesh's
 rigid transform. In model-local coordinates, the palette maps each baked
 vertex through the inverse mesh bind, the joint's inverse bind and its
-evaluated hierarchical transform. The RenderObject transform applies after
+evaluated hierarchical transform. The render::Object transform applies after
 deformation. Each object holds its own immutable `Pose`, and null selects
 the static path. A pose belongs to the model it was evaluated for.
 

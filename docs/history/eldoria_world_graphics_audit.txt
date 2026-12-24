@@ -382,11 +382,11 @@ GIT STATUS
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/ModelRegistry.h
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/ModelResolver.cpp
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/ModelResolver.h
- D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/RenderModel.h
+ D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/Model.h
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/RenderModelAssembler.cpp
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/model/RenderModelAssembler.h
- D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/scene/RenderObject.h
- D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/scene/RenderScene.h
+ D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/scene/Object.h
+ D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/scene/Scene.h
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/scene/Transform.cpp
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/scene/Transform.h
  D eldoria-definition-loaders-backup.sVI5tPCx/src/runtime/render/texture/GraphicsTexture.h
@@ -694,11 +694,11 @@ GIT STATUS
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/ModelRegistry.h
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/ModelResolver.cpp
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/ModelResolver.h
- D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/RenderModel.h
+ D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/Model.h
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/RenderModelAssembler.cpp
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/model/RenderModelAssembler.h
- D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/scene/RenderObject.h
- D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/scene/RenderScene.h
+ D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/scene/Object.h
+ D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/scene/Scene.h
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/scene/Transform.cpp
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/scene/Transform.h
  D eldoria-font-midi-backup.kHOiTsH4/src/runtime/render/texture/GraphicsTexture.h
@@ -1302,11 +1302,11 @@ GIT STATUS
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/ModelRegistry.h
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/ModelResolver.cpp
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/ModelResolver.h
- D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/RenderModel.h
+ D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/Model.h
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/RenderModelAssembler.cpp
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/model/RenderModelAssembler.h
- D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/scene/RenderObject.h
- D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/scene/RenderScene.h
+ D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/scene/Object.h
+ D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/scene/Scene.h
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/scene/Transform.cpp
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/scene/Transform.h
  D eldoria-spot-animation-backup.9f2pWJT8/src/runtime/render/texture/GraphicsTexture.h
@@ -1449,10 +1449,10 @@ GIT STATUS
  D src/runtime/render/model/ModelRegistry.h
  D src/runtime/render/model/ModelResolver.cpp
  D src/runtime/render/model/ModelResolver.h
- D src/runtime/render/model/RenderModel.h
+ D src/runtime/render/model/Model.h
  D src/runtime/render/model/RenderModelAssembler.cpp
  D src/runtime/render/model/RenderModelAssembler.h
- M src/runtime/render/scene/RenderObject.h
+ M src/runtime/render/scene/Object.h
  D src/runtime/render/texture/GraphicsTexture.h
  D src/runtime/render/texture/SamplerState.h
  D src/runtime/render/texture/TextureConverter.cpp
@@ -1474,8 +1474,8 @@ GIT STATUS
 ?? src/runtime/render/Renderer3D.h
 ?? src/runtime/render/backend/opengl/SimpleRenderer.cpp
 ?? src/runtime/render/backend/opengl/SimpleRenderer.h
-?? src/runtime/render/backend/software/SoftwareTextureSampler.cpp
-?? src/runtime/render/backend/software/SoftwareTextureSampler.h
+?? src/runtime/render/texture/TextureSampler.cpp
+?? src/runtime/render/texture/TextureSampler.h
 ?? src/runtime/render/model/ModelManager.cpp
 ?? src/runtime/render/model/ModelManager.h
 ?? src/runtime/render/model/ModelResource.h
@@ -3070,17 +3070,17 @@ namespace {
 constexpr float TwoPi = 6.28318530717958647692f;
 
 struct RenderBucket {
-  eld::render::RenderMaterial material;
+  eld::render::Material material;
   float depthBias = 0.0f;
-  eld::render::RenderMesh mesh;
+  eld::render::Mesh mesh;
 };
 
 bool sameVec4(const eld::math::Vec4 &a, const eld::math::Vec4 &b) {
   return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 }
 
-bool sameMaterial(const eld::render::RenderMaterial &a,
-                  const eld::render::RenderMaterial &b) {
+bool sameMaterial(const eld::render::Material &a,
+                  const eld::render::Material &b) {
   return sameVec4(a.baseColor, b.baseColor) && a.texture == b.texture &&
          a.sampler.filter == b.sampler.filter &&
          a.sampler.addressU == b.sampler.addressU &&
@@ -3089,7 +3089,7 @@ bool sameMaterial(const eld::render::RenderMaterial &a,
 }
 
 RenderBucket &findOrCreateBucket(std::vector<RenderBucket> &buckets,
-                                 const eld::render::RenderMaterial &material,
+                                 const eld::render::Material &material,
                                  float depthBias) {
   for (RenderBucket &bucket : buckets) {
     if (bucket.depthBias == depthBias &&
@@ -3103,8 +3103,8 @@ RenderBucket &findOrCreateBucket(std::vector<RenderBucket> &buckets,
   return buckets.back();
 }
 
-void appendTriangle(RenderBucket &bucket, eld::render::RenderVertex a,
-                    eld::render::RenderVertex b, eld::render::RenderVertex c) {
+void appendTriangle(RenderBucket &bucket, eld::render::Vertex a,
+                    eld::render::Vertex b, eld::render::Vertex c) {
   const std::uint32_t first =
       static_cast<std::uint32_t>(bucket.mesh.vertices.size());
 
@@ -3161,10 +3161,10 @@ eld::math::Vec3 faceNormal(const eld::math::Vec3 &a, const eld::math::Vec3 &b,
   return normal * (1.0f / length);
 }
 
-eld::render::RenderMaterial
+eld::render::Material
 terrainMaterial(
     const std::optional<eld::render::TextureHandle>& texture) {
-  eld::render::RenderMaterial material;
+  eld::render::Material material;
   material.texture = texture;
   material.alphaMode = eld::render::AlphaMode::Opaque;
 
@@ -3248,8 +3248,8 @@ float contourDelta(const SceneLocationModelInstance &instance, float modelX,
   return static_cast<float>(height - groundY);
 }
 
-eld::render::RenderVertex
-transformLocVertex(eld::render::RenderVertex vertex,
+eld::render::Vertex
+transformLocVertex(eld::render::Vertex vertex,
                    const SceneLocationModelInstance &instance,
                    const SceneLocationDrawTransform &draw) {
   eld::math::Vec3 local = vertex.position;
@@ -3287,15 +3287,15 @@ appendLocPart(std::vector<RenderBucket> &buckets,
 
   std::size_t triangles = 0;
 
-  for (const eld::render::RenderMesh &mesh : model.meshes) {
-    for (const eld::render::RenderMeshSection &section : mesh.sections) {
+  for (const eld::render::Mesh &mesh : model.meshes) {
+    for (const eld::render::MeshSection &section : mesh.sections) {
       if (section.materialIndex >= model.materials.size() ||
           section.firstIndex > mesh.indices.size() ||
           section.indexCount > mesh.indices.size() - section.firstIndex) {
         continue;
       }
 
-      const eld::render::RenderMaterial &material =
+      const eld::render::Material &material =
           model.materials[section.materialIndex];
       RenderBucket &bucket =
           findOrCreateBucket(buckets, material, section.depthBias);
@@ -3404,7 +3404,7 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
       RenderBucket &bucket =
           findOrCreateBucket(buckets, terrainMaterial(texture), 0.0f);
 
-      std::array<eld::render::RenderVertex, 3> vertices;
+      std::array<eld::render::Vertex, 3> vertices;
 
       for (std::size_t corner = 0; corner < 3; ++corner) {
         const std::uint8_t vertexIndex = triangle.indices[corner];
@@ -3641,7 +3641,7 @@ TerrainBuilder::build(
 
 
     eld::render::ModelResource model;
-    eld::render::RenderMesh mesh;
+    eld::render::Mesh mesh;
 
 
     for (
@@ -4292,7 +4292,7 @@ namespace eld::graphics::terrain {
 
 void batchTerrainMesh(
     const eld::render::ModelResource& model,
-    eld::render::RenderMesh& mesh
+    eld::render::Mesh& mesh
 ) {
     struct Batch {
         std::uint32_t materialIndex = 0;
@@ -4392,7 +4392,7 @@ void batchTerrainMesh(
         indices;
 
     std::vector<
-        eld::render::RenderMeshSection
+        eld::render::MeshSection
     > sections;
 
 
@@ -4484,7 +4484,7 @@ namespace eld::graphics::terrain {
 
 void batchTerrainMesh(
     const eld::render::ModelResource& model,
-    eld::render::RenderMesh& mesh
+    eld::render::Mesh& mesh
 );
 
 }
@@ -4505,7 +4505,7 @@ namespace eld::graphics::terrain {
 
 namespace {
 
-eld::render::RenderVertex
+eld::render::Vertex
 vertexForPoint(
     const eld::world::Terrain& terrain,
     const eld::world::TilePosition& position,
@@ -4602,7 +4602,7 @@ vertexForPoint(
         terrain.originPosition();
 
 
-    eld::render::RenderVertex vertex{};
+    eld::render::Vertex vertex{};
 
     // ModelResource vertices are local to this terrain.
     //
@@ -4643,7 +4643,7 @@ std::uint32_t materialFor(
     }
 
 
-    eld::render::RenderMaterial material{};
+    eld::render::Material material{};
     material.texture = texture;
 
     model.materials.push_back(
@@ -4660,7 +4660,7 @@ std::uint32_t materialFor(
 
 void appendTile(
     eld::render::ModelResource& model,
-    eld::render::RenderMesh& mesh,
+    eld::render::Mesh& mesh,
 
     const eld::world::Terrain& terrain,
     const eld::world::TilePosition& position,
@@ -4680,7 +4680,7 @@ void appendTile(
 
 
     std::vector<
-        eld::render::RenderVertex
+        eld::render::Vertex
     > vertices;
 
     vertices.reserve(
@@ -4993,7 +4993,7 @@ void appendTile(
         );
 
 
-        eld::render::RenderMeshSection section{};
+        eld::render::MeshSection section{};
 
         section.firstIndex =
             firstIndex;
@@ -5029,7 +5029,7 @@ namespace eld::graphics::terrain {
 
 void appendTile(
     eld::render::ModelResource& model,
-    eld::render::RenderMesh& mesh,
+    eld::render::Mesh& mesh,
 
     const eld::world::Terrain& terrain,
     const eld::world::TilePosition& position,
@@ -7960,7 +7960,7 @@ add_library(eldoria_render STATIC
     map/SceneLocationModelBuilder.cpp
     map/SceneTerrainBuilder.cpp
     backend/software/SoftwareMeshProjector.cpp
-    backend/software/SoftwareTextureSampler.cpp
+    texture/TextureSampler.cpp
     backend/software/TriangleRasterizer.cpp
     backend/opengl/OpenGLApi.cpp
     camera/Projection.cpp
@@ -8149,7 +8149,7 @@ ELCLIENT
 
 #include "Renderer3D.h"
 #include "render/model/ModelManager.h"
-#include "render/scene/RenderScene.h"
+#include "render/scene/Scene.h"
 #include "render/texture/TextureManager.h"
 
 int main()
@@ -8233,7 +8233,7 @@ eld::graphics::TerrainBuilder
                 )
             );
 
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
 
     scene.camera.position = {
         31.5f,
@@ -8609,7 +8609,7 @@ eld::graphics::TerrainBuilder
                 5.0f
             );
 
-    eld::render::RenderObject
+    eld::render::Object
         testLocationObject;
 
     testLocationObject.model =
@@ -8936,7 +8936,7 @@ FILE: src/apps/elforge/views/map/MapViewState.h
 #include "map/MapIndexData.h"
 #include "map/TerrainData.h"
 #include "render/map/SceneLocationBuilder.h"
-#include "render/scene/RenderScene.h"
+#include "render/scene/Scene.h"
 
 namespace eld::elforge {
 
@@ -8982,7 +8982,7 @@ struct MapViewState {
 
   std::array<float, eld::map::PlaneCount> averagePlaneHeights{};
 
-  eld::render::RenderScene scene;
+  eld::render::Scene scene;
 
   std::array<std::size_t, eld::map::PlaneCount> terrainObjectIndices{};
 

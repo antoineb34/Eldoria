@@ -185,7 +185,7 @@ TEST_CASE("Forge publishes dependent assets as one cold-verifiable native cache"
     const assets::model::ModelStore models(cold);
     graphics::ModelLibrary library(models, textures);
     REQUIRE(models.read(modelId)->faces.front().textureId == texture.id);
-    render::RenderScene scene;
+    render::Scene scene;
     scene.camera = {.viewportWidth = 128, .viewportHeight = 128};
     scene.objects.push_back({library.get(modelId)});
     REQUIRE(scene.objects.front().model->materials.front().texture);

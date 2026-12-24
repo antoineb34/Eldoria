@@ -14,7 +14,7 @@
 
 #include "graphics/image/RgbaImage.h"
 #include "render/camera/Projection.h"
-#include "render/scene/RenderScene.h"
+#include "render/scene/Scene.h"
 #include "world/Position.h"
 
 namespace eld::cache { class Cache; }
@@ -60,7 +60,7 @@ struct CaptureObject {
 };
 
 struct CaptureScene {
-    render::RenderScene scene;
+    render::Scene scene;
     std::vector<CaptureObject> objects;
     std::string revision;
     std::optional<world::TerrainOrigin> origin;
@@ -122,7 +122,7 @@ CaptureView parseCaptureView(std::string_view name);
 CaptureRequest parseCaptureRequest(const nlohmann::json& spec);
 CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection& inspection,
                                std::uint16_t centre, int plane, std::string revision);
-CaptureScene modelCaptureScene(render::RenderObject object, std::string revision,
+CaptureScene modelCaptureScene(render::Object object, std::string revision,
                                std::optional<std::uint16_t> modelId = {});
 render::Camera resolveCamera(const CaptureScene& scene, const CaptureRequest& request);
 CaptureResult capture(const CaptureScene& scene, const CaptureRequest& request);

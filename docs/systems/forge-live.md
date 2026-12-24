@@ -625,7 +625,7 @@ From the checkout, with the [Guardian spawn](elforge-documents.md#guardian-smoke
 in the melee profile, run
 
 ```sh
-python3 tools/forge/examples/guardian_playtest.py --forge build/qualification/bin/forge --pace 5
+python3 src/apps/editor/forge/cli/examples/guardian_playtest.py --forge build/qualification/bin/forge --pace 5
 ```
 
 The script opens a tab, checks for gameplay NPC 2 bound to native 2266,

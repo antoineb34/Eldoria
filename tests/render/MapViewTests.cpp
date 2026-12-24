@@ -7,8 +7,8 @@
 #include "Assets.h"
 #include "region/RegionBuilder.h"
 #include "render/camera/Projection.h"
-#include "render/picking/ScenePicker.h"
-#include "render/picking/SceneRay.h"
+#include "render/scene/Raycast.h"
+#include "render/scene/SceneRay.h"
 #include "views/map/MapView.h"
 #include "world/region/RegionLoader.h"
 
@@ -218,9 +218,9 @@ TEST_CASE("ElForge map preview keeps plane visibility, decoration switching and 
             }
 
             const auto hit =
-                eld::render::ScenePicker{}.pick(
+                eld::render::raycast(
                     view.scene, point.x, point.y,
-                    eld::render::PickingProjection::ModelPreview);
+                    eld::render::RaycastProjection::ModelPreview);
 
             if (!hit ||
                 hit->objectIndex != range.object ||

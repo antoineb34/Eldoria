@@ -1,3 +1,4 @@
+#include "render/lighting/Shadows.h"
 #include "OpenGLRenderer.h"
 
 #include <algorithm>
@@ -6,32 +7,11 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 
 namespace eld::render::opengl {
 
 namespace {
-
-constexpr GLsizei ShadowSize = 1024;
-constexpr float ShadowRadius = 34.0f;
-constexpr float ShadowDepth = 72.0f;
-
-bool outsideLightVolume(const ModelBounds& bounds, const eld::math::Mat4& lightTransform) {
-    const auto halfSize = (bounds.maximum - bounds.minimum) * 0.5f;
-    const auto center = lightTransform.transformPoint(bounds.minimum + halfSize);
-
-    // The shadow projection is orthographic. Project the box's half extents
-    // onto each light axis and compare its interval to the clip cube.
-    const auto outsideAxis = [&](std::size_t axis, float coordinate) {
-        const auto& matrix = lightTransform.m;
-        const float radius = std::abs(matrix[0][axis]) * halfSize.x +
-            std::abs(matrix[1][axis]) * halfSize.y + std::abs(matrix[2][axis]) * halfSize.z;
-        const float magnitude = std::abs(coordinate);
-        const float margin = 0.002f + 16.0f * std::numeric_limits<float>::epsilon() * (magnitude + radius);
-        return std::isfinite(magnitude) && std::isfinite(radius) && magnitude - radius > 1.0f + margin;
-    };
-    return outsideAxis(0, center.x) || outsideAxis(1, center.y) || outsideAxis(2, center.z);
-}
 
 constexpr const char* ShadowVertexSource = R"GLSL(
 layout(location = 0) in vec3 aPosition;
@@ -75,7 +55,7 @@ void main() {
 }
 
 void OpenGLRenderer::prepareShadowMesh(
-    GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model
+    GpuMesh& gpuMesh, const Mesh& mesh, const Model& model
 ) {
     for (const auto& section : mesh.sections) {
         const auto& material = model.materials[section.materialIndex];
@@ -127,7 +107,7 @@ void OpenGLRenderer::initializeShadowMap() {
     glActiveTexture(GL_TEXTURE1);
     glGenTextures(1, &shadowTexture_);
     glBindTexture(GL_TEXTURE_2D, shadowTexture_);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, ShadowSize, ShadowSize,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadows::ShadowSize, shadows::ShadowSize,
                  0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -169,31 +149,15 @@ void OpenGLRenderer::destroyShadowMap() {
 }
 
 std::size_t OpenGLRenderer::shadowMapBytes() const {
-    return shadowTexture_ ? static_cast<std::size_t>(ShadowSize) * ShadowSize * 3 : 0;
+    return shadowTexture_ ? static_cast<std::size_t>(shadows::ShadowSize) * shadows::ShadowSize * 3 : 0;
 }
 
-void OpenGLRenderer::renderShadowMap(const RenderScene& scene, const eld::math::Vec3& sunlightDirection) {
+void OpenGLRenderer::renderShadowMap(const Scene& scene, const eld::math::Vec3& sunlightDirection) {
     if (!shadowFramebuffer_) {
         initializeShadowMap();
     }
 
-    // Fit a bounded orthographic light view around the current camera's scene area.
-    // Snap the light-space center to whole shadow texels as the camera moves.
-    const auto referenceUp = sunlightDirection.x == 0.0f && sunlightDirection.z == 0.0f
-        ? eld::math::Vec3{0.0f, 0.0f, 1.0f} : eld::math::Vec3{0.0f, 1.0f, 0.0f};
-    const auto right = referenceUp.cross(sunlightDirection).normalized();
-    const auto up = sunlightDirection.cross(right);
-    const auto& cameraPosition = scene.camera.position;
-    constexpr float texel = 2.0f * ShadowRadius / ShadowSize;
-    const float centerX = std::round(cameraPosition.dot(right) / texel) * texel;
-    const float centerY = std::round(cameraPosition.dot(up) / texel) * texel;
-    const float centerZ = cameraPosition.dot(sunlightDirection);
-    shadowViewProjection_ = {{
-        {right.x / ShadowRadius, up.x / ShadowRadius, -sunlightDirection.x / ShadowDepth, 0.0f},
-        {right.y / ShadowRadius, up.y / ShadowRadius, -sunlightDirection.y / ShadowDepth, 0.0f},
-        {right.z / ShadowRadius, up.z / ShadowRadius, -sunlightDirection.z / ShadowDepth, 0.0f},
-        {-centerX / ShadowRadius, -centerY / ShadowRadius, centerZ / ShadowDepth, 1.0f}
-    }};
+    shadowViewProjection_ = shadows::lightViewProjection(scene.camera, sunlightDirection);
 
     GLint drawFramebuffer = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
@@ -201,7 +165,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene, const eld::math::
     // Classic walls can be single-sided and face away from the sun.
     const bool restoreFaceCulling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
     glDisable(GL_CULL_FACE);
-    glViewport(0, 0, ShadowSize, ShadowSize);
+    glViewport(0, 0, shadows::ShadowSize, shadows::ShadowSize);
     glDepthMask(GL_TRUE);
     glClear(GL_DEPTH_BUFFER_BIT);
     glUseProgram(shadowProgram_);
@@ -232,7 +196,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene, const eld::math::
             const auto matrix = buildModelMatrix(object.transform);
             const auto mvp = matrix * shadowViewProjection_;
             const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
-            if (bounds && outsideLightVolume(*bounds, mvp)) {
+            if (bounds && shadows::outsideLightVolume(*bounds, mvp)) {
                 continue;
             }
 
@@ -242,7 +206,7 @@ void OpenGLRenderer::renderShadowMap(const RenderScene& scene, const eld::math::
             for (std::size_t index = 0; index < gpuModel.meshes.size(); ++index) {
                 const auto& mesh = gpuModel.meshes[index];
                 if (mesh.shadowRanges.empty() ||
-                    (!object.pose && mesh.shadowBounds && outsideLightVolume(*mesh.shadowBounds, mvp))) {
+                    (!object.pose && mesh.shadowBounds && shadows::outsideLightVolume(*mesh.shadowBounds, mvp))) {
                     continue;
                 }
                 if (!modelMatrixSet) {

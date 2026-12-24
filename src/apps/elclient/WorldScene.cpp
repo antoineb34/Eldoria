@@ -10,10 +10,10 @@
 #include "definition/npc/NpcDefinition.h"
 #include "region/location/LocationBuilder.h"
 #include "appearance/LocationAppearanceBuilder.h"
-#include "render/picking/ScenePicker.h"
+#include "render/scene/Raycast.h"
 #include "region/picking/TerrainPicker.h"
 #include "appearance/ItemAppearanceBuilder.h"
-#include "render/scene/RenderObject.h"
+#include "render/scene/Object.h"
 
 
 namespace eld::client
@@ -68,7 +68,7 @@ namespace eld::client
     }
 
     std::optional<eld::world::TilePosition> WorldScene::pickTerrainTile(
-        const eld::render::RenderScene& scene,
+        const eld::render::Scene& scene,
         const eld::world::TerrainOrigin& sceneOrigin,
         float mouseX,
         float mouseY
@@ -78,7 +78,7 @@ namespace eld::client
     }
 
     std::optional<eld::graphics::TerrainHit> WorldScene::pickPlacementTerrain(
-        const eld::render::RenderScene& scene, const eld::world::TerrainOrigin& sceneOrigin,
+        const eld::render::Scene& scene, const eld::world::TerrainOrigin& sceneOrigin,
         float mouseX, float mouseY) const
     {
         std::vector<eld::graphics::TerrainPickSurface> surfaces;
@@ -97,7 +97,7 @@ namespace eld::client
 
 
     std::optional<PickedScenery> WorldScene::pickScenery(
-        const eld::render::RenderScene& scene, float viewportX, float viewportY
+        const eld::render::Scene& scene, float viewportX, float viewportY
     ) const {
         const auto target = pickTarget(scene, viewportX, viewportY);
         const auto* placement = target ? std::get_if<PickedScenery>(&*target) : nullptr;
@@ -106,9 +106,9 @@ namespace eld::client
 
 
     std::optional<SceneTarget> WorldScene::pickTarget(
-        const eld::render::RenderScene& scene, float viewportX, float viewportY
+        const eld::render::Scene& scene, float viewportX, float viewportY
     ) const {
-        const auto hit = eld::render::ScenePicker{}.pick(
+        const auto hit = eld::render::raycast(
             scene, viewportX, viewportY);
         if (!hit) {
             return std::nullopt;
@@ -205,8 +205,8 @@ namespace eld::client
 
 
     std::size_t WorldScene::placeObject(
-        eld::render::RenderObject object,
-        eld::render::RenderScene& scene
+        eld::render::Object object,
+        eld::render::Scene& scene
     )
     {
         while (
@@ -218,7 +218,7 @@ namespace eld::client
             freeObjectSlots_.pop_back();
 
 
-            // If somebody externally rebuilt RenderScene,
+            // If somebody externally rebuilt Scene,
             // silently discard stale reusable slots.
             if (
                 slot >=
@@ -255,7 +255,7 @@ namespace eld::client
     }
 
 
-    void WorldScene::releaseObject(std::size_t slot, eld::render::RenderScene& scene)
+    void WorldScene::releaseObject(std::size_t slot, eld::render::Scene& scene)
     {
         if (slot < scene.objects.size()) {
             scene.objects[slot] = {};
@@ -268,7 +268,7 @@ namespace eld::client
     void WorldScene::loadRegion(
         const eld::world::Region& region,
         const eld::world::TerrainOrigin& sceneOrigin,
-        eld::render::RenderScene& scene
+        eld::render::Scene& scene
     )
     {
         if (
@@ -313,7 +313,7 @@ namespace eld::client
     }
 
     void WorldScene::installScenery(RenderedRegion& region, eld::graphics::RegionSceneryBuild scenery,
-                                    eld::render::RenderScene& scene)
+                                    eld::render::Scene& scene)
     {
         region.objectSlots.reserve(1 + scenery.objects.size());
         region.placements.reserve(1 + scenery.objects.size());
@@ -332,12 +332,12 @@ namespace eld::client
     }
 
     void WorldScene::applyRegionUpdate(eld::world::RegionUpdate update, eld::world::World& world,
-                                          const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+                                          const eld::world::TerrainOrigin& origin, eld::render::Scene& scene)
     {
         struct PreparedTerrain {
             RenderedRegion* region;
             std::vector<int> layers;
-            eld::render::RenderObject object;
+            eld::render::Object object;
         };
         std::vector<std::pair<RenderedRegion*, eld::graphics::RegionSceneryBuild>> prepared;
         std::vector<PreparedTerrain> ground;
@@ -389,7 +389,7 @@ namespace eld::client
 
 
     void WorldScene::setPlane(int plane, const eld::world::World& world,
-                              const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+                              const eld::world::TerrainOrigin& origin, eld::render::Scene& scene)
     {
         if (plane != effectivePlane_) {
             while (!renderedRegions_.empty()) {
@@ -400,7 +400,7 @@ namespace eld::client
     }
 
     void WorldScene::rebuildRegionMaterials(const eld::world::World& world,
-                                           const eld::world::TerrainOrigin& origin, eld::render::RenderScene& scene)
+                                           const eld::world::TerrainOrigin& origin, eld::render::Scene& scene)
     {
         while (!renderedRegions_.empty()) {
             unloadRegion(renderedRegions_.begin()->first, scene);
@@ -409,13 +409,13 @@ namespace eld::client
         buildLoadedRegions(world, origin, scene, effectivePlane_);
     }
 
-    std::vector<eld::render::RenderObject> WorldScene::placementOverlay(
+    std::vector<eld::render::Object> WorldScene::placementOverlay(
         const eld::world::Location& location, const eld::world::TerrainOrigin& origin,
         const eld::math::Vec4& tint, bool ghost) const
     {
         auto build = eld::graphics::LocationBuilder{}.build(origin, std::span(&location, 1),
             effectivePlane_, models_, modelLibrary_);
-        std::vector<eld::render::RenderObject> result;
+        std::vector<eld::render::Object> result;
         for (auto& instance : build.objects) {
             auto resource = *instance.object.model;
             for (auto& material : resource.materials) {
@@ -429,7 +429,7 @@ namespace eld::client
                     vertex.color = {tint.x, tint.y, tint.z, vertex.color.w * tint.w};
                 }
             }
-            instance.object.model = eld::render::RenderModel::create(std::move(resource));
+            instance.object.model = eld::render::Model::create(std::move(resource));
             instance.object.overlay = true;
             result.push_back(std::move(instance.object));
         }
@@ -439,7 +439,7 @@ namespace eld::client
 
     void WorldScene::unloadRegion(
         std::uint16_t regionId,
-        eld::render::RenderScene& scene
+        eld::render::Scene& scene
     )
     {
         const auto it =
@@ -491,7 +491,7 @@ namespace eld::client
     void WorldScene::buildLoadedRegions(
         const eld::world::World& world,
         const eld::world::TerrainOrigin& sceneOrigin,
-        eld::render::RenderScene& scene, int effectivePlane
+        eld::render::Scene& scene, int effectivePlane
     )
     {
         effectivePlane_ = effectivePlane;
@@ -523,7 +523,7 @@ namespace eld::client
         const eld::world::World& world,
         const eld::world::WorldStreamingResult& streaming,
         const eld::world::TerrainOrigin& sceneOrigin,
-        eld::render::RenderScene& scene, int effectivePlane
+        eld::render::Scene& scene, int effectivePlane
     )
     {
         if (effectivePlane != effectivePlane_) {
@@ -594,8 +594,8 @@ namespace eld::client
         treeBindings_ = std::move(byKey);
     }
 
-    void WorldScene::setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::RenderModel> model,
-                                  eld::render::RenderScene& scene)
+    void WorldScene::setFireFrame(std::uint32_t id, int plane, std::shared_ptr<const eld::render::Model> model,
+                                  eld::render::Scene& scene)
     {
         if (plane == effectivePlane_) {
             if (const auto slot = fires_.find(id); slot != fires_.end()) {
@@ -607,7 +607,7 @@ namespace eld::client
     void WorldScene::presentFires(std::span<const VisibleFire> fires,
                                   const std::shared_ptr<const eld::location::LocationDefinition>& definition,
                                   const eld::world::World& world, const eld::world::TerrainOrigin& origin,
-                                  eld::render::RenderScene& scene)
+                                  eld::render::Scene& scene)
     {
         std::set<std::uint32_t> visible;
         for (const auto& fire : fires) {
@@ -625,7 +625,7 @@ namespace eld::client
             if (!definition || definition->models.size() != 1) {
                 throw std::runtime_error("Expected one native model for the skilling fire");
             }
-            eld::render::RenderObject object{modelLibrary_.get(definition->models.front().id), {}};
+            eld::render::Object object{modelLibrary_.get(definition->models.front().id), {}};
             object.transform.position = {
                 static_cast<float>(fire.tile.x - origin.x) + 0.5f,
                 *height,
@@ -694,7 +694,7 @@ namespace eld::client
     void WorldScene::presentConfirmed(
         std::span<const ConfirmedTree> trees, std::span<const VisibleGroundPile> piles,
         const eld::item::ItemStore& items, const eld::world::World& world,
-        const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
+        const eld::world::TerrainOrigin& sceneOrigin, eld::render::Scene& scene
     ) {
         scene.objects.reserve(scene.objects.size() + trees.size() + piles.size());
         std::set<std::uint32_t> keptTrees;
@@ -742,7 +742,7 @@ namespace eld::client
             const auto& origin = region->origin();
             transform.position.x += static_cast<float>(origin.x - sceneOrigin.x);
             transform.position.z -= static_cast<float>(origin.y - sceneOrigin.y);
-            eld::render::RenderObject object{model, transform};
+            eld::render::Object object{model, transform};
             if (live == trees_.end()) {
                 auto entry = trees_.emplace(tree.ref.id, LiveTree{
                     tree.ref, placement.regionId, placement.locationIndex, tree.depleted, 0, displayed.definition}).first;
@@ -812,7 +812,7 @@ namespace eld::client
                 const float width = std::max(bounds.maximum.x - bounds.minimum.x, bounds.maximum.z - bounds.minimum.z);
                 const float scale = width > 0.0f ? std::min(1.0f / 128.0f, spacing * 0.70f / width) : 1.0f / 128.0f;
                 const auto center = (bounds.minimum + bounds.maximum) * 0.5f;
-                eld::render::RenderObject object{cached->second, {}};
+                eld::render::Object object{cached->second, {}};
                 object.transform.position = {
                     static_cast<float>(pile.tile.x - sceneOrigin.x) + local.x - center.x * scale,
                     *height - bounds.minimum.y * scale,

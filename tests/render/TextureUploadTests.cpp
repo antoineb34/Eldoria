@@ -1,20 +1,20 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "platform/Window.h"
+#include "render/backend/opengl/Context.h"
 
 using namespace eld::render;
 
 TEST_CASE("OpenGL reuses a shared texture and releases it after its last owner", "[texture]") {
-    const eld::platform::Window context("Shared texture upload", 64, 64);
-    REQUIRE(context.glContext() != nullptr);
-    REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
+    const eld::render::opengl::Context context("Shared texture upload", 64, 64);
+    REQUIRE(context.native() != nullptr);
+    REQUIRE(GLAD_GL_VERSION_3_3 != 0);
     opengl::OpenGLRenderer renderer(opengl::OpenGLRenderer::Style::LitWorld);
 
     auto texture = Texture::create(2, 1, {255, 0, 0, 255, 0, 255, 0, 255});
     const std::weak_ptr<const Texture> lifetime = texture;
     const auto model = [&texture](Sampler sampler) {
-        RenderModel geometry;
+        eld::render::Model geometry;
         auto& mesh = geometry.meshes.emplace_back();
         mesh.vertices = {{{-0.5f, -0.5f, -3.0f}, {}, {0, 0}},
                          {{ 0.5f, -0.5f, -3.0f}, {}, {1, 0}},
@@ -22,9 +22,9 @@ TEST_CASE("OpenGL reuses a shared texture and releases it after its last owner",
         mesh.indices = {0, 1, 2};
         mesh.sections = {{0, 3, 0}};
         geometry.materials = {{.texture = texture, .sampler = sampler, .doubleSided = true}};
-        return RenderModel::create(std::move(geometry));
+        return eld::render::Model::create(std::move(geometry));
     };
-    RenderScene scene;
+    eld::render::Scene scene;
     scene.camera.viewportWidth = 64;
     scene.camera.viewportHeight = 64;
     scene.objects = {{model({}), {}},

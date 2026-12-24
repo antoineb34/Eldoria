@@ -10,7 +10,7 @@ namespace eld::app::editor
     class Playtest
     {
     public:
-        Playtest(asset::Assets& assets, world::TilePosition spawn);
+        Playtest(asset::Assets& assets, render::Renderer& renderer, world::TilePosition spawn);
         void draw(float deltaTime, const platform::Input& input);
         void releaseInput();
 

@@ -78,7 +78,7 @@ target_link_libraries(
     PUBLIC
         Eldoria::World
         Eldoria::Assets
-        Eldoria::Render
+        Eldoria::RenderCore
     PRIVATE
         eldoria_spng
         ${WEBP_LIBRARY}

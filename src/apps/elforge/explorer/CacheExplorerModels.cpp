@@ -22,7 +22,7 @@
 #include "live/LiveWorkspace.h"
 #include "publication/CompileOptions.h"
 #include <nlohmann/json.hpp>
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 
 namespace eld::elforge {
 namespace {
@@ -208,7 +208,7 @@ void CacheExplorer::renderSharedModelForge(bool docked) {
         ImGui::TextUnformatted("Scene");
         ImGui::Separator();
     }
-    std::shared_ptr<const render::RenderModel> preview;
+    std::shared_ptr<const render::Model> preview;
     bool frame = false;
     bool modelEditable=false;
     try {

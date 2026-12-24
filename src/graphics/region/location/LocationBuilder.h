@@ -10,14 +10,14 @@
 
 #include "model/ModelStore.h"
 #include "model/ModelLibrary.h"
-#include "render/scene/RenderScene.h"
+#include "render/scene/Scene.h"
 #include "world/region/Region.h"
 
 namespace eld::graphics {
 
 class LocationAppearanceBuilder;
 
-std::shared_ptr<const render::RenderModel> buildPlacedLocationModel(
+std::shared_ptr<const render::Model> buildPlacedLocationModel(
     LocationAppearanceBuilder& appearances, const world::Location& location,
     std::uint8_t modelType, int modelRotation);
 
@@ -27,8 +27,8 @@ struct CameraDependentLocation {
     std::uint8_t scenePlane = 0;
     std::size_t locationIndex = 0;
 
-    eld::render::RenderObject inset;
-    eld::render::RenderObject outset;
+    eld::render::Object inset;
+    eld::render::Object outset;
 };
 
 

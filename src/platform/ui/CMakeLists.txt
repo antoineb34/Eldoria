@@ -4,7 +4,6 @@ if(NOT EXISTS "${imgui_dir}/imgui.cpp")
 endif()
 
 add_library(eldoria_platform_ui STATIC
-    Context.cpp
     Theme.cpp
     widgets/Button.h
     widgets/TabBar.h
@@ -14,7 +13,6 @@ add_library(eldoria_platform_ui STATIC
     ${imgui_dir}/imgui_tables.cpp
     ${imgui_dir}/imgui_widgets.cpp
     ${imgui_dir}/backends/imgui_impl_sdl3.cpp
-    ${imgui_dir}/backends/imgui_impl_opengl3.cpp
 )
 
 add_library(Eldoria::PlatformUI ALIAS eldoria_platform_ui)
@@ -26,5 +24,4 @@ target_include_directories(eldoria_platform_ui
 
 target_link_libraries(eldoria_platform_ui
     PUBLIC Eldoria::Platform
-    PRIVATE OpenGL::GL ${CMAKE_DL_LIBS}
 )

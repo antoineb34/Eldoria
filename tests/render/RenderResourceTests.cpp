@@ -16,15 +16,15 @@
 #include "archive/ArchiveWriter.h"
 #include "model/ModelLibrary.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/backend/software/SoftwareTextureSampler.h"
+#include "render/texture/TextureSampler.h"
 #include "image/texture/TextureStore.h"
 
 using namespace eld::render;
 
 namespace {
 
-RenderModel triangle() {
-    RenderModel model;
+eld::render::Model triangle() {
+    eld::render::Model model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices.resize(3);
     mesh.indices = {0, 1, 2};
@@ -115,8 +115,8 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(native->bounds->maximum.x == 2);
     CHECK(native->bounds->minimum.y == -3);
     REQUIRE(shared == native);
-    const std::weak_ptr<const RenderModel> nativeLifetime = native;
-    RenderObject object{native, {}};
+    const std::weak_ptr<const eld::render::Model> nativeLifetime = native;
+    eld::render::Object object{native, {}};
     native.reset();
     shared.reset();
     REQUIRE_FALSE(nativeLifetime.expired());
@@ -141,7 +141,7 @@ TEST_CASE("The model library shares native IDs and publishes transient models in
     CHECK(library.create(modified) != transient);
     CHECK(library.get(id) == rebuilt);
 
-    RenderObject oldObject{rebuilt, {}};
+    eld::render::Object oldObject{rebuilt, {}};
     nativeModels.update(id, {nativeTriangle, CompressionType::None});
     CHECK(library.get(id) == rebuilt);
     const auto reloaded = library.reload(id);
@@ -165,7 +165,7 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     for (auto& reader : readers) {
         reader = std::async(std::launch::async, [&library, id] { return library.get(id); });
     }
-    RenderMaterial first{.texture = readers.front().get()};
+    eld::render::Material first{.texture = readers.front().get()};
     REQUIRE(first.texture);
     for (std::size_t i = 1; i < readers.size(); ++i) {
         CHECK(readers[i].get() == first.texture);
@@ -183,7 +183,7 @@ TEST_CASE("Texture libraries share live native textures and rebuild expired text
     CHECK(transient->rgba == first.texture->rgba);
 
 
-    RenderMaterial second = first;
+    eld::render::Material second = first;
     second.sampler.filter = TextureFilter::Linear;
     second.sampler.addressU = TextureAddressMode::Clamp;
     CHECK(first.sampler.filter == TextureFilter::Nearest);
@@ -213,9 +213,9 @@ TEST_CASE("Texture publication rejects invalid dimensions and RGBA byte counts",
 }
 
 TEST_CASE("Each render object keeps its shared model alive") {
-    RenderObject first{RenderModel::create(triangle()), {}};
-    RenderObject second = first;
-    const std::weak_ptr<const RenderModel> model = first.model;
+    eld::render::Object first{eld::render::Model::create(triangle()), {}};
+    eld::render::Object second = first;
+    const std::weak_ptr<const eld::render::Model> model = first.model;
 
     first = {};
     CHECK_FALSE(model.expired());
@@ -228,33 +228,33 @@ TEST_CASE("Malformed geometry fails before model publication") {
     auto model = triangle();
 
     model.meshes[0].indices[0] = 3;
-    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(eld::render::Model::create(model), std::invalid_argument);
     model.meshes[0].indices[0] = 0;
 
     model.meshes[0].sections[0].indexCount = 6;
-    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(eld::render::Model::create(model), std::invalid_argument);
     model.meshes[0].sections[0].indexCount = 3;
 
     model.meshes[0].sections[0].materialIndex = 1;
-    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(eld::render::Model::create(model), std::invalid_argument);
 
     model.meshes[0].sections[0].materialIndex = 0;
     model.meshes[0].indices.push_back(0);
-    CHECK_THROWS_AS(RenderModel::create(model), std::invalid_argument);
+    CHECK_THROWS_AS(eld::render::Model::create(model), std::invalid_argument);
     model.meshes[0].indices.pop_back();
 
     model.meshes[0].vertices[0].position.x = std::numeric_limits<float>::infinity();
-    CHECK_FALSE(RenderModel::create(model)->bounds.has_value());
+    CHECK_FALSE(eld::render::Model::create(model)->bounds.has_value());
 
 }
 
 TEST_CASE("Only referenced model variants survive publication of a scene") {
-    auto direct = RenderModel::create(triangle());
-    auto batched = RenderModel::create(triangle());
-    const std::weak_ptr<const RenderModel> directLifetime = direct;
-    const std::weak_ptr<const RenderModel> batchedLifetime = batched;
-    RenderScene scene;
-    scene.objects = {{direct, {}}, {direct, {}}, {RenderModel::create(*batched), {}}};
+    auto direct = eld::render::Model::create(triangle());
+    auto batched = eld::render::Model::create(triangle());
+    const std::weak_ptr<const eld::render::Model> directLifetime = direct;
+    const std::weak_ptr<const eld::render::Model> batchedLifetime = batched;
+    eld::render::Scene scene;
+    scene.objects = {{direct, {}}, {direct, {}}, {eld::render::Model::create(*batched), {}}};
 
     direct.reset();
     batched.reset();
@@ -275,10 +275,10 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
     mesh.sections.front().depthBias = -0.25f;
     model.materials.front().texture = red;
 
-    RenderScene scene;
+    eld::render::Scene scene;
     scene.camera.viewportWidth = 32;
     scene.camera.viewportHeight = 32;
-    scene.objects.push_back({RenderModel::create(std::move(model)), {}});
+    scene.objects.push_back({eld::render::Model::create(std::move(model)), {}});
     const SoftwareRenderer renderer;
     const ColorPixel transparent{0, 0, 0, 0};
     const std::weak_ptr<const Texture> lifetime = red;
@@ -304,7 +304,7 @@ TEST_CASE("Software scenes return CPU pixels and depth from shared models") {
 
     auto withoutTexture = *scene.objects.front().model;
     withoutTexture.materials.front().texture.reset();
-    scene.objects.front().model = RenderModel::create(std::move(withoutTexture));
+    scene.objects.front().model = eld::render::Model::create(std::move(withoutTexture));
     CHECK(lifetime.expired());
     const auto untextured = renderer.render(scene, transparent);
     const auto untexturedCenter = untextured.color().at(16, 16);
@@ -323,7 +323,7 @@ TEST_CASE("Software sampling uses texels, alpha and the material sampler", "[tex
         0, 0, 0, 0,      80, 40, 20, 160,
         0, 0, 0, 0,      80, 40, 20, 160,
     });
-    const SoftwareTextureSampler sampler;
+    const eld::render::TextureSampler sampler;
     const auto repeat = sampler.sample(*texture, 1.25f, 0.25f, {});
     CHECK(repeat.red == 0);
     CHECK(repeat.alpha == 0);

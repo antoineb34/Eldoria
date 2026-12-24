@@ -19,7 +19,7 @@
 #include "observation/DraftObserver.h"
 #include "observation/StudioPreview.h"
 #include "../support/CacheFixture.h"
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 
 using namespace eld;
 using namespace eld::forge;
@@ -60,15 +60,15 @@ bool eventually(Test test) {
     return false;
 }
 
-render::RenderObject triangle(render::AlphaMode mode = render::AlphaMode::Opaque,float alpha = 1) {
-    render::RenderMaterial material{.alphaMode=mode,.doubleSided=true};
-    render::RenderMesh mesh;
+render::Object triangle(render::AlphaMode mode = render::AlphaMode::Opaque,float alpha = 1) {
+    render::Material material{.alphaMode=mode,.doubleSided=true};
+    render::Mesh mesh;
     mesh.vertices = {{{-1,-1,0},{0,0,1},{0,0},{1,0,0,alpha}},
                      {{1,-1,0},{0,0,1},{1,0},{1,0,0,alpha}},
                      {{0,1,0},{0,0,1},{.5,1},{1,0,0,alpha}}};
     mesh.indices = {0,1,2};
     mesh.sections = {{0,3,0}};
-    return {.model=render::RenderModel::create({{mesh},{material}})};
+    return {.model=render::Model::create({{mesh},{material}})};
 }
 
 }
@@ -141,15 +141,15 @@ TEST_CASE("Capture camera projection and metadata agree in software", "[unit][ca
 namespace {
 
 void checkPlacedWinding(CaptureStyle style) {
-    render::RenderMaterial material{.doubleSided=false};
-    render::RenderMesh mesh;
+    render::Material material{.doubleSided=false};
+    render::Mesh mesh;
     // The same loop as an upward Forge plane before location placement.
     mesh.vertices = {{{-1,0,-1},{0,1,0},{0,0},{1,0,0,1}},
                      {{1,0,-1},{0,1,0},{1,0},{1,0,0,1}},
                      {{0,0,1},{0,1,0},{.5,1},{1,0,0,1}}};
     mesh.indices = {0,1,2};
     mesh.sections = {{0,3,0}};
-    auto model = modelCaptureScene({.model=render::RenderModel::create({{mesh},{material}})},"standalone");
+    auto model = modelCaptureScene({.model=render::Model::create({{mesh},{material}})},"standalone");
     auto placed = model;
     placed.origin = world::TerrainOrigin{32,32};
     placed.scene.objects[0].transform.scale.z = -1;

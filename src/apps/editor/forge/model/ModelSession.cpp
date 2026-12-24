@@ -251,13 +251,13 @@ Validation ModelSession::validate(const graphics::ModelCompileOptions& options) 
     }
 }
 
-std::shared_ptr<const render::RenderModel> ModelSession::preview(
+std::shared_ptr<const render::Model> ModelSession::preview(
     ModelPreviewKind kind, const graphics::ModelCompileOptions& options
 ) {
     return previewWithTextures(kind, textures_, options);
 }
 
-std::shared_ptr<const render::RenderModel> ModelSession::previewWithTextures(
+std::shared_ptr<const render::Model> ModelSession::previewWithTextures(
     ModelPreviewKind kind, graphics::TextureLibrary& textures, const graphics::ModelCompileOptions& options
 ) const {
     const graphics::ModelBuilder builder(textures);
@@ -267,7 +267,7 @@ std::shared_ptr<const render::RenderModel> ModelSession::previewWithTextures(
     return builder.build(draft_.document);
 }
 
-render::RenderObject ModelAnimationPreview::object() const {
+render::Object ModelAnimationPreview::object() const {
     const auto& animation = player.animation();
     return {.model = animator.model(),
             .pose = animation ? animator.pose(*animation, player.sampleMilliseconds()) : nullptr};

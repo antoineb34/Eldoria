@@ -32,7 +32,8 @@ namespace eld::app::editor
         }
     }
 
-    Workspace::Workspace(asset::Assets& assets) : assets_(assets)
+    Workspace::Workspace(asset::Assets& assets, render::Renderer& renderer)
+        : assets_(assets), renderer_(renderer)
     {
     }
 
@@ -44,7 +45,7 @@ namespace eld::app::editor
             auto title = "Play " + std::to_string(nextId_) + "  (" +
                          std::to_string(spawn.x) + ", " + std::to_string(spawn.y) +
                          ", " + std::to_string(spawn.plane) + ")";
-            tabs_.push_back({std::move(title), std::make_unique<Playtest>(assets_, spawn)});
+            tabs_.push_back({std::move(title), std::make_unique<Playtest>(assets_, renderer_, spawn)});
             ++nextId_;
             error_.clear();
         }

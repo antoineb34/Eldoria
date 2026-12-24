@@ -8,7 +8,7 @@
 #include <optional>
 #include <string>
 
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 #include "viewport/ViewportSurface.h"
 #include "viewport/NpcSurfacePreview.h"
 #include "viewport/ViewportWorkspaceRouter.h"
@@ -66,7 +66,7 @@ public:
 private:
   ViewportSurface viewportSurface_;
   NpcSurfacePreview npcPreview_;
-  std::weak_ptr<const render::RenderModel> npcDisplayedModel_;
+  std::weak_ptr<const render::Model> npcDisplayedModel_;
   std::weak_ptr<const render::Pose> npcDisplayedPose_;
   std::string npcDisplayedKey_;
   std::optional<std::uint64_t> npcDisplayedRevision_;

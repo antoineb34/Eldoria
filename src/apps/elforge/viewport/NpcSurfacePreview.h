@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "appearance/NpcAppearanceBuilder.h"
-#include "render/model/RenderModel.h"
+#include "render/model/Model.h"
 
 namespace eld::elforge {
 
@@ -27,9 +27,9 @@ public:
         bool operator==(const Selection&) const = default;
     };
 
-    std::shared_ptr<const render::RenderModel> highlight(
+    std::shared_ptr<const render::Model> highlight(
         const assets::model::Model& assembled,
-        const std::shared_ptr<const render::RenderModel>& model, const Selection& selected) {
+        const std::shared_ptr<const render::Model>& model, const Selection& selected) {
         if (!model || selected.opacity <= 0.f) return model;
         if (source_.lock() == model && selection_ == selected) return preview_;
 
@@ -50,7 +50,7 @@ public:
                 }
             }
         }
-        preview_ = render::RenderModel::create(std::move(copy));
+        preview_ = render::Model::create(std::move(copy));
         selection_ = selected;
         source_ = model;
         return preview_;
@@ -59,7 +59,7 @@ public:
 private:
     using MaterialMap = std::map<std::pair<std::uint32_t,bool>,std::uint32_t>;
 
-    static render::RenderMaterial tintTexture(render::RenderMaterial material,
+    static render::Material tintTexture(render::Material material,
                                               const Selection& selected, float strength) {
         const auto& texture = *material.texture;
         auto rgba = texture.rgba;
@@ -75,8 +75,8 @@ private:
     }
 
     static std::uint32_t tintTriangle(const assets::model::Model& assembled, const Selection& selected,
-            render::RenderMesh& mesh, std::uint32_t first, std::uint32_t material,
-            render::RenderModel& copy, MaterialMap& tinted) {
+            render::Mesh& mesh, std::uint32_t first, std::uint32_t material,
+            render::Model& copy, MaterialMap& tinted) {
         const auto triangle = first / 3;
         if (triangle >= mesh.sourceFaceIds.size()) return material;
         const auto surface = graphics::npcSurface(assembled,mesh.sourceFaceIds[triangle]);
@@ -103,9 +103,9 @@ private:
         return material;
     }
 
-    std::weak_ptr<const render::RenderModel> source_;
+    std::weak_ptr<const render::Model> source_;
     std::optional<Selection> selection_;
-    std::shared_ptr<const render::RenderModel> preview_;
+    std::shared_ptr<const render::Model> preview_;
 };
 
 }

@@ -26,8 +26,8 @@
 #include "image/PngReader.h"
 #include "image/PngWriter.h"
 #include "live/WorkingAssets.h"
-#include "render/model/RenderModel.h"
-#include "render/scene/RenderObject.h"
+#include "render/model/Model.h"
+#include "render/scene/Object.h"
 #include "texture/TextureLibrary.h"
 
 namespace {
@@ -289,9 +289,9 @@ TEST_CASE("Forge live commits refresh owned indexed data and retain old RenderOb
     TextureLibrary library(store);
     const auto before = store.read(42);
     const auto old = library.get(42);
-    auto model = eld::render::RenderModel{};
+    auto model = eld::render::Model{};
     model.materials.emplace_back().texture = old;
-    eld::render::RenderObject object{eld::render::RenderModel::create(model)};
+    eld::render::Object object{eld::render::Model::create(model)};
     ImageSession live(fixture.cache(), TextureTarget{42}, {&store});
     ImageSession stale(fixture.cache(), TextureTarget{42});
     live.execute({ImageOperation{Fill{"all", Blue}}});
@@ -307,7 +307,7 @@ TEST_CASE("Forge live commits refresh owned indexed data and retain old RenderOb
     auto future = std::async(std::launch::async, [&] { return library.get(42); });
     CHECK(future.get() == next);
     model.materials[0].texture = next;
-    eld::render::RenderObject rebuilt{eld::render::RenderModel::create(model)};
+    eld::render::Object rebuilt{eld::render::Model::create(model)};
     CHECK(rebuilt.model->materials[0].texture != object.model->materials[0].texture);
     stale.execute({ImageOperation{Fill{"all", Green}}});
     const auto bytes = fixture.bytes();

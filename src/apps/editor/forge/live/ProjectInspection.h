@@ -6,13 +6,13 @@
 #include "definition/DefinitionCommand.h"
 #include "graphics/appearance/NpcAppearanceBuilder.h"
 
-namespace eld::render { struct RenderModel; }
+namespace eld::render { struct Model; }
 
 namespace eld::cache { class Cache; }
 
 namespace eld::forge::live {
 
-std::shared_ptr<const render::RenderModel> projectAppearance(
+std::shared_ptr<const render::Model> projectAppearance(
     const cache::Cache& cache, const DefinitionDraft& definition,
     const graphics::NpcModelOverrides& overrides = {});
 

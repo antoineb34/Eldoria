@@ -5,8 +5,8 @@
 #include <numbers>
 
 #include "render/camera/Projection.h"
-#include "render/picking/ScenePicker.h"
-#include "render/picking/SceneRay.h"
+#include "render/scene/Raycast.h"
+#include "render/scene/SceneRay.h"
 
 namespace eld::elforge {
 
@@ -73,7 +73,7 @@ void updateMapViewScene(MapViewState &viewState, std::size_t plane, bool showTer
     }
 }
 
-eld::render::RenderObject toPreviewObject(eld::render::RenderObject object) {
+eld::render::Object toPreviewObject(eld::render::Object object) {
   // The model preview projects positive Z north. The region builder emits
   // positive Z south, with its location rotations around the vertical axis.
   object.transform.position.z = -object.transform.position.z;
@@ -91,13 +91,13 @@ std::optional<world::TerrainLayerPosition> pickMapTerrain(
 
     // Brush tools ignore scenery. Intersect the same projected mesh as the
     // viewport, including the source level of the visible bridge deck.
-    render::RenderScene terrain;
+    render::Scene terrain;
     terrain.camera = camera;
     const auto index = state.terrainObjectIndices[plane];
     if (index < state.scene.objects.size())
         terrain.objects.push_back(state.scene.objects[index]);
-    const auto hit = render::ScenePicker{}.pick(
-        terrain, x, y, render::PickingProjection::ModelPreview);
+    const auto hit = render::raycast(
+        terrain, x, y, render::RaycastProjection::ModelPreview);
     if (hit && hit->meshIndex < state.terrainSourcePlanes[plane].size()) {
         const auto point = ray->origin + ray->direction * hit->depth;
         const int tx = int(std::floor(point.x + MapCenterTiles));
@@ -142,9 +142,9 @@ std::optional<std::size_t> pickMapLocation(
         return std::nullopt;
 
     const auto hit =
-        eld::render::ScenePicker{}.pick(
+        eld::render::raycast(
             state.scene, x, y,
-            eld::render::PickingProjection::ModelPreview);
+            eld::render::RaycastProjection::ModelPreview);
 
     if (!hit)
         return std::nullopt;

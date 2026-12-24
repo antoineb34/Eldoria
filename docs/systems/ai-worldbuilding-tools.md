@@ -37,7 +37,7 @@ use the [live Forge workflow](forge-live.md).
 - `DraftCheckpoint.*` encodes, validates, prepares and atomically replaces
   a versioned local checkpoint. It uses the existing recipe schema.
   `src/apps/elforge/observation` owns the worker and the preview panel.
-- `tools/forge/{InspectionCommands,CaptureCommands}.*` adapt command-line
+- `src/apps/editor/forge/cli/{InspectionCommands,CaptureCommands}.*` adapt command-line
   arguments and JSON requests. No cache writer or mutation registry is
   introduced by these commands.
 
@@ -165,7 +165,7 @@ Model front is scene +Z, seen from the positive Z side. World X is east,
 Y is up and Z is south relative to the returned tile origin. Where
 `capture-project` takes a world coordinate it accepts east, north,
 elevation. Model projection takes scene XYZ. Screen pixels start at the
-top left. Ray queries use the existing LitWorld ScenePicker and TerrainPicker.
+top left. Ray queries use the existing LitWorld raycast and TerrainPicker.
 Scene picking is geometric. Identification pixels additionally apply actual
 rasterizer occlusion and material alpha tests.
 

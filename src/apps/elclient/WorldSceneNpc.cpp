@@ -116,7 +116,7 @@ namespace eld::client
         std::span<const ConfirmedNpc> npcs, std::span<const NpcSwing> swings,
         eld::graphics::AnimationLibrary& animations,
         const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
-        eld::render::RenderScene& scene, std::uint16_t tickMilliseconds
+        eld::render::Scene& scene, std::uint16_t tickMilliseconds
     ) {
         std::set<std::uint32_t> kept;
         scene.objects.reserve(scene.objects.size() + npcs.size());
@@ -193,7 +193,7 @@ namespace eld::client
 
     void WorldScene::updateNpcs(
         float elapsedSeconds, const eld::world::World& world,
-        const eld::world::TerrainOrigin& sceneOrigin, eld::render::RenderScene& scene
+        const eld::world::TerrainOrigin& sceneOrigin, eld::render::Scene& scene
     ) {
         for (auto& [id, npc] : npcs_) {
             if (npc.remainingStepSeconds > 0.0f) {
@@ -223,7 +223,7 @@ namespace eld::client
 
     void WorldScene::updateNpcObject(
         const LiveNpc& npc, const eld::world::World& world, const eld::world::TerrainOrigin& sceneOrigin,
-        eld::render::RenderObject& object
+        eld::render::Object& object
     ) const {
         const eld::world::TilePosition tile{
             static_cast<int>(std::floor(npc.position.x)), static_cast<int>(std::floor(npc.position.y)),
@@ -272,7 +272,7 @@ namespace eld::client
     }
 
     std::optional<eld::math::Vec2> WorldScene::actorViewportAnchor(
-        const eld::render::RenderScene& scene, std::size_t slot) const
+        const eld::render::Scene& scene, std::size_t slot) const
     {
         const auto& camera = scene.camera;
         if (slot >= scene.objects.size() || camera.viewportWidth == 0 || camera.viewportHeight == 0) {
@@ -307,7 +307,7 @@ namespace eld::client
     }
 
     std::optional<eld::math::Vec2> WorldScene::npcViewportAnchor(
-        const eld::render::RenderScene& scene, std::uint32_t id, std::uint32_t generation) const
+        const eld::render::Scene& scene, std::uint32_t id, std::uint32_t generation) const
     {
         const auto npc = npcs_.find(id);
         if (npc == npcs_.end() || npc->second.confirmed.generation != generation) {
@@ -324,7 +324,7 @@ namespace eld::client
             ? found->second.confirmed.definition : nullptr;
     }
 
-    void WorldScene::clearNpcs(eld::render::RenderScene& scene)
+    void WorldScene::clearNpcs(eld::render::Scene& scene)
     {
         freeObjectSlots_.reserve(freeObjectSlots_.size() + npcs_.size());
         for (const auto& [id, npc] : npcs_) {

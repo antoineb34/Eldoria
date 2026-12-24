@@ -111,7 +111,7 @@ public:
         const std::string& draft) const;
 
     // Access only while the workspace lock is held.
-    std::shared_ptr<const render::RenderModel> modelPreview(const std::string& draft);
+    std::shared_ptr<const render::Model> modelPreview(const std::string& draft);
     ModelAnimationPreview modelAnimationPreview(const std::string& draft, const NamedGeometry& clip);
     const ModelSession& modelInspection(const std::string& draft) const;
     // Detach editable geometry without requiring a native compilation.

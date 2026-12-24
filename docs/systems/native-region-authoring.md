@@ -1,6 +1,6 @@
 # Native region authoring
 
-The native data path is `cache::Store → RegionStore → RegionDecoder → assets::region::Region → RegionLoader → world::Region → RegionBuilder → RenderScene`. World owns loaded regions and the streaming policy. `WorldStreamer` gets immutable source snapshots and constructs or unloads World regions. Graphics builds terrain, scenery, and picking associations from those World regions.
+The native data path is `cache::Store → RegionStore → RegionDecoder → assets::region::Region → RegionLoader → world::Region → RegionBuilder → render::Scene`. World owns loaded regions and the streaming policy. `WorldStreamer` gets immutable source snapshots and constructs or unloads World regions. Graphics builds terrain, scenery, and picking associations from those World regions.
 
 Forge opens the same source snapshots. `WorldSession` retains the baseline and edits native tiles and ordered placements through `RegionDraft`. Preview passes a draft-aware source lookup to the ordinary `RegionLoader` and uses `RegionBuilder` for graphics. An explicit commit sends the validated batch to `RegionStore`, which encodes the streams and publishes through Storage. Runtime region loading has no Forge dependency. ElClient links Forge for its existing scenery editor and stdio adapters.
 
@@ -14,7 +14,7 @@ Forge opens the same source snapshots. `WorldSession` retains the baseline and e
 | [world](../../src/world/) and [world/collision](../../src/world/collision/) | Streaming, placement clipping, movement and pathfinding |
 | [graphics/region](../../src/graphics/region/) | Terrain, location and picking builders |
 | [forge/world](../../src/apps/editor/forge/world) | World target, commands, session, terrain evaluation, workspace revisions |
-| [tools/forge](../../tools/forge/) and [ElForge](../../src/apps/elforge/) | Versioned recipe and interactive frontends |
+| [src/apps/editor/forge/cli](../../src/apps/editor/forge/cli/) and [ElForge](../../src/apps/elforge/) | Versioned recipe and interactive frontends |
 
 [Native region codecs](native-region-codecs.md) · [World coordinates](coordinate-system.md)
 

@@ -556,7 +556,7 @@ SceneTileMesh SceneTerrainBuilder::buildTile(
 #include "GraphicsResources.h"
 #include "SceneLocationModelBuilder.h"
 #include "floor/FloorLoader.h"
-#include "model/RenderModel.h"
+#include "model/Model.h"
 
 namespace eld::render::map {
 
@@ -568,7 +568,7 @@ struct SceneTerrainRenderStats {
 };
 
 struct SceneTerrainRenderBuildResult {
-  eld::render::RenderModel model;
+  eld::render::Model model;
   SceneTerrainRenderStats stats;
 };
 
@@ -578,8 +578,8 @@ struct SceneLocationCameraRenderVariant {
   int sceneX = 0;
   int sceneZ = 0;
 
-  eld::render::RenderModel insetModel;
-  eld::render::RenderModel outsetModel;
+  eld::render::Model insetModel;
+  eld::render::Model outsetModel;
 };
 
 struct SceneLocationRenderStats {
@@ -591,12 +591,12 @@ struct SceneLocationRenderStats {
 };
 
 struct SceneLocationRenderBuildResult {
-  std::array<eld::render::RenderModel, eld::map::PlaneCount> staticPlaneModels;
+  std::array<eld::render::Model, eld::map::PlaneCount> staticPlaneModels;
   std::vector<SceneLocationCameraRenderVariant> cameraVariants;
   SceneLocationRenderStats stats;
 };
 
-// Converts already-decoded/classified map graphics into generic RenderModel
+// Converts already-decoded/classified map graphics into generic render::Model
 // resources. The output stays in classic scene units (128 units per tile), so
 // callers can place/chunk it with an ordinary render::Transform.
 class SceneMapRenderModelBuilder {
@@ -632,17 +632,17 @@ namespace {
 constexpr float TwoPi = 6.28318530717958647692f;
 
 struct RenderBucket {
-  eld::render::RenderMaterial material;
+  eld::render::Material material;
   float depthBias = 0.0f;
-  eld::render::RenderMesh mesh;
+  eld::render::Mesh mesh;
 };
 
 bool sameVec4(const eld::math::Vec4 &a, const eld::math::Vec4 &b) {
   return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 }
 
-bool sameMaterial(const eld::render::RenderMaterial &a,
-                  const eld::render::RenderMaterial &b) {
+bool sameMaterial(const eld::render::Material &a,
+                  const eld::render::Material &b) {
   return sameVec4(a.baseColor, b.baseColor) && a.texture == b.texture &&
          a.sampler.filter == b.sampler.filter &&
          a.sampler.addressU == b.sampler.addressU &&
@@ -651,7 +651,7 @@ bool sameMaterial(const eld::render::RenderMaterial &a,
 }
 
 RenderBucket &findOrCreateBucket(std::vector<RenderBucket> &buckets,
-                                 const eld::render::RenderMaterial &material,
+                                 const eld::render::Material &material,
                                  float depthBias) {
   for (RenderBucket &bucket : buckets) {
     if (bucket.depthBias == depthBias &&
@@ -665,8 +665,8 @@ RenderBucket &findOrCreateBucket(std::vector<RenderBucket> &buckets,
   return buckets.back();
 }
 
-void appendTriangle(RenderBucket &bucket, eld::render::RenderVertex a,
-                    eld::render::RenderVertex b, eld::render::RenderVertex c) {
+void appendTriangle(RenderBucket &bucket, eld::render::Vertex a,
+                    eld::render::Vertex b, eld::render::Vertex c) {
   const std::uint32_t first =
       static_cast<std::uint32_t>(bucket.mesh.vertices.size());
 
@@ -679,8 +679,8 @@ void appendTriangle(RenderBucket &bucket, eld::render::RenderVertex a,
   bucket.mesh.indices.push_back(first + 2u);
 }
 
-eld::render::RenderModel finishBuckets(std::vector<RenderBucket> buckets) {
-  eld::render::RenderModel model;
+eld::render::Model finishBuckets(std::vector<RenderBucket> buckets) {
+  eld::render::Model model;
   model.materials.reserve(buckets.size());
   model.meshes.reserve(buckets.size());
 
@@ -723,9 +723,9 @@ eld::math::Vec3 faceNormal(const eld::math::Vec3 &a, const eld::math::Vec3 &b,
   return normal * (1.0f / length);
 }
 
-eld::render::RenderMaterial
+eld::render::Material
 terrainMaterial(const std::optional<eld::render::TextureHandle> &texture) {
-  eld::render::RenderMaterial material;
+  eld::render::Material material;
   material.texture = texture;
   material.alphaMode = eld::render::AlphaMode::Opaque;
 
@@ -809,8 +809,8 @@ float contourDelta(const SceneLocationModelInstance &instance, float modelX,
   return static_cast<float>(height - groundY);
 }
 
-eld::render::RenderVertex
-transformLocVertex(eld::render::RenderVertex vertex,
+eld::render::Vertex
+transformLocVertex(eld::render::Vertex vertex,
                    const SceneLocationModelInstance &instance,
                    const SceneLocationDrawTransform &draw) {
   eld::math::Vec3 local = vertex.position;
@@ -843,20 +843,20 @@ appendLocPart(std::vector<RenderBucket> &buckets,
     return 0;
   }
 
-  const eld::render::RenderModel &model =
+  const eld::render::Model &model =
       resources.getModel(variantHandles[part.variantIndex]);
 
   std::size_t triangles = 0;
 
-  for (const eld::render::RenderMesh &mesh : model.meshes) {
-    for (const eld::render::RenderMeshSection &section : mesh.sections) {
+  for (const eld::render::Mesh &mesh : model.meshes) {
+    for (const eld::render::MeshSection &section : mesh.sections) {
       if (section.materialIndex >= model.materials.size() ||
           section.firstIndex > mesh.indices.size() ||
           section.indexCount > mesh.indices.size() - section.firstIndex) {
         continue;
       }
 
-      const eld::render::RenderMaterial &material =
+      const eld::render::Material &material =
           model.materials[section.materialIndex];
       RenderBucket &bucket =
           findOrCreateBucket(buckets, material, section.depthBias);
@@ -963,7 +963,7 @@ SceneTerrainRenderBuildResult SceneMapRenderModelBuilder::buildTerrainPlane(
       RenderBucket &bucket =
           findOrCreateBucket(buckets, terrainMaterial(texture), 0.0f);
 
-      std::array<eld::render::RenderVertex, 3> vertices;
+      std::array<eld::render::Vertex, 3> vertices;
 
       for (std::size_t corner = 0; corner < 3; ++corner) {
         const std::uint8_t vertexIndex = triangle.indices[corner];
@@ -1093,7 +1093,7 @@ SceneLocationRenderBuildResult SceneMapRenderModelBuilder::buildLocs(
 ===== CURRENT TERRAIN BUILDER =====
 #pragma once
 
-#include "render/model/RenderModel.h"
+#include "render/model/Model.h"
 #include "map/TerrainData.h"
 #include "floor/FloorLoader.h"
 
@@ -1101,7 +1101,7 @@ namespace eld::graphics {
 
 class TerrainBuilder {
 public:
-    eld::render::RenderModel build(
+    eld::render::Model build(
         const eld::map::TerrainData& terrain,
         const eld::floor::FloorLoader& floors
     ) const;
@@ -1116,12 +1116,12 @@ public:
 
 namespace eld::graphics {
 
-eld::render::RenderModel TerrainBuilder::build(
+eld::render::Model TerrainBuilder::build(
     const eld::map::TerrainData& terrain,
     const eld::floor::FloorLoader& floors
 ) const {
-    eld::render::RenderModel model;
-    eld::render::RenderMesh mesh;
+    eld::render::Model model;
+    eld::render::Mesh mesh;
 
     constexpr int sampleCount = 64;
     constexpr int tileCount = sampleCount - 1;
@@ -1180,7 +1180,7 @@ eld::render::RenderModel TerrainBuilder::build(
     // Add one corner of a tile.
     const auto addVertex = [&](int x, int z,
                                const eld::math::Vec4& color) {
-        eld::render::RenderVertex vertex{};
+        eld::render::Vertex vertex{};
 
         vertex.position = {
             static_cast<float>(x) * tileSize,
@@ -1244,7 +1244,7 @@ eld::render::RenderModel TerrainBuilder::build(
         }
     }
 
-    eld::render::RenderMeshSection section{};
+    eld::render::MeshSection section{};
     section.firstIndex = 0;
     section.indexCount = static_cast<std::uint32_t>(
         mesh.indices.size()

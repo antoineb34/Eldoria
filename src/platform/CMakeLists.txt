@@ -1,4 +1,5 @@
 add_library(eldoria_platform STATIC
+    Video.cpp
     Window.cpp
     Input.cpp
 )
@@ -9,10 +10,7 @@ target_include_directories(eldoria_platform PUBLIC
     ${PROJECT_SOURCE_DIR}/src
 )
 
-target_link_libraries(eldoria_platform
-    PUBLIC SDL3::SDL3
-    PRIVATE eldoria_glad
-)
+target_link_libraries(eldoria_platform PUBLIC SDL3::SDL3)
 
 # A window-only build has no dependency on the ImGui submodule.
 if(ELDORIA_BUILD_EDITOR OR EXISTS "${PROJECT_SOURCE_DIR}/libs/imgui/imgui.cpp")

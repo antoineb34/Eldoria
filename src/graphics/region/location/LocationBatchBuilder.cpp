@@ -22,12 +22,12 @@ constexpr int ChunksPerAxis =
 
 
 struct BatchBucket {
-    eld::render::RenderMaterial
+    eld::render::Material
         material;
 
     float depthBias = 0.0f;
 
-    std::vector<eld::render::RenderVertex>
+    std::vector<eld::render::Vertex>
         vertices;
 
     std::vector<std::uint32_t>
@@ -55,8 +55,8 @@ bool sameColor(
 
 
 bool sameMaterial(
-    const eld::render::RenderMaterial& a,
-    const eld::render::RenderMaterial& b
+    const eld::render::Material& a,
+    const eld::render::Material& b
 ) {
     return
         sameColor(
@@ -81,7 +81,7 @@ bool sameMaterial(
 
 
 bool containsBlendedMaterial(
-    const eld::render::RenderModel& model
+    const eld::render::Model& model
 ) {
     for (
         const auto& material :
@@ -162,7 +162,7 @@ eld::math::Vec3 transformNormal(
 BatchBucket& findOrCreateBucket(
     ChunkBatch& chunk,
 
-    const eld::render::RenderMaterial&
+    const eld::render::Material&
         material,
 
     float depthBias
@@ -199,7 +199,7 @@ BatchBucket& findOrCreateBucket(
 void appendSectionGeometry(
     BatchBucket& bucket,
 
-    const eld::render::RenderMesh& mesh,
+    const eld::render::Mesh& mesh,
 
     std::uint32_t firstIndex,
     std::uint32_t indexCount,
@@ -292,7 +292,7 @@ void appendObject(
 
     const PlacedLocation& placed,
 
-    const eld::render::RenderModel& model
+    const eld::render::Model& model
 ) {
     const auto transform =
         eld::render::buildModelMatrix(
@@ -308,7 +308,7 @@ void appendObject(
             mesh.sections.empty()
         ) {
             static const
-                eld::render::RenderMaterial
+                eld::render::Material
                     DefaultMaterial{};
 
             auto& bucket =
@@ -337,7 +337,7 @@ void appendObject(
             const auto& section :
             mesh.sections
         ) {
-            eld::render::RenderMaterial
+            eld::render::Material
                 material{};
 
             if (
@@ -378,7 +378,7 @@ buildChunkModel(
 ) {
     LocationBatch batch;
     auto& model = batch.model;
-    eld::render::RenderMesh
+    eld::render::Mesh
         mesh;
 
 

@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 #include "viewport/NpcSurfacePreview.h"
 
 namespace {
@@ -10,7 +10,7 @@ using elforge::NpcSurfacePreview;
 
 struct LayeredNpc {
     assets::model::Model assembled;
-    render::RenderModel rendered;
+    render::Model rendered;
 
     LayeredNpc() {
         // Two native slots reference the same source face. The foreground
@@ -18,7 +18,7 @@ struct LayeredNpc {
         assembled.faces.resize(2);
         assembled.faces[0].provenance = assets::model::FaceProvenance{7,0,23,0};
         assembled.faces[1].provenance = assets::model::FaceProvenance{7,0,23,1};
-        render::RenderMesh mesh;
+        render::Mesh mesh;
         mesh.vertices = {{{-3,-3,6}},{{3,-3,6}},{{0,3,6}},{{-1,-1,4}},{{1,-1,4}},{{0,1,4}}};
         for (auto& vertex : mesh.vertices) vertex.color = {1,0,0,1};
         mesh.indices = {0,1,2,3,4,5};
@@ -29,8 +29,8 @@ struct LayeredNpc {
     }
 };
 
-render::Framebuffer draw(const std::shared_ptr<const render::RenderModel>& model) {
-    render::RenderScene scene;
+render::Framebuffer draw(const std::shared_ptr<const render::Model>& model) {
+    render::Scene scene;
     scene.camera.viewportWidth = scene.camera.viewportHeight = 128;
     scene.objects.push_back({.model=model,.pose=render::Pose::create(model,{{}})});
     return render::SoftwareRenderer{}.render(scene);
@@ -38,7 +38,7 @@ render::Framebuffer draw(const std::shared_ptr<const render::RenderModel>& model
 
 TEST_CASE("NPC hover tints only visible pixels of the requested occurrence", "[npc-components][elforge]") {
     const LayeredNpc npc;
-    const auto model = render::RenderModel::create(npc.rendered);
+    const auto model = render::Model::create(npc.rendered);
     NpcSurfacePreview preview;
     NpcSurfacePreview::Selection selection{0,false,0,{0.f,1.f,0.f},.5f};
     const auto highlighted = preview.highlight(npc.assembled,model,selection);
@@ -68,7 +68,7 @@ TEST_CASE("NPC hover keeps texture masks, priority and unselected material uses 
     material.texture = render::Texture::create(2,1,{0,0,0,0,0,0,0,255});
     material.alphaMode = render::AlphaMode::Masked;
     npc.rendered.meshes[0].sections[0].depthBias = -.01f;
-    const auto model = render::RenderModel::create(npc.rendered);
+    const auto model = render::Model::create(npc.rendered);
     NpcSurfacePreview preview;
     const auto tinted = preview.highlight(npc.assembled,model,{0,false,0,{0.f,1.f,0.f},.5f});
     const auto& mesh = tinted->meshes.front();

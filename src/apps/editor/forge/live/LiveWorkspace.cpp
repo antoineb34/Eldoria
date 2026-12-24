@@ -2761,7 +2761,7 @@ std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& re
         assets::image::TextureStore images(*view.cache);
         graphics::TextureLibrary textures(images);
         auto& model = item.get<ModelSession>();
-        render::RenderObject object;
+        render::Object object;
         if (spec.contains("animation_clip")) {
             auto animation = model.previewAnimation(NamedGeometry{spec.at("animation_clip").get<std::string>()}, textures);
             const auto time = spec.value("animation_time_ms", 0.0);
@@ -2776,7 +2776,7 @@ std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& re
         scene = modelCaptureScene(std::move(object), revision);
     } else if (std::holds_alternative<DefinitionTarget>(item.target)) {
         const auto view = projectView();
-        render::RenderObject object;
+        render::Object object;
         const auto& definition = item.get<DefinitionSession>();
         const auto target = definition.target();
         const auto found = target.family == DefinitionFamily::Npc && target.id
@@ -2789,7 +2789,7 @@ std::pair<CaptureScene, CaptureRequest> Workspace::prepareCapture(const Json& re
 }
 
 
-std::shared_ptr<const render::RenderModel> Workspace::modelPreview(const std::string& name) {
+std::shared_ptr<const render::Model> Workspace::modelPreview(const std::string& name) {
     auto& item = draft(Json{{"draft", name}});
     if (!std::holds_alternative<ModelTarget>(item.target))
         error(ErrorKind::Target, "Expected model draft");

@@ -7,7 +7,7 @@
 
 #include "region/DeduplicateStaticVertices.h"
 #include "region/location/LocationBatchBuilder.h"
-#include "render/picking/ScenePicker.h"
+#include "render/scene/Raycast.h"
 #include "render/camera/CameraView.h"
 
 namespace {
@@ -16,14 +16,14 @@ using namespace eld::render;
 using eld::math::Vec3;
 
 TEST_CASE("Static vertex compaction preserves seams and expanded triangles") {
-    const RenderVertex first{{1, 2, 3}, {0, 1, 0}, {0, 1}, {1, 1, 1, 1}};
+    const eld::render::Vertex first{{1, 2, 3}, {0, 1, 0}, {0, 1}, {1, 1, 1, 1}};
     auto uvSeam = first;
     uvSeam.uv.x = -0.0f;
     auto normalSeam = first;
     normalSeam.normal = {1, 0, 0};
     auto colourSeam = first;
     colourSeam.color.y = 0.5f;
-    RenderMesh mesh{{first, uvSeam, first, normalSeam, colourSeam, first},
+    eld::render::Mesh mesh{{first, uvSeam, first, normalSeam, colourSeam, first},
                     {0, 1, 2, 3, 4, 5}, {{0, 3, 0}, {3, 3, 1}}};
     const auto original = mesh;
     deduplicateStaticVertices(mesh);
@@ -50,8 +50,8 @@ Camera camera() {
     return view;
 }
 
-RenderModel panel(AlphaMode alpha = AlphaMode::Opaque) {
-    RenderModel model;
+eld::render::Model panel(AlphaMode alpha = AlphaMode::Opaque) {
+    eld::render::Model model;
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices = {{{-0.5f, 0, 0}, {}, {0, 0}},
                      {{ 0.5f, 0, 0}, {}, {1, 0}},
@@ -78,9 +78,8 @@ eld::math::Vec2 project(const Camera& cam, Vec3 point) {
 }
 
 TEST_CASE("Scene geometry wins by rendered depth across camera rotations and viewport sizes") {
-    const auto wall = RenderModel::create(panel());
+    const auto wall = eld::render::Model::create(panel());
     auto cam = camera();
-    ScenePicker picker;
     const float quarterTurn = std::numbers::pi_v<float> * 0.5f;
     for (int heading = 0; heading < 4; ++heading) {
         cam.rotation.y = heading * quarterTurn;
@@ -96,25 +95,24 @@ TEST_CASE("Scene geometry wins by rendered depth across camera rotations and vie
             behind.scale = {-1, 1, 2};
             Transform front = behind;
             front.position = direction * 4;
-            const RenderScene scene{cam, {{wall, behind}, {wall, front}}};
+            const eld::render::Scene scene{cam, {{wall, behind}, {wall, front}}};
             const auto pixel = project(cam, front.position + Vec3{0, 2, 0});
-            const auto hit = picker.pick(scene, pixel.x, pixel.y);
+            const auto hit = eld::render::raycast(scene, pixel.x, pixel.y);
             REQUIRE(hit);
             CHECK(hit->objectIndex == 1);
             CHECK(hit->depth == Catch::Approx(4.0f));
-            CHECK_FALSE(picker.pick(scene, -1, pixel.y));
+            CHECK_FALSE(eld::render::raycast(scene, -1, pixel.y));
         }
     }
 }
 
 TEST_CASE("Scene picking respects visibility, missing models, clip depth, and alpha holes") {
-    const ScenePicker picker;
-    const auto opaque = RenderModel::create(panel());
+    const auto opaque = eld::render::Model::create(panel());
     auto maskedPanel = panel(AlphaMode::Masked);
     maskedPanel.materials.front().texture = Texture::create(2, 1, {255,255,255,0, 255,255,255,255});
-    const auto mask = RenderModel::create(std::move(maskedPanel));
+    const auto mask = eld::render::Model::create(std::move(maskedPanel));
 
-    RenderScene scene{camera(), {
+    eld::render::Scene scene{camera(), {
         {opaque, {{0, -2, -8}}},
         {mask, {{0, -2, -4}}},
         {opaque, {{0, -2, -0.5f}}},
@@ -123,18 +121,18 @@ TEST_CASE("Scene picking respects visibility, missing models, clip depth, and al
     }};
     const auto throughHole = project(scene.camera, {-0.1f, 0, -4});
     const auto solid = project(scene.camera, {0.1f, 0, -4});
-    const auto far = picker.pick(scene, throughHole.x, throughHole.y);
+    const auto far = eld::render::raycast(scene, throughHole.x, throughHole.y);
     REQUIRE(far);
     CHECK(far->objectIndex == 0);
-    const auto near = picker.pick(scene, solid.x, solid.y);
+    const auto near = eld::render::raycast(scene, solid.x, solid.y);
     REQUIRE(near);
     CHECK(near->objectIndex == 1);
     scene.camera.farPlane = 7.0f;
-    CHECK_FALSE(picker.pick(scene, throughHole.x, throughHole.y));
+    CHECK_FALSE(eld::render::raycast(scene, throughHole.x, throughHole.y));
 }
 
 TEST_CASE("Batched same-definition placements retain separate triangle ranges across a region seam") {
-    const auto model = RenderModel::create(panel());
+    const auto model = eld::render::Model::create(panel());
     const std::vector<PlacedLocation> west = {{5, {model, {{63.5f, -2, -4}}}}};
     const std::vector<PlacedLocation> east = {
         {3, {model, {{0.5f, -2, -4}}}},
@@ -151,14 +149,14 @@ TEST_CASE("Batched same-definition placements retain separate triangle ranges ac
     CHECK(ranges[1].firstIndex == 6);
     CHECK(ranges[1].locationIndex == 4);
 
-    RenderScene scene{camera(), {
-        {RenderModel::create(std::move(left.batches.front().model)), {}},
-        {RenderModel::create(std::move(right.batches.front().model)), {{64, 0, 0}}}
+    eld::render::Scene scene{camera(), {
+        {eld::render::Model::create(std::move(left.batches.front().model)), {}},
+        {eld::render::Model::create(std::move(right.batches.front().model)), {{64, 0, 0}}}
     }};
     scene.camera.position = {64.5f, 0, 0};
     for (int i = 0; i < 3; ++i) {
         const auto pixel = project(scene.camera, {63.5f + i, 0, -4});
-        const auto hit = ScenePicker{}.pick(scene, pixel.x, pixel.y);
+        const auto hit = raycast(scene, pixel.x, pixel.y);
         REQUIRE(hit);
         CHECK(hit->objectIndex == (i == 0 ? 0 : 1));
         if (i > 0) {

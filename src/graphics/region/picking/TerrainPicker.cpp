@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstddef>
 
-#include "render/picking/SceneRay.h"
+#include "render/scene/SceneRay.h"
 
 namespace eld::graphics {
 namespace {

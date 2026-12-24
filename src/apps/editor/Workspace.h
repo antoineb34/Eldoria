@@ -11,7 +11,7 @@ namespace eld::app::editor
     class Workspace
     {
     public:
-        explicit Workspace(asset::Assets& assets);
+        Workspace(asset::Assets& assets, render::Renderer& renderer);
         void draw(float deltaTime, const platform::Input& input);
 
     private:
@@ -27,6 +27,7 @@ namespace eld::app::editor
         void drawTabs(float deltaTime, const platform::Input& input);
 
         asset::Assets& assets_;
+        render::Renderer& renderer_;
         std::vector<Tab> tabs_;
         unsigned nextId_ = 1;
         char x_[16]{};

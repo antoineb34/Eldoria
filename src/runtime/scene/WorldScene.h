@@ -11,7 +11,7 @@
 #include "graphics/texture/TextureLibrary.h"
 #include "graphics/model/ModelLibrary.h"
 #include "graphics/region/RegionBuilder.h"
-#include "render/scene/RenderScene.h"
+#include "render/scene/Scene.h"
 
 namespace eld::asset
 {
@@ -26,7 +26,7 @@ namespace eld::runtime
         explicit WorldScene(asset::Assets& assets);
 
         void update(const world::TilePosition& position);
-        const render::RenderScene& prepareFrame(const render::Camera& camera);
+        const render::Scene& prepareFrame(const render::Camera& camera);
 
         math::Vec3 focusPoint(
             const world::TilePosition& position
@@ -47,7 +47,7 @@ namespace eld::runtime
 
         std::map<std::uint16_t, graphics::RegionBuildResult> regions_;
 
-        render::RenderScene scene_;
+        render::Scene scene_;
         std::size_t staticObjectCount_ = 0;
     };
 }

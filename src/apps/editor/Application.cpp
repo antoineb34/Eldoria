@@ -2,28 +2,30 @@
 #include "Workspace.h"
 
 #include "platform/Input.h"
+#include "render/Renderer.h"
 #include "platform/Window.h"
-#include "platform/ui/Context.h"
+#include "render/ui/UI.h"
 
 #include <algorithm>
 
 namespace eld::app::editor
 {
-    int run(platform::Window& window, asset::Assets& assets)
+    int run(render::Renderer& renderer, asset::Assets& assets)
     {
-        platform::ui::Context ui(window);
-        Workspace workspace(assets);
+        auto& window = renderer.window();
+        render::UI ui(renderer);
+        Workspace workspace(assets, renderer);
         platform::Input input;
 
-        while (window.processEvents(input, platform::ui::Context::processEvent))
+        while (window.processEvents(input, render::UI::processEvent))
         {
             if (!ui.beginFrame())
                 continue;
 
             workspace.draw(std::min(ui.deltaTime(), 0.1f), input);
-            window.clear(0.08f, 0.09f, 0.11f);
+            renderer.clear(0.08f, 0.09f, 0.11f);
             ui.render();
-            window.present();
+            renderer.present();
         }
         return 0;
     }

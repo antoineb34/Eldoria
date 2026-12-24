@@ -1,9 +1,9 @@
 #pragma once
 
 namespace eld::asset { class Assets; }
-namespace eld::platform { class Window; }
+namespace eld::render { class Renderer; }
 
 namespace eld::app::editor
 {
-    int run(platform::Window& window, asset::Assets& assets);
+    int run(render::Renderer& renderer, asset::Assets& assets);
 }

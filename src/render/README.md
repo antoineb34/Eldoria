@@ -4,11 +4,11 @@ A scene describes what to draw. A renderer turns it into pixels. The application
 chooses where those pixels go.
 
 ```text
-shared RenderModel + Transform + optional shared Pose -> RenderObject
-Camera + RenderObjects + optional Environment -> RenderScene
-RenderScene -> OpenGLRenderer   -> bound GL framebuffer
+shared render::Model + Transform + optional shared Pose -> render::Object
+Camera + render objects + optional Environment -> render::Scene
+render::Scene -> OpenGLRenderer   -> bound GL framebuffer
             -> SoftwareRenderer -> returned CPU framebuffer
-            -> ScenePicker      -> submitted geometry identity
+            -> raycast      -> submitted geometry identity
 ```
 
 Render consumes generic geometry, textures and evaluated poses. Its project
@@ -17,12 +17,12 @@ function loader.
 
 ## Ownership and lifetime
 
-- A `RenderScene` owns its camera, objects and optional environment. Each
-  `RenderObject` shares an immutable `RenderModel` and holds its own transform,
+- A `render::Scene` owns its camera, objects and optional environment. Each
+  `render::Object` shares an immutable `render::Model` and holds its own transform,
   visibility, overlay status and optional immutable `Pose`. An object retains
   its model independently of the code that published the model.
-- `RenderModel::create` validates meshes, material sections and skin influences
-  and computes local bounds before publishing a shared model. A `RenderMesh`
+- `render::Model::create` validates meshes, material sections and skin influences
+  and computes local bounds before publishing a shared model. A `render::Mesh`
   stores up to four influences per vertex. Rigid meshes omit those arrays.
 - `Pose::create` binds model-local deformation to the exact published model.
   Each mesh pose supplies a rigid transform and any joint matrices. Both the
@@ -108,12 +108,12 @@ texture residency. Preset changes reuse the scene, CPU models and GL uploads.
 ## World interaction presentation
 
 ```text
-world Region -> graphics RegionBuilder -> ElClient or ElForge RenderScene
+world Region -> graphics RegionBuilder -> ElClient or ElForge render::Scene
 complete client view -> WorldScene-owned tree stages and visible ground piles
 confirmed actor pose -> PlayerActionPresentation-owned animated model frames
                                   |
                                   v
-                     RenderScene objects and LitWorld camera
+                     render::Scene objects and LitWorld camera
                           |                       |
                       scene picker         shared OpenGL renderer
                           |
@@ -135,13 +135,13 @@ streaming so reloaded regions recover their current state.
 RegionBuilder supplies terrain source planes, the direct or batched placement
 ranges used by picking, and the alternate objects and anchors used for wall
 decorations in the map preview. Both applications select which objects to
-show in their own RenderScene. Terrain and static scenery builders compact
+show in their own render::Scene. Terrain and static scenery builders compact
 bit-identical vertices before publishing their meshes. Position, normal,
 colour and UV all participate in the comparison. Index entries keep the
 same triangle order, section boundaries and placement offsets, so picking
 uses the original triangles.
 
-`eld::render::ScenePicker` queries the submitted lit-world scene in viewport-local
+`eld::render::raycast` queries the submitted lit-world scene in viewport-local
 drawable pixels. It reports the object index, mesh index, first triangle index
 and view depth. It checks transformed triangles, clipping, depth and material alpha.
 Terrain and other non-target geometry can occlude targets. ElClient uses

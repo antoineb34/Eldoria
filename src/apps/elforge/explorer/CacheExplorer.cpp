@@ -461,7 +461,7 @@ SDL_Texture* CacheExplorer::animationThumbnail(
             extent.y * extent.y +
             extent.z * extent.z) * 0.5f);
 
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
 
     constexpr int size = 128;
 
@@ -485,7 +485,7 @@ SDL_Texture* CacheExplorer::animationThumbnail(
     scene.camera.nearPlane = radius * 0.01f;
     scene.camera.farPlane = radius * 12.0f;
 
-    eld::render::RenderObject object;
+    eld::render::Object object;
     object.model = model;
     scene.objects.push_back(std::move(object));
 
@@ -588,7 +588,7 @@ SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
       return texture;
     }
 
-    std::shared_ptr<const eld::render::RenderModel> model;
+    std::shared_ptr<const eld::render::Model> model;
 
     switch (identity.kind) {
       case K::Model:
@@ -660,7 +660,7 @@ SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
             extent.y * extent.y +
             extent.z * extent.z) * 0.5f);
 
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
 
     constexpr int size = 128;
 
@@ -684,7 +684,7 @@ SDL_Texture* CacheExplorer::assetThumbnail(eld::asset::AssetIdentity identity) {
     scene.camera.nearPlane = radius * 0.01f;
     scene.camera.farPlane = radius * 12.0f;
 
-    eld::render::RenderObject object;
+    eld::render::Object object;
     object.model = model;
     scene.objects.push_back(std::move(object));
 

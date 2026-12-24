@@ -114,7 +114,7 @@ def dispatch(path, variable):
 
 
 def check_routes(actions):
-    cli = ROOT / "tools/forge"
+    cli = ROOT / "src/apps/editor/forge/cli"
     service = ROOT / "src/apps/editor/forge/live"
     live = dispatch(cli / "LiveCommands.cpp", "action")
     compare("live CLI", live, (k[5:] for k in actions if k.startswith("live ")))

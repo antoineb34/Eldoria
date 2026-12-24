@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "explorer/CacheExplorerState.h"
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 #include "render/scene/Transform.h"
 
 namespace eld::elforge::viewer {

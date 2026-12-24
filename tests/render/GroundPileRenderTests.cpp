@@ -14,7 +14,7 @@
 #include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/CameraView.h"
-#include "platform/Window.h"
+#include "render/backend/opengl/Context.h"
 #include "image/texture/TextureStore.h"
 
 namespace {
@@ -22,7 +22,7 @@ namespace {
 using eld::render::opengl::OpenGLRenderer;
 
 void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemStore& items,
-                    const eld::world::World& world, eld::render::RenderScene& scene,
+                    const eld::world::World& world, eld::render::Scene& scene,
                     OpenGLRenderer& renderer,
                     bool useEnvironment) {
     constexpr eld::world::TerrainOrigin Origin{3200, 3200};
@@ -42,7 +42,7 @@ void checkPileCycle(eld::client::WorldScene& view, const eld::item::ItemStore& i
         view.presentConfirmed({}, pile, items, world, Origin, scene);
         REQUIRE(scene.objects.size() == staticSlots + 1);
         REQUIRE(scene.objects.back().model);
-        const std::weak_ptr<const eld::render::RenderModel> model = scene.objects.back().model;
+        const std::weak_ptr<const eld::render::Model> model = scene.objects.back().model;
         const auto dropped = renderer.render(scene, options);
         CHECK(dropped.modelUploads == 1);
         CHECK(dropped.residentModels == baseline.residentModels + 1);
@@ -82,9 +82,9 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
         SKIP("Set ELDORIA_GPU_TEST_CACHE to a native cache and use an isolated software OpenGL display");
     }
 
-    eld::platform::Window context("Ground pile resource test", 160, 120);
-    REQUIRE(context.glContext() != nullptr);
-    REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
+    eld::render::opengl::Context context("Ground pile resource test", 160, 120);
+    REQUIRE(context.native() != nullptr);
+    REQUIRE(GLAD_GL_VERSION_3_3 != 0);
 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
@@ -102,7 +102,7 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
     world.insertRegion(eld::world::RegionLoader(maps, locations).load(*maps.read(12850)));
     const std::array bindings{eld::client::GroundItemSceneBinding{4, 1511}};
     view.setGroundItemBindings(bindings);
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
     scene.camera.viewportWidth = 160;
     scene.camera.viewportHeight = 120;
     scene.camera.nearPlane = 0.3f;
@@ -127,9 +127,9 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     }
     constexpr int Width = 1670;
     constexpr int Height = 1077;
-    eld::platform::Window context("Combat anchor drawable test", Width, Height);
-    REQUIRE(context.glContext() != nullptr);
-    REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
+    eld::render::opengl::Context context("Combat anchor drawable test", Width, Height);
+    REQUIRE(context.native() != nullptr);
+    REQUIRE(GLAD_GL_VERSION_3_3 != 0);
 
     const eld::cache::Cache cache(cachePath);
     const eld::floor::FloorStore floors(cache);
@@ -141,7 +141,7 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     eld::client::WorldScene view(floors, models, textureLibrary, modelLibrary);
     eld::client::CanvasRenderer canvas;
 
-    eld::render::RenderModel marker;
+    eld::render::Model marker;
     auto& material = marker.materials.emplace_back();
     material.doubleSided = true;
     material.unlit = true;
@@ -156,8 +156,8 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     }
     mesh.indices = {0, 1, 2, 0, 2, 3};
     mesh.sections = {{0, 6, 0}};
-    eld::render::RenderScene scene;
-    scene.objects.push_back({eld::render::RenderModel::create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
+    eld::render::Scene scene;
+    scene.objects.push_back({eld::render::Model::create(std::move(marker)), {.position = {0.6f, 0.34f, -4.0f}}});
     scene.camera.rotation = {-0.07f, 0.1f, 0.0f};
     const eld::client::ClassicLayout layout;
 
@@ -206,9 +206,9 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     constexpr int Height = 503;
     constexpr int X = 260;
     constexpr int Y = 170;
-    eld::platform::Window context("Native hitsplat test", Width, Height);
-    REQUIRE(context.glContext() != nullptr);
-    REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
+    eld::render::opengl::Context context("Native hitsplat test", Width, Height);
+    REQUIRE(context.native() != nullptr);
+    REQUIRE(GLAD_GL_VERSION_3_3 != 0);
 
     const eld::cache::Cache cache(cachePath);
     const eld::font::FontStore fonts(cache);

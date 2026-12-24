@@ -51,7 +51,7 @@ namespace eld::elforge {
 enum class ViewportGizmoMode : std::uint8_t { Move, Rotate, Scale };
 
 struct PresentationRenderObject {
-  std::shared_ptr<const eld::render::RenderModel> model;
+  std::shared_ptr<const eld::render::Model> model;
   eld::render::Transform transform;
 };
 
@@ -156,7 +156,7 @@ struct CacheExplorerState {
     std::vector<std::uint32_t> vertices;
   };
   std::optional<ModelMove> studioPendingMove;
-  std::shared_ptr<const eld::render::RenderModel> studioDragPreview;
+  std::shared_ptr<const eld::render::Model> studioDragPreview;
   std::uint64_t studioModelRevision = 0;
   bool studioMoveAllowed = false;
   // Explorer appearance gesture: separate from the shared-model geometry draft.
@@ -177,7 +177,7 @@ struct CacheExplorerState {
     bool dialogueHead, materials;
     std::optional<std::uint32_t> face;
     std::shared_ptr<const eld::render::Pose> pose;
-    std::shared_ptr<const eld::render::RenderModel> model;
+    std::shared_ptr<const eld::render::Model> model;
     std::optional<std::uint64_t> projectRevision;
   };
   std::optional<NpcComponentRequest> npcComponentRequest;
@@ -273,7 +273,7 @@ struct CacheExplorerState {
   int paintMaterial = 0;
 
   std::optional<std::uint16_t> previewAsset;
-  std::vector<eld::render::RenderObject> placementPreview;
+  std::vector<eld::render::Object> placementPreview;
   int previewWidth = 1;
   int previewLength = 1;
   int previewShape = -1;
@@ -305,7 +305,7 @@ struct CacheExplorerState {
 
   std::optional<eld::assets::model::Model> activeModel;
 
-  std::shared_ptr<const eld::render::RenderModel> activeRenderModel;
+  std::shared_ptr<const eld::render::Model> activeRenderModel;
   std::shared_ptr<const eld::render::Pose> activePose;
 
   std::vector<PresentationRenderObject> presentationObjects;

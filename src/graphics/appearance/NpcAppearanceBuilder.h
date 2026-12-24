@@ -13,8 +13,8 @@
 #include "definition/npc/NpcDefinition.h"
 
 namespace eld::render {
-struct RenderScene;
-struct ScenePickHit;
+struct Scene;
+struct RaycastHit;
 }
 
 namespace eld::graphics {
@@ -50,7 +50,7 @@ std::optional<NpcSurface> npcSurface(
     const assets::model::Model& assembled, std::size_t combinedFace);
 
 std::optional<NpcSurface> npcSurface(
-    const assets::model::Model& assembled, const render::RenderScene& scene,
-    const render::ScenePickHit& hit, std::size_t expectedObject = 0);
+    const assets::model::Model& assembled, const render::Scene& scene,
+    const render::RaycastHit& hit, std::size_t expectedObject = 0);
 
 }

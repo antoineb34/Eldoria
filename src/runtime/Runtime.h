@@ -1,9 +1,13 @@
 #pragma once
 
-#include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/Camera.h"
 #include "camera/OrbitCamera.h"
 #include "scene/WorldScene.h"
+
+namespace eld::render
+{
+    class Renderer;
+}
 
 namespace eld::platform
 {
@@ -24,7 +28,8 @@ namespace eld::runtime
     public:
         Runtime(
             asset::Assets& assets,
-            GameplaySession& session
+            GameplaySession& session,
+            render::Renderer& renderer
         );
 
         void frame(
@@ -38,11 +43,10 @@ namespace eld::runtime
         void render(int width, int height);
 
         GameplaySession& session_;
+        render::Renderer& renderer_;
 
         WorldScene worldScene_;
         render::Camera camera_;
         OrbitCamera orbitCamera_;
-
-        eld::render::opengl::OpenGLRenderer renderer_;
     };
 }

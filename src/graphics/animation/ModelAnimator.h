@@ -10,7 +10,7 @@
 #include "math/Mat4.h"
 #include "model/document/Mesh.h"
 
-namespace eld::render { class Pose; struct RenderModel; }
+namespace eld::render { class Pose; struct Model; }
 
 namespace eld::graphics {
 
@@ -41,7 +41,7 @@ public:
     ModelAnimator() = default;
     ModelAnimator(std::shared_ptr<const ModelDocument> document, const ModelBuilder& builder);
 
-    const std::shared_ptr<const render::RenderModel>& model() const { return model_; }
+    const std::shared_ptr<const render::Model>& model() const { return model_; }
     std::shared_ptr<const render::Pose> pose(const Animation& animation, double milliseconds) const;
 
     AnimatedModelFrame apply(
@@ -69,7 +69,7 @@ private:
     };
 
     std::shared_ptr<const ModelDocument> document_;
-    std::shared_ptr<const render::RenderModel> model_;
+    std::shared_ptr<const render::Model> model_;
     std::vector<MeshBinding> bindings_;
 };
 

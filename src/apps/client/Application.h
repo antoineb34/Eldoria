@@ -1,8 +1,8 @@
 #pragma once
 
-namespace eld::platform
+namespace eld::render
 {
-    class Window;
+    class Renderer;
 }
 
 namespace eld::runtime
@@ -13,7 +13,7 @@ namespace eld::runtime
 namespace eld::app::client
 {
     int run(
-        platform::Window& window,
+        render::Renderer& renderer,
         runtime::Runtime& runtime
     );
 }

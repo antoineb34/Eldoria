@@ -9,12 +9,12 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "render/picking/ScenePicker.h"
+#include "render/scene/Raycast.h"
 #include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/scene/Pose.h"
-#include "platform/Window.h"
+#include "render/model/Pose.h"
+#include "render/backend/opengl/Context.h"
 
 namespace {
 
@@ -24,18 +24,18 @@ using eld::math::Vec3;
 using opengl::OpenGLRenderer;
 constexpr int Size = 128;
 
-RenderMesh quad(const std::array<Vec3, 4>& points, Vec3 normal) {
+eld::render::Mesh quad(const std::array<Vec3, 4>& points, Vec3 normal) {
     return {.vertices = {{points[0], normal, {0, 0}}, {points[1], normal, {1, 0}},
                          {points[2], normal, {0, 1}}, {points[3], normal, {1, 1}}},
             .indices = {0, 1, 2, 2, 1, 3}, .sections = {{0, 6, 0}}};
 }
 
-std::shared_ptr<const RenderModel> panel(std::uint32_t jointCount = 2) {
+std::shared_ptr<const eld::render::Model> panel(std::uint32_t jointCount = 2) {
     auto mesh = quad({Vec3{63.5f,-0.5f,-3}, {64.5f,-0.5f,-3}, {63.5f,0.5f,-3}, {64.5f,0.5f,-3}}, {0, 0, 1});
     mesh.jointCount = jointCount;
     mesh.influences.resize(4, {{0, 1}, {0.5f, 0.5f}});
     const auto texture = Texture::create(2, 1, {255, 128, 0, 0, 255, 64, 0, 191});
-    return RenderModel::create({{std::move(mesh)}, {{.texture = texture, .alphaMode = AlphaMode::Blended, .doubleSided = true}}});
+    return eld::render::Model::create({{std::move(mesh)}, {{.texture = texture, .alphaMode = AlphaMode::Blended, .doubleSided = true}}});
 }
 
 MeshPose moved(float y, std::size_t jointCount = 2) {
@@ -47,15 +47,15 @@ MeshPose moved(float y, std::size_t jointCount = 2) {
     return pose;
 }
 
-RenderScene sceneFor() {
-    RenderScene scene;
+eld::render::Scene sceneFor() {
+    eld::render::Scene scene;
     scene.camera.viewportWidth = Size;
     scene.camera.viewportHeight = Size;
     scene.camera.farPlane = 128;
     return scene;
 }
 
-RenderScene cpuReference(RenderScene scene) {
+eld::render::Scene cpuReference(eld::render::Scene scene) {
     for (auto& object : scene.objects) {
         if (object.pose) {
             object.model = deformModel(object.model, *object.pose);
@@ -74,7 +74,7 @@ std::vector<std::uint8_t> readFramebuffer() {
 
 }
 
-TEST_CASE("Poses validate their binding and deform software and transparent picking consistently", "[pose]") {
+TEST_CASE("Poses validate their binding and deform software and transparent raycasts consistently", "[pose]") {
     const auto model = panel();
     const auto a = Pose::create(model, {moved(0)});
     const auto b = Pose::create(model, {moved(1)});
@@ -83,10 +83,10 @@ TEST_CASE("Poses validate their binding and deform software and transparent pick
     CHECK_THROWS(a->requireModel(panel()));
     auto malformed = *model;
     malformed.meshes[0].influences[0].weights[1] = 0.6f;
-    CHECK_THROWS(RenderModel::create(malformed));
+    CHECK_THROWS(eld::render::Model::create(malformed));
     malformed = *model;
     malformed.meshes[0].influences[0].joints[0] = 2;
-    CHECK_THROWS(RenderModel::create(malformed));
+    CHECK_THROWS(eld::render::Model::create(malformed));
     const auto vertices = deformVertices(model->meshes[0], a->meshes()[0]);
     CHECK(vertices[0].position.x == -0.5f);
     CHECK(vertices[0].position.y == -0.5f);
@@ -96,14 +96,13 @@ TEST_CASE("Poses validate their binding and deform software and transparent pick
 
     auto scene = sceneFor();
     scene.objects = {{.model = model, .pose = a}, {.model = model, .pose = b}};
-    const eld::render::ScenePicker picker;
-    const auto hit = picker.pick(scene, 72, 64);
+    const auto hit = eld::render::raycast(scene, 72, 64);
     REQUIRE(hit);
     CHECK(hit->objectIndex == 0);
     CHECK(hit->depth == Catch::Approx(3));
-    CHECK_FALSE(picker.pick(scene, 56, 64));
+    CHECK_FALSE(eld::render::raycast(scene, 56, 64));
     scene.objects[0].pose.reset();
-    CHECK_FALSE(picker.pick(scene, 72, 64));
+    CHECK_FALSE(eld::render::raycast(scene, 72, 64));
     scene.objects[0].pose = a;
     for (auto& object : scene.objects) object.transform.position.z = 6;
     const SoftwareRenderer software;
@@ -122,8 +121,8 @@ TEST_CASE("Poses validate their binding and deform software and transparent pick
 }
 
 TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "[pose][opengl]") {
-    const eld::platform::Window context("OpenGL skinning", Size, Size);
-    REQUIRE(context.glContext() != nullptr);
+    const eld::render::opengl::Context context("OpenGL skinning", Size, Size);
+    REQUIRE(context.native() != nullptr);
     const auto model = panel();
     auto scene = sceneFor();
     const OpenGLRenderer::FrameOptions shader{.skinning = OpenGLRenderer::SkinningMode::Shader};
@@ -191,18 +190,18 @@ TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "
 }
 
 TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the CPU reference", "[pose][opengl]") {
-    const eld::platform::Window context("Posed shadow", Size, Size);
-    REQUIRE(context.glContext() != nullptr);
+    const eld::render::opengl::Context context("Posed shadow", Size, Size);
+    REQUIRE(context.native() != nullptr);
     auto scene = sceneFor();
     scene.camera.position = {0, 12, 0};
     scene.camera.rotation.x = -std::numbers::pi_v<float> / 2;
     scene.camera.verticalFov = 0.35f;
-    const auto receiver = RenderModel::create({{quad({Vec3{-6,0,-6}, {6,0,-6}, {-6,0,6}, {6,0,6}}, {0,1,0})},
+    const auto receiver = eld::render::Model::create({{quad({Vec3{-6,0,-6}, {6,0,-6}, {-6,0,6}, {6,0,6}}, {0,1,0})},
                                                {{.doubleSided = true, .unlit = true}}});
     auto wall = quad({Vec3{60.5f,4,1}, {60.5f,4,3}, {60.5f,6.5f,1}, {60.5f,6.5f,3}}, {1,0,0});
     wall.jointCount = 2;
     wall.influences.resize(4, {{0, 1}, {0.25f, 0.75f}});
-    const auto caster = RenderModel::create({{std::move(wall)}, {{.doubleSided = true}}});
+    const auto caster = eld::render::Model::create({{std::move(wall)}, {{.doubleSided = true}}});
     scene.objects = {{.model = receiver}, {.model = caster, .pose = Pose::create(caster, {moved(0)})}};
     OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
     scene.environment = eld::test::FixtureEnvironment;
@@ -220,10 +219,10 @@ TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the 
 }
 
 TEST_CASE("Measure weighted OpenGL and CPU reference deformation", "[.benchmark][pose]") {
-    const eld::platform::Window context("Pose benchmark", Size, Size);
-    REQUIRE(context.glContext() != nullptr);
+    const eld::render::opengl::Context context("Pose benchmark", Size, Size);
+    REQUIRE(context.native() != nullptr);
     OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
-    RenderModel source;
+    eld::render::Model source;
     source.materials.emplace_back().doubleSided = true;
     auto& mesh = source.meshes.emplace_back();
     mesh.jointCount = 24;
@@ -241,7 +240,7 @@ TEST_CASE("Measure weighted OpenGL and CPU reference deformation", "[.benchmark]
         }
     }
     mesh.sections = {{0, static_cast<std::uint32_t>(mesh.indices.size()), 0}};
-    const auto model = RenderModel::create(std::move(source));
+    const auto model = eld::render::Model::create(std::move(source));
     constexpr int Instances = 12, Frames = 16;
     auto scene = sceneFor();
     scene.objects.resize(Instances);

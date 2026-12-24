@@ -66,21 +66,21 @@ bool PlaySession::start(
         {
             ContextGuard guard;
 
-            window_ = std::make_unique<platform::Window>(
+            display_ = std::make_unique<render::opengl::Context>(
                 "ElForge Play Surface",
                 client::ClassicLayout::Width,
                 client::ClassicLayout::Height,
                 true);
 
-            if (!window_->makeCurrent()) {
+            if (!display_->makeCurrent()) {
                 throw std::runtime_error(
                     "Cannot create gameplay OpenGL context");
             }
 
-            window_->setSwapInterval(0);
+            display_->setSwapInterval(0);
 
             SDL_GetWindowSizeInPixels(
-                window_->native(), &width_, &height_);
+                display_->window().native(), &width_, &height_);
 
             if (width_ <= 0 || height_ <= 0) {
                 throw std::runtime_error(
@@ -92,7 +92,7 @@ bool PlaySession::start(
 
             const auto requested = spawn.value_or(project.initialTile);
             client_ = std::make_unique<client::Client>(
-                *window_, *server_, port.has_value(),
+                display_->window(), *server_, port.has_value(),
                 "ElForge Play",
                 std::move(project),
                 client::GameplayInput{},
@@ -166,13 +166,13 @@ void PlaySession::stop() noexcept {
     joinedSpawn_.reset();
     frameTick_.reset();
     {
-        ContextGuard guard(window_ ? window_->glContext() : nullptr);
-        if (window_ && client_ && !window_->makeCurrent())
+        ContextGuard guard(display_ ? display_->native() : nullptr);
+        if (display_ && client_ && !display_->makeCurrent())
             SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Cannot restore playtest GL context during cleanup: %s", SDL_GetError());
 
         client_.reset();
         server_.reset();
-        window_.reset();
+        display_.reset();
     }
 
     if (texture_) {
@@ -200,7 +200,7 @@ void PlaySession::prepareFrame(SDL_Renderer* renderer) {
     {
         ContextGuard guard;
 
-        if (!window_->makeCurrent()) {
+        if (!display_->makeCurrent()) {
             error_ = "Cannot activate gameplay context";
             return;
         }
@@ -377,7 +377,7 @@ void PlaySession::handleEvent(const SDL_Event& original) {
 
     ContextGuard guard;
 
-    if (!window_->makeCurrent()) {
+    if (!display_->makeCurrent()) {
         error_ = "Cannot activate gameplay context for input";
         return;
     }

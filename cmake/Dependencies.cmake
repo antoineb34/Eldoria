@@ -41,5 +41,6 @@ if(eldoria_graphical)
         SOURCE_SUBDIR cmake
     )
     FetchContent_MakeAvailable(glad)
-    glad_add_library(eldoria_glad STATIC REPRODUCIBLE API gl:core=3.3)
+    # Generate through 4.5. The platform still accepts 3.3 Core at runtime.
+    glad_add_library(eldoria_glad STATIC REPRODUCIBLE API gl:core=4.5)
 endif()

@@ -14,10 +14,6 @@
 namespace eld::graphics {
 
 using eld::render::AlphaMode;
-using eld::render::RenderModel;
-using eld::render::RenderMaterial;
-using eld::render::RenderMesh;
-using eld::render::RenderMeshSection;
 using eld::render::TextureAddressMode;
 using eld::render::TextureFilter;
 using eld::render::Texture;
@@ -144,7 +140,7 @@ std::array<eld::math::Vec2, 3> calculateFaceUvs(
 }
 
 std::uint32_t findOrCreateMaterial(
-    RenderModel& model,
+    eld::render::Model& model,
     const std::shared_ptr<const Texture>& texture,
     AlphaMode alphaMode
 ) {
@@ -153,7 +149,7 @@ std::uint32_t findOrCreateMaterial(
         i < model.materials.size();
         i++
     ) {
-        const RenderMaterial& material =
+        const eld::render::Material& material =
             model.materials.at(i);
 
         if (
@@ -164,7 +160,7 @@ std::uint32_t findOrCreateMaterial(
         }
     }
 
-    RenderMaterial material{};
+    eld::render::Material material{};
     material.texture = texture;
     material.alphaMode = alphaMode;
 
@@ -195,13 +191,13 @@ float depthBiasForPriority(
 }
 
 void appendSection(
-    RenderMesh& mesh,
+    eld::render::Mesh& mesh,
     std::uint32_t firstIndex,
     std::uint32_t materialIndex,
     float depthBias
 ) {
     if (!mesh.sections.empty()) {
-        RenderMeshSection& previous =
+        eld::render::MeshSection& previous =
             mesh.sections.back();
 
         if (
@@ -231,11 +227,11 @@ ModelBuilder::ModelBuilder(
     : textures_(textures) {
 }
 
-std::shared_ptr<const RenderModel> ModelBuilder::build(
+std::shared_ptr<const eld::render::Model> ModelBuilder::build(
     const eld::assets::model::Model& source
 ) const {
-    RenderModel model;
-    RenderMesh mesh;
+    eld::render::Model model;
+    eld::render::Mesh mesh;
 
     std::vector<eld::math::Vec3> faceNormals(
         source.faces.size()
@@ -389,7 +385,7 @@ std::shared_ptr<const RenderModel> ModelBuilder::build(
 
     model.meshes.push_back(std::move(mesh));
 
-    return RenderModel::create(std::move(model));
+    return eld::render::Model::create(std::move(model));
 }
 
 }

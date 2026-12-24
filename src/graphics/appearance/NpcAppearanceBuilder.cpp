@@ -1,7 +1,7 @@
 #include "appearance/NpcAppearanceBuilder.h"
 
 #include "appearance/ModelAssembly.h"
-#include "render/picking/ScenePicker.h"
+#include "render/scene/Raycast.h"
 
 #include <cstdint>
 #include <stdexcept>
@@ -73,8 +73,8 @@ std::optional<NpcSurface> npcSurface(const assets::model::Model& assembled, std:
         static_cast<std::uint32_t>(combinedFace), source->originalColor, face.color, face.textureId, face.alpha};
 }
 
-std::optional<NpcSurface> npcSurface(const assets::model::Model& assembled, const render::RenderScene& scene,
-                                     const render::ScenePickHit& hit, std::size_t expectedObject) {
+std::optional<NpcSurface> npcSurface(const assets::model::Model& assembled, const render::Scene& scene,
+                                     const render::RaycastHit& hit, std::size_t expectedObject) {
     if (hit.objectIndex != expectedObject || hit.objectIndex >= scene.objects.size()) return std::nullopt;
     const auto& object = scene.objects[hit.objectIndex];
     if (!object.visible || object.overlay || !object.model || hit.meshIndex >= object.model->meshes.size())

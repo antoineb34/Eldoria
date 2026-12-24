@@ -2,8 +2,8 @@
 
 namespace eld::app::editor
 {
-    Playtest::Playtest(asset::Assets& assets, world::TilePosition spawn)
-        : session_(spawn), runtime_(assets, session_)
+    Playtest::Playtest(asset::Assets& assets, render::Renderer& renderer, world::TilePosition spawn)
+        : session_(spawn), runtime_(assets, session_, renderer), viewport_(renderer)
     {
     }
 

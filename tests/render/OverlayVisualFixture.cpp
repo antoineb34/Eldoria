@@ -1,7 +1,7 @@
 #include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "render/model/RenderModel.h"
-#include "platform/Window.h"
+#include "render/model/Model.h"
+#include "render/backend/opengl/Context.h"
 
 #include <array>
 #include <cstdlib>
@@ -27,11 +27,11 @@ void require(bool condition, const char* detail) {
 }
 
 struct Frame {
-    OpenGLRenderer::FrameStats stats;
+    eld::render::RenderStats stats;
     std::vector<unsigned char> rgb;
 };
 
-Frame draw(OpenGLRenderer& renderer, const render::RenderScene& scene, Preset preset,
+Frame draw(OpenGLRenderer& renderer, const render::Scene& scene, Preset preset,
            GLenum expectedDepthFunc) {
     auto submitted = scene;
     if (preset == Preset::EnhancedClassic) {
@@ -54,8 +54,8 @@ Frame draw(OpenGLRenderer& renderer, const render::RenderScene& scene, Preset pr
     return {stats, std::move(rgb)};
 }
 
-render::RenderModel quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 colour, bool unlit) {
-    render::RenderMesh mesh;
+render::Model quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 colour, bool unlit) {
+    render::Mesh mesh;
     mesh.vertices = {
         {points[0], normal, {0,0}, colour},
         {points[1], normal, {1,0}, colour},
@@ -64,7 +64,7 @@ render::RenderModel quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 col
     };
     mesh.indices = {0,1,2,2,1,3};
     mesh.sections = {{0,6,0}};
-    render::RenderMaterial material;
+    render::Material material;
     material.unlit = unlit;
     material.doubleSided = true;
     return {{std::move(mesh)}, {material}, std::nullopt};
@@ -72,7 +72,7 @@ render::RenderModel quad(std::array<Vec3, 4> points, Vec3 normal, math::Vec4 col
 
 // Camera, receiver and off-camera wall from the retained VisualFixtures.cpp shadowFixture.
 void shadowAndOverlayFixture() {
-    render::RenderScene scene;
+    render::Scene scene;
     scene.camera.viewportWidth = Width;
     scene.camera.viewportHeight = Height;
     scene.camera.nearPlane = 0.15f;
@@ -81,14 +81,14 @@ void shadowAndOverlayFixture() {
     scene.camera.rotation = {-1.5707963f,0,0};
     scene.camera.verticalFov = 0.35f;
     const std::array ground{Vec3{-6,0,-6}, Vec3{6,0,-6}, Vec3{-6,0,6}, Vec3{6,0,6}};
-    const auto receiver = render::RenderModel::create(quad(ground, {0,1,0}, {0.64f,0.61f,0.55f,1}, true));
-    const auto caster = render::RenderModel::create(quad(
+    const auto receiver = render::Model::create(quad(ground, {0,1,0}, {0.64f,0.61f,0.55f,1}, true));
+    const auto caster = render::Model::create(quad(
         {Vec3{-3.4f,4.2f,1.0f},{-3.4f,4.2f,3.0f}, {-3.4f,6.5f,1.0f},{-3.4f,6.5f,3.0f}},
         {1,0,0}, {0.84f,0.52f,0.39f,1}, false));
     // Match the receiver's vertices and indices exactly, with zero depth bias.
     // A lit opaque material makes the same geometry eligible for the shadow pass.
-    const auto overlayModel = render::RenderModel::create(quad(ground, {0,1,0}, {0.9f,0.1f,0.8f,1}, false));
-    const render::RenderObject overlay{.model = overlayModel, .overlay = true};
+    const auto overlayModel = render::Model::create(quad(ground, {0,1,0}, {0.9f,0.1f,0.8f,1}, false));
+    const render::Object overlay{.model = overlayModel, .overlay = true};
     scene.objects = {{receiver, {}}, {caster, {}}};
 
     {
@@ -115,8 +115,8 @@ void shadowAndOverlayFixture() {
                 "The same panel without the overlay flag must submit one shadow draw and two triangles");
         scene.objects.pop_back();
 
-        const render::RenderScene overGround{scene.camera, {overlay, scene.objects[0], scene.objects[1]}};
-        const render::RenderScene overlayReference{scene.camera, {overlay, scene.objects[1]}};
+        const render::Scene overGround{scene.camera, {overlay, scene.objects[0], scene.objects[1]}};
+        const render::Scene overlayReference{scene.camera, {overlay, scene.objects[1]}};
         const auto checkLitOverlay = [&](Preset preset, const Frame& baseline) {
             const auto reference = draw(lit, overlayReference, preset, GL_LESS);
             const auto composited = draw(lit, overGround, preset, GL_LESS);
@@ -134,9 +134,9 @@ void shadowAndOverlayFixture() {
     auto previewCamera = scene.camera;
     // Preview projects along positive view Z, so flip the top-down pitch.
     previewCamera.rotation.x = std::numbers::pi_v<float> / 2.0f;
-    const render::RenderScene previewGround{previewCamera, {{receiver, {}}}};
-    const render::RenderScene previewReference{previewCamera, {overlay}};
-    const render::RenderScene previewOverlay{previewCamera, {overlay, previewGround.objects.front()}};
+    const render::Scene previewGround{previewCamera, {{receiver, {}}}};
+    const render::Scene previewReference{previewCamera, {overlay}};
+    const render::Scene previewOverlay{previewCamera, {overlay, previewGround.objects.front()}};
     for (const auto preset : {Preset::Classic, Preset::EnhancedClassic}) {
         const auto baseline = draw(preview, previewGround, preset, GL_LEQUAL);
         const auto reference = draw(preview, previewReference, preset, GL_LEQUAL);
@@ -156,15 +156,15 @@ int main() {
         require(videoDriver && std::string_view(videoDriver) == "offscreen" &&
                 forceSoftware && std::string_view(forceSoftware) == "1",
                 "Set SDL_VIDEODRIVER=offscreen and LIBGL_ALWAYS_SOFTWARE=1 before running");
-        platform::Window context("Equal-depth overlay visual fixture", Width, Height);
-        require(context.glContext() != nullptr, "Could not open software OpenGL context");
-        require(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0, "OpenGL loader failed");
+        render::opengl::Context context("Equal-depth overlay visual fixture", Width, Height);
+        require(context.native() != nullptr, "Could not open software OpenGL context");
+        require(GLAD_GL_VERSION_3_3 != 0, "OpenGL loader failed");
         const auto* device = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         require(device && std::string_view(device).find("llvmpipe") != std::string_view::npos,
                 "Fixture requires llvmpipe");
         int width = 0;
         int height = 0;
-        require(SDL_GetWindowSizeInPixels(context.native(), &width, &height) &&
+        require(SDL_GetWindowSizeInPixels(context.window().native(), &width, &height) &&
                 width == Width && height == Height, "Unexpected framebuffer size");
         shadowAndOverlayFixture();
         std::cout << "Off-camera wall and equal-depth overlay checks passed\n";

@@ -20,8 +20,8 @@
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/camera/CameraView.h"
-#include "render/picking/ScenePicker.h"
-#include "render/scene/Pose.h"
+#include "render/scene/Raycast.h"
+#include "render/model/Pose.h"
 
 namespace eld::forge {
 namespace {
@@ -47,7 +47,7 @@ void requireEnvironment(const std::optional<Environment>& value) {
     }
 }
 
-void extendBounds(CaptureScene& scene, const RenderObject& object) {
+void extendBounds(CaptureScene& scene, const eld::render::Object& object) {
     if (!object.model)
         return;
 
@@ -145,7 +145,7 @@ void flip(std::vector<T>& data, const Camera& camera) {
     }
 }
 
-void openGLCapture(const RenderScene& scene, const CaptureRequest& request, CaptureResult& result,
+void openGLCapture(const eld::render::Scene& scene, const CaptureRequest& request, CaptureResult& result,
                    opengl::OpenGLRenderer& renderer) {
     using GL = opengl::OpenGLRenderer;
     const auto readString = [](GLenum field) {
@@ -310,7 +310,7 @@ CaptureScene worldCaptureScene(const cache::Cache& cache, const WorldInspection&
     return WorldCapture(cache, inspection).scene(centre, plane, std::move(revision));
 }
 
-CaptureScene modelCaptureScene(RenderObject object, std::string revision, std::optional<std::uint16_t> modelId) {
+CaptureScene modelCaptureScene(eld::render::Object object, std::string revision, std::optional<std::uint16_t> modelId) {
     CaptureScene scene{.revision=std::move(revision),.modelId=modelId};
     if (!object.model) throw ForgeError(ErrorKind::Target,"Model preview has no render model");
     extendBounds(scene,object);
@@ -386,7 +386,7 @@ CaptureResult capture(const CaptureScene& submitted, const CaptureRequest& reque
 
 CaptureResult CaptureRenderer::render(const CaptureScene& submitted, const CaptureRequest& request) {
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::Rendering);
-    RenderScene scene = submitted.scene;
+    eld::render::Scene scene = submitted.scene;
     scene.camera = resolveCamera(submitted,request);
     if (request.environment && request.style != CaptureStyle::LitWorld) {
         throw std::invalid_argument("Render environments require the LitWorld style");
@@ -503,19 +503,19 @@ std::optional<ScreenPoint> projectCapture(const CaptureScene& scene, const Captu
 json pickCapture(const CaptureScene& input, const CaptureRequest& request, float x, float y) {
     if (input.origin && request.style != CaptureStyle::LitWorld)
         throw std::invalid_argument("Terrain picking requires LitWorld");
-    const auto projection = request.style == CaptureStyle::SoftwarePreview ? PickingProjection::SoftwarePreview :
-        request.style == CaptureStyle::OpenGLPreview ? PickingProjection::OpenGLPreview : PickingProjection::LitWorld;
+    const auto projection = request.style == CaptureStyle::SoftwarePreview ? RaycastProjection::SoftwarePreview :
+        request.style == CaptureStyle::OpenGLPreview ? RaycastProjection::OpenGLPreview : RaycastProjection::LitWorld;
     auto scene = input.scene;
     scene.camera = resolveCamera(input,request);
     json output{{"revision",input.revision},{"pixel",{x,y}},{"object",nullptr},{"terrain",nullptr}};
     if (!input.origin) output["geometry"] = nullptr;
     // Match the display pixel used by the editor for both the triangle hit
     // and the subsequent nearest edge and vertex tests.
-    if (projection != PickingProjection::LitWorld) {
+    if (projection != RaycastProjection::LitWorld) {
         x = std::floor(x) + .5f;
         y = std::floor(y) + .5f;
     }
-    if (const auto hit = ScenePicker{}.pick(scene,x,y,projection)) {
+    if (const auto hit = raycast(scene,x,y,projection)) {
         if (!input.origin && request.style != CaptureStyle::LitWorld) {
             if (const auto polygon = projectModelFace(scene,*hit)) {
                 const auto nearest = [&](ElementKind kind) {

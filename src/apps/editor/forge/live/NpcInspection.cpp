@@ -26,7 +26,7 @@
 #include "graphics/model/ModelBuilder.h"
 #include "graphics/model/ModelDocumentBuilder.h"
 #include "model/ModelSession.h"
-#include "render/picking/ScenePicker.h"
+#include "render/scene/Raycast.h"
 #include "session/Validation.h"
 
 namespace eld::forge::live {
@@ -121,7 +121,7 @@ json applyPose(NativeModel& model, const cache::Cache& cache, const json& args) 
             {"start_ms",animation->frameStart(index)},{"count",animation->frames.size()}};
 }
 
-std::optional<graphics::NpcSurface> sourceFace(const NativeModel& assembled, const render::RenderScene& scene,
+std::optional<graphics::NpcSurface> sourceFace(const NativeModel& assembled, const render::Scene& scene,
                                                std::uint16_t slot, std::uint16_t face) {
     const auto& meshes = scene.objects.front().model->meshes;
     for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh) {
@@ -289,7 +289,7 @@ json inspectNpc(const cache::Cache& cache, const json& args,
         const auto x = number(args,"x",scene.scene.camera.viewportWidth-1);
         const auto y = number(args,"y",scene.scene.camera.viewportHeight-1);
         metadata["pixel"] = {x,y};
-        const auto hit = render::ScenePicker{}.pick(scene.scene,x+.5f,y+.5f,render::PickingProjection::SoftwarePreview);
+        const auto hit = render::raycast(scene.scene,x+.5f,y+.5f,render::RaycastProjection::SoftwarePreview);
         if (hit) {
             surface = graphics::npcSurface(*assembled,scene.scene,*hit);
             metadata["depth"] = hit->depth;

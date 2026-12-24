@@ -57,10 +57,10 @@ std::unordered_map<Id, render::SkinInfluences> vertexInfluences(const Skin& skin
 
 }
 
-std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocument& document) const {
+std::shared_ptr<const render::Model> ModelBuilder::build(const ModelDocument& document) const {
     document.validate();
     const auto world = worldTransforms(document);
-    render::RenderModel result;
+    render::Model result;
     result.materials.emplace_back();
     std::unordered_map<Id, const model::Texture*> textureSources;
     for (const auto& texture : document.textures) {
@@ -69,7 +69,7 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
     std::unordered_map<Id, std::shared_ptr<const render::Texture>> builtTextures;
     std::unordered_map<Id, std::uint32_t> materials;
     for (const auto& source : document.materials) {
-        render::RenderMaterial material{
+        render::Material material{
             .baseColor = {source.color.x, source.color.y, source.color.z,
                           source.opacityMode == OpacityMode::Opaque ? 1.0f : static_cast<float>(source.opacity)},
             .doubleSided = source.doubleSided, .unlit = source.shading == Shading::Unlit
@@ -117,7 +117,7 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
         if (!node.mesh) {
             continue;
         }
-        render::RenderMesh mesh;
+        render::Mesh mesh;
         const auto& source = *sources.at(*node.mesh);
         mesh.sourceMeshId = source.id;
         for (const auto& edge : source.edges)
@@ -206,7 +206,7 @@ std::shared_ptr<const render::RenderModel> ModelBuilder::build(const ModelDocume
             result.meshes.push_back(std::move(mesh));
         }
     }
-    return render::RenderModel::create(std::move(result));
+    return render::Model::create(std::move(result));
 }
 
 }

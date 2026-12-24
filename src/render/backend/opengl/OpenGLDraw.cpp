@@ -206,10 +206,11 @@ namespace eld::render::opengl
     }
 
     void OpenGLRenderer::drawModel(
-        const std::shared_ptr<const RenderModel>& model,
+        const std::shared_ptr<const Model>& model,
         const eld::math::Mat4 &modelMatrix,
         const Pose* pose,
         std::size_t objectIndex,
+        RenderPass pass, bool continuation,
         const FrameOptions& options)
     {
         const auto registerRange = [&](std::size_t mesh, std::optional<std::uint32_t> material,
@@ -224,7 +225,7 @@ namespace eld::render::opengl
             ranges.push_back({firstId, objectIndex, mesh, material, firstIndex, count});
             glUniform1ui(identifierBaseLocation_, firstId);
         };
-        ++stats_.objects;
+        if (!continuation) ++stats_.objects;
 
         frameModels_.insert(model.get());
 
@@ -254,9 +255,9 @@ namespace eld::render::opengl
             model->meshes.size();
             ++meshIndex)
         {
-            ++stats_.meshes;
+            if (!continuation) ++stats_.meshes;
 
-            const RenderMesh &mesh =
+            const Mesh &mesh =
                 model->meshes.at(
                     meshIndex);
 
@@ -271,7 +272,7 @@ namespace eld::render::opengl
 
             if (mesh.sections.empty())
             {
-                if (preview)
+                if (preview || pass == RenderPass::Transparent)
                 {
                     continue;
                 }
@@ -317,12 +318,13 @@ namespace eld::render::opengl
             }
 
             for (
-                const RenderMeshSection &
+                const MeshSection &
                     section :
                 mesh.sections)
             {
                 GpuTexture* gpuTexture = nullptr;
                 const auto &material = model->materials[section.materialIndex];
+                if (!acceptsMaterial(pass, material.alphaMode)) continue;
 
                 if (material.texture)
                 {

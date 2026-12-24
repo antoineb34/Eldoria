@@ -55,7 +55,7 @@ ConfirmedCombatView combatFixture() {
     return combat;
 }
 
-std::optional<WorldTarget> reviewTree(const WorldScene&, const eld::render::RenderScene& scene,
+std::optional<WorldTarget> reviewTree(const WorldScene&, const eld::render::Scene& scene,
                                       const eld::world::TerrainOrigin&, InterfacePoint pixel) {
     // A scripted hotspot at the foreground riverside tree in the arrival view.
     // The production Graphics adapter supplies the real target during integration.

@@ -19,6 +19,7 @@ DIRECT = {
     "platform": {"math"},
     "platform-ui": {"platform"},
     "render": {"math", "platform"},
+    "render-ui": {"render", "platform", "platform-ui"},
     "graphics": {"diagnostics", "assets", "world", "render", "binary", "math"},
     "forge": {"diagnostics", "assets", "graphics", "world", "render", "storage", "binary", "math"},
     "audio": {"assets", "binary", "math"},
@@ -30,8 +31,8 @@ DIRECT = {
     "runtime": {"gameplay-session", "platform", "render", "assets", "graphics", "world", "math"},
     "runtime-network": {"gameplay-session", "network", "protocol", "world"},
     "runtime-offline": {"gameplay-session", "world"},
-    "client": {"platform-ui", "runtime", "runtime-network", "platform", "assets"},
-    "editor": {"platform-ui", "runtime", "runtime-offline", "platform", "render", "assets", "world", "forge"},
+    "client": {"render", "platform-ui", "runtime", "runtime-network", "platform", "assets"},
+    "editor": {"render-ui", "platform-ui", "runtime", "runtime-offline", "platform", "render", "assets", "world", "forge"},
     "elclient": {
         "platform-ui", "app-content", "platform", "render", "assets",
         "graphics", "world", "network", "protocol",
@@ -51,6 +52,8 @@ DIRECT = {
     },
 }
 ALIASES = {
+    "Eldoria::RenderCore": "eldoria_render_core",
+    "Eldoria::RenderUI": "eldoria_render_ui",
     "Eldoria::PlatformUI": "eldoria_platform_ui",
     "Eldoria::RuntimeNetwork": "eldoria_runtime_network",
     "Eldoria::RuntimeOffline": "eldoria_runtime_offline",
@@ -82,6 +85,8 @@ def layer(file, root):
     if not file.is_relative_to(root):
         return None
     parts = file.relative_to(root).parts
+    if parts[:3] == ("src", "render", "ui") or parts[:5] == ("src", "render", "backend", "opengl", "ui"):
+        return "render-ui"
     if parts[:3] == ("src", "platform", "ui"):
         return "platform-ui"
     if parts[:3] == ("src", "runtime", "session"):
@@ -178,7 +183,11 @@ def include_violations(commands, root):
             if dependency is None:
                 continue
             edge = f"{path.relative_to(root)}:{number} -> {found.relative_to(root)}"
-            if forbidden(current, dependency, DIRECT):
+            parts = found.relative_to(root).parts
+            if (origin in {"runtime", "client", "editor"} and
+                    parts[:2] == ("src", "render") and parts[2] == "backend"):
+                issues.add(f"{origin} must use the public renderer API: " + edge)
+            elif forbidden(current, dependency, DIRECT):
                 issues.add("forbidden include " + edge)
             elif forbidden(origin, dependency, TRANSITIVE):
                 issues.add(f"transitive forbidden include from {origin}: " + " -> ".join((*chain, edge)))

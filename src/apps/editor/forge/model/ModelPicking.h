@@ -10,8 +10,8 @@
 
 #include "model/ModelCommand.h"
 #include "render/camera/Projection.h"
-#include "render/picking/ScenePicker.h"
-#include "render/scene/Pose.h"
+#include "render/scene/Raycast.h"
+#include "render/model/Pose.h"
 
 namespace eld::forge {
 
@@ -47,7 +47,7 @@ struct ProjectedModelFace {
 };
 
 inline std::optional<ProjectedModelFace> projectModelFace(
-        const render::RenderScene& scene, const render::ScenePickHit& hit) {
+        const render::Scene& scene, const render::RaycastHit& hit) {
     if (hit.objectIndex >= scene.objects.size()) return std::nullopt;
     const auto& object = scene.objects[hit.objectIndex];
     if (!object.model || hit.meshIndex >= object.model->meshes.size()) return std::nullopt;
@@ -56,7 +56,7 @@ inline std::optional<ProjectedModelFace> projectModelFace(
         mesh.sourceVertexIds.size() != mesh.vertices.size()) return std::nullopt;
     ProjectedModelFace polygon{*mesh.sourceMeshId,mesh.sourceFaceIds[hit.firstIndex/3],{},{},{}};
     const auto posed = object.pose ? render::deformVertices(mesh,object.pose->meshes().at(hit.meshIndex))
-                                    : std::vector<render::RenderVertex>{};
+                                    : std::vector<render::Vertex>{};
     const auto& vertices = object.pose ? posed : mesh.vertices;
     const auto transform = render::buildModelMatrix(object.transform);
     const auto view = render::buildViewMatrix(scene.camera);
@@ -89,8 +89,8 @@ inline std::optional<ProjectedModelFace> projectModelFace(
     return polygon;
 }
 
-inline std::optional<GeometryId> pickModelElement(const render::RenderScene& scene,
-        const render::ScenePickHit& hit, ElementKind kind, float x, float y, float radius = 12.f) {
+inline std::optional<GeometryId> pickModelElement(const render::Scene& scene,
+        const render::RaycastHit& hit, ElementKind kind, float x, float y, float radius = 12.f) {
     const auto polygon = projectModelFace(scene,hit);
     return polygon ? polygon->pick(kind,x,y,radius) : std::nullopt;
 }

@@ -27,7 +27,7 @@ struct RegionBuildOptions {
 };
 
 struct RegionTerrainBuild {
-    eld::render::RenderObject object;
+    eld::render::Object object;
     std::vector<int> sourcePlanes;
 };
 
@@ -40,13 +40,13 @@ struct RegionDecoration {
     std::size_t locationIndex;
     eld::world::QuarterTurn rotation;
     eld::math::Vec3 anchor;
-    eld::render::RenderObject inset;
-    eld::render::RenderObject outset;
+    eld::render::Object inset;
+    eld::render::Object outset;
 };
 
 struct RegionSceneryBuild {
-    std::vector<eld::render::RenderObject> objects;
-    // One entry per object in the same order as the RenderObjects.
+    std::vector<eld::render::Object> objects;
+    // One entry per object in the same order as the render objects.
     std::vector<RegionSceneryPlacement> placements;
     std::vector<RegionDecoration> decorations;
 };

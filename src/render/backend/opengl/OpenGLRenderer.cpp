@@ -7,61 +7,13 @@
 #include <limits>
 #include <stdexcept>
 
-#include "platform/Window.h"
-#include "render/camera/CameraView.h"
-#include "render/scene/Pose.h"
+#include "Context.h"
+#include "render/camera/Frustum.h"
+#include "render/pipeline/RenderQueue.h"
+#include "render/model/Pose.h"
 
 namespace eld::render::opengl
 {
-
-    namespace
-    {
-        bool outsideCameraFrustum(const ModelBounds& bounds, const eld::math::Mat4& modelMatrix,
-                                  const Camera& camera, const CameraView& view)
-        {
-            enum ClipPlane : unsigned { Left = 1, Right = 2, Bottom = 4, Top = 8, Near = 16, Far = 32 };
-            unsigned sharedPlanes = Left | Right | Bottom | Top | Near | Far;
-            const float clipRange = camera.farPlane - camera.nearPlane;
-            const float depthScale = (camera.farPlane + camera.nearPlane) / clipRange;
-            const float depthOffset = (2.0f * camera.farPlane * camera.nearPlane) / clipRange;
-            for (float x : {bounds.minimum.x, bounds.maximum.x})
-            {
-                for (float y : {bounds.minimum.y, bounds.maximum.y})
-                {
-                    for (float z : {bounds.minimum.z, bounds.maximum.z})
-                    {
-                        const auto point = modelMatrix.transformPoint({x, y, z});
-                        const auto offset = point - camera.position;
-                        const float horizontal = offset.dot(view.right) * view.horizontalProjectionScale;
-                        const float vertical = offset.dot(view.up) * view.verticalProjectionScale;
-                        const float depth = offset.dot(view.forward);
-                        const float clipDepth = depthScale * depth - depthOffset;
-                        if (!std::isfinite(horizontal) || !std::isfinite(vertical) || !std::isfinite(clipDepth))
-                        {
-                            return false;
-                        }
-
-                        // Leave a margin for rounding differences between the CPU and the shader.
-                        const float margin = 0.0001f + 16.0f * std::numeric_limits<float>::epsilon() *
-                            (std::abs(horizontal) + std::abs(vertical) + std::abs(depth) +
-                             std::abs(point.x) + std::abs(point.y) + std::abs(point.z));
-                        const unsigned planes = (horizontal < -depth - margin ? Left : 0u) |
-                            (horizontal > depth + margin ? Right : 0u) |
-                            (vertical < -depth - margin ? Bottom : 0u) |
-                            (vertical > depth + margin ? Top : 0u) |
-                            (clipDepth < -depth - margin ? Near : 0u) |
-                            (clipDepth > depth + margin ? Far : 0u);
-                        sharedPlanes &= planes;
-                        if (sharedPlanes == 0)
-                        {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-    }
 
     OpenGLRenderer::OpenGLRenderer(Style style)
         : style_(style),
@@ -72,7 +24,7 @@ namespace eld::render::opengl
             throw std::runtime_error("OpenGLRenderer requires a current OpenGL context");
         }
 
-        if (!platform::ensureOpenGLLoaded())
+        if (!Context::ensureLoaded())
         {
             throw std::runtime_error(
                 "Failed to load OpenGL functions");
@@ -147,8 +99,13 @@ namespace eld::render::opengl
         }
     }
 
-    OpenGLRenderer::FrameStats OpenGLRenderer::render(
-        const RenderScene &submitted,
+    void OpenGLRenderer::draw(const Scene& scene)
+    {
+        render(scene, {.clearColor = scene.clearColor});
+    }
+
+    RenderStats OpenGLRenderer::render(
+        const Scene &submitted,
         const FrameOptions &options)
     {
         if (SDL_GL_GetCurrentContext() != context_)
@@ -167,7 +124,7 @@ namespace eld::render::opengl
         paletteOffsets_.clear();
         collectRetiredResources();
 
-        std::optional<RenderScene> fallback;
+        std::optional<Scene> fallback;
         bool hasPoses = false;
         const bool cpuPoses = options.skinning == SkinningMode::Cpu ||
                               (options.skinning == SkinningMode::Automatic && softwareDriver_);
@@ -239,41 +196,25 @@ namespace eld::render::opengl
         bool drawingOverlays = false;
         try
         {
-            const auto drawObject = [&](const RenderObject& object, std::size_t index) {
+            const RenderQueue queue(scene, style_ == Style::UnlitPreview);
+            for (const auto& item : queue.items) {
+                if (item.pass == RenderPass::Overlay && !drawingOverlays) {
+                    drawingOverlays = true;
+                    glDepthFunc(GL_LEQUAL);
+                }
+                const auto& object = scene.objects[item.index];
                 if (const auto& model = object.model) {
                     const auto matrix = buildModelMatrix(object.transform);
                     const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
                     if (view && bounds && outsideCameraFrustum(*bounds, matrix, scene.camera, *view)) {
-                        return;
+                        continue;
                     }
-                    drawModel(model, matrix, object.pose.get(), index, options);
+                    drawModel(model, matrix, object.pose.get(), item.index, item.pass, item.continuation, options);
                 } else {
                     ++stats_.staleModels;
                 }
-            };
-            bool hasOverlays = false;
-            for (std::size_t index = 0; index < scene.objects.size(); ++index) {
-                const auto& object = scene.objects[index];
-                if (!object.visible) {
-                    continue;
-                }
-                if (object.overlay) {
-                    hasOverlays = true;
-                } else {
-                    drawObject(object, index);
-                }
             }
-            if (hasOverlays) {
-                drawingOverlays = true;
-                glDepthFunc(GL_LEQUAL);
-                for (std::size_t index = 0; index < scene.objects.size(); ++index) {
-                    const auto& object = scene.objects[index];
-                    if (object.visible && object.overlay) {
-                        drawObject(object, index);
-                    }
-                }
-                glDepthFunc(sceneDepthFunc);
-            }
+            if (drawingOverlays) glDepthFunc(sceneDepthFunc);
         }
         catch (...)
         {

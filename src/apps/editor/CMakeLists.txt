@@ -11,9 +11,10 @@ target_link_libraries(eldoria-editor PRIVATE
     Eldoria::Runtime
     Eldoria::RuntimeOffline
     Eldoria::Platform
+    Eldoria::RenderUI
     Eldoria::PlatformUI
     Eldoria::Assets
     Eldoria::World
-    Eldoria::Render
+    Eldoria::Renderer
     Eldoria::Forge
 )

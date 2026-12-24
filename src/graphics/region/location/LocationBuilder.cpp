@@ -126,11 +126,11 @@ std::uint8_t modelTypeForShape(
 }
 
 
-eld::render::RenderObject objectFor(
-    const std::shared_ptr<const eld::render::RenderModel>& model,
+eld::render::Object objectFor(
+    const std::shared_ptr<const eld::render::Model>& model,
     eld::render::Transform transform
 ) {
-    eld::render::RenderObject object;
+    eld::render::Object object;
 
     object.model =
         model;
@@ -175,7 +175,7 @@ void applySceneOffset(
 }
 
 
-std::shared_ptr<const render::RenderModel> buildPlacedLocationModel(
+std::shared_ptr<const render::Model> buildPlacedLocationModel(
     LocationAppearanceBuilder& appearances, const world::Location& location, std::uint8_t modelType, int modelRotation
 ) {
     if (!location.definition) return {};
@@ -281,7 +281,7 @@ LocationBuildResult buildLocations(
         const auto shape =
             location.shape;
 
-        const auto addObject = [&](eld::render::RenderObject object) {
+        const auto addObject = [&](eld::render::Object object) {
             result.objects.push_back({locationIndex, std::move(object)});
         };
 

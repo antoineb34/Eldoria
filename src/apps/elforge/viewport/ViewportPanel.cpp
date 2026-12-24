@@ -10,7 +10,7 @@
 
 #include <algorithm>
 #include <set>
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -35,10 +35,10 @@
 #include "math/Vec4.h"
 #include "render/camera/Projection.h"
 #include "render/scene/Transform.h"
-#include "render/picking/ScenePicker.h"
+#include "render/scene/Raycast.h"
 #include "model/ModelPicking.h"
 #include <map>
-#include "render/picking/SceneRay.h"
+#include "render/scene/SceneRay.h"
 
 #include "explorer/CacheExplorerState.h"
 #include "views/interface/InterfaceView.h"
@@ -1088,13 +1088,13 @@ void inspectModelPick(CacheExplorerState& state, ImVec2 origin, ImVec2 size, boo
   if (!click && !state.viewerHighlightEnabled) return;
   const float x = std::floor(io.MousePos.x-origin.x) + .5f;
   const float y = std::floor(io.MousePos.y-origin.y) + .5f;
-  render::RenderScene scene;
+  render::Scene scene;
   scene.camera = state.camera;
   scene.camera.viewportWidth = state.viewportWidth;
   scene.camera.viewportHeight = state.viewportHeight;
   scene.objects.push_back({.model=state.activeRenderModel,.transform=state.modelTransform,.pose=state.activePose});
-  const auto hit = render::ScenePicker{}.pick(scene,x,y,glPreview ?
-      render::PickingProjection::OpenGLPreview : render::PickingProjection::SoftwarePreview);
+  const auto hit = render::raycast(scene,x,y,glPreview ?
+      render::RaycastProjection::OpenGLPreview : render::RaycastProjection::SoftwarePreview);
   const auto face = hit ? forge::projectModelFace(scene,*hit) : std::nullopt;
   const auto kind = state.studioElementMode ?
       static_cast<forge::ElementKind>(state.studioElementKind) : forge::ElementKind::Face;
@@ -1267,7 +1267,7 @@ bool sharedMoveGizmo(CacheExplorerState& state, const ImVec2& pos, const ImVec2&
           }
         }
       }
-      state.studioDragPreview = eld::render::RenderModel::create(std::move(model));
+      state.studioDragPreview = eld::render::Model::create(std::move(model));
     }
     // Keep the active handle in its axis color, without displacement guides.
     const auto color = drag->uniform ? IM_COL32(245,220,130,255) :
@@ -2173,7 +2173,7 @@ void renderModelFaceNormals(
         renderer, SDL_BLENDMODE_NONE);
 }
 
-void renderDocumentOverlays(SDL_Renderer* renderer,const eld::render::RenderModel& model,
+void renderDocumentOverlays(SDL_Renderer* renderer,const eld::render::Model& model,
                             const eld::render::Pose* pose,const CacheExplorerState& state,const ModelViewOptions& options) {
     const bool highlight=state.readOnlyViewer && state.viewerHighlightEnabled &&
         (!state.viewerHighlightedFaces.empty() || state.viewerSelectedFace>=0);
@@ -2200,7 +2200,7 @@ void renderDocumentOverlays(SDL_Renderer* renderer,const eld::render::RenderMode
     const float normalLength=bounds?std::max((bounds->maximum-bounds->minimum).length(),1.f)*.025f:1.f;
     for (std::size_t meshIndex=0;meshIndex<model.meshes.size();++meshIndex) {
         const auto& mesh=model.meshes[meshIndex];
-        const auto deformed=pose?eld::render::deformVertices(mesh,pose->meshes()[meshIndex]):std::vector<eld::render::RenderVertex>{};
+        const auto deformed=pose?eld::render::deformVertices(mesh,pose->meshes()[meshIndex]):std::vector<eld::render::Vertex>{};
         const auto& vertices=pose?deformed:mesh.vertices;
         if (options.showVertices || options.showWireframe || highlight) {
             std::vector<ModelDebugPoint> points; points.reserve(vertices.size());
@@ -2505,7 +2505,7 @@ void renderInterfaceModel(SDL_Renderer *renderer,
     const auto renderModel =
         modelLibrary.get(node.model->modelId);
 
-    eld::render::RenderObject object;
+    eld::render::Object object;
 
     object.model = renderModel;
 
@@ -2513,7 +2513,7 @@ void renderInterfaceModel(SDL_Renderer *renderer,
 
     object.transform.position = {0.0f, 0.0f, node.model->depth};
 
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
 
     scene.camera.position = {0.0f, 0.0f, 0.0f};
 
@@ -3891,21 +3891,21 @@ bool isNpcPreview(const CacheExplorerState& state) {
 
 // Include presentation effects in the picking scene. An effect in front of
 // the NPC occludes it and cannot be confused with a native model reference.
-void addPresentationObjects(eld::render::RenderScene& scene, const CacheExplorerState& state) {
+void addPresentationObjects(eld::render::Scene& scene, const CacheExplorerState& state) {
   for (const auto& extra : state.presentationObjects)
     scene.objects.push_back({.model=extra.model,.transform=extra.transform});
 }
 
 std::optional<eld::graphics::NpcSurface> pickNpcSurface(
     const CacheExplorerState& state, float x, float y) {
-  eld::render::RenderScene scene;
+  eld::render::Scene scene;
   scene.camera = state.camera;
   scene.camera.viewportWidth = state.viewportWidth;
   scene.camera.viewportHeight = state.viewportHeight;
   scene.objects.push_back({.model=state.activeRenderModel,.transform=state.modelTransform,.pose=state.activePose});
   addPresentationObjects(scene,state);
-  const auto hit = eld::render::ScenePicker{}.pick(scene,std::floor(x)+.5f,std::floor(y)+.5f,
-      eld::render::PickingProjection::SoftwarePreview);
+  const auto hit = eld::render::raycast(scene,std::floor(x)+.5f,std::floor(y)+.5f,
+      eld::render::RaycastProjection::SoftwarePreview);
   if (!hit) return std::nullopt;
   return eld::graphics::npcSurface(*state.activeModel,scene,*hit);
 }
@@ -4504,17 +4504,17 @@ void ViewportPanel::render(
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       if (ImGui::IsKeyPressed(ImGuiKey_Escape)) state.viewerColorPick=false;
       else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && state.activeModel && state.activeRenderModel) {
-        eld::render::RenderScene scene;
+        eld::render::Scene scene;
         scene.camera=state.camera;
         scene.camera.viewportWidth=state.viewportWidth;
         scene.camera.viewportHeight=state.viewportHeight;
-        eld::render::RenderObject object;
+        eld::render::Object object;
         object.model=state.activeRenderModel;
         object.transform=state.modelTransform;
         object.pose=state.activePose;
         scene.objects.push_back(object);
-        if (const auto hit=eld::render::ScenePicker{}.pick(scene,cursor.x-viewportPosition.x,
-                        cursor.y-viewportPosition.y,eld::render::PickingProjection::ModelPreview)) {
+        if (const auto hit=eld::render::raycast(scene,cursor.x-viewportPosition.x,
+                        cursor.y-viewportPosition.y,eld::render::RaycastProjection::ModelPreview)) {
           const auto& mesh=object.model->meshes.at(hit->meshIndex);
           const auto triangle=hit->firstIndex/3;
           if (triangle<mesh.sourceFaceIds.size() && mesh.sourceFaceIds[triangle]<state.activeModel->faces.size()) {
@@ -4646,7 +4646,7 @@ void ViewportPanel::prepareViewport(
     }
   } else if (state.activePose && state.activeRenderModel && !isNpcPreview(state)) {
     if (state.viewportWidth > 0 && state.viewportHeight > 0 && workspaceRouter_.modelOptions().showSolid) {
-      eld::render::RenderScene scene;
+      eld::render::Scene scene;
       scene.camera = state.camera;
       scene.camera.viewportWidth = static_cast<std::uint32_t>(state.viewportWidth);
       scene.camera.viewportHeight = static_cast<std::uint32_t>(state.viewportHeight);
@@ -4773,7 +4773,7 @@ void ViewportPanel::renderViewport(
 
   SDL_SetRenderClipRect(renderer, &clip);
 
-  eld::render::RenderObject object;
+  eld::render::Object object;
 
   object.model = (!state.readOnlyViewer && state.selection.key.starts_with("forge/shared-model/") && state.studioDragPreview)
       ? state.studioDragPreview : state.activeRenderModel;
@@ -4801,7 +4801,7 @@ void ViewportPanel::renderViewport(
     if (object.pose) object.pose = eld::render::Pose::create(object.model,object.pose->meshes());
   } else npcPreview_ = {};
 
-  eld::render::RenderScene scene;
+  eld::render::Scene scene;
 
   scene.camera = state.camera;
 

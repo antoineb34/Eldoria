@@ -4,14 +4,14 @@
 #include <span>
 
 #include "render/camera/Camera.h"
-#include "render/model/RenderModel.h"
+#include "render/model/Model.h"
 #include "world/Position.h"
 
 namespace eld::graphics {
 
 struct TerrainPickSurface {
     // Region-local terrain geometry and its translation into the active scene.
-    const eld::render::RenderModel& model;
+    const eld::render::Model& model;
     eld::math::Vec3 sceneOffset;
     int effectivePlane;
     std::span<const int> meshSourcePlanes{};

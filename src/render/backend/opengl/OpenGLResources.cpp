@@ -79,7 +79,7 @@ namespace eld::render::opengl
     }
 
     const OpenGLRenderer::GpuModel &
-    OpenGLRenderer::ensureModel(const std::shared_ptr<const RenderModel>& model)
+    OpenGLRenderer::ensureModel(const std::shared_ptr<const Model>& model)
     {
         const auto existing = modelCache_.find(model);
 
@@ -92,7 +92,7 @@ namespace eld::render::opengl
 
         constexpr auto maxDrawCount =
             static_cast<std::size_t>(std::numeric_limits<GLsizei>::max());
-        if (std::any_of(model->meshes.begin(), model->meshes.end(), [maxDrawCount](const RenderMesh &mesh)
+        if (std::any_of(model->meshes.begin(), model->meshes.end(), [maxDrawCount](const Mesh &mesh)
         {
             return mesh.vertices.size() > maxDrawCount || mesh.indices.size() > maxDrawCount;
         }))

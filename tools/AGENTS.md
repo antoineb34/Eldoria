@@ -15,8 +15,8 @@ forge="$PWD/build/qualification/bin/forge"
 cache=/absolute/path/to/cache
 out=/absolute/path/to/artifacts
 mkdir -p "$out"
-base=tools/forge/examples/world-observe-base.json
-request=tools/forge/examples/world-capture.json
+base=src/apps/editor/forge/cli/examples/world-observe-base.json
+request=src/apps/editor/forge/cli/examples/world-capture.json
 
 "$forge" "$cache" families
 "$forge" "$cache" list-assets location 0 100 12 tree
@@ -158,7 +158,7 @@ world changes through the shared typed APIs.
 
 ```bash
 project=/absolute/path/to/project
-plan=tools/forge/examples/roadside-camp.plan.json
+plan=src/apps/editor/forge/cli/examples/roadside-camp.plan.json
 "$forge" "$cache" checkpoint-plan "$plan" "$out/current.json" "$project" "$cache" 1 12850 0 "Build the lumber camp" iso
 build/qualification/bin/elforge --cache "$cache" --project "$project" --observe "$out/current.json"
 "$forge" "$cache" checkpoint-query "$out/current.json" tile 3235 3230 0
@@ -200,7 +200,7 @@ offline game movement rules and writes PPM captures. Use `world-query path`
 for a JSON route and to inspect cross-region collision. A failed route is
 reported as a path status. No action needs an online account.
 
-Active interfaces are under `tools/forge`, `tools/asset_pipeline` and
+Active interfaces are under `src/apps/editor/forge/cli`, `tools/asset_pipeline` and
 `tools/dataset_builder`. `tools/review` contains independent qualification
 and historical review scripts. Use them to verify engine changes. See the
 [inspection and capture reference](../docs/systems/ai-worldbuilding-tools.md).

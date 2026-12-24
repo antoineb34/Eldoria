@@ -2,7 +2,7 @@
 #include "Options.h"
 
 #include "assets/Assets.h"
-#include "platform/Window.h"
+#include "render/Renderer.h"
 
 #include <cstdlib>
 #include <exception>
@@ -19,10 +19,10 @@ int main(int argc, char** argv)
             return EXIT_SUCCESS;
         }
 
-        eld::platform::Window window("Eldoria Editor", 1280, 800);
+        eld::render::Renderer renderer("Eldoria Editor", 1280, 800);
 
         eld::asset::Assets assets(options.cache);
-        return eld::app::editor::run(window, assets);
+        return eld::app::editor::run(renderer, assets);
     }
     catch (const std::exception& error)
     {

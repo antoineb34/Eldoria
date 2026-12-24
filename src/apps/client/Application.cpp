@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "runtime/Runtime.h"
+#include "render/Renderer.h"
 #include "platform/Window.h"
 #include "platform/Input.h"
 
@@ -7,10 +8,11 @@
 
 namespace eld::app::client
 {
-    int run(platform::Window& window, runtime::Runtime& runtime)
+    int run(render::Renderer& renderer, runtime::Runtime& runtime)
     {
         using Clock = std::chrono::steady_clock;
 
+        auto& window = renderer.window();
         platform::Input input;
         auto previousTime = Clock::now();
 
@@ -36,7 +38,7 @@ namespace eld::app::client
 
             if (size.width > 0 && size.height > 0)
             {
-                window.present();
+                renderer.present();
             }
         }
 

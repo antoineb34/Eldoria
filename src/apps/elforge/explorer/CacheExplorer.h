@@ -455,7 +455,7 @@ private:
     std::string error;
   } explorerRecolorBuffer_;
   void updateExplorerNpcGizmo();
-  std::shared_ptr<const eld::render::RenderModel> definitionTransientPreview_;
+  std::shared_ptr<const eld::render::Model> definitionTransientPreview_;
   void previewStudioDefinition();
 
   struct SharedDefinitionView {
@@ -661,7 +661,7 @@ private:
 
     std::unique_ptr<eld::graphics::AnimationPlayer> player;
 
-    std::shared_ptr<const eld::render::RenderModel> model;
+    std::shared_ptr<const eld::render::Model> model;
 
     std::uint64_t elapsedMilliseconds = 0;
   };
@@ -682,9 +682,9 @@ private:
 
   ItemViewMode itemViewMode_ = ItemViewMode::Inventory;
 
-  std::shared_ptr<const eld::render::RenderModel> actionTargetModel_;
+  std::shared_ptr<const eld::render::Model> actionTargetModel_;
 
-  std::shared_ptr<const eld::render::RenderModel> actionGridModel_;
+  std::shared_ptr<const eld::render::Model> actionGridModel_;
 
   eld::math::Vec3 actionTargetWorld_{220.0f, 0.0f, 0.0f};
 
@@ -707,7 +707,7 @@ private:
 
   std::optional<eld::assets::model::Model> animationSource_;
 
-  std::map<std::pair<std::optional<std::uint16_t>, std::size_t>, std::shared_ptr<const eld::render::RenderModel>>
+  std::map<std::pair<std::optional<std::uint16_t>, std::size_t>, std::shared_ptr<const eld::render::Model>>
       animationModels_;
 
   std::uint64_t lastAnimationUpdateMs_ = 0;

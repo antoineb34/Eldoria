@@ -57,7 +57,7 @@ MapViewState MapView::build(const eld::assets::metadata::RegionIndexEntry &index
     }
   }
 
-  const auto appendObject = [&](eld::render::RenderObject object) {
+  const auto appendObject = [&](eld::render::Object object) {
     object.visible = false;
     const auto index = view.scene.objects.size();
     view.scene.objects.push_back(toPreviewObject(std::move(object)));

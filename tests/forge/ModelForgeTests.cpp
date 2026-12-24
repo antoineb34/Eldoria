@@ -34,7 +34,7 @@
 #include "animation/FrameSession.h"
 #include "animation/FrameDecoder.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 
 namespace {
 using namespace eld::forge;
@@ -110,8 +110,8 @@ constexpr auto Watchpost = R"({
   ]
 })";
 
-std::size_t coloredPixels(const std::shared_ptr<const eld::render::RenderModel>& model) {
-    eld::render::RenderScene scene;
+std::size_t coloredPixels(const std::shared_ptr<const eld::render::Model>& model) {
+    eld::render::Scene scene;
     scene.camera = {.position = {0, 10, -50}, .viewportWidth = 128, .viewportHeight = 128};
     scene.objects.push_back({.model = model});
     const auto frame = eld::render::SoftwareRenderer{}.render(scene);
@@ -155,7 +155,7 @@ TEST_CASE("Forge replays, previews, cold reads and replaces an original model on
     const eld::assets::image::TextureStore images(cache);
     eld::graphics::TextureLibrary textures(images);
     eld::graphics::ModelLibrary library(cold, textures);
-    eld::render::RenderObject retained{library.get(committed.id), {}};
+    eld::render::Object retained{library.get(committed.id), {}};
     CHECK(coloredPixels(retained.model) > 100);
 
     ModelSession second(cache, StoredModel{committed.id});

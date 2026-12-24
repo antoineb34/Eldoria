@@ -25,7 +25,7 @@ struct VertexHash {
 
 }
 
-void deduplicateStaticVertices(eld::render::RenderMesh& mesh) {
+void deduplicateStaticVertices(eld::render::Mesh& mesh) {
     auto& vertices = mesh.vertices;
     if (vertices.empty() || vertices.size() > std::numeric_limits<std::uint32_t>::max()) {
         return;

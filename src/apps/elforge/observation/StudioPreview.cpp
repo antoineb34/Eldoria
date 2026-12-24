@@ -11,8 +11,8 @@
 #include "image/ImageSession.h"
 #include "model/ModelSession.h"
 #include "render/backend/software/SoftwareMeshProjector.h"
-#include "render/picking/SceneRay.h"
-#include "render/scene/Pose.h"
+#include "render/scene/SceneRay.h"
+#include "render/model/Pose.h"
 
 namespace eld::elforge {
 
@@ -35,7 +35,7 @@ forge::CaptureScene onSurface(const forge::ImageSession& session) {
     const float aspect = static_cast<float>(image.width) / image.height;
     const float w = std::min(1.f, aspect);
     const float h = std::min(1.f, 1.f / aspect);
-    render::RenderModel model;
+    render::Model model;
     model.materials.push_back({.texture = session.previewTexture(), .alphaMode = render::AlphaMode::Blended,
                                .doubleSided = true, .unlit = true});
     model.meshes.push_back({
@@ -44,7 +44,7 @@ forge::CaptureScene onSurface(const forge::ImageSession& session) {
         .indices = {0,1,2,0,2,3},
         .sections = {{0,6,0}}
     });
-    return forge::modelCaptureScene({.model = render::RenderModel::create(std::move(model))}, {});
+    return forge::modelCaptureScene({.model = render::Model::create(std::move(model))}, {});
 }
 
 void addDiagnostics(StudioFrame& frame, const forge::CaptureScene& scene, const StudioPreviewOptions& options) {
@@ -64,7 +64,7 @@ void addDiagnostics(StudioFrame& frame, const forge::CaptureScene& scene, const 
             frame.triangleCount += mesh.indices.size() / 3;
             if (scene.origin || (!options.wire && !options.vertices && !options.normals)) continue;
             const auto posed = object.pose ? render::deformVertices(mesh,object.pose->meshes()[meshIndex])
-                : std::vector<render::RenderVertex>{};
+                : std::vector<render::Vertex>{};
             const auto& source = object.pose ? posed : mesh.vertices;
             const auto projected = render::SoftwareMeshProjector{}.project(source, object.transform, camera);
             const auto& vertices = projected.vertices;

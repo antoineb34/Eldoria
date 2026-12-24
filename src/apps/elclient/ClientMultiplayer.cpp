@@ -359,7 +359,7 @@ namespace eld::client
     }
 
     std::optional<WorldTarget> Client::pickGameplayTarget(
-        const WorldScene& worldScene, const eld::render::RenderScene& scene, InterfacePoint pixel
+        const WorldScene& worldScene, const eld::render::Scene& scene, InterfacePoint pixel
     ) const {
         if (!confirmedGameplay_) {
             return std::nullopt;
@@ -682,7 +682,7 @@ namespace eld::client
             remote.generation = generation;
             if (added) {
                 const auto& local = scene_.objects.at(*playerObjectIndex_);
-                eld::render::RenderObject object;
+                eld::render::Object object;
                 object.transform.scale = local.transform.scale;
                 object.visible = false;
                 if (freeRemoteSlots_.empty()) {

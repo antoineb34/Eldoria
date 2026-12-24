@@ -1,6 +1,6 @@
 # Graphics model, appearance, and region boundaries
 
-Graphics turns native asset Models and constructed World Regions into immutable render resources. It also owns `ModelDocument`, the editable polygonal representation shared with Forge. Assets retains the native model and Render retains `RenderModel`.
+Graphics turns native asset Models and constructed World Regions into immutable render resources. It also owns `ModelDocument`, the editable polygonal representation shared with Forge. Assets retains the native model and Render retains `render::Model`.
 
 ## Model construction and interchange
 

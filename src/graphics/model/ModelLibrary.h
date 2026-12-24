@@ -15,18 +15,18 @@ public:
     ModelLibrary(const eld::assets::model::ModelStore& store, TextureLibrary& textures);
 
     // Share a native model by ID while an external owner keeps it alive.
-    std::shared_ptr<const eld::render::RenderModel> get(assets::model::ModelId id);
+    std::shared_ptr<const eld::render::Model> get(assets::model::ModelId id);
     void invalidate(assets::model::ModelId id);
-    std::shared_ptr<const eld::render::RenderModel> reload(assets::model::ModelId id);
+    std::shared_ptr<const eld::render::Model> reload(assets::model::ModelId id);
 
     void invalidateMaterials();
     // Publish transient model data without caching it under a native ID.
-    std::shared_ptr<const eld::render::RenderModel> create(const eld::assets::model::Model& source);
+    std::shared_ptr<const eld::render::Model> create(const eld::assets::model::Model& source);
 
 private:
     struct CachedModel {
         std::weak_ptr<const assets::model::Model> source;
-        std::weak_ptr<const render::RenderModel> renderModel;
+        std::weak_ptr<const render::Model> renderModel;
     };
 
     const eld::assets::model::ModelStore& store_;

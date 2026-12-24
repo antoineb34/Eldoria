@@ -231,7 +231,7 @@ TEST_CASE("Forge previews and publishes a native frame set using ordinary animat
     const eld::graphics::ModelAnimator animator;
     const auto draw = [&](const FrameReference& frame) {
         const auto deformed = animator.apply(mesh, frame.frame(), frame.skeleton().slots);
-        eld::render::RenderScene scene;
+        eld::render::Scene scene;
         scene.camera.viewportWidth = 32;
         scene.camera.viewportHeight = 32;
         scene.objects.push_back({models.create(deformed.mesh)});

@@ -32,7 +32,7 @@ lookups share the same live texture. It rebuilds after the last owner releases
 a texture and picks up changes through the Store. `TextureLibrary::create(image)`
 publishes an independent texture from Graphics pixels.
 
-A `RenderMaterial` owns its texture through a shared pointer. A null pointer
+A `render::Material` owns its texture through a shared pointer. A null pointer
 selects untextured rendering. Materials set their own `Sampler` and
 can share the same pixels with independent filtering and addressing.
 Software rendering and picking sample the material's texture directly.
@@ -54,17 +54,17 @@ explicit publication. Runtime rendering starts from the native representation.
 
 ```text
 assets::model::Model -> ModelLibrary / ModelBuilder
-                    -> shared_ptr<const render::RenderModel> -> RenderObject
-                    -> RenderScene -> Renderer
+                    -> shared_ptr<const render::Model> -> render::Object
+                    -> render::Scene -> Renderer
 ```
 
 `ModelBuilder` uses `TextureLibrary` for native face textures.
-`RenderModel::create` validates mesh indices and material sections, calculates
+`render::Model::create` validates mesh indices and material sections, calculates
 local bounds, and publishes a shared immutable model. `ModelStore::read(id)`
 resolves the native ID to a shared immutable `assets::model::Model`. A synchronized weak cache
 lets concurrent lookups in one `ModelLibrary` share a live model. The library
 rebuilds after source identity changes or the last owner releases a model, and publishes independent uncached models for
-transient inputs. Each `RenderObject` retains its model and owns its transform
+transient inputs. Each `render::Object` retains its model and owns its transform
 and visibility.
 
 `ModelEncoder` takes `Model` in native coordinates and produces an
@@ -89,7 +89,7 @@ document, the same native codec, and explicit isolated cache publication.
 ## Forge and publication
 
 ```text
-src/apps/elforge and tools/forge -> src/apps/editor/forge/{command,session,image,model,definition,animation,world,publication,inspection,capture}
+src/apps/elforge and src/apps/editor/forge/cli -> src/apps/editor/forge/{command,session,image,model,definition,animation,world,publication,inspection,capture}
                                -> Assets / Graphics / World / Render
 ```
 
@@ -128,12 +128,12 @@ and publication boundaries.
 ## Regions
 
 ```text
-RegionStore -> assets::region::Region -> RegionLoader -> world::Region -> RegionBuilder -> RenderObjects
+RegionStore -> assets::region::Region -> RegionLoader -> world::Region -> RegionBuilder -> render objects
 ```
 
 ElClient and ElForge load decoded regions through `world::RegionLoader`.
 `graphics::RegionBuilder` builds terrain and locations from those world
-regions and supplies `RenderObject`s for the application's `RenderScene`.
+regions and supplies `render::Object`s for the application's `render::Scene`.
 Native placement ordinals and terrain source planes remain available for
 picking. World Forge checks newly introduced floor and location references and
 compares the exact Store-owned definition table bytes during staged preflight.
@@ -154,7 +154,7 @@ FrameStore → FrameSet / Skeleton ────┘
 
 Graphics resolves primary and secondary frame references and native timing.
 Native fixed-point playback continues on the CPU. Generic document clips
-use immutable RenderModel geometry with an independent pose per RenderObject.
+use immutable render::Model geometry with an independent pose per render::Object.
 The renderer, software fallback, and picking consume those poses.
 Combined frame-and-sequence publication and broader native-to-GPU parity
 remain follow-up work. [Animation ownership](systems/animation-loading.md)

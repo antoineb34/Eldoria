@@ -2,7 +2,7 @@
 
 #include "Framebuffer.h"
 #include "SoftwareMeshProjector.h"
-#include "render/model/RenderModel.h"
+#include "render/model/Model.h"
 
 namespace eld::render {
 
@@ -13,7 +13,7 @@ public:
         const SoftwareProjectedVertex& a,
         const SoftwareProjectedVertex& b,
         const SoftwareProjectedVertex& c,
-        const eld::render::RenderMaterial& material,
+        const eld::render::Material& material,
         float depthBias = 0.0f
     ) const;
 };

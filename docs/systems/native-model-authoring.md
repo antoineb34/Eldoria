@@ -110,12 +110,12 @@ through the compiler and writes the project copy through ModelStore. A second se
 a new document and update the same ID. Both ElForge's Model Forge panel and
 the headless tool execute the same commands and use the same session.
 
-The checked-in [Watchpost recipe](../../tools/forge/examples/watchpost-model.json)
+The checked-in [Watchpost recipe](../../src/apps/editor/forge/cli/examples/watchpost-model.json)
 creates a cube, selects the cap by bounds, extrudes it, shifts it and assigns
 a copper colour. Run the following against an isolated cache copy.
 
 ```sh
-recipe=tools/forge/examples/watchpost-model.json
+recipe=src/apps/editor/forge/cli/examples/watchpost-model.json
 forge CACHE inspect "$recipe"
 forge CACHE preview "$recipe" editable editable.png
 forge CACHE preview "$recipe" compiled compiled.png --quantize

@@ -10,14 +10,14 @@
 #include "graphics/appearance/NpcAppearanceBuilder.h"
 #include "graphics/model/ModelBuilder.h"
 #include "render/backend/software/SoftwareRenderer.h"
-#include "render/picking/ScenePicker.h"
-#include "render/scene/Pose.h"
+#include "render/scene/Raycast.h"
+#include "render/model/Pose.h"
 
 namespace {
 using namespace eld;
 using graphics::npcSurface;
-using render::PickingProjection;
-using render::ScenePicker;
+using render::RaycastProjection;
+using eld::render::raycast;
 
 assets::model::Model triangle(std::uint16_t color, float depth) {
     assets::model::Model result;
@@ -114,7 +114,7 @@ TEST_CASE("NPC picking resolves the visible native face of the submitted pose", 
     const auto body = graphics::NpcAppearanceBuilder{}.build(npc,models,false,overrides);
     REQUIRE(body);
 
-    render::RenderScene scene;
+    render::Scene scene;
     scene.camera.viewportWidth = scene.camera.viewportHeight = 128;
     scene.camera.farPlane = 100;
     auto model = *graphics::ModelBuilder(textures).build(*body);
@@ -122,13 +122,13 @@ TEST_CASE("NPC picking resolves the visible native face of the submitted pose", 
     mesh.jointCount = 1;
     mesh.influences.resize(mesh.vertices.size());
     for (std::size_t i = 3; i < mesh.influences.size(); ++i) mesh.influences[i].weights[0] = 1;
-    scene.objects.push_back({.model=render::RenderModel::create(std::move(model))});
+    scene.objects.push_back({.model=render::Model::create(std::move(model))});
     auto& actor = scene.objects.front();
     const auto check = [&](unsigned slot, float depth) {
         const auto pixel = render::SoftwareRenderer{}.render(scene);
         CHECK(pixel.depth().at(64,64) == Catch::Approx(depth));
-        for (const auto projection : {PickingProjection::SoftwarePreview,PickingProjection::OpenGLPreview}) {
-            const auto hit = ScenePicker{}.pick(scene,64.5f,64.5f,projection);
+        for (const auto projection : {RaycastProjection::SoftwarePreview,RaycastProjection::OpenGLPreview}) {
+            const auto hit = raycast(scene,64.5f,64.5f,projection);
             REQUIRE(hit);
             CHECK(hit->depth == Catch::Approx(depth));
             const auto face = npcSurface(*body,scene,*hit);
@@ -149,39 +149,39 @@ TEST_CASE("NPC picking resolves the visible native face of the submitted pose", 
     CHECK_FALSE(npcSurface(*body,scene,{0,0,1,0}));
     CHECK_FALSE(npcSurface(*body,scene,{0,1,0,0}));
     CHECK_FALSE(npcSurface(*body,scene,{0,0,120,0}));
-    CHECK_FALSE(ScenePicker{}.pick(scene,128,0,PickingProjection::SoftwarePreview));
-    actor.model = render::RenderModel::create(*actor.model);
-    CHECK_THROWS_AS(ScenePicker{}.pick(scene,64.5f,64.5f,PickingProjection::SoftwarePreview),std::invalid_argument);
+    CHECK_FALSE(raycast(scene,128,0,RaycastProjection::SoftwarePreview));
+    actor.model = render::Model::create(*actor.model);
+    CHECK_THROWS_AS(raycast(scene,64.5f,64.5f,RaycastProjection::SoftwarePreview),std::invalid_argument);
 }
 
 TEST_CASE("Preview picking respects priority, tied depths, transparency and texture masks",
           "[npc-components][picking]") {
-    render::RenderScene scene;
+    render::Scene scene;
     scene.camera.viewportWidth = scene.camera.viewportHeight = 128;
-    render::RenderMesh mesh;
+    render::Mesh mesh;
     mesh.vertices = {{{-2,-2,5}},{{2,-2,5}},{{0,2,5}}};
     mesh.indices = {0,1,2,0,1,2};
     mesh.sections = {{0,3,0},{3,3,1}};
-    render::RenderModel model{{mesh},{{},{}}};
-    const auto pick = [&](PickingProjection projection) {
-        scene.objects = {{.model=render::RenderModel::create(model)}};
-        const auto hit = ScenePicker{}.pick(scene,64.5f,64.5f,projection);
+    render::Model model{{mesh},{{},{}}};
+    const auto pick = [&](RaycastProjection projection) {
+        scene.objects = {{.model=render::Model::create(model)}};
+        const auto hit = raycast(scene,64.5f,64.5f,projection);
         REQUIRE(hit);
         return hit->firstIndex;
     };
-    CHECK(pick(PickingProjection::SoftwarePreview) == 0);
-    CHECK(pick(PickingProjection::OpenGLPreview) == 3);
+    CHECK(pick(RaycastProjection::SoftwarePreview) == 0);
+    CHECK(pick(RaycastProjection::OpenGLPreview) == 3);
     model.meshes[0].sections[1].depthBias = -0.01f;
-    CHECK(pick(PickingProjection::SoftwarePreview) == 3);
+    CHECK(pick(RaycastProjection::SoftwarePreview) == 3);
     CHECK(render::SoftwareRenderer{}.render(scene).depth().at(64,64) == Catch::Approx(4.99));
     model.materials[1].alphaMode = render::AlphaMode::Blended;
     model.materials[1].baseColor.w = 0;
-    CHECK(pick(PickingProjection::SoftwarePreview) == 0);
-    CHECK(pick(PickingProjection::OpenGLPreview) == 0);
+    CHECK(pick(RaycastProjection::SoftwarePreview) == 0);
+    CHECK(pick(RaycastProjection::OpenGLPreview) == 0);
     model.materials[1].alphaMode = render::AlphaMode::Masked;
     model.materials[1].baseColor.w = 1;
     model.materials[1].texture = render::Texture::create(1,1,{255,255,255,0});
-    CHECK(pick(PickingProjection::SoftwarePreview) == 0);
-    CHECK(pick(PickingProjection::OpenGLPreview) == 0);
+    CHECK(pick(RaycastProjection::SoftwarePreview) == 0);
+    CHECK(pick(RaycastProjection::OpenGLPreview) == 0);
 }
 }

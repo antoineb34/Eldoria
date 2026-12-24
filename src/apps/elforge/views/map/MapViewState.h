@@ -8,7 +8,7 @@
 
 #include "metadata/RegionIndex.h"
 #include "region/Region.h"
-#include "render/scene/RenderScene.h"
+#include "render/scene/Scene.h"
 #include "world/region/Region.h"
 
 namespace eld::elforge {
@@ -60,7 +60,7 @@ struct MapViewState {
   eld::math::Vec3 tilePoint(std::size_t plane, eld::world::Position position) const;
 
   std::array<float, eld::world::Region::PlaneCount> averagePlaneHeights{};
-  eld::render::RenderScene scene;
+  eld::render::Scene scene;
   std::array<std::size_t, eld::world::Region::PlaneCount> terrainObjectIndices{};
   // A displayed plane may include meshes from several native bridge layers.
   std::array<std::vector<int>, eld::world::Region::PlaneCount> terrainSourcePlanes;
@@ -77,7 +77,7 @@ void updateMapViewScene(MapViewState &viewState, std::size_t plane,
                         float distance, std::uint32_t viewportWidth,
                         std::uint32_t viewportHeight);
 
-eld::render::RenderObject toPreviewObject(eld::render::RenderObject object);
+eld::render::Object toPreviewObject(eld::render::Object object);
 
 std::optional<eld::world::TerrainLayerPosition> pickMapTerrain(
     const MapViewState& state, std::size_t plane, float viewportX, float viewportY);

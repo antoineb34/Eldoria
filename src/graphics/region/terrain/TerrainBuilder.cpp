@@ -224,7 +224,7 @@ namespace eld::graphics::terrain
     namespace
     {
 
-        eld::render::RenderVertex
+        eld::render::Vertex
         vertexForPoint(
             const eld::world::Region &terrain,
             const eld::world::TerrainLayerPosition &position,
@@ -236,7 +236,7 @@ namespace eld::graphics::terrain
             const auto &origin =
                 terrain.origin();
 
-            eld::render::RenderVertex vertex{};
+            eld::render::Vertex vertex{};
 
             // World coordinates are absolute.
             //
@@ -330,7 +330,7 @@ namespace eld::graphics::terrain
         }
 
         std::uint32_t materialFor(
-            eld::render::RenderModel &model,
+            eld::render::Model &model,
             const std::shared_ptr<const eld::render::Texture> &texture,
             eld::render::MaterialSurface surface)
         {
@@ -348,7 +348,7 @@ namespace eld::graphics::terrain
                 }
             }
 
-            eld::render::RenderMaterial material{};
+            eld::render::Material material{};
 
             material.texture =
                 texture;
@@ -382,8 +382,8 @@ namespace eld::graphics::terrain
     }
 
     void appendTileGeometry(
-        eld::render::RenderModel &model,
-        eld::render::RenderMesh &mesh,
+        eld::render::Model &model,
+        eld::render::Mesh &mesh,
 
         const eld::world::Region &terrain,
         const eld::world::TerrainLayerPosition &position,
@@ -408,7 +408,7 @@ namespace eld::graphics::terrain
                 appearance.shape);
 
         std::vector<
-            eld::render::RenderVertex>
+            eld::render::Vertex>
             vertices;
 
         vertices.reserve(
@@ -713,7 +713,7 @@ namespace eld::graphics::terrain
             mesh.indices.push_back(
                 firstVertex + 2);
 
-            eld::render::RenderMeshSection section{};
+            eld::render::MeshSection section{};
 
             section.firstIndex =
                 firstIndex;
@@ -738,8 +738,8 @@ namespace eld::graphics::terrain
 {
 
     void batchSections(
-        const eld::render::RenderModel &model,
-        eld::render::RenderMesh &mesh)
+        const eld::render::Model &model,
+        eld::render::Mesh &mesh)
     {
         struct Batch
         {
@@ -825,7 +825,7 @@ namespace eld::graphics::terrain
             indices;
 
         std::vector<
-            eld::render::RenderMeshSection>
+            eld::render::MeshSection>
             sections;
 
         indices.reserve(
@@ -888,7 +888,7 @@ namespace eld::graphics::terrain
 namespace eld::graphics
 {
 
-    eld::render::RenderModel
+    eld::render::Model
     TerrainBuilder::build(
         const eld::world::Region &terrain,
         std::size_t scenePlane,
@@ -904,7 +904,7 @@ namespace eld::graphics
                 "TerrainBuilder scene plane is outside terrain");
         }
 
-        eld::render::RenderModel model;
+        eld::render::Model model;
         if (meshSourcePlanes) {
             meshSourcePlanes->clear();
         }
@@ -919,7 +919,7 @@ namespace eld::graphics
             eld::world::Region::PlaneCount;
             ++sourcePlane)
         {
-            eld::render::RenderMesh mesh;
+            eld::render::Mesh mesh;
             for (
                 std::size_t x = 0;
                 x < terrain.width();

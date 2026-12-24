@@ -23,5 +23,5 @@ add_subdirectory(architecture)
 
 if(ELDORIA_CONSOLIDATION_REVIEW)
     add_executable(eldoria_qualification_renderer_info support/RendererInfo.cpp)
-    target_link_libraries(eldoria_qualification_renderer_info PRIVATE Eldoria::Platform eldoria_glad)
+    target_link_libraries(eldoria_qualification_renderer_info PRIVATE Eldoria::Render)
 endif()

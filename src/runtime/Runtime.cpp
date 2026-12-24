@@ -1,15 +1,16 @@
 #include "Runtime.h"
 #include "session/GameplaySession.h"
+#include "render/Renderer.h"
 
 namespace eld::runtime
 {
     Runtime::Runtime(
         asset::Assets& assets,
-        GameplaySession& session)
+        GameplaySession& session,
+        render::Renderer& renderer)
         : session_(session),
-          worldScene_(assets),
-          renderer_(
-              eld::render::opengl::OpenGLRenderer::Style::LitWorld)
+          renderer_(renderer),
+          worldScene_(assets)
     {
     }
 
@@ -42,8 +43,6 @@ namespace eld::runtime
         camera_.viewportWidth = width;
         camera_.viewportHeight = height;
 
-        renderer_.render(worldScene_.prepareFrame(camera_), {
-            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f}
-        });
+        renderer_.draw(worldScene_.prepareFrame(camera_));
     }
 }

@@ -35,7 +35,7 @@ std::uint32_t number(const json& args, std::string_view key, unsigned maximum = 
 
 }
 
-std::shared_ptr<const render::RenderModel> projectAppearance(
+std::shared_ptr<const render::Model> projectAppearance(
     const cache::Cache& cache, const DefinitionDraft& definition, const graphics::NpcModelOverrides& overrides) {
     const assets::model::ModelStore models(cache);
     std::optional<assets::model::Model> mesh;

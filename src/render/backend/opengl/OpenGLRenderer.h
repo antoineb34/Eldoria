@@ -17,9 +17,12 @@
 #include "math/Mat4.h"
 #include "math/Vec4.h"
 
+#include "render/backend/Backend.h"
+#include "render/debug/RenderStats.h"
+#include "render/pipeline/RenderPass.h"
 #include "render/camera/Camera.h"
-#include "render/model/RenderModel.h"
-#include "render/scene/RenderScene.h"
+#include "render/model/Model.h"
+#include "render/scene/Scene.h"
 #include "render/scene/Transform.h"
 #include "render/texture/Texture.h"
 
@@ -27,7 +30,7 @@ namespace eld::render { struct MeshPose; }
 
 namespace eld::render::opengl {
 
-class OpenGLRenderer {
+class OpenGLRenderer : public Backend {
 public:
     enum class Style {
         LitWorld,
@@ -60,43 +63,12 @@ public:
         std::vector<IdentificationRange>* identification = nullptr;
     };
 
-    struct FrameStats {
-        std::uint64_t objects = 0;
-        std::uint64_t meshes = 0;
-        std::uint64_t sectionsDrawn = 0;
-
-        std::uint64_t drawCalls = 0;
-        std::uint64_t triangles = 0;
-        std::uint64_t shadowDrawCalls = 0;
-        std::uint64_t shadowTriangles = 0;
-
-        std::uint64_t uniqueModels = 0;
-        std::uint64_t uniqueTextures = 0;
-
-        std::uint64_t drawTextureBinds = 0;
-        std::uint64_t samplerConfigurations = 0;
-
-        std::uint64_t modelUploads = 0;
-        std::uint64_t textureUploads = 0;
-        std::uint64_t modelReleases = 0;
-        std::uint64_t textureReleases = 0;
-
-        std::uint64_t staleModels = 0;
-        std::size_t geometryUploadBytes = 0;
-        std::size_t poseUploadBytes = 0;
-        std::uint64_t poseFallbacks = 0;
-
-        std::size_t residentModels = 0;
-        std::size_t residentTextures = 0;
-        std::size_t residentMeshBytes = 0;
-        std::size_t residentTextureBytes = 0;
-        std::size_t shadowMapBytes = 0;
-    };
-
     // The current OpenGL context must outlive the renderer.
     explicit OpenGLRenderer(Style style);
 
-    ~OpenGLRenderer();
+    ~OpenGLRenderer() override;
+
+    void draw(const Scene& scene) override;
 
     OpenGLRenderer(
         const OpenGLRenderer&
@@ -107,8 +79,8 @@ public:
     ) = delete;
 
     // Draws into the bound framebuffer in the same context used at construction.
-    FrameStats render(
-        const RenderScene& scene,
+    RenderStats render(
+        const Scene& scene,
         const FrameOptions& options
     );
 
@@ -127,10 +99,11 @@ private:
     void setCameraView(const Camera& camera);
 
     void drawModel(
-        const std::shared_ptr<const RenderModel>& model,
+        const std::shared_ptr<const Model>& model,
         const eld::math::Mat4& modelMatrix,
         const Pose* pose,
         std::size_t objectIndex,
+        RenderPass pass, bool continuation,
         const FrameOptions& options
     );
 
@@ -170,11 +143,11 @@ private:
     static GLuint createProgram(const char* vertexSource, const char* fragmentSource);
     std::string poseVertexSource(std::string_view body) const;
     static PoseUniforms poseUniforms(GLuint program);
-    void uploadPosePalettes(const RenderScene& scene);
+    void uploadPosePalettes(const Scene& scene);
     void bindPose(const PoseUniforms& uniforms, const Pose* pose, std::size_t meshIndex);
-    static void prepareShadowMesh(GpuMesh& gpuMesh, const RenderMesh& mesh, const RenderModel& model);
+    static void prepareShadowMesh(GpuMesh& gpuMesh, const Mesh& mesh, const Model& model);
     void initializeShadowMap();
-    void renderShadowMap(const RenderScene& scene, const eld::math::Vec3& sunlightDirection);
+    void renderShadowMap(const Scene& scene, const eld::math::Vec3& sunlightDirection);
     void destroyShadowMap();
     std::size_t shadowMapBytes() const;
 
@@ -193,7 +166,7 @@ private:
     GLint shadowSamplerLocation_ = -1;
     bool shadowsEnabled_ = false;
 
-    const GpuModel& ensureModel(const std::shared_ptr<const RenderModel>& model);
+    const GpuModel& ensureModel(const std::shared_ptr<const Model>& model);
 
     GpuTexture& ensureTexture(const std::shared_ptr<const Texture>& resource);
 
@@ -207,7 +180,7 @@ private:
     const SDL_GLContext context_;
 
     // Track uploads by shared ownership without extending the model lifetime.
-    std::map<std::weak_ptr<const RenderModel>, GpuModel, std::owner_less<>> modelCache_;
+    std::map<std::weak_ptr<const Model>, GpuModel, std::owner_less<>> modelCache_;
 
     std::map<std::weak_ptr<const Texture>, GpuTexture, std::owner_less<>> textureCache_;
 
@@ -252,9 +225,9 @@ private:
 
     bool environmentEnabled_ = false;
     bool pixelMipmaps_ = false;
-    FrameStats stats_{};
+    RenderStats stats_{};
 
-    std::unordered_set<const RenderModel*> frameModels_;
+    std::unordered_set<const Model*> frameModels_;
 
     std::unordered_set<const Texture*> frameTextures_;
 };

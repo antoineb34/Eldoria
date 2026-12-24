@@ -30,7 +30,7 @@ public:
     void shutdown();
 
     bool prepareMap(SDL_Renderer* renderer, CacheExplorerState& state);
-    bool prepare(SDL_Renderer* renderer, const eld::render::RenderScene& scene, eld::math::Vec4 background);
+    bool prepare(SDL_Renderer* renderer, const eld::render::Scene& scene, eld::math::Vec4 background);
 
     void draw(
         SDL_Renderer* renderer,

@@ -9,12 +9,12 @@
 #include "graphics/texture/TextureLibrary.h"
 #include "model/ModelDraft.h"
 #include "model/ModelTarget.h"
-#include "render/scene/RenderObject.h"
+#include "render/scene/Object.h"
 #include "session/History.h"
 #include "session/Validation.h"
 
 namespace eld::render {
-struct RenderModel;
+struct Model;
 }
 
 namespace eld::forge {
@@ -27,7 +27,7 @@ struct ModelAnimationPreview {
     graphics::ModelAnimator animator;
     graphics::AnimationPlayer player;
 
-    render::RenderObject object() const;
+    render::Object object() const;
 };
 
 struct ModelCommitResult {
@@ -51,9 +51,9 @@ public:
         const graphics::ModelCompileOptions& options = {}) const;
 
     Validation validate(const graphics::ModelCompileOptions& options = {}) const;
-    std::shared_ptr<const render::RenderModel> preview(ModelPreviewKind kind,
+    std::shared_ptr<const render::Model> preview(ModelPreviewKind kind,
         const graphics::ModelCompileOptions& options = {});
-    std::shared_ptr<const render::RenderModel> previewWithTextures(ModelPreviewKind kind,
+    std::shared_ptr<const render::Model> previewWithTextures(ModelPreviewKind kind,
         graphics::TextureLibrary& textures, const graphics::ModelCompileOptions& options = {}) const;
     ModelAnimationPreview previewAnimation(const NamedGeometry& clip);
     ModelAnimationPreview previewAnimation(const NamedGeometry& clip, graphics::TextureLibrary& textures) const;

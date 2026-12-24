@@ -5,7 +5,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "render/scene/Pose.h"
+#include "render/model/Pose.h"
 
 namespace eld::render::opengl {
 namespace {
@@ -79,7 +79,7 @@ OpenGLRenderer::PoseUniforms OpenGLRenderer::poseUniforms(GLuint program) {
     return uniforms;
 }
 
-void OpenGLRenderer::uploadPosePalettes(const RenderScene& scene) {
+void OpenGLRenderer::uploadPosePalettes(const Scene& scene) {
     using eld::math::Mat4;
     const auto blockBytes = paletteLimit_ * sizeof(Mat4);
     constexpr auto MaximumBuffer = static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());

@@ -54,8 +54,8 @@ eld::world::World flatWorld(std::uint16_t underlay = 0)
     return world;
 }
 
-void lookAtNpc(eld::render::RenderScene& scene,
-               const eld::render::RenderObject& npc)
+void lookAtNpc(eld::render::Scene& scene,
+               const eld::render::Object& npc)
 {
     const auto& bounds = npc.model->bounds;
     REQUIRE(bounds);
@@ -65,7 +65,7 @@ void lookAtNpc(eld::render::RenderScene& scene,
     scene.camera.position = npc.transform.position + eld::math::Vec3{0, middle, 4};
 }
 
-eld::math::Vec2 findNpcPixel(const WorldScene& view, const eld::render::RenderScene& scene,
+eld::math::Vec2 findNpcPixel(const WorldScene& view, const eld::render::Scene& scene,
                             std::uint32_t id, std::uint32_t generation)
 {
     for (int y = 42; y < 79; y += 2) {
@@ -101,7 +101,7 @@ TEST_CASE("Live NPCs retain shared native definitions with independent movement 
     eld::graphics::ModelLibrary modelLibrary(models, textureLibrary);
 
     const auto world = flatWorld();
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
     WorldScene view(floors, models, textureLibrary, modelLibrary);
     view.buildLoadedRegions(world, Origin, scene);
     const auto firstSlot = scene.objects.size();
@@ -162,7 +162,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     eld::graphics::ModelLibrary modelLibrary(meshes, textureLibrary);
 
     auto world = flatWorld();
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
     WorldScene view(floors, meshes, textureLibrary, modelLibrary);
     view.buildLoadedRegions(world, Origin, scene);
     const auto scenerySlots = scene.objects.size();
@@ -175,7 +175,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
     REQUIRE(scene.objects.size() == scenerySlots + 1);
     const auto slot = scenerySlots;
     REQUIRE(scene.objects[slot].visible);
-    const std::weak_ptr<const eld::render::RenderModel> idle = scene.objects[slot].model;
+    const std::weak_ptr<const eld::render::Model> idle = scene.objects[slot].model;
     REQUIRE_FALSE(idle.expired());
     lookAtNpc(scene, scene.objects[slot]);
     const auto firstHit = findNpcPixel(view, scene, 17, 3);
@@ -191,7 +191,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
 
     SECTION("Foreground geometry blocks the NPC mesh hit")
     {
-        eld::render::RenderModel cover;
+        eld::render::Model cover;
         auto& mesh = cover.meshes.emplace_back();
         mesh.vertices.resize(4);
         mesh.vertices[0].position = {-2.f, -2.f, 0.f};
@@ -200,7 +200,7 @@ TEST_CASE("Local scene picks native live NPCs and retires exact generations")
         mesh.vertices[3].position = {-2.f, +2.f, 0.f};
         mesh.indices = {0, 1, 2, 0, 2, 3};
         scene.objects.push_back({
-            eld::render::RenderModel::create(std::move(cover)),
+            eld::render::Model::create(std::move(cover)),
             {.position = scene.camera.position + eld::math::Vec3{0.f, 0.f, -2.f}},
         });
         CHECK_FALSE(view.pickTarget(scene, firstHit.x, firstHit.y));
@@ -366,7 +366,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
 
     auto world = flatWorld(1);
     constexpr eld::world::TerrainOrigin RenderOrigin{3202, 3203};
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
     WorldScene continuous(floors, meshes, textureLibrary, modelLibrary);
     continuous.buildLoadedRegions(world, RenderOrigin, scene);
     const auto slot = scene.objects.size();
@@ -408,7 +408,7 @@ TEST_CASE("Native fire sampling follows its confirmed lifetime and effective pla
     REQUIRE(scene.objects.size() == slot + 1);
     CHECK(scene.objects[slot].model == later);
 
-    eld::render::RenderScene lateScene;
+    eld::render::Scene lateScene;
     WorldScene late(floors, meshes, textureLibrary, modelLibrary);
     late.buildLoadedRegions(world, RenderOrigin, lateScene);
     const auto lateSlot = lateScene.objects.size();

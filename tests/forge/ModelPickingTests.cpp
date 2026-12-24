@@ -11,8 +11,8 @@ namespace {
 using namespace eld;
 using namespace eld::forge;
 
-render::RenderScene panel() {
-    render::RenderModel model;
+render::Scene panel() {
+    render::Model model;
     model.materials.emplace_back();
     auto& mesh = model.meshes.emplace_back();
     mesh.vertices = {{{-1,-1,0}},{{1,-1,0}},{{1,1,0}},{{-1,1,0}}};
@@ -23,10 +23,10 @@ render::RenderScene panel() {
     mesh.sourceVertexIds = {44,45,46,47};
     // ID 95 belongs to a different polygon with these two endpoints.
     mesh.sourceEdges = {{91,44,45},{92,45,46},{93,46,47},{94,47,44},{95,44,46}};
-    render::RenderScene scene;
+    render::Scene scene;
     scene.camera.viewportWidth = scene.camera.viewportHeight = 400;
     scene.camera.verticalFov = std::numbers::pi_v<float> / 2;
-    scene.objects.push_back({.model=render::RenderModel::create(std::move(model)),
+    scene.objects.push_back({.model=render::Model::create(std::move(model)),
                              .transform={.position={0,0,4}}});
     return scene;
 }
@@ -34,7 +34,7 @@ render::RenderScene panel() {
 TEST_CASE("Hovered polygons and headless picks share face, vertex and boundary edge IDs", "[forge][model-tools]") {
     const auto scene = panel();
     for (const auto& [x,y] : {std::pair{245.5f,246.5f},std::pair{153.5f,155.5f}}) {
-        const auto hit = render::ScenePicker{}.pick(scene,x,y,render::PickingProjection::SoftwarePreview);
+        const auto hit = render::raycast(scene,x,y,render::RaycastProjection::SoftwarePreview);
         REQUIRE(hit);
         const auto hovered = projectModelFace(scene,*hit);
         REQUIRE(hovered);
@@ -61,7 +61,7 @@ TEST_CASE("Editable sub-element projection follows node pose and the viewport tr
     auto& object = scene.objects.front();
     object.transform.position.x = .5f;
     object.pose = render::Pose::create(object.model,{{.rigid=math::Mat4::translation({.5f,0,0})}});
-    const auto hit = render::ScenePicker{}.pick(scene,298.5f,247.5f,render::PickingProjection::SoftwarePreview);
+    const auto hit = render::raycast(scene,298.5f,247.5f,render::RaycastProjection::SoftwarePreview);
     REQUIRE(hit);
     const auto projected = projectModelFace(scene,*hit);
     REQUIRE(projected);

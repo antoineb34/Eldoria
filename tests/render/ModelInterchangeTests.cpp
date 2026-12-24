@@ -570,7 +570,7 @@ TEST_CASE("GLB authors a native model that cold reads, builds, renders and updat
     REQUIRE(model->bounds);
     CHECK(model->bounds->maximum.y == 4);
 
-    eld::render::RenderScene scene;
+    eld::render::Scene scene;
     scene.camera.viewportWidth = 64;
     scene.camera.viewportHeight = 64;
     scene.camera.position = {1, 1, -8};

@@ -9,7 +9,7 @@ namespace eld::runtime
 {
     namespace
     {
-        const render::RenderObject& wallDecoration(
+        const render::Object& wallDecoration(
             const graphics::RegionDecoration& decoration,
             const math::Vec3& camera)
         {
@@ -37,6 +37,7 @@ namespace eld::runtime
               textures_,
               models_)
     {
+        scene_.clearColor = {0.1f, 0.2f, 0.3f, 1.0f};
     }
 
     void WorldScene::update(const world::TilePosition& position)
@@ -121,7 +122,7 @@ namespace eld::runtime
         auto& objects = scene_.objects;
         objects.clear();
 
-        // Draw the ground across all regions before any transparent scenery.
+        // Keep terrain indices stable. The renderer orders material passes.
         for (const auto& [id, region] : regions_)
         {
             if (region.terrain && region.terrain->object.model)
@@ -137,7 +138,7 @@ namespace eld::runtime
         staticObjectCount_ = objects.size();
     }
 
-    const render::RenderScene& WorldScene::prepareFrame(const render::Camera& camera)
+    const render::Scene& WorldScene::prepareFrame(const render::Camera& camera)
     {
         scene_.camera = camera;
 

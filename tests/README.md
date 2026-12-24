@@ -21,7 +21,7 @@ The prerequisite labels `native-cache`, `private-fixtures`, `opengl`,
 `sockets`, and `external-app` can overlap. The inventory separately records
 disposable synthetic caches and native copies. The official overlay
 fixtures are `qualification_overlay_visual` and
-`qualification_overlay_picking`. The hidden pose measurement is registered
+`qualification_overlay_raycast`. The hidden pose measurement is registered
 only when `ELDORIA_BUILD_BENCHMARKS=ON`.
 
 ## Build and test commands

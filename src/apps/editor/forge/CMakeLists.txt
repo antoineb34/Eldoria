@@ -104,3 +104,7 @@ add_library(Eldoria::Forge ALIAS eldoria_forge)
 target_include_directories(eldoria_forge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(eldoria_forge PUBLIC Eldoria::Assets Eldoria::Graphics Eldoria::Render
     PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto ZLIB::ZLIB)
+
+if(ELDORIA_BUILD_TOOLS)
+    add_subdirectory(cli)
+endif()

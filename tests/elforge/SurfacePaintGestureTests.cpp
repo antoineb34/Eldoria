@@ -51,14 +51,14 @@ TEST_CASE("Map picking resolves empty ground and the foreground bridge source la
     REQUIRE(pick(63.5f,50.25f,0) == (world::TerrainLayerPosition{191,370,0}));
     CHECK_FALSE(pick(64.25f,50.25f,0));
     CHECK_FALSE(pick(-.25f,12.5f,0));
-    render::RenderModel model;
+    render::Model model;
     for (float height : {0.f,4.f}) {
-        render::RenderMesh part;
+        render::Mesh part;
         part.vertices = {{{0,height,0}},{{1,height,0}},{{1,height,1}},{{0,height,1}}};
         part.indices = {0,1,2,0,2,3};
         model.meshes.push_back(std::move(part));
     }
-    map.scene.objects[0].model = render::RenderModel::create(std::move(model));
+    map.scene.objects[0].model = render::Model::create(std::move(model));
     map.terrainSourcePlanes[0] = {0,1};
     elforge::updateMapViewScene(map,0,true,true,0.2f,1.3f,82.f,850,600);
     CHECK(pick(32.5f,32.5f,4) == (world::TerrainLayerPosition{160,352,1}));

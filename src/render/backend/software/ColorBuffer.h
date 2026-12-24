@@ -1,18 +1,13 @@
 #pragma once
 
+#include "render/texture/ColorPixel.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace eld::render {
-
-struct ColorPixel {
-    std::uint8_t red = 0;
-    std::uint8_t green = 0;
-    std::uint8_t blue = 0;
-    std::uint8_t alpha = 255;
-};
 
 class ColorBuffer {
 public:

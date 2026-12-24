@@ -41,7 +41,7 @@ The approved foundation is `86b561fc5812b249300e2eba493f63786f77f8e2`. This tabl
 | `tests/render/ModelDocumentTests.cpp` | `tests/graphics/model/ModelDocumentTests.cpp` |  |
 | `tests/render/ModelInterchangeTests.cpp` | `tests/{graphics/model,integration}/` | Move “GLB authors a native model that cold reads, builds, renders and updates” to Integration. Graphics owns the GLB/OBJ and native compilation cases. |
 | `tests/render/NpcSceneTests.cpp` | `tests/apps/elclient/NpcSceneTests.cpp` |  |
-| `tests/render/OverlayPickingFixture.cpp` | `tests/visual/OverlayPickingFixture.cpp` |  |
+| `tests/render/OverlayRaycastFixture.cpp` | `tests/visual/OverlayRaycastFixture.cpp` |  |
 | `tests/render/OverlayVisualFixture.cpp` | `tests/visual/OverlayVisualFixture.cpp` |  |
 | `tests/render/PoseTests.cpp` | `tests/{render,visual,benchmarks}/` | Render owns “Poses validate their binding and deform software and transparent picking consistently”. Visual owns the two OpenGL correctness cases. Benchmarks owns “Measure weighted OpenGL and CPU reference deformation”. |
 | `tests/render/RenderResourceTests.cpp` | `tests/{render,graphics/model,graphics/image}/` | Move “The model library shares native IDs and publishes transient models independently” to Graphics Model. Move “Texture libraries share live native textures and rebuild expired textures” to Graphics Image. Keep publication validation, ownership, and software render sampling in Render. |
