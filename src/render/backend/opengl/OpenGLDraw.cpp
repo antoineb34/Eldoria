@@ -67,11 +67,6 @@ namespace eld::render::opengl
             color = {fog.x, fog.y, fog.z, color.w};
         }
         glClearColor(color.x, color.y, color.z, color.w);
-        if (style_ == Style::UnlitPreview)
-        {
-            glEnable(GL_DEPTH_TEST);
-            glDepthMask(GL_TRUE);
-        }
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glUseProgram(program_);

@@ -469,214 +469,31 @@ int adjustLightness(
 }
 
 
-const eld::world::Tile* tileAt(
-    const eld::world::Region& terrain,
-    std::size_t plane,
-    int x,
-    int y
-)
+std::optional<int> cacheHeightAtCorner(const eld::world::Terrain& terrain, int x, int y)
 {
-    if (
-        plane >=
-            eld::world::Region::PlaneCount ||
-        x < 0 ||
-        y < 0 ||
-        x >=
-            static_cast<int>(
-                terrain.width()
-            ) ||
-        y >=
-            static_cast<int>(
-                terrain.height()
-            )
-    )
+    if (const auto height = terrain.sampleHeight({x, y}))
     {
-        return nullptr;
+        return static_cast<int>(std::lround(-*height * 128.0f));
     }
-
-    const auto position =
-        terrain.layerPosition(
-            plane,
-            static_cast<std::size_t>(x),
-            static_cast<std::size_t>(y)
-        );
-
-    return &terrain.tile(position);
+    return std::nullopt;
 }
 
 
-// Reconstruct the classic cache height integer from World's
-// scaled height.
-//
-// RegionLoader uses:
-//
-//     worldHeight = cacheHeight * (-1 / 128)
-//
-// so:
-//
-//     cacheHeight = worldHeight * -128
-//
-std::optional<int> cacheHeightAtCorner(
-    const eld::world::Region& terrain,
-    std::size_t plane,
-    int x,
-    int y
-)
+int vertexLight(const eld::world::Terrain& terrain, int x, int y)
 {
-    if (
-        plane >=
-            eld::world::Region::PlaneCount ||
-        x < 0 ||
-        y < 0 ||
-        x >
-            static_cast<int>(
-                terrain.width()
-            ) ||
-        y >
-            static_cast<int>(
-                terrain.height()
-            ) ||
-        terrain.width() == 0 ||
-        terrain.height() == 0
-    )
-    {
-        return std::nullopt;
-    }
+    // The same world vertex must use the same slope from either side of a seam.
+    const auto west = cacheHeightAtCorner(terrain, x - 1, y);
+    const auto east = cacheHeightAtCorner(terrain, x + 1, y);
+    const auto south = cacheHeightAtCorner(terrain, x, y - 1);
+    const auto north = cacheHeightAtCorner(terrain, x, y + 1);
 
-    const std::size_t tileX =
-        std::min(
-            static_cast<std::size_t>(x),
-            terrain.width() - 1u
-        );
-
-    const std::size_t tileY =
-        std::min(
-            static_cast<std::size_t>(y),
-            terrain.height() - 1u
-        );
-
-    const auto position =
-        terrain.layerPosition(
-            plane,
-            tileX,
-            tileY
-        );
-
-    const auto heights =
-        terrain.cornerHeights(
-            position
-        );
-
-    float height = 0.0f;
-
-    const int tx =
-        static_cast<int>(tileX);
-
-    const int ty =
-        static_cast<int>(tileY);
-
-    if (
-        x == tx &&
-        y == ty
-    )
-    {
-        height =
-            heights.southwest;
-    }
-    else if (
-        x == tx + 1 &&
-        y == ty
-    )
-    {
-        height =
-            heights.southeast;
-    }
-    else if (
-        x == tx + 1 &&
-        y == ty + 1
-    )
-    {
-        height =
-            heights.northeast;
-    }
-    else if (
-        x == tx &&
-        y == ty + 1
-    )
-    {
-        height =
-            heights.northwest;
-    }
-    else
-    {
-        return std::nullopt;
-    }
-
-    return static_cast<int>(
-        std::lround(
-            -height *
-            128.0f
-        )
-    );
-}
-
-
-int vertexLight(
-    const eld::world::Region& terrain,
-    std::size_t plane,
-    int x,
-    int y
-)
-{
-    const auto west =
-        cacheHeightAtCorner(
-            terrain,
-            plane,
-            x - 1,
-            y
-        );
-
-    const auto east =
-        cacheHeightAtCorner(
-            terrain,
-            plane,
-            x + 1,
-            y
-        );
-
-    const auto south =
-        cacheHeightAtCorner(
-            terrain,
-            plane,
-            x,
-            y - 1
-        );
-
-    const auto north =
-        cacheHeightAtCorner(
-            terrain,
-            plane,
-            x,
-            y + 1
-        );
-
-    if (
-        !west.has_value() ||
-        !east.has_value() ||
-        !south.has_value() ||
-        !north.has_value()
-    )
+    if (!west || !east || !south || !north)
     {
         return 96;
     }
 
-    const int dx =
-        *east -
-        *west;
-
-    const int dy =
-        *north -
-        *south;
+    const int dx = *east - *west;
+    const int dy = *north - *south;
 
     const int length =
         static_cast<int>(
@@ -827,37 +644,11 @@ TerrainTileLighting buildTerrainLighting(
     const auto& tile =
         terrain.tile(position);
 
-    const int lightSW =
-        vertexLight(
-            terrain,
-            plane,
-            tileX,
-            tileY
-        );
-
-    const int lightSE =
-        vertexLight(
-            terrain,
-            plane,
-            tileX + 1,
-            tileY
-        );
-
-    const int lightNE =
-        vertexLight(
-            terrain,
-            plane,
-            tileX + 1,
-            tileY + 1
-        );
-
-    const int lightNW =
-        vertexLight(
-            terrain,
-            plane,
-            tileX,
-            tileY + 1
-        );
+    const auto& layer = terrain.plane(plane).terrain();
+    const int lightSW = vertexLight(layer, tileX, tileY);
+    const int lightSE = vertexLight(layer, tileX + 1, tileY);
+    const int lightNE = vertexLight(layer, tileX + 1, tileY + 1);
+    const int lightNW = vertexLight(layer, tileX, tileY + 1);
 
 
     // --------------------------------------------------------
@@ -874,6 +665,7 @@ TerrainTileLighting buildTerrainLighting(
             .has_value()
     )
     {
+        static_assert(eld::world::Terrain::BorderWidth >= 5);
         int chromaSum = 0;
         int saturationSum = 0;
         int lightnessSum = 0;
@@ -892,34 +684,13 @@ TerrainTileLighting buildTerrainLighting(
                 ++dy
             )
             {
-                const auto* neighbor =
-                    tileAt(
-                        terrain,
-                        plane,
-                        tileX + dx,
-                        tileY + dy
-                    );
-
-                if (
-                    neighbor == nullptr ||
-                    !neighbor
-                         ->surface
-                         .underlay
-                         .has_value()
-                )
+                const auto underlay = layer.sampleUnderlay({tileX + dx, tileY + dy});
+                if (!underlay)
                 {
                     continue;
                 }
 
-                const auto hsl =
-                    rgbToClassicHsl(
-                        floorRgb(
-                            *neighbor
-                                 ->surface
-                                 .underlay,
-                            floors
-                        )
-                    );
+                const auto hsl = rgbToClassicHsl(floorRgb(*underlay, floors));
 
                 chromaSum +=
                     hsl.chroma;

@@ -25,6 +25,12 @@ DIRECT = {
     "app-content": {"world", "assets"},
     "protocol": {"binary"},
     "network": {"protocol", "binary"},
+    "gameplay-session": {"world"},
+    "runtime": {"gameplay-session", "host", "render", "assets", "graphics", "world", "math"},
+    "runtime-network": {"gameplay-session", "network", "protocol", "world"},
+    "runtime-offline": {"gameplay-session", "world"},
+    "client": {"runtime", "runtime-network", "host", "assets"},
+    "editor": {"runtime", "runtime-offline", "host", "render", "assets", "world", "forge"},
     "elclient": {
         "app-content", "host", "render", "assets",
         "graphics", "world", "network", "protocol",
@@ -43,7 +49,11 @@ DIRECT = {
         "diagnostics",
     },
 }
-ALIASES = {"Eldoria::HostImGui": "eldoria_host_imgui"}
+ALIASES = {
+    "Eldoria::HostImGui": "eldoria_host_imgui",
+    "Eldoria::RuntimeNetwork": "eldoria_runtime_network",
+    "Eldoria::RuntimeOffline": "eldoria_runtime_offline",
+}
 TOKEN = re.compile(r"[\w]+(?:::[\w]+)*")
 DIRECTIVES = re.compile(
     r'^[ \t]*#[ \t]*include[ \t]*(?:"(?P<quoted>[^"\n]+)"|<(?P<angled>[^>\n]+)>)'
@@ -71,13 +81,19 @@ def layer(file, root):
     if not file.is_relative_to(root):
         return None
     parts = file.relative_to(root).parts
+    if parts[:3] == ("src", "runtime", "session"):
+        return {
+            "GameplaySession": "gameplay-session",
+            "NetworkSession": "runtime-network",
+            "OfflineSession": "runtime-offline",
+        }.get(file.stem, "runtime")
     if parts[:4] == ("src", "apps", "editor", "forge"):
         return "forge"
     if parts[:3] == ("src", "apps", "content"):
         return "app-content"
 
     if len(parts) >= 4 and parts[:2] == ("src", "apps"):
-        if parts[2] in {"elclient", "elforge", "elserver"}:
+        if parts[2] in {"client", "editor", "elclient", "elforge", "elserver"}:
             return parts[2]
     return parts[1] if len(parts) >= 3 and parts[0] == "src" else None
 

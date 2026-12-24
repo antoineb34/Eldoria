@@ -17,26 +17,30 @@ target_link_libraries(eldoria_runtime PUBLIC
     Eldoria::Graphics
 )
 
-add_library(eldoria_runtime_network STATIC
-    session/NetworkSession.cpp
-)
+if(ELDORIA_BUILD_CLIENT)
+    add_library(eldoria_runtime_network STATIC
+        session/NetworkSession.cpp
+    )
 
-add_library(Eldoria::RuntimeNetwork ALIAS eldoria_runtime_network)
+    add_library(Eldoria::RuntimeNetwork ALIAS eldoria_runtime_network)
 
-target_include_directories(eldoria_runtime_network PUBLIC
-    ${PROJECT_SOURCE_DIR}/src
-)
+    target_include_directories(eldoria_runtime_network PUBLIC
+        ${PROJECT_SOURCE_DIR}/src
+    )
 
-target_link_libraries(eldoria_runtime_network PUBLIC
-    Eldoria::Network
-)
+    target_link_libraries(eldoria_runtime_network PUBLIC
+        Eldoria::Network
+    )
+endif()
 
-add_library(eldoria_runtime_offline STATIC
-    session/OfflineSession.cpp
-)
+if(ELDORIA_BUILD_EDITOR)
+    add_library(eldoria_runtime_offline STATIC
+        session/OfflineSession.cpp
+    )
 
-add_library(Eldoria::RuntimeOffline ALIAS eldoria_runtime_offline)
+    add_library(Eldoria::RuntimeOffline ALIAS eldoria_runtime_offline)
 
-target_include_directories(eldoria_runtime_offline PUBLIC
-    ${PROJECT_SOURCE_DIR}/src
-)
+    target_include_directories(eldoria_runtime_offline PUBLIC
+        ${PROJECT_SOURCE_DIR}/src
+    )
+endif()

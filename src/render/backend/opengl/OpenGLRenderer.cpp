@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "host/sdl/SdlOpenGLContext.h"
 #include "render/camera/CameraView.h"
 #include "render/scene/Pose.h"
 
@@ -71,12 +72,7 @@ namespace eld::render::opengl
             throw std::runtime_error("OpenGLRenderer requires a current OpenGL context");
         }
 
-        const int version =
-            gladLoadGL(
-                reinterpret_cast<GLADloadfunc>(
-                    SDL_GL_GetProcAddress));
-
-        if (version == 0)
+        if (!host::ensureOpenGLLoaded())
         {
             throw std::runtime_error(
                 "Failed to load OpenGL functions");
@@ -101,10 +97,7 @@ namespace eld::render::opengl
 
         initializeProgram();
 
-        const bool preview = style_ == Style::UnlitPreview;
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(preview ? GL_LEQUAL : GL_LESS);
-        if (preview)
+        if (style_ == Style::UnlitPreview)
         {
             glCullFace(GL_BACK);
             glFrontFace(GL_CCW);
@@ -204,6 +197,16 @@ namespace eld::render::opengl
         {
             return stats_;
         }
+        // ImGui and other views can change context state between frames.
+        // Establish it before the shadow pass as well as the main pass.
+        const GLenum sceneDepthFunc = style_ == Style::UnlitPreview ? GL_LEQUAL : GL_LESS;
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(sceneDepthFunc);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_SCISSOR_TEST);
+        if (style_ == Style::LitWorld)
+            glDisable(GL_CULL_FACE);
+
         if (hasPoses) {
             uploadPosePalettes(scene);
         }
@@ -233,7 +236,6 @@ namespace eld::render::opengl
         const auto view = style_ == Style::LitWorld
             ? std::optional{buildCameraView(scene.camera)} : std::nullopt;
 
-        const GLenum sceneDepthFunc = style_ == Style::UnlitPreview ? GL_LEQUAL : GL_LESS;
         bool drawingOverlays = false;
         try
         {

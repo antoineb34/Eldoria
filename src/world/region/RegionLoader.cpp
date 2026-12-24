@@ -49,16 +49,46 @@ std::shared_ptr<const assets::region::Region> lookup(const assets::region::Regio
     return source ? source(id) : regions.find(id);
 }
 
-Region::Terrains loadTerrain(const assets::region::RegionStore& regions, const TerrainSource& source,
-                             const assets::region::Region& data) {
-    const auto center = World::regionCoordFromId(data.id);
-    const auto neighbor = [&](int dx, int dy) {
-        const auto id = World::regionId({center.x + dx, center.y + dy});
-        return id ? lookup(regions, source, *id) : nullptr;
-    };
-    const auto north = neighbor(0, 1);
-    const auto east = neighbor(1, 0);
-    const auto northeast = neighbor(1, 1);
+using Neighbors = std::array<std::array<std::shared_ptr<const assets::region::Region>, 3>, 3>;
+
+Neighbors loadNeighbors(const assets::region::RegionStore& regions, const TerrainSource& source,
+                        RegionCoord center) {
+    Neighbors nearby{};
+    for (int dx = -1; dx <= 1; ++dx) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            if (const auto id = World::regionId({center.x + dx, center.y + dy})) {
+                nearby[dx + 1][dy + 1] = lookup(regions, source, *id);
+            }
+        }
+    }
+    return nearby;
+}
+
+void copyBorder(Region::Terrains& terrains, const assets::region::Region& neighbor, int dx, int dy) {
+    // Copy only the facing strip, or a small square for a diagonal neighbor.
+    constexpr int width = Terrain::BorderWidth;
+    const int firstX = dx < 0 ? Size - width : 0;
+    const int firstY = dy < 0 ? Size - width : 0;
+    const int endX = dx > 0 ? width : Size;
+    const int endY = dy > 0 ? width : Size;
+    for (std::size_t level = 0; level < terrains.size(); ++level) {
+        for (int x = firstX; x < endX; ++x) {
+            for (int y = firstY; y < endY; ++y) {
+                const auto& sample = neighbor.tile(level, {x, y});
+                terrains[level].setBorderSample({x + dx * Size, y + dy * Size},
+                    float(sample.height) * CacheHeightScale, floorId(sample.underlay));
+            }
+        }
+    }
+}
+
+Region::Terrains loadTerrain(const assets::region::Region& data, const Neighbors& nearby) {
+    const auto& north = nearby[1][2];
+    const auto& east = nearby[2][1];
+    const auto& northeast = nearby[2][2];
     const std::array neighbors{std::array{&data, north.get()}, std::array{east.get(), northeast.get()}};
 
     Region::Terrains terrains;
@@ -84,6 +114,13 @@ Region::Terrains loadTerrain(const assets::region::RegionStore& regions, const T
             }
         }
     }
+    for (int dx = -1; dx <= 1; ++dx) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            if (const auto& neighbor = nearby[dx + 1][dy + 1]) {
+                copyBorder(terrains, *neighbor, dx, dy);
+            }
+        }
+    }
     return terrains;
 }
 
@@ -92,7 +129,9 @@ Region::Terrains loadTerrain(const assets::region::RegionStore& regions, const T
 Region RegionLoader::load(const assets::region::Region& data, const SpawnSource& spawns,
                           const TerrainSource& neighborTerrain) const {
     const eld::diagnostics::Scope timing(eld::diagnostics::Stage::RegionBuild);
-    auto terrains = loadTerrain(regions_, neighborTerrain, data);
+    const auto center = World::regionCoordFromId(data.id);
+    const auto nearby = loadNeighbors(regions_, neighborTerrain, center);
+    auto terrains = loadTerrain(data, nearby);
     const auto& records = spawns ? spawns(data.id) : data.locations;
     const auto origin = Region::originFor(data.id);
     const LocationLoader loader;
@@ -115,14 +154,15 @@ Region RegionLoader::load(const assets::region::Region& data, const SpawnSource&
     // tile in the opposite direction. Borrow only their collision.
     constexpr int maxFootprint = 255;
     constexpr int reach = (maxFootprint - 1 + Size - 1) / Size;
-    const auto center = World::regionCoordFromId(data.id);
     for (int dx = -reach; dx <= 1; ++dx) {
         for (int dy = -reach; dy <= 1; ++dy) {
             const auto neighbor = World::regionId({center.x + dx, center.y + dy});
             if (!neighbor || *neighbor == data.id) {
                 continue;
             }
-            const auto terrain = lookup(regions_, neighborTerrain, *neighbor);
+            const auto terrain = dx >= -1 && dy >= -1
+                ? nearby[dx + 1][dy + 1]
+                : lookup(regions_, neighborTerrain, *neighbor);
             if (!terrain) {
                 continue;
             }

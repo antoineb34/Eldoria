@@ -6,8 +6,7 @@ namespace eld::runtime
     Runtime::Runtime(
         asset::Assets& assets,
         GameplaySession& session)
-        : assets_(assets),
-          session_(session),
+        : session_(session),
           worldScene_(assets),
           renderer_(
               eld::render::opengl::OpenGLRenderer::Style::LitWorld)
@@ -43,8 +42,6 @@ namespace eld::runtime
         {
             return;
         }
-
-        
 
         scene_.camera.viewportWidth = width;
         scene_.camera.viewportHeight = height;

@@ -4,6 +4,9 @@
 
 namespace eld::host {
 
+// Also supports SDL contexts created by capture and preview tools.
+bool ensureOpenGLLoaded();
+
 class SdlOpenGLContext {
 public:
     SdlOpenGLContext(

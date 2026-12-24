@@ -12,6 +12,7 @@ target_include_directories(eldoria_host PUBLIC
 
 target_link_libraries(eldoria_host PUBLIC
     SDL3::SDL3
+    PRIVATE eldoria_glad
 )
 
 add_subdirectory(imgui)

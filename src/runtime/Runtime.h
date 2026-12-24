@@ -37,7 +37,6 @@ namespace eld::runtime
     private:
         void render(int width, int height);
 
-        asset::Assets& assets_;
         GameplaySession& session_;
 
         WorldScene worldScene_;

@@ -1,8 +1,32 @@
 #include "SdlOpenGLContext.h"
 
+#include <glad/gl.h>
+
 #include <iostream>
 
 namespace eld::host {
+
+bool ensureOpenGLLoaded() {
+    auto* window = SDL_GL_GetCurrentWindow();
+    const auto context = SDL_GL_GetCurrentContext();
+    if (!window || !context) {
+        return false;
+    }
+
+    // SDL removes window properties on destruction. Playtest tabs share this context.
+    constexpr auto key = "eldoria.opengl.context";
+    const auto properties = SDL_GetWindowProperties(window);
+    if (!properties) {
+        return false;
+    }
+    if (SDL_GetPointerProperty(properties, key, nullptr) == context) {
+        return true;
+    }
+    if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
+        return false;
+    }
+    return SDL_SetPointerProperty(properties, key, context);
+}
 
 SdlOpenGLContext::SdlOpenGLContext(
     const char* title,
@@ -90,6 +114,12 @@ SdlOpenGLContext::SdlOpenGLContext(
             << SDL_GetError()
             << '\n';
 
+        cleanup();
+        return;
+    }
+
+    if (!ensureOpenGLLoaded()) {
+        std::cerr << "Could not load OpenGL functions for the SDL context\n";
         cleanup();
         return;
     }

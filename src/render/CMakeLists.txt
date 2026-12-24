@@ -34,5 +34,6 @@ target_link_libraries(eldoria_render PUBLIC
     SDL3::SDL3
 
     OpenGL::GL
+    PRIVATE Eldoria::Host
 
 )
