@@ -1,6 +1,6 @@
 #include "OrbitCamera.h"
 
-#include "host/input/InputState.h"
+#include "platform/Input.h"
 #include "render/camera/Camera.h"
 
 #include <algorithm>
@@ -16,7 +16,7 @@ namespace eld::runtime
 
     void OrbitCamera::update(
         render::Camera& camera,
-        const host::InputState& input,
+        const platform::Input& input,
         float deltaTime)
     {
         constexpr float rotationSpeed = 1.5f;
@@ -47,7 +47,7 @@ namespace eld::runtime
         }
 
         // Mouse motion is already a displacement. Ignore movement before the press.
-        const auto& middle = input.mouseButton(host::MouseButton::Middle);
+        const auto& middle = input.mouseButton(platform::MouseButton::Middle);
         if (middle.down && !middle.pressed)
         {
             yaw_ -= input.mouseDeltaX * radiansPerPixel;

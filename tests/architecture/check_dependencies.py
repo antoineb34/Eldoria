@@ -16,8 +16,9 @@ DIRECT = {
     "storage": {"diagnostics", "binary", "math"},
     "assets": {"diagnostics", "storage", "binary", "math"},
     "world": {"diagnostics", "assets", "binary", "math"},
-    "host": {"math"},
-    "render": {"math", "host"},
+    "platform": {"math"},
+    "platform-ui": {"platform"},
+    "render": {"math", "platform"},
     "graphics": {"diagnostics", "assets", "world", "render", "binary", "math"},
     "forge": {"diagnostics", "assets", "graphics", "world", "render", "storage", "binary", "math"},
     "audio": {"assets", "binary", "math"},
@@ -26,19 +27,19 @@ DIRECT = {
     "protocol": {"binary"},
     "network": {"protocol", "binary"},
     "gameplay-session": {"world"},
-    "runtime": {"gameplay-session", "host", "render", "assets", "graphics", "world", "math"},
+    "runtime": {"gameplay-session", "platform", "render", "assets", "graphics", "world", "math"},
     "runtime-network": {"gameplay-session", "network", "protocol", "world"},
     "runtime-offline": {"gameplay-session", "world"},
-    "client": {"runtime", "runtime-network", "host", "assets"},
-    "editor": {"runtime", "runtime-offline", "host", "render", "assets", "world", "forge"},
+    "client": {"platform-ui", "runtime", "runtime-network", "platform", "assets"},
+    "editor": {"platform-ui", "runtime", "runtime-offline", "platform", "render", "assets", "world", "forge"},
     "elclient": {
-        "app-content", "host", "render", "assets",
+        "platform-ui", "app-content", "platform", "render", "assets",
         "graphics", "world", "network", "protocol",
         "math", "diagnostics", "binary", "storage", "audio",
     },
     # The editor owns the two endpoints of a private playtest.
     "elforge": {
-        "elserver", "elclient", "app-content", "forge", "host",
+        "platform-ui", "elserver", "elclient", "app-content", "forge", "platform",
         "render", "assets", "graphics", "world",
         "audio", "math", "diagnostics", "binary", "storage",
         "network", "protocol",
@@ -50,7 +51,7 @@ DIRECT = {
     },
 }
 ALIASES = {
-    "Eldoria::HostImGui": "eldoria_host_imgui",
+    "Eldoria::PlatformUI": "eldoria_platform_ui",
     "Eldoria::RuntimeNetwork": "eldoria_runtime_network",
     "Eldoria::RuntimeOffline": "eldoria_runtime_offline",
 }
@@ -81,6 +82,8 @@ def layer(file, root):
     if not file.is_relative_to(root):
         return None
     parts = file.relative_to(root).parts
+    if parts[:3] == ("src", "platform", "ui"):
+        return "platform-ui"
     if parts[:3] == ("src", "runtime", "session"):
         return {
             "GameplaySession": "gameplay-session",

@@ -2,9 +2,9 @@
 
 #include "math/Vec3.h"
 
-namespace eld::host
+namespace eld::platform
 {
-    struct InputState;
+    struct Input;
 }
 
 namespace eld::render
@@ -21,7 +21,7 @@ namespace eld::runtime
 
         void update(
             render::Camera& camera,
-            const host::InputState& input,
+            const platform::Input& input,
             float deltaTime
         );
 

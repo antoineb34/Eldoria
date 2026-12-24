@@ -4,7 +4,7 @@
 #include "runtime/Runtime.h"
 #include "runtime/session/NetworkSession.h"
 #include "assets/Assets.h"
-#include "host/Window.h"
+#include "platform/Window.h"
 
 #include <cstdlib>
 #include <exception>
@@ -17,7 +17,7 @@ int main(int argc, char** argv)
         const auto options =
             eld::app::client::parseOptions(argc, argv);
 
-        eld::host::Window window(options.title);
+        eld::platform::Window window(options.title);
 
         eld::asset::Assets assets(options.cache);
 

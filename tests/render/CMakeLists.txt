@@ -24,7 +24,7 @@ if(TARGET Eldoria::Forge)
     target_link_libraries(eldoria_ground_pile_render_tests PRIVATE
         Catch2::Catch2WithMain
         Eldoria::Graphics
-        Eldoria::Host
+        Eldoria::Platform
         eldoria_project_content
         Eldoria::Forge
         Eldoria::Protocol
@@ -35,7 +35,7 @@ endif()
 add_executable(eldoria_qualification_overlay_visual OverlayVisualFixture.cpp)
 target_link_libraries(eldoria_qualification_overlay_visual PRIVATE
     Eldoria::Render
-    Eldoria::Host
+    Eldoria::Platform
 )
 add_test(NAME qualification_overlay_visual COMMAND eldoria_qualification_overlay_visual)
 set_tests_properties(qualification_overlay_visual PROPERTIES
@@ -67,7 +67,7 @@ eldoria_discover_tests(eldoria_map_view_tests)
 add_executable(eldoria_texture_upload_tests TextureUploadTests.cpp)
 target_link_libraries(eldoria_texture_upload_tests PRIVATE
     Eldoria::Render
-    Eldoria::Host
+    Eldoria::Platform
     Catch2::Catch2WithMain
 )
 add_test(NAME "OpenGL reuses a shared texture and releases it after its last owner"
@@ -78,7 +78,7 @@ set_tests_properties("OpenGL reuses a shared texture and releases it after its l
 )
 
 add_executable(eldoria_pose_tests PoseTests.cpp)
-target_link_libraries(eldoria_pose_tests PRIVATE Eldoria::Graphics Eldoria::Host Catch2::Catch2WithMain)
+target_link_libraries(eldoria_pose_tests PRIVATE Eldoria::Graphics Eldoria::Platform Catch2::Catch2WithMain)
 eldoria_discover_tests(eldoria_pose_tests PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=offscreen;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2"
 )

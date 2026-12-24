@@ -1,9 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <vector>
 
 #include "math/Vec3.h"
 #include "world/World.h"
@@ -11,7 +11,7 @@
 #include "graphics/texture/TextureLibrary.h"
 #include "graphics/model/ModelLibrary.h"
 #include "graphics/region/RegionBuilder.h"
-#include "render/scene/RenderObject.h"
+#include "render/scene/RenderScene.h"
 
 namespace eld::asset
 {
@@ -25,15 +25,16 @@ namespace eld::runtime
     public:
         explicit WorldScene(asset::Assets& assets);
 
-        bool update(const world::TilePosition& position);
-
-        std::vector<render::RenderObject> objects() const;
+        void update(const world::TilePosition& position);
+        const render::RenderScene& prepareFrame(const render::Camera& camera);
 
         math::Vec3 focusPoint(
             const world::TilePosition& position
         ) const;
 
     private:
+        void rebuildObjects();
+
         world::World world_;
         world::WorldStreamer streamer_;
 
@@ -44,6 +45,9 @@ namespace eld::runtime
         std::optional<world::TerrainOrigin> origin_;
         std::optional<int> plane_;
 
-        std::map<std::uint16_t, render::RenderObject> terrain_;
+        std::map<std::uint16_t, graphics::RegionBuildResult> regions_;
+
+        render::RenderScene scene_;
+        std::size_t staticObjectCount_ = 0;
     };
 }

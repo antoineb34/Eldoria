@@ -1,7 +1,7 @@
 #include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/model/RenderModel.h"
-#include "sdl/SdlOpenGLContext.h"
+#include "platform/Window.h"
 
 #include <array>
 #include <cstdlib>
@@ -156,15 +156,15 @@ int main() {
         require(videoDriver && std::string_view(videoDriver) == "offscreen" &&
                 forceSoftware && std::string_view(forceSoftware) == "1",
                 "Set SDL_VIDEODRIVER=offscreen and LIBGL_ALWAYS_SOFTWARE=1 before running");
-        host::SdlOpenGLContext context("Equal-depth overlay visual fixture", Width, Height);
-        require(context.valid(), "Could not open software OpenGL context");
+        platform::Window context("Equal-depth overlay visual fixture", Width, Height);
+        require(context.glContext() != nullptr, "Could not open software OpenGL context");
         require(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0, "OpenGL loader failed");
         const auto* device = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
         require(device && std::string_view(device).find("llvmpipe") != std::string_view::npos,
                 "Fixture requires llvmpipe");
         int width = 0;
         int height = 0;
-        require(SDL_GetWindowSizeInPixels(context.window(), &width, &height) &&
+        require(SDL_GetWindowSizeInPixels(context.native(), &width, &height) &&
                 width == Width && height == Height, "Unexpected framebuffer size");
         shadowAndOverlayFixture();
         std::cout << "Off-camera wall and equal-depth overlay checks passed\n";

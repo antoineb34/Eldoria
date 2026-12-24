@@ -12,7 +12,7 @@ namespace eld::app::editor
     {
     public:
         explicit Workspace(asset::Assets& assets);
-        void draw(float deltaTime);
+        void draw(float deltaTime, const platform::Input& input);
 
     private:
         struct Tab
@@ -24,7 +24,7 @@ namespace eld::app::editor
 
         void drawToolbar();
         void openPlaytest();
-        void drawTabs(float deltaTime);
+        void drawTabs(float deltaTime, const platform::Input& input);
 
         asset::Assets& assets_;
         std::vector<Tab> tabs_;

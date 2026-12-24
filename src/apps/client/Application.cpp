@@ -1,18 +1,20 @@
 #include "Application.h"
 #include "runtime/Runtime.h"
-#include "host/Window.h"
+#include "platform/Window.h"
+#include "platform/Input.h"
 
 #include <chrono>
 
 namespace eld::app::client
 {
-    int run(host::Window& window, runtime::Runtime& runtime)
+    int run(platform::Window& window, runtime::Runtime& runtime)
     {
         using Clock = std::chrono::steady_clock;
 
+        platform::Input input;
         auto previousTime = Clock::now();
 
-        while (window.processEvents())
+        while (window.processEvents(input))
         {
             const auto currentTime = Clock::now();
 
@@ -27,7 +29,7 @@ namespace eld::app::client
 
             runtime.frame(
                 deltaTime,
-                window.input(),
+                input,
                 size.width,
                 size.height
             );

@@ -2,7 +2,7 @@
 
 #include <iostream>
 
-namespace eld::host {
+namespace eld::elforge {
 
 SdlContext::SdlContext(
     const char* title,

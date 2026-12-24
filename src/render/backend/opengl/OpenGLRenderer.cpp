@@ -7,7 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "host/sdl/SdlOpenGLContext.h"
+#include "platform/Window.h"
 #include "render/camera/CameraView.h"
 #include "render/scene/Pose.h"
 
@@ -72,7 +72,7 @@ namespace eld::render::opengl
             throw std::runtime_error("OpenGLRenderer requires a current OpenGL context");
         }
 
-        if (!host::ensureOpenGLLoaded())
+        if (!platform::ensureOpenGLLoaded())
         {
             throw std::runtime_error(
                 "Failed to load OpenGL functions");

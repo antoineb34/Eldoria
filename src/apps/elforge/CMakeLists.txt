@@ -4,6 +4,8 @@ add_executable(elforge
     main.cpp
 
     app/ElForgeApp.cpp
+    app/SdlContext.cpp
+    ${PROJECT_SOURCE_DIR}/libs/imgui/backends/imgui_impl_sdlrenderer3.cpp
     studio/StudioToolbar.cpp
     play/PlaySession.cpp
     play/PlaytestProject.cpp
@@ -74,6 +76,7 @@ add_executable(elforge
 )
 
 target_include_directories(elforge PRIVATE
+    ${PROJECT_SOURCE_DIR}/libs/imgui/backends
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
@@ -87,8 +90,8 @@ target_link_libraries(elforge PRIVATE
     Eldoria::Assets
     Eldoria::Graphics
     Eldoria::Render
-    Eldoria::Host
-    Eldoria::HostImGui
+    Eldoria::Platform
+    Eldoria::PlatformUI
 )
 
 set_target_properties(elforge PROPERTIES

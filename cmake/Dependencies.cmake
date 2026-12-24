@@ -35,9 +35,6 @@ endif()
 if(eldoria_graphical)
     find_package(SDL3 REQUIRED CONFIG)
     find_package(OpenGL REQUIRED)
-    if(NOT EXISTS "${PROJECT_SOURCE_DIR}/libs/imgui/imgui.cpp")
-        message(FATAL_ERROR "Graphical targets require libs/imgui. Initialize the ImGui submodule.")
-    endif()
     FetchContent_Declare(glad
         GIT_REPOSITORY https://github.com/Dav1dde/glad.git
         GIT_TAG v2.0.8

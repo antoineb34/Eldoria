@@ -2,7 +2,6 @@ add_executable(eldoria-editor
     main.cpp
     Options.cpp
     Application.cpp
-    EditorGui.cpp
     Workspace.cpp
     Playtest.cpp
     Viewport.cpp
@@ -11,11 +10,10 @@ add_executable(eldoria-editor
 target_link_libraries(eldoria-editor PRIVATE
     Eldoria::Runtime
     Eldoria::RuntimeOffline
-    Eldoria::Host
-    Eldoria::HostImGui
+    Eldoria::Platform
+    Eldoria::PlatformUI
     Eldoria::Assets
     Eldoria::World
     Eldoria::Render
     Eldoria::Forge
-    ${CMAKE_DL_LIBS}
 )

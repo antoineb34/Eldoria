@@ -2,7 +2,7 @@
 
 #include <SDL3/SDL.h>
 
-namespace eld::host {
+namespace eld::elforge {
 
 class SdlContext {
 public:

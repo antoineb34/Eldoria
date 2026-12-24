@@ -1,10 +1,10 @@
-#include "ImGuiTheme.h"
+#include "Theme.h"
 
 #include <imgui.h>
 
-namespace eld::host::imgui {
+namespace eld::platform::ui {
 
-void applyImGuiTheme() {
+void applyTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
 
     style.WindowRounding = 3.0f;

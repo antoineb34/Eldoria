@@ -1,13 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "sdl/SdlOpenGLContext.h"
+#include "platform/Window.h"
 
 using namespace eld::render;
 
 TEST_CASE("OpenGL reuses a shared texture and releases it after its last owner", "[texture]") {
-    const eld::host::SdlOpenGLContext context("Shared texture upload", 64, 64);
-    REQUIRE(context.valid());
+    const eld::platform::Window context("Shared texture upload", 64, 64);
+    REQUIRE(context.glContext() != nullptr);
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
     opengl::OpenGLRenderer renderer(opengl::OpenGLRenderer::Style::LitWorld);
 

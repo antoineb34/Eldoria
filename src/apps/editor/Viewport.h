@@ -2,6 +2,8 @@
 
 #include <glad/gl.h>
 
+namespace eld::platform { struct Input; }
+
 namespace eld::app::editor
 {
     class Viewport
@@ -15,7 +17,7 @@ namespace eld::app::editor
 
         // Reserve the ImGui item before collecting pointer input.
         bool prepare();
-        bool focused() const;
+        void routeInput(const platform::Input& source, platform::Input& target) const;
         int width() const { return width_; }
         int height() const { return height_; }
 

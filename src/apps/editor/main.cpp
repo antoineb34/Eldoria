@@ -2,12 +2,11 @@
 #include "Options.h"
 
 #include "assets/Assets.h"
-#include "host/sdl/SdlOpenGLContext.h"
+#include "platform/Window.h"
 
 #include <cstdlib>
 #include <exception>
 #include <iostream>
-#include <stdexcept>
 
 int main(int argc, char** argv)
 {
@@ -20,12 +19,10 @@ int main(int argc, char** argv)
             return EXIT_SUCCESS;
         }
 
-        eld::host::SdlOpenGLContext host("Eldoria Editor", 1280, 800);
-        if (!host.valid())
-            throw std::runtime_error("Could not create the editor window");
+        eld::platform::Window window("Eldoria Editor", 1280, 800);
 
         eld::asset::Assets assets(options.cache);
-        return eld::app::editor::run(host, assets);
+        return eld::app::editor::run(window, assets);
     }
     catch (const std::exception& error)
     {

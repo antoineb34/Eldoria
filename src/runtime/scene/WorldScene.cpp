@@ -4,10 +4,26 @@
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
-#include <utility>
 
 namespace eld::runtime
 {
+    namespace
+    {
+        const render::RenderObject& wallDecoration(
+            const graphics::RegionDecoration& decoration,
+            const math::Vec3& camera)
+        {
+            // The wall diagonal is defined in east/north coordinates.
+            // In the runtime, positive render Z points south.
+            const float east = decoration.anchor.x - camera.x;
+            const float north = camera.z - decoration.anchor.z;
+            const auto rotation = world::quarterTurns(decoration.rotation);
+            const float x = (rotation == 1 || rotation == 2) ? -east : east;
+            const float y = (rotation == 2 || rotation == 3) ? -north : north;
+            return y <= x ? decoration.inset : decoration.outset;
+        }
+    }
+
     WorldScene::WorldScene(asset::Assets& assets)
         : streamer_(
               world_,
@@ -23,7 +39,7 @@ namespace eld::runtime
     {
     }
 
-    bool WorldScene::update(const world::TilePosition& position)
+    void WorldScene::update(const world::TilePosition& position)
     {
         if (position.plane < 0 ||
             position.plane >= static_cast<int>(world::Region::PlaneCount))
@@ -47,7 +63,7 @@ namespace eld::runtime
 
         if (!centerChanged && !planeChanged)
         {
-            return false;
+            return;
         }
 
         if (!origin_)
@@ -68,7 +84,7 @@ namespace eld::runtime
 
             for (const auto id : streaming.unloaded)
             {
-                terrain_.erase(id);
+                regions_.erase(id);
             }
         }
 
@@ -79,50 +95,63 @@ namespace eld::runtime
 
         if (planeChanged)
         {
-            terrain_.clear();
+            regions_.clear();
             plane_ = position.plane;
         }
 
+        graphics::RegionBuildOptions options{};
+        options.plane = static_cast<std::size_t>(position.plane);
+        options.terrain = true;
+        options.scenery = true;
+
         for (const auto id : world_.loadedRegionIds())
         {
-            if (terrain_.contains(id))
-            {
+            if (regions_.contains(id))
                 continue;
-            }
 
-            const auto* region = world_.region(id);
-
-            auto result = builder_.build(
-                *region,
-                *origin_,
-                {
-                    .plane = static_cast<std::size_t>(position.plane),
-                    .terrain = true,
-                    .scenery = false
-                });
-
-            if (result.terrain)
-            {
-                terrain_.emplace(
-                    id,
-                    std::move(result.terrain->object));
-            }
+            const auto& region = *world_.region(id);
+            regions_.emplace(id, builder_.build(region, *origin_, options));
         }
 
-        return true;
+        rebuildObjects();
     }
 
-    std::vector<render::RenderObject> WorldScene::objects() const
+    void WorldScene::rebuildObjects()
     {
-        std::vector<render::RenderObject> result;
-        result.reserve(terrain_.size());
+        auto& objects = scene_.objects;
+        objects.clear();
 
-        for (const auto& entry : terrain_)
+        // Draw the ground across all regions before any transparent scenery.
+        for (const auto& [id, region] : regions_)
         {
-            result.push_back(entry.second);
+            if (region.terrain && region.terrain->object.model)
+                objects.push_back(region.terrain->object);
         }
 
-        return result;
+        for (const auto& [id, region] : regions_)
+        {
+            const auto& scenery = region.scenery.objects;
+            objects.insert(objects.end(), scenery.begin(), scenery.end());
+        }
+
+        staticObjectCount_ = objects.size();
+    }
+
+    const render::RenderScene& WorldScene::prepareFrame(const render::Camera& camera)
+    {
+        scene_.camera = camera;
+
+        // Only diagonal wall decorations depend on the camera. Keep a single
+        // variant per placement, after the cached terrain and ordinary objects.
+        auto& objects = scene_.objects;
+        objects.resize(staticObjectCount_);
+        for (const auto& [id, region] : regions_)
+        {
+            for (const auto& decoration : region.scenery.decorations)
+                objects.push_back(wallDecoration(decoration, camera.position));
+        }
+
+        return scene_;
     }
 
     math::Vec3 WorldScene::focusPoint(

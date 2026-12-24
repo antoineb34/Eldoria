@@ -15,7 +15,7 @@ namespace eld::runtime
 
     void Runtime::frame(
         float deltaTime,
-        const host::InputState& input,
+        const platform::Input& input,
         int width,
         int height)
     {
@@ -23,16 +23,12 @@ namespace eld::runtime
 
         if (const auto position = session_.playerPosition())
         {
-            if (worldScene_.update(*position))
-            {
-                scene_.objects = worldScene_.objects();
-            }
-
+            worldScene_.update(*position);
             orbitCamera_.setTarget(
                 worldScene_.focusPoint(*position));
         }
 
-        orbitCamera_.update(scene_.camera, input, deltaTime);
+        orbitCamera_.update(camera_, input, deltaTime);
         render(width, height);
     }
 
@@ -43,10 +39,10 @@ namespace eld::runtime
             return;
         }
 
-        scene_.camera.viewportWidth = width;
-        scene_.camera.viewportHeight = height;
+        camera_.viewportWidth = width;
+        camera_.viewportHeight = height;
 
-        renderer_.render(scene_, {
+        renderer_.render(worldScene_.prepareFrame(camera_), {
             .clearColor = {0.1f, 0.2f, 0.3f, 1.0f}
         });
     }

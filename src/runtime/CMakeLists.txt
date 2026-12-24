@@ -11,6 +11,7 @@ target_include_directories(eldoria_runtime PUBLIC
 )
 
 target_link_libraries(eldoria_runtime PUBLIC
+    Eldoria::Platform
     Eldoria::Render
     Eldoria::Assets
     Eldoria::World

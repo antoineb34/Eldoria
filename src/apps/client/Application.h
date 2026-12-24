@@ -1,6 +1,6 @@
 #pragma once
 
-namespace eld::host
+namespace eld::platform
 {
     class Window;
 }
@@ -13,7 +13,7 @@ namespace eld::runtime
 namespace eld::app::client
 {
     int run(
-        host::Window& window,
+        platform::Window& window,
         runtime::Runtime& runtime
     );
 }

@@ -11,7 +11,7 @@
 
 #include "apps/content/ProjectContent.h"
 #include "live/LiveConnection.h"
-#include "host/sdl/SdlOpenGLContext.h"
+#include "platform/Window.h"
 #include "world/Position.h"
 
 namespace eld::client { class Client; class ClientSession; }
@@ -49,7 +49,7 @@ public:
 private:
     void prepareFrame(SDL_Renderer* renderer);
     std::optional<world::TilePosition> joinedSpawn_;
-    std::unique_ptr<host::SdlOpenGLContext> host_;
+    std::unique_ptr<platform::Window> window_;
     std::unique_ptr<client::ClientSession> server_;
     std::unique_ptr<client::Client> client_;
 

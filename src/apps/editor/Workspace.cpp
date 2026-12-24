@@ -1,4 +1,6 @@
 #include "Workspace.h"
+#include "platform/ui/widgets/Button.h"
+#include "platform/ui/widgets/TabBar.h"
 #include "world/World.h"
 
 #include <imgui.h>
@@ -12,6 +14,8 @@
 
 namespace eld::app::editor
 {
+    namespace ui = platform::ui;
+
     namespace
     {
         int coordinate(std::string_view text)
@@ -70,19 +74,19 @@ namespace eld::app::editor
         static_assert(world::Region::PlaneCount == 4);
         ImGui::Combo("##plane", &plane_, "0\0" "1\0" "2\0" "3\0");
         ImGui::SameLine();
-        if (ImGui::Button("New playtest"))
+        if (ui::button("New playtest"))
             openPlaytest();
 
         if (!error_.empty())
         {
             ImGui::TextWrapped("%s", error_.c_str());
-            if (ImGui::SmallButton("Dismiss"))
+            if (ui::button("Dismiss", ui::ButtonSize::Compact))
                 error_.clear();
         }
         ImGui::Separator();
     }
 
-    void Workspace::drawTabs(float deltaTime)
+    void Workspace::drawTabs(float deltaTime, const platform::Input& input)
     {
         if (tabs_.empty())
         {
@@ -93,14 +97,14 @@ namespace eld::app::editor
             return;
         }
 
-        constexpr auto flags = ImGuiTabBarFlags_AutoSelectNewTabs |
-                               ImGuiTabBarFlags_FittingPolicyScroll;
-        if (!ImGui::BeginTabBar("Playtests", flags))
+        const ui::TabBar bar("Playtests");
+        if (!bar)
             return;
 
         for (auto& tab : tabs_)
         {
-            if (!ImGui::BeginTabItem(tab.title.c_str(), &tab.open))
+            const ui::TabItem item(tab.title.c_str(), &tab.open);
+            if (!item)
             {
                 tab.playtest->releaseInput();
                 continue;
@@ -110,7 +114,7 @@ namespace eld::app::editor
                 try
                 {
                     ImGui::TextDisabled("Offline    |    Hold wheel + drag or use arrow keys to orbit    |    Scroll to zoom");
-                    tab.playtest->draw(deltaTime);
+                    tab.playtest->draw(deltaTime, input);
                 }
                 catch (const std::exception& error)
                 {
@@ -118,15 +122,13 @@ namespace eld::app::editor
                     tab.open = false;
                 }
             }
-            ImGui::EndTabItem();
         }
-        ImGui::EndTabBar();
 
         // Only successfully rendered, still-open tabs submitted an image.
         std::erase_if(tabs_, [](const Tab& tab) { return !tab.open; });
     }
 
-    void Workspace::draw(float deltaTime)
+    void Workspace::draw(float deltaTime, const platform::Input& input)
     {
         ImGui::SetNextWindowPos({0, 0});
         ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
@@ -135,7 +137,7 @@ namespace eld::app::editor
         if (ImGui::Begin("Editor", nullptr, flags))
         {
             drawToolbar();
-            drawTabs(deltaTime);
+            drawTabs(deltaTime, input);
         }
         ImGui::End();
     }

@@ -14,7 +14,7 @@
 #include "FixtureEnvironment.h"
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/camera/CameraView.h"
-#include "sdl/SdlOpenGLContext.h"
+#include "platform/Window.h"
 #include "image/texture/TextureStore.h"
 
 namespace {
@@ -82,8 +82,8 @@ TEST_CASE("Ground pile resources stay bounded through repeated drops and unchang
         SKIP("Set ELDORIA_GPU_TEST_CACHE to a native cache and use an isolated software OpenGL display");
     }
 
-    eld::host::SdlOpenGLContext context("Ground pile resource test", 160, 120);
-    REQUIRE(context.valid());
+    eld::platform::Window context("Ground pile resource test", 160, 120);
+    REQUIRE(context.glContext() != nullptr);
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
 
     const eld::cache::Cache cache(cachePath);
@@ -127,8 +127,8 @@ TEST_CASE("LitWorld combat anchor lands on the composed drawable in both presets
     }
     constexpr int Width = 1670;
     constexpr int Height = 1077;
-    eld::host::SdlOpenGLContext context("Combat anchor drawable test", Width, Height);
-    REQUIRE(context.valid());
+    eld::platform::Window context("Combat anchor drawable test", Width, Height);
+    REQUIRE(context.glContext() != nullptr);
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
 
     const eld::cache::Cache cache(cachePath);
@@ -206,8 +206,8 @@ TEST_CASE("The native damage hitsplat draws the red cache frame and a white amou
     constexpr int Height = 503;
     constexpr int X = 260;
     constexpr int Y = 170;
-    eld::host::SdlOpenGLContext context("Native hitsplat test", Width, Height);
-    REQUIRE(context.valid());
+    eld::platform::Window context("Native hitsplat test", Width, Height);
+    REQUIRE(context.glContext() != nullptr);
     REQUIRE(gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)) != 0);
 
     const eld::cache::Cache cache(cachePath);

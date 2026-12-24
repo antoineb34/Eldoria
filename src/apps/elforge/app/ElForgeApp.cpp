@@ -28,8 +28,8 @@
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 
-#include "ImGuiTheme.h"
-#include "sdl/SdlContext.h"
+#include "platform/ui/Theme.h"
+#include "app/SdlContext.h"
 
 namespace eld::elforge {
 
@@ -63,7 +63,7 @@ ElForgeApp::ElForgeApp(ForgeOptions options)
                 options_.output) { explorer_.setGameplayContext(options_.world,options_.profile); }
 
 int ElForgeApp::run() {
-    eld::host::SdlContext sdl(
+    eld::elforge::SdlContext sdl(
         options_.title.c_str(),
         WindowWidth,
         WindowHeight
@@ -86,7 +86,7 @@ int ElForgeApp::run() {
     configureFonts(io, options_.font);
 
     ImGui::StyleColorsDark();
-    eld::host::imgui::applyImGuiTheme();
+    eld::platform::ui::applyTheme();
     eld::elforge::ui::applyElForgeTheme(
         eld::elforge::ui::ElForgeTheme::Forest
     );

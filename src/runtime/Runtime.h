@@ -1,13 +1,13 @@
 #pragma once
 
 #include "render/backend/opengl/OpenGLRenderer.h"
-#include "render/scene/RenderScene.h"
+#include "render/camera/Camera.h"
 #include "camera/OrbitCamera.h"
 #include "scene/WorldScene.h"
 
-namespace eld::host
+namespace eld::platform
 {
-    struct InputState;
+    struct Input;
 }
 
 namespace eld::asset
@@ -29,7 +29,7 @@ namespace eld::runtime
 
         void frame(
             float deltaTime,
-            const host::InputState& input,
+            const platform::Input& input,
             int width,
             int height
         );
@@ -40,7 +40,7 @@ namespace eld::runtime
         GameplaySession& session_;
 
         WorldScene worldScene_;
-        eld::render::RenderScene scene_;
+        render::Camera camera_;
         OrbitCamera orbitCamera_;
 
         eld::render::opengl::OpenGLRenderer renderer_;
