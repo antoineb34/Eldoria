@@ -7,7 +7,6 @@ add_executable(eldoria-editor
 )
 
 target_link_libraries(eldoria-editor PRIVATE
-    Eldoria::Platform
-    Eldoria::Renderer
+    Eldoria::Host
     Eldoria::UI
 )

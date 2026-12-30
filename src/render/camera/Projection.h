@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Camera.h"
+#include "Viewport.h"
 #include "math/Mat4.h"
 #include "math/Vec3.h"
 
@@ -17,14 +18,14 @@ eld::math::Mat4 buildViewMatrix(
 );
 
 eld::math::Mat4 buildProjectionMatrix(
-    const Camera& camera
+    const Camera& camera, Viewport viewport
 );
 
 ScreenPoint projectPoint(
     const eld::math::Vec3& worldPoint,
     const eld::math::Mat4& viewMatrix,
     const eld::math::Mat4& projectionMatrix,
-    const Camera& camera
+    Viewport viewport
 );
 
 }

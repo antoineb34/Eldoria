@@ -42,14 +42,14 @@ struct TriangleIntersection {
     float v;
 };
 
-inline std::optional<SceneRay> makeSceneRay(const Camera& camera, float x, float y) {
-    const float width = static_cast<float>(camera.viewportWidth);
-    const float height = static_cast<float>(camera.viewportHeight);
+inline std::optional<SceneRay> makeSceneRay(const Camera& camera, Viewport viewport, float x, float y) {
+    const float width = static_cast<float>(viewport.width);
+    const float height = static_cast<float>(viewport.height);
     if (!(x >= 0.0f && x < width && y >= 0.0f && y < height)) {
         return std::nullopt;
     }
 
-    const auto view = eld::render::buildCameraView(camera);
+    const auto view = eld::render::buildCameraView(camera, viewport);
     const float ndcX = 2.0f * x / width - 1.0f;
     const float ndcY = 1.0f - 2.0f * y / height;
     // Leaving the ray unnormalized keeps its parameter in forward view-depth units.
@@ -62,10 +62,10 @@ inline std::optional<SceneRay> makeSceneRay(const Camera& camera, float x, float
 // Invert the positive-Z model-preview projection.
 // Preserve forward camera depth rather than ray length.
 inline std::optional<SceneRay> makePreviewSceneRay(
-    const Camera& camera, float x, float y) {
+    const Camera& camera, Viewport viewport, float x, float y) {
 
-    const float width = camera.viewportWidth;
-    const float height = camera.viewportHeight;
+    const float width = viewport.width;
+    const float height = viewport.height;
 
     if (!(x >= 0 && x < width &&
           y >= 0 && y < height))
@@ -77,7 +77,7 @@ inline std::optional<SceneRay> makePreviewSceneRay(
     if (!inverse)
         return std::nullopt;
 
-    const auto projection = buildProjectionMatrix(camera);
+    const auto projection = buildProjectionMatrix(camera, viewport);
 
     const float sx = projection.m[0][0];
     const float sy = projection.m[1][1];

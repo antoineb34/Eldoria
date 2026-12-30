@@ -37,7 +37,6 @@ namespace eld::runtime
               textures_,
               models_)
     {
-        scene_.clearColor = {0.1f, 0.2f, 0.3f, 1.0f};
     }
 
     void WorldScene::update(const world::TilePosition& position)
@@ -140,8 +139,6 @@ namespace eld::runtime
 
     const render::Scene& WorldScene::prepareFrame(const render::Camera& camera)
     {
-        scene_.camera = camera;
-
         // Only diagonal wall decorations depend on the camera. Keep a single
         // variant per placement, after the cached terrain and ordinary objects.
         auto& objects = scene_.objects;

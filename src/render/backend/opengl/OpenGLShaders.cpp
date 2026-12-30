@@ -214,6 +214,7 @@ void main() {
 
         uniform sampler2D uTexture;
         uniform bool uHasTexture;
+        uniform vec4 uBaseColor;
         uniform bool uUnlit;
         uniform bool uEnhanced;
         uniform vec3 uSunDirection;
@@ -281,7 +282,7 @@ void main() {
                     : vec4(1.0);
 
             vec4 surfaceColor =
-                vColor * sampled;
+                vColor * uBaseColor * sampled;
 
             if (uAlphaMode == 1)
             {
@@ -362,10 +363,10 @@ void main() {
         diagnosticLocation_ = glGetUniformLocation(program_, "uDiagnostic");
         identifierBaseLocation_ = glGetUniformLocation(program_, "uIdentifierBase");
 
+        baseColorLocation_ = glGetUniformLocation(program_, "uBaseColor");
         bool styleUniformsFound = false;
         if (preview)
         {
-            baseColorLocation_ = glGetUniformLocation(program_, "uBaseColor");
             depthBiasLocation_ = glGetUniformLocation(program_, "uDepthBias");
             diagnosticNormalMatrixLocation_ = glGetUniformLocation(program_, "uDiagnosticModel");
             styleUniformsFound = diagnosticNormalMatrixLocation_ >= 0 && baseColorLocation_ >= 0 && depthBiasLocation_ >= 0;
@@ -394,7 +395,7 @@ void main() {
                 shadowMatrixLocation_ >= 0 && shadowSamplerLocation_ >= 0;
         }
 
-        if (!styleUniformsFound || transformLocation_ < 0 || textureLocation_ < 0 ||
+        if (!styleUniformsFound || baseColorLocation_ < 0 || transformLocation_ < 0 || textureLocation_ < 0 ||
             hasTextureLocation_ < 0 || alphaModeLocation_ < 0)
         {
             glDeleteProgram(program_);

@@ -26,33 +26,31 @@ namespace eld::runtime
         const float rotation =
             rotationSpeed * std::clamp(deltaTime, 0.0f, 0.1f);
 
-        if (input.key(SDL_SCANCODE_LEFT).down)
+        const auto& keyboard = input.keyboard();
+        if (keyboard.down(platform::Key::Left))
         {
             yaw_ += rotation;
         }
 
-        if (input.key(SDL_SCANCODE_RIGHT).down)
+        if (keyboard.down(platform::Key::Right))
         {
             yaw_ -= rotation;
         }
 
-        if (input.key(SDL_SCANCODE_UP).down)
+        if (keyboard.down(platform::Key::Up))
         {
             pitch_ += rotation;
         }
 
-        if (input.key(SDL_SCANCODE_DOWN).down)
+        if (keyboard.down(platform::Key::Down))
         {
             pitch_ -= rotation;
         }
 
-        // Mouse motion is already a displacement. Ignore movement before the press.
-        const auto& middle = input.mouseButton(platform::MouseButton::Middle);
-        if (middle.down && !middle.pressed)
-        {
-            yaw_ -= input.mouseDeltaX * radiansPerPixel;
-            pitch_ -= input.mouseDeltaY * radiansPerPixel;
-        }
+        const auto& mouse = input.mouse();
+        const auto drag = mouse.button(platform::MouseButton::Middle).dragDelta;
+        yaw_ -= drag.x * radiansPerPixel;
+        pitch_ -= drag.y * radiansPerPixel;
 
         yaw_ = std::remainder(
             yaw_, 2.0f * std::numbers::pi_v<float>);
@@ -60,7 +58,7 @@ namespace eld::runtime
         pitch_ = std::clamp(pitch_, 0.15f, 1.35f);
 
         // Equal wheel steps change the distance by the same ratio at every scale.
-        const float next = distance_ * std::exp2(-input.wheelY / wheelStepsToDouble);
+        const float next = distance_ * std::exp2(-mouse.scroll().y / wheelStepsToDouble);
 
         // Keep the target inside the view volume as the camera approaches or recedes.
         constexpr render::Camera defaults{};

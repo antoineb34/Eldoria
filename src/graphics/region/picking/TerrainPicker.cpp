@@ -26,23 +26,23 @@ eld::world::TilePosition tileContaining(
 
 std::optional<eld::world::TilePosition> TerrainPicker::pick(
     std::span<const TerrainPickSurface> surfaces,
-    const eld::render::Camera& camera,
+    const eld::render::Camera& camera, eld::render::Viewport viewport,
     const eld::world::TerrainOrigin& sceneOrigin,
     float mouseX,
     float mouseY
 ) const {
-    const auto hit = pickLayer(surfaces, camera, sceneOrigin, mouseX, mouseY);
+    const auto hit = pickLayer(surfaces, camera, viewport, sceneOrigin, mouseX, mouseY);
     return hit ? std::optional{hit->tile} : std::nullopt;
 }
 
 std::optional<TerrainHit> TerrainPicker::pickLayer(
     std::span<const TerrainPickSurface> surfaces,
-    const eld::render::Camera& camera,
+    const eld::render::Camera& camera, eld::render::Viewport viewport,
     const eld::world::TerrainOrigin& sceneOrigin,
     float mouseX,
     float mouseY
 ) const {
-    const auto ray = eld::render::makeSceneRay(camera, mouseX, mouseY);
+    const auto ray = eld::render::makeSceneRay(camera, viewport, mouseX, mouseY);
     if (!ray) {
         return std::nullopt;
     }

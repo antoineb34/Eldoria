@@ -7,7 +7,8 @@
 using namespace eld::render;
 
 TEST_CASE("OpenGL reuses a shared texture and releases it after its last owner", "[texture]") {
-    eld::platform::Window window("Shared texture upload", 64, 64, eld::platform::Window::Offscreen);
+    eld::platform::Window window("Shared texture upload", 64, 64,
+        eld::platform::GraphicsApi::OpenGL, eld::platform::Window::Mode::Offscreen);
     const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     REQUIRE(GLAD_GL_VERSION_3_3 != 0);

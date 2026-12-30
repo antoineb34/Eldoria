@@ -99,13 +99,8 @@ namespace eld::render::opengl
         }
     }
 
-    void OpenGLRenderer::draw(const Scene& scene)
-    {
-        render(scene, {.clearColor = scene.clearColor});
-    }
-
     RenderStats OpenGLRenderer::render(
-        const Scene &submitted,
+        const Scene &submitted, const Camera& camera, Viewport viewport,
         const FrameOptions &options)
     {
         if (SDL_GL_GetCurrentContext() != context_)
@@ -150,7 +145,7 @@ namespace eld::render::opengl
         }
         const auto& scene = fallback ? *fallback : submitted;
 
-        if (scene.camera.viewportWidth == 0 || scene.camera.viewportHeight == 0)
+        if (viewport.empty())
         {
             return stats_;
         }
@@ -168,13 +163,13 @@ namespace eld::render::opengl
             uploadPosePalettes(scene);
         }
 
-        const auto* environment = style_ == Style::LitWorld && scene.environment
+        const auto* environment = style_ == Style::LitWorld && !options.unlit && scene.environment
             ? &*scene.environment : nullptr;
-        shadowsEnabled_ = environment && environment->shadows && options.polygonMode == PolygonMode::Fill &&
+        shadowsEnabled_ = options.shadows && environment && environment->shadows && options.polygonMode == PolygonMode::Fill &&
                           options.diagnostic == DiagnosticPass::Color;
         if (shadowsEnabled_)
         {
-            renderShadowMap(scene, environment->sunlightDirection);
+            renderShadowMap(scene, camera, options.textures, environment->sunlightDirection);
         }
 
         const bool identifying = options.identification != nullptr;
@@ -187,16 +182,16 @@ namespace eld::render::opengl
             if (restoreDithering) glEnable(GL_DITHER);
             if (restoreSrgb) glEnable(GL_FRAMEBUFFER_SRGB);
         };
-        beginFrame(scene.camera, environment, options);
+        beginFrame(camera, viewport, environment, options);
         currentPoseMode_ = 0;
         glUniform1i(mainPose_.mode, 0);
         const auto view = style_ == Style::LitWorld
-            ? std::optional{buildCameraView(scene.camera)} : std::nullopt;
+            ? std::optional{buildCameraView(camera, viewport)} : std::nullopt;
 
         bool drawingOverlays = false;
         try
         {
-            const RenderQueue queue(scene, style_ == Style::UnlitPreview);
+            const RenderQueue queue(scene, camera, viewport, style_ == Style::UnlitPreview);
             for (const auto& item : queue.items) {
                 if (item.pass == RenderPass::Overlay && !drawingOverlays) {
                     drawingOverlays = true;
@@ -206,7 +201,7 @@ namespace eld::render::opengl
                 if (const auto& model = object.model) {
                     const auto matrix = buildModelMatrix(object.transform);
                     const auto& bounds = object.pose ? object.pose->bounds() : model->bounds;
-                    if (view && bounds && outsideCameraFrustum(*bounds, matrix, scene.camera, *view)) {
+                    if (view && bounds && outsideCameraFrustum(*bounds, matrix, camera, *view)) {
                         continue;
                     }
                     drawModel(model, matrix, object.pose.get(), item.index, item.pass, item.continuation, options);

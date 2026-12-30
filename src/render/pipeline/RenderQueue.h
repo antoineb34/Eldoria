@@ -25,11 +25,11 @@ struct RenderQueue {
 
     std::vector<Item> items;
 
-    explicit RenderQueue(const Scene& scene, bool preview = false) {
+    explicit RenderQueue(const Scene& scene, const Camera& camera, Viewport viewport, bool preview = false) {
         items.reserve(scene.objects.size());
         std::vector<Item> blended;
         std::vector<Item> overlays;
-        const auto forward = buildCameraView(scene.camera).forward;
+        const auto forward = buildCameraView(camera, viewport).forward;
         for (std::size_t i = 0; i < scene.objects.size(); ++i) {
             const auto& object = scene.objects[i];
             if (!object.visible) continue;
@@ -62,7 +62,7 @@ struct RenderQueue {
             const auto& bounds = object.pose ? object.pose->bounds() : model.bounds;
             const auto center = bounds ? buildModelMatrix(object.transform).transformPoint(
                 (bounds->minimum + bounds->maximum) * 0.5f) : object.transform.position;
-            const float depth = (center - scene.camera.position).dot(forward);
+            const float depth = (center - camera.position).dot(forward);
             blended.push_back({i, RenderPass::Transparent, std::isfinite(depth) ? depth : 0.0f, solid});
         }
         std::stable_sort(blended.begin(), blended.end(), [](const Item& a, const Item& b) {

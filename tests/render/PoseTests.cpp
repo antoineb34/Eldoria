@@ -122,7 +122,8 @@ TEST_CASE("Poses validate their binding and deform software and transparent rayc
 }
 
 TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "[pose][opengl]") {
-    eld::platform::Window window("OpenGL skinning", Size, Size, eld::platform::Window::Offscreen);
+    eld::platform::Window window("OpenGL skinning", Size, Size,
+        eld::platform::GraphicsApi::OpenGL, eld::platform::Window::Mode::Offscreen);
     const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     const auto model = panel();
@@ -192,7 +193,8 @@ TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "
 }
 
 TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the CPU reference", "[pose][opengl]") {
-    eld::platform::Window window("Posed shadow", Size, Size, eld::platform::Window::Offscreen);
+    eld::platform::Window window("Posed shadow", Size, Size,
+        eld::platform::GraphicsApi::OpenGL, eld::platform::Window::Mode::Offscreen);
     const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     auto scene = sceneFor();
@@ -222,7 +224,8 @@ TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the 
 }
 
 TEST_CASE("Measure weighted OpenGL and CPU reference deformation", "[.benchmark][pose]") {
-    eld::platform::Window window("Pose benchmark", Size, Size, eld::platform::Window::Offscreen);
+    eld::platform::Window window("Pose benchmark", Size, Size,
+        eld::platform::GraphicsApi::OpenGL, eld::platform::Window::Mode::Offscreen);
     const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);

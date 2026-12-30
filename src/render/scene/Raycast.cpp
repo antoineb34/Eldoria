@@ -93,14 +93,14 @@ bool visibleAt(
 }
 
 std::optional<RaycastHit> raycast(
-    const Scene& scene, float viewportX, float viewportY, RaycastProjection projection
+    const Scene& scene, const Camera& camera, Viewport viewport, float viewportX, float viewportY, RaycastProjection projection
 ) {
     const auto ray =
         projection != RaycastProjection::LitWorld
             ? makePreviewSceneRay(
-                scene.camera, viewportX, viewportY)
+                camera, viewport, viewportX, viewportY)
             : makeSceneRay(
-                scene.camera, viewportX, viewportY);
+                camera, viewport, viewportX, viewportY);
     if (!ray) {
         return std::nullopt;
     }
@@ -109,7 +109,6 @@ std::optional<RaycastHit> raycast(
     const bool software = projection == RaycastProjection::SoftwarePreview;
     const bool glPreview = projection == RaycastProjection::OpenGLPreview;
     const bool preview = software || glPreview;
-    const auto& camera = scene.camera;
     float nearest = camera.farPlane;
     for (std::size_t objectIndex = 0; objectIndex < scene.objects.size(); ++objectIndex) {
         const auto& object = scene.objects[objectIndex];

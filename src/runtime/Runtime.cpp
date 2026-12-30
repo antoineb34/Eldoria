@@ -17,8 +17,7 @@ namespace eld::runtime
     void Runtime::frame(
         float deltaTime,
         const platform::Input& input,
-        int width,
-        int height)
+        const render::RenderTarget& target)
     {
         session_.update(deltaTime);
 
@@ -30,19 +29,7 @@ namespace eld::runtime
         }
 
         orbitCamera_.update(camera_, input, deltaTime);
-        render(width, height);
-    }
-
-    void Runtime::render(int width, int height)
-    {
-        if (width <= 0 || height <= 0)
-        {
-            return;
-        }
-
-        camera_.viewportWidth = width;
-        camera_.viewportHeight = height;
-
-        renderer_.draw(worldScene_.prepareFrame(camera_));
+        if (!target.viewport().empty())
+            renderer_.draw(worldScene_.prepareFrame(camera_), camera_, target);
     }
 }

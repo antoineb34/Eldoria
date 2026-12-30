@@ -9,9 +9,9 @@ namespace eld::render {
 
 namespace {
 
-math::Mat4 worldViewMatrix(const Camera& camera) {
+math::Mat4 worldViewMatrix(const Camera& camera, Viewport viewport) {
     // Use the runtime's camera axes with positive depth for CPU projection.
-    const auto view = buildCameraView(camera);
+    const auto view = buildCameraView(camera, viewport);
     const auto& r = view.right;
     const auto& u = view.up;
     const auto& f = view.forward;
@@ -41,7 +41,7 @@ bool isVisible(
 SoftwareProjectedMesh SoftwareMeshProjector::project(
     std::span<const Vertex> vertices,
     const Transform& transform,
-    const Camera& camera,
+    const Camera& camera, Viewport viewport,
     View view
 ) const {
     SoftwareProjectedMesh result;
@@ -52,12 +52,12 @@ SoftwareProjectedMesh SoftwareMeshProjector::project(
         );
 
     const auto viewMatrix = view == View::World
-        ? worldViewMatrix(camera)
+        ? worldViewMatrix(camera, viewport)
         : buildViewMatrix(camera);
 
     const eld::math::Mat4 projectionMatrix =
         buildProjectionMatrix(
-            camera
+            camera, viewport
         );
 
     result.vertices.reserve(
@@ -78,7 +78,7 @@ SoftwareProjectedMesh SoftwareMeshProjector::project(
                 worldPosition,
                 viewMatrix,
                 projectionMatrix,
-                camera
+                viewport
             );
 
         result.vertices.push_back({

@@ -9,7 +9,7 @@ namespace eld::app::editor
 {
     std::string_view usage()
     {
-        return "Usage: eldoria-editor [--width PIXELS] [--height PIXELS] [--help]\n";
+        return "Usage: eldoria-editor [--width PIXELS] [--height PIXELS] [--backend opengl] [--help]\n";
     }
 
     Options parseOptions(int argc, char** argv)
@@ -23,6 +23,14 @@ namespace eld::app::editor
             if (argument == "--help" || argument == "-h")
             {
                 options.help = true;
+                continue;
+            }
+
+            if (argument == "--backend")
+            {
+                if (++i == argc)
+                    throw std::invalid_argument("--backend requires a value");
+                options.graphicsApi = platform::parseGraphicsApi(argv[i]);
                 continue;
             }
 

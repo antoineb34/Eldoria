@@ -30,7 +30,6 @@ namespace eld::render::opengl
             draw();
         }
 
-    private:
         class Binding
         {
         public:
@@ -50,6 +49,7 @@ namespace eld::render::opengl
             GLint renderbuffer_{};
         };
 
+    private:
         void requireCurrent() const;
         void requireReady() const;
 

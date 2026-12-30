@@ -5,22 +5,22 @@
 #include "Framebuffer.h"
 #include "SoftwareMeshProjector.h"
 #include "TriangleRasterizer.h"
-#include "render/backend/Backend.h"
+#include "math/Vec4.h"
 #include "render/pipeline/RenderPass.h"
 #include "render/scene/Scene.h"
 
 namespace eld::render {
 
-class SoftwareRenderer : public Backend {
+class SoftwareRenderer {
 public:
-    void draw(const Scene& scene) override;
+    void draw(const Scene& scene, const Camera& camera, Viewport viewport, math::Vec4 clearColor = {});
     [[nodiscard]] const Framebuffer& framebuffer() const { return framebuffer_; }
 
     // Optional per-object winding overrides for scenes with mixed conventions.
     enum class Winding { Default, Reversed };
 
     [[nodiscard]] Framebuffer render(
-        const Scene& scene,
+        const Scene& scene, const Camera& camera, Viewport viewport,
         ColorPixel clearColor = {},
         std::span<const Winding> winding = {}
     ) const;
@@ -30,7 +30,7 @@ private:
 
     void renderInto(
         Framebuffer& framebuffer,
-        const Scene& scene,
+        const Scene& scene, const Camera& camera, Viewport viewport,
         View view,
         ColorPixel clearColor,
         std::span<const Winding> winding
@@ -41,7 +41,7 @@ private:
         const Model& model,
         const Pose* pose,
         const Transform& transform,
-        const Camera& camera,
+        const Camera& camera, Viewport viewport,
         View view,
         Winding winding,
         RenderPass pass

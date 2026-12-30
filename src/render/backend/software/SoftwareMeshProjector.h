@@ -32,7 +32,7 @@ public:
     SoftwareProjectedMesh project(
         std::span<const Vertex> vertices,
         const Transform& transform,
-        const Camera& camera,
+        const Camera& camera, Viewport viewport,
         View view = View::Preview
     ) const;
 };

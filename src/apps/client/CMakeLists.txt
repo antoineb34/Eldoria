@@ -7,6 +7,5 @@ add_executable(eldoria-client
 target_link_libraries(eldoria-client PRIVATE
     Eldoria::Runtime
     Eldoria::RuntimeNetwork
-    Eldoria::Platform
-    Eldoria::Renderer
+    Eldoria::Host
 )

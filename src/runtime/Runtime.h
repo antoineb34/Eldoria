@@ -7,6 +7,7 @@
 namespace eld::render
 {
     class Renderer;
+    class RenderTarget;
 }
 
 namespace eld::platform
@@ -35,13 +36,10 @@ namespace eld::runtime
         void frame(
             float deltaTime,
             const platform::Input& input,
-            int width,
-            int height
+            const render::RenderTarget& target
         );
 
     private:
-        void render(int width, int height);
-
         GameplaySession& session_;
         render::Renderer& renderer_;
 

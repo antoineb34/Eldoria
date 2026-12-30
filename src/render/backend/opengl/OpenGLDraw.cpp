@@ -45,27 +45,24 @@ namespace eld::render::opengl
     }
 
     void OpenGLRenderer::beginFrame(
-        const Camera &camera,
+        const Camera &camera, Viewport viewport,
         const Environment* environment,
         const FrameOptions &options)
     {
+        glCullFace(GL_BACK);
+        glFrontFace(GL_CCW);
         glViewport(
             0,
             0,
             static_cast<GLsizei>(
-                camera.viewportWidth),
+                viewport.width),
             static_cast<GLsizei>(
-                camera.viewportHeight));
+                viewport.height));
 
         environmentEnabled_ = environment != nullptr;
         pixelMipmaps_ = environment && environment->pixelMipmaps;
         auto color = options.diagnostic == DiagnosticPass::Identifiers
             ? eld::math::Vec4{0,0,0,1} : options.clearColor;
-        if (environment && options.diagnostic == DiagnosticPass::Color)
-        {
-            const auto& fog = environment->fogColor;
-            color = {fog.x, fog.y, fog.z, color.w};
-        }
         glClearColor(color.x, color.y, color.z, color.w);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -75,12 +72,12 @@ namespace eld::render::opengl
         if (style_ == Style::UnlitPreview)
         {
             previewView_ = buildViewMatrix(camera);
-            previewProjection_ = buildProjectionMatrix(camera);
+            previewProjection_ = buildProjectionMatrix(camera, viewport);
             previewDepthRange_ = std::max(camera.farPlane - camera.nearPlane, 1.0f);
         }
         else
         {
-            setCameraView(camera);
+            setCameraView(camera, viewport);
             glUniform1i(environmentEnabledLocation_, environmentEnabled_);
             glUniform1i(shadowsEnabledLocation_, shadowsEnabled_);
             glUniform1i(shadowSamplerLocation_, 1);
@@ -112,7 +109,7 @@ namespace eld::render::opengl
             options.polygonMode == PolygonMode::Wireframe ? GL_LINE : GL_FILL);
     }
 
-    void OpenGLRenderer::setCameraView(const Camera &camera)
+    void OpenGLRenderer::setCameraView(const Camera &camera, Viewport viewport)
     {
         // --------------------------------------------------------
         // VIEW
@@ -122,7 +119,7 @@ namespace eld::render::opengl
         //     -> look toward negative Z.
         // --------------------------------------------------------
 
-        const auto [right, up, forward, horizontalScale, verticalScale] = buildCameraView(camera);
+        const auto [right, up, forward, horizontalScale, verticalScale] = buildCameraView(camera, viewport);
         const auto [rx, ry, rz] = right;
         const auto [ux, uy, uz] = up;
         const auto [fx, fy, fz] = forward;
@@ -246,7 +243,7 @@ namespace eld::render::opengl
 
         if (!preview)
         {
-            glUniform1i(unlitLocation_, GL_FALSE);
+            glUniform1i(unlitLocation_, options.unlit);
         }
 
         for (
@@ -277,6 +274,12 @@ namespace eld::render::opengl
                     continue;
                 }
 
+                if (options.backfaceCulling)
+                    glEnable(GL_CULL_FACE);
+                else
+                    glDisable(GL_CULL_FACE);
+                glUniform4f(baseColorLocation_, 1, 1, 1, 1);
+                glUniform1i(unlitLocation_, options.unlit);
                 glBindTexture(
                     GL_TEXTURE_2D,
                     0);
@@ -326,27 +329,21 @@ namespace eld::render::opengl
                 const auto &material = model->materials[section.materialIndex];
                 if (!acceptsMaterial(pass, material.alphaMode)) continue;
 
-                if (material.texture)
+                if (options.textures && material.texture)
                 {
                     gpuTexture = &ensureTexture(material.texture);
                     frameTextures_.insert(material.texture.get());
                     stats_.uniqueTextures = frameTextures_.size();
                 }
 
+                const auto& color = material.baseColor;
+                glUniform4f(baseColorLocation_, color.x, color.y, color.z, color.w);
+                if ((preview || options.backfaceCulling) && !material.doubleSided)
+                    glEnable(GL_CULL_FACE);
+                else
+                    glDisable(GL_CULL_FACE);
                 if (preview)
-                {
-                    const auto &color = material.baseColor;
-                    glUniform4f(baseColorLocation_, color.x, color.y, color.z, color.w);
                     glUniform1f(depthBiasLocation_, section.depthBias / previewDepthRange_);
-                    if (material.doubleSided)
-                    {
-                        glDisable(GL_CULL_FACE);
-                    }
-                    else
-                    {
-                        glEnable(GL_CULL_FACE);
-                    }
-                }
 
                 ++stats_.drawTextureBinds;
 
@@ -407,7 +404,7 @@ namespace eld::render::opengl
 
                 if (!preview)
                 {
-                    glUniform1i(unlitLocation_, material.unlit);
+                    glUniform1i(unlitLocation_, options.unlit || material.unlit);
                     if (environmentEnabled_)
                     {
                         glUniform1i(waterLocation_, material.surface == MaterialSurface::Water);

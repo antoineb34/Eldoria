@@ -35,16 +35,16 @@ eld::math::Mat4 buildViewMatrix(
 }
 
 eld::math::Mat4 buildProjectionMatrix(
-    const Camera& camera
+    const Camera& camera, Viewport viewport
 ) {
     const float aspectRatio =
-        camera.viewportHeight == 0
+        viewport.height == 0
             ? 1.0f
             : static_cast<float>(
-                  camera.viewportWidth
+                  viewport.width
               ) /
               static_cast<float>(
-                  camera.viewportHeight
+                  viewport.height
               );
 
     return eld::math::Mat4::perspective(
@@ -59,7 +59,7 @@ ScreenPoint projectPoint(
     const eld::math::Vec3& worldPoint,
     const eld::math::Mat4& viewMatrix,
     const eld::math::Mat4& projectionMatrix,
-    const Camera& camera
+    Viewport viewport
 ) {
     const eld::math::Vec3 viewPoint =
         viewMatrix.transformPoint(
@@ -75,13 +75,13 @@ ScreenPoint projectPoint(
         (projected.x + 1.0f) *
             0.5f *
             static_cast<float>(
-                camera.viewportWidth
+                viewport.width
             ),
 
         (1.0f - projected.y) *
             0.5f *
             static_cast<float>(
-                camera.viewportHeight
+                viewport.height
             ),
 
         viewPoint.z

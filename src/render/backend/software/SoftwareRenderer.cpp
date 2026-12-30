@@ -10,40 +10,39 @@
 
 namespace eld::render {
 
-void SoftwareRenderer::draw(const Scene& scene) {
+void SoftwareRenderer::draw(const Scene& scene, const Camera& camera, Viewport viewport, math::Vec4 color) {
     const auto channel = [](float value) {
         return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
     };
-    auto color = scene.clearColor;
     if (scene.environment) {
         const auto& fog = scene.environment->fogColor;
         color = {fog.x, fog.y, fog.z, color.w};
     }
-    renderInto(framebuffer_, scene, View::World,
+    renderInto(framebuffer_, scene, camera, viewport, View::World,
                {channel(color.x), channel(color.y), channel(color.z), channel(color.w)}, {});
 }
 
 Framebuffer SoftwareRenderer::render(
-    const Scene& scene,
+    const Scene& scene, const Camera& camera, Viewport viewport,
     ColorPixel clearColor,
     std::span<const Winding> winding
 ) const {
     Framebuffer framebuffer;
-    renderInto(framebuffer, scene, View::Preview, clearColor, winding);
+    renderInto(framebuffer, scene, camera, viewport, View::Preview, clearColor, winding);
     return framebuffer;
 }
 
 void SoftwareRenderer::renderInto(
     Framebuffer& framebuffer,
-    const Scene& scene,
+    const Scene& scene, const Camera& camera, Viewport viewport,
     View view,
     ColorPixel clearColor,
     std::span<const Winding> winding
 ) const {
-    framebuffer.resize(scene.camera.viewportWidth, scene.camera.viewportHeight);
+    framebuffer.resize(viewport.width, viewport.height);
     framebuffer.clear(clearColor);
 
-    if (scene.camera.viewportWidth == 0 || scene.camera.viewportHeight == 0) {
+    if (viewport.width == 0 || viewport.height == 0) {
         return;
     }
 
@@ -51,7 +50,7 @@ void SoftwareRenderer::renderInto(
         const auto& object = scene.objects[i];
         if (!object.visible || !object.model) return;
         if (object.pose) object.pose->requireModel(object.model);
-        drawModel(framebuffer, *object.model, object.pose.get(), object.transform, scene.camera, view,
+        drawModel(framebuffer, *object.model, object.pose.get(), object.transform, camera, viewport, view,
                   i < winding.size() ? winding[i] : Winding::Default, pass);
     };
     if (view == View::Preview) {
@@ -60,7 +59,7 @@ void SoftwareRenderer::renderInto(
         return;
     }
 
-    const RenderQueue queue(scene);
+    const RenderQueue queue(scene, camera, viewport);
     for (const auto& item : queue.items) drawObject(item.index, item.pass);
 }
 
@@ -69,7 +68,7 @@ void SoftwareRenderer::drawModel(
     const Model& model,
     const Pose* pose,
     const Transform& transform,
-    const Camera& camera,
+    const Camera& camera, Viewport viewport,
     View view,
     Winding winding,
     RenderPass pass
@@ -78,8 +77,8 @@ void SoftwareRenderer::drawModel(
     for (std::size_t index = 0; index < model.meshes.size(); ++index) {
         const auto& mesh = model.meshes[index];
         const auto projected = pose
-            ? projector_.project(deformVertices(mesh, pose->meshes()[index]), transform, camera, view)
-            : projector_.project(mesh.vertices, transform, camera, view);
+            ? projector_.project(deformVertices(mesh, pose->meshes()[index]), transform, camera, viewport, view)
+            : projector_.project(mesh.vertices, transform, camera, viewport, view);
 
         for (const auto& section : mesh.sections) {
             const auto& material = model.materials[section.materialIndex];

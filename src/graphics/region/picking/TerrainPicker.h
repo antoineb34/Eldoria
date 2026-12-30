@@ -4,6 +4,7 @@
 #include <span>
 
 #include "render/camera/Camera.h"
+#include "render/camera/Viewport.h"
 #include "render/model/Model.h"
 #include "world/Position.h"
 
@@ -28,14 +29,14 @@ class TerrainPicker {
 public:
     std::optional<TerrainHit> pickLayer(
         std::span<const TerrainPickSurface> surfaces,
-        const eld::render::Camera& camera,
+        const eld::render::Camera& camera, eld::render::Viewport viewport,
         const eld::world::TerrainOrigin& sceneOrigin,
         float mouseX,
         float mouseY
     ) const;
     std::optional<eld::world::TilePosition> pick(
         std::span<const TerrainPickSurface> surfaces,
-        const eld::render::Camera& camera,
+        const eld::render::Camera& camera, eld::render::Viewport viewport,
         const eld::world::TerrainOrigin& sceneOrigin,
         float mouseX,
         float mouseY

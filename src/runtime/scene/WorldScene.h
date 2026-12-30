@@ -12,6 +12,7 @@
 #include "graphics/model/ModelLibrary.h"
 #include "graphics/region/RegionBuilder.h"
 #include "render/scene/Scene.h"
+#include "render/camera/Camera.h"
 
 namespace eld::asset
 {

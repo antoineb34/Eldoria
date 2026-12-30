@@ -4,8 +4,7 @@
 #include "runtime/Runtime.h"
 #include "runtime/session/NetworkSession.h"
 #include "assets/Assets.h"
-#include "platform/Window.h"
-#include "render/Renderer.h"
+#include "host/Host.h"
 
 #include <cstdlib>
 #include <exception>
@@ -18,18 +17,17 @@ int main(int argc, char** argv)
         const auto options =
             eld::app::client::parseOptions(argc, argv);
 
-        eld::platform::Window window(options.title, 1280, 720);
-        eld::render::Renderer renderer(window);
-        window.show();
+        eld::Host host({.title = options.title, .width = 1280, .height = 720});
+        host.show();
 
         eld::asset::Assets assets(options.cache);
 
         eld::runtime::NetworkSession session;
         session.connect(options.host, options.port);
 
-        eld::runtime::Runtime runtime(assets, session, renderer);
+        eld::runtime::Runtime runtime(assets, session, host.renderer());
 
-        return eld::app::client::run(window, renderer, runtime);
+        return eld::app::client::run(host, runtime);
     }
     catch (const std::exception& error)
     {

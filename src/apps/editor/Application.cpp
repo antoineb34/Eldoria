@@ -8,49 +8,36 @@
 namespace eld::app::editor
 {
     Application::Application(const Options& options)
-        : window_("Eldoria Editor", options.width, options.height),
-          renderer_(window_),
-          ui_(window_)
+        : host_({
+              .title = "Eldoria Editor",
+              .width = options.width,
+              .height = options.height,
+              .graphicsApi = options.graphicsApi
+          }),
+          ui_(host_.window(), host_.renderer())
     {
     }
 
     int Application::run()
     {
-        window_.show();
-
-        const auto windowId = window_.id();
-
-        while (true)
+        const Host::EventHandler forwardToUI = [this](const auto& event)
         {
-            input_.beginFrame();
+            ui_.handleEvent(event);
+        };
 
-            bool closeRequested = false;
-            SDL_Event event;
-            while (window_.pollEvent(event))
-            {
-                input_.handleEvent(event, windowId);
-                ui_.handleEvent(event);
-
-                if (event.type == SDL_EVENT_QUIT ||
-                    (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == windowId))
-                    closeRequested = true;
-            }
-
-            if (!window_.hasKeyboardFocus() || window_.minimized())
-                input_.releaseAll();
-
-            if (closeRequested)
-                break;
-
+        host_.show();
+        while (host_.processEvents(forwardToUI))
+        {
             if (!ui_.beginFrame())
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(16));
                 continue;
             }
 
-            renderer_.clear(0.08f, 0.09f, 0.11f);
+            auto& renderer = host_.renderer();
+            renderer.clear(renderer.backbuffer(), {0.08f, 0.09f, 0.11f, 1.0f});
             ui_.render();
-            renderer_.present();
+            host_.present();
         }
 
         return EXIT_SUCCESS;

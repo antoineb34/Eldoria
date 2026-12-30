@@ -17,7 +17,8 @@
 #include "math/Mat4.h"
 #include "math/Vec4.h"
 
-#include "render/backend/Backend.h"
+#include "render/RenderSettings.h"
+#include "render/camera/Viewport.h"
 #include "render/debug/RenderStats.h"
 #include "render/pipeline/RenderPass.h"
 #include "render/camera/Camera.h"
@@ -30,17 +31,14 @@ namespace eld::render { struct MeshPose; }
 
 namespace eld::render::opengl {
 
-class OpenGLRenderer : public Backend {
+class OpenGLRenderer {
 public:
     enum class Style {
         LitWorld,
         UnlitPreview
     };
 
-    enum class PolygonMode {
-        Fill,
-        Wireframe
-    };
+    using PolygonMode = eld::render::PolygonMode;
 
     enum class SkinningMode { Automatic, Shader, Cpu };
 
@@ -58,6 +56,10 @@ public:
     struct FrameOptions {
         PolygonMode polygonMode = PolygonMode::Fill;
         eld::math::Vec4 clearColor;
+        bool shadows = true;
+        bool textures = true;
+        bool backfaceCulling = false;
+        bool unlit = false;
         SkinningMode skinning = SkinningMode::Automatic;
         DiagnosticPass diagnostic = DiagnosticPass::Color;
         std::vector<IdentificationRange>* identification = nullptr;
@@ -66,9 +68,7 @@ public:
     // The current OpenGL context must outlive the renderer.
     explicit OpenGLRenderer(Style style);
 
-    ~OpenGLRenderer() override;
-
-    void draw(const Scene& scene) override;
+    ~OpenGLRenderer();
 
     OpenGLRenderer(
         const OpenGLRenderer&
@@ -80,7 +80,7 @@ public:
 
     // Draws into the bound framebuffer in the same context used at construction.
     RenderStats render(
-        const Scene& scene,
+        const Scene& scene, const Camera& camera, Viewport viewport,
         const FrameOptions& options
     );
 
@@ -91,12 +91,12 @@ private:
     };
 
     void beginFrame(
-        const Camera& camera,
+        const Camera& camera, Viewport viewport,
         const Environment* environment,
         const FrameOptions& options
     );
 
-    void setCameraView(const Camera& camera);
+    void setCameraView(const Camera& camera, Viewport viewport);
 
     void drawModel(
         const std::shared_ptr<const Model>& model,
@@ -147,7 +147,7 @@ private:
     void bindPose(const PoseUniforms& uniforms, const Pose* pose, std::size_t meshIndex);
     static void prepareShadowMesh(GpuMesh& gpuMesh, const Mesh& mesh, const Model& model);
     void initializeShadowMap();
-    void renderShadowMap(const Scene& scene, const eld::math::Vec3& sunlightDirection);
+    void renderShadowMap(const Scene& scene, const Camera& camera, bool textures, const eld::math::Vec3& sunlightDirection);
     void destroyShadowMap();
     std::size_t shadowMapBytes() const;
 

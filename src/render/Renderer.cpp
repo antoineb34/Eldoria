@@ -1,70 +1,56 @@
 #include "Renderer.h"
-#include "render/scene/Scene.h"
-#include "render/target/RenderTarget.h"
-
-#include "backend/opengl/RendererImpl.h"
-#include "backend/opengl/OpenGLRenderer.h"
+#include "backend/Backend.h"
+#include "backend/opengl/OpenGLBackend.h"
+#include <stdexcept>
 
 namespace eld::render
 {
-    Renderer::Impl::Impl(platform::Window& window)
-        : context(window),
-          backend(std::make_unique<opengl::OpenGLRenderer>(
-              opengl::OpenGLRenderer::Style::LitWorld))
+    Renderer::Renderer(platform::Window& window, platform::GraphicsApi api)
     {
-    }
-
-    Renderer::Renderer(platform::Window& window)
-        : impl_(std::make_unique<Impl>(window))
-    {
+        switch (api)
+        {
+            case platform::GraphicsApi::OpenGL:
+                backend_ = opengl::createBackend(window);
+                return;
+        }
+        throw std::invalid_argument("Unsupported renderer graphics API");
     }
 
     Renderer::~Renderer() = default;
 
-    void Renderer::draw(const Scene& scene)
+    platform::GraphicsApi Renderer::graphicsApi() const noexcept
     {
-        impl_->backend->draw(scene);
+        return backend_->graphicsApi();
     }
 
-    void Renderer::draw(const Scene& scene, RenderTarget& target)
+    bool Renderer::isCurrentFor(const platform::Window& window) const noexcept
     {
-        target.render([&] {
-            const auto width = static_cast<decltype(scene.camera.viewportWidth)>(target.width());
-            const auto height = static_cast<decltype(scene.camera.viewportHeight)>(target.height());
-            if (scene.camera.viewportWidth == width && scene.camera.viewportHeight == height)
-            {
-                draw(scene);
-                return;
-            }
-
-            // A preview can use a different aspect ratio without changing
-            // the camera used by the main window.
-            auto preview = scene;
-            preview.camera.viewportWidth = width;
-            preview.camera.viewportHeight = height;
-            draw(preview);
-        });
+        return backend_->isCurrentFor(window);
     }
 
-    std::optional<RaycastHit> Renderer::raycast(
-        const Scene& scene, float viewportX, float viewportY, RaycastProjection projection) const
+    const RenderTarget& Renderer::backbuffer() const
     {
-        return eld::render::raycast(scene, viewportX, viewportY, projection);
+        return backend_->backbuffer();
     }
 
-    std::optional<RaycastHit> Renderer::raycast(
-        const Scene& scene, eld::math::Vec2 pixel, RaycastProjection projection) const
+    RenderTarget Renderer::createTarget(int width, int height)
     {
-        return eld::render::raycast(scene, pixel, projection);
+        return backend_->createTarget(width, height);
     }
 
-    void Renderer::clear(float red, float green, float blue) const
+    void Renderer::clear(const RenderTarget& target, math::Vec4 color)
     {
-        impl_->context.clear(red, green, blue);
+        backend_->clear(target, color);
     }
 
-    void Renderer::present() const
+    void Renderer::draw(const Scene& scene, const Camera& camera,
+                        const RenderTarget& target, const RenderSettings& settings)
     {
-        impl_->context.present();
+        backend_->draw(scene, camera, target, settings);
+    }
+
+    void Renderer::present()
+    {
+        backend_->present();
     }
 }

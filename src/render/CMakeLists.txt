@@ -1,5 +1,4 @@
 add_library(eldoria_render_core STATIC
-    backend/Backend.h
     camera/Frustum.h
     debug/RenderStats.h
     lighting/Shadows.h
@@ -51,10 +50,12 @@ target_link_libraries(eldoria_render PUBLIC
 add_library(eldoria_renderer STATIC
     Renderer.h
     Renderer.cpp
-    backend/opengl/RendererImpl.h
+    backend/Backend.h
+    backend/opengl/OpenGLBackend.cpp
+    backend/opengl/OpenGLBackend.h
+    RenderSettings.h
     target/RenderTarget.h
-    backend/opengl/RenderTargetImpl.h
-    backend/opengl/RenderTarget.cpp
+    target/RenderTarget.cpp
 )
 add_library(Eldoria::Renderer ALIAS eldoria_renderer)
 target_link_libraries(eldoria_renderer
@@ -62,6 +63,8 @@ target_link_libraries(eldoria_renderer
     PRIVATE Eldoria::Platform Eldoria::Render
 )
 
-if(TARGET Eldoria::PlatformUI)
-    add_subdirectory(backend/opengl/ui EXCLUDE_FROM_ALL)
+if(ELDORIA_BUILD_EDITOR OR ELDORIA_BUILD_CLIENT)
+    add_executable(eldoria_renderer_check EXCLUDE_FROM_ALL
+        ${PROJECT_SOURCE_DIR}/tests/render/DesktopRendererTests.cpp)
+    target_link_libraries(eldoria_renderer_check PRIVATE Eldoria::Renderer Eldoria::Render)
 endif()

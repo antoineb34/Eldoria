@@ -157,7 +157,8 @@ int main() {
         require(videoDriver && std::string_view(videoDriver) == "offscreen" &&
                 forceSoftware && std::string_view(forceSoftware) == "1",
                 "Set SDL_VIDEODRIVER=offscreen and LIBGL_ALWAYS_SOFTWARE=1 before running");
-        eld::platform::Window window("Equal-depth overlay visual fixture", Width, Height, eld::platform::Window::Offscreen);
+        eld::platform::Window window("Equal-depth overlay visual fixture", Width, Height,
+            eld::platform::GraphicsApi::OpenGL, eld::platform::Window::Mode::Offscreen);
         render::opengl::Context context(window);
         require(context.native() != nullptr, "Could not open software OpenGL context");
         require(GLAD_GL_VERSION_3_3 != 0, "OpenGL loader failed");

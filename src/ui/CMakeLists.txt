@@ -27,5 +27,5 @@ target_include_directories(eldoria_ui
     PRIVATE "${imgui_dir}/backends"
 )
 target_link_libraries(eldoria_ui
-    PRIVATE Eldoria::Platform OpenGL::GL ${CMAKE_DL_LIBS}
+    PRIVATE Eldoria::Platform Eldoria::Renderer OpenGL::GL ${CMAKE_DL_LIBS}
 )

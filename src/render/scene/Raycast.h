@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <optional>
 
+#include "render/camera/Camera.h"
+#include "render/camera/Viewport.h"
 #include "math/Vec2.h"
 #include "math/Vec3.h"
 #include "render/scene/Scene.h"
@@ -34,15 +36,15 @@ enum class RaycastProjection {
 // Coordinates are framebuffer pixels relative to the top-left of this scene's viewport.
 // This query is also available to offline tools without a graphics context.
 [[nodiscard]] std::optional<RaycastHit> raycast(
-    const Scene& scene, float viewportX, float viewportY,
+    const Scene& scene, const Camera& camera, Viewport viewport, float viewportX, float viewportY,
     RaycastProjection projection = RaycastProjection::LitWorld
 );
 
 [[nodiscard]] inline std::optional<RaycastHit> raycast(
-    const Scene& scene, eld::math::Vec2 pixel,
+    const Scene& scene, const Camera& camera, Viewport viewport, eld::math::Vec2 pixel,
     RaycastProjection projection = RaycastProjection::LitWorld
 ) {
-    return raycast(scene, pixel.x, pixel.y, projection);
+    return raycast(scene, camera, viewport, pixel.x, pixel.y, projection);
 }
 
 }

@@ -152,12 +152,12 @@ std::size_t OpenGLRenderer::shadowMapBytes() const {
     return shadowTexture_ ? static_cast<std::size_t>(shadows::ShadowSize) * shadows::ShadowSize * 3 : 0;
 }
 
-void OpenGLRenderer::renderShadowMap(const Scene& scene, const eld::math::Vec3& sunlightDirection) {
+void OpenGLRenderer::renderShadowMap(const Scene& scene, const Camera& camera, bool textures, const eld::math::Vec3& sunlightDirection) {
     if (!shadowFramebuffer_) {
         initializeShadowMap();
     }
 
-    shadowViewProjection_ = shadows::lightViewProjection(scene.camera, sunlightDirection);
+    shadowViewProjection_ = shadows::lightViewProjection(camera, sunlightDirection);
 
     GLint drawFramebuffer = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
@@ -219,7 +219,7 @@ void OpenGLRenderer::renderShadowMap(const Scene& scene, const eld::math::Vec3& 
                     glUniform1i(casterMaskedLocation_, range.maskMaterial.has_value());
                     if (range.maskMaterial) {
                         const auto& material = model->materials[*range.maskMaterial];
-                        const bool hasTexture = static_cast<bool>(material.texture);
+                        const bool hasTexture = textures && static_cast<bool>(material.texture);
                         glUniform1i(casterHasTextureLocation_, hasTexture);
                         if (hasTexture) {
                             auto& texture = ensureTexture(material.texture);

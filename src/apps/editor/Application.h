@@ -1,8 +1,6 @@
 #pragma once
 
-#include "platform/Window.h"
-#include "platform/Input.h"
-#include "render/Renderer.h"
+#include "host/Host.h"
 #include "ui/UI.h"
 
 namespace eld::app::editor
@@ -17,9 +15,7 @@ namespace eld::app::editor
         int run();
 
     private:
-        platform::Window window_;
-        platform::Input input_;
-        render::Renderer renderer_;
+        Host host_;
         ui::UI ui_;
     };
 }

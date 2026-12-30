@@ -1,7 +1,5 @@
 #pragma once
 
-#include <cstdint>
-
 #include "math/Vec3.h"
 
 namespace eld::render {
@@ -23,9 +21,6 @@ struct Camera {
 
     float nearPlane = 1.0f;
     float farPlane = 10000.0f;
-
-    std::uint32_t viewportWidth = 800;
-    std::uint32_t viewportHeight = 600;
 };
 
 }

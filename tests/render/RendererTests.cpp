@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "platform/Event.h"
 #include "platform/Window.h"
 #include "render/Renderer.h"
 #include "render/target/RenderTarget.h"
@@ -31,7 +32,7 @@ TEST_CASE("Two successive renderers can use one application window", "[render][o
 {
     using namespace eld::render;
 
-    eld::platform::Window window("Renderer lifetime", 64, 64);
+    eld::platform::Window window("Renderer lifetime", 64, 64, eld::platform::GraphicsApi::OpenGL);
     auto* native = window.native();
     const auto id = SDL_GetWindowID(native);
     REQUIRE(id != 0);
@@ -62,7 +63,7 @@ TEST_CASE("Two successive renderers can use one application window", "[render][o
 TEST_CASE("An offscreen target can resize and nest without a UI", "[render][opengl][target]")
 {
     using namespace eld::render;
-    eld::platform::Window window("Render target", 64, 64);
+    eld::platform::Window window("Render target", 64, 64, eld::platform::GraphicsApi::OpenGL);
     Renderer renderer(window);
     RenderTarget outer(renderer);
     RenderTarget inner(renderer);
@@ -97,4 +98,35 @@ TEST_CASE("An offscreen target can resize and nest without a UI", "[render][open
     renderer.draw(scene, outer);
     outer.render([&] { CHECK(readRed() == 0); });
     CHECK_FALSE(renderer.raycast(scene, 1, 1));
+}
+
+TEST_CASE("Window mode and graphics API are independent", "[platform][opengl]")
+{
+    using namespace eld::platform;
+    static_assert(!std::is_copy_constructible_v<Window>);
+    static_assert(!std::is_constructible_v<Window, const char*, int, int, SDL_WindowFlags>);
+
+    Window desktop("Desktop", 64, 64, GraphicsApi::OpenGL);
+    Window offscreen("Offscreen", 32, 32, GraphicsApi::OpenGL, Window::Mode::Offscreen);
+    const auto desktopFlags = SDL_GetWindowFlags(desktop.native());
+    const auto offscreenFlags = SDL_GetWindowFlags(offscreen.native());
+    CHECK((desktopFlags & SDL_WINDOW_OPENGL) != 0);
+    CHECK((desktopFlags & SDL_WINDOW_HIDDEN) != 0);
+    CHECK((desktopFlags & SDL_WINDOW_RESIZABLE) != 0);
+    CHECK((offscreenFlags & SDL_WINDOW_OPENGL) != 0);
+    CHECK((offscreenFlags & SDL_WINDOW_HIDDEN) != 0);
+    CHECK((offscreenFlags & SDL_WINDOW_RESIZABLE) == 0);
+}
+
+TEST_CASE("Close events apply to the matching window and quit applies to all", "[platform]")
+{
+    SDL_Event event{};
+    event.window.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    event.window.windowID = 42;
+    CHECK(eld::platform::requestsClose(event, 42));
+    CHECK_FALSE(eld::platform::requestsClose(event, 43));
+    event.type = SDL_EVENT_QUIT;
+    CHECK(eld::platform::requestsClose(event, 43));
+    event.type = SDL_EVENT_KEY_DOWN;
+    CHECK_FALSE(eld::platform::requestsClose(event, 42));
 }

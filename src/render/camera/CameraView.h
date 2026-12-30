@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "Camera.h"
+#include "Viewport.h"
 
 namespace eld::render {
 
@@ -14,14 +15,14 @@ struct CameraView {
     float verticalProjectionScale;
 };
 
-inline CameraView buildCameraView(const Camera& camera)
+inline CameraView buildCameraView(const Camera& camera, Viewport viewport)
 {
     // The LitWorld view looks along -Z at zero yaw and pitch.
     const float yawCos = std::cos(camera.rotation.y);
     const float yawSin = std::sin(camera.rotation.y);
     const float pitchCos = std::cos(camera.rotation.x);
     const float pitchSin = std::sin(camera.rotation.x);
-    const float aspect = static_cast<float>(camera.viewportWidth) / camera.viewportHeight;
+    const float aspect = static_cast<float>(viewport.width) / viewport.height;
     const float projectionScale = 1.0f / std::tan(camera.verticalFov * 0.5f);
 
     return {

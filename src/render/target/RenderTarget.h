@@ -1,34 +1,31 @@
 #pragma once
 
-#include <functional>
+#include "render/camera/Viewport.h"
 #include <memory>
 
 namespace eld::render
 {
-    class Renderer;
+    class Backend;
+    class TargetStorage;
 
-    // Owns one offscreen color image and depth buffer. Use on the rendering
-    // thread, within the lifetime of the renderer. Resize before the first draw.
+    // Owned targets are movable. Borrow the window backbuffer from Renderer.
+    // Release offscreen targets before destroying their renderer.
     class RenderTarget
     {
     public:
-        explicit RenderTarget(Renderer& renderer);
         ~RenderTarget();
+        RenderTarget(RenderTarget&&) noexcept;
+        RenderTarget& operator=(RenderTarget&&) noexcept;
 
-        RenderTarget(const RenderTarget&) = delete;
-        RenderTarget& operator=(const RenderTarget&) = delete;
-
-        int width() const;
-        int height() const;
+        [[nodiscard]] Viewport viewport() const;
+        [[nodiscard]] int width() const;
+        [[nodiscard]] int height() const;
         void resize(int width, int height);
 
-        // Scope multiple draws to this image. On return or exception the
-        // previous framebuffer bindings and viewport have been restored.
-        void render(const std::function<void()>& draw) const;
-
     private:
-        friend class UI;
-        struct Impl;
-        std::unique_ptr<Impl> impl_;
+        friend class Backend;
+        explicit RenderTarget(std::unique_ptr<TargetStorage> storage);
+        TargetStorage& storage() const;
+        std::unique_ptr<TargetStorage> storage_;
     };
 }
