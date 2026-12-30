@@ -3,7 +3,9 @@ target_link_libraries(eldoria_backend_tests PRIVATE Eldoria::RenderCore Catch2::
 add_test(NAME render_backend_software COMMAND eldoria_backend_tests)
 
 add_executable(eldoria_renderer_tests RendererTests.cpp)
-target_link_libraries(eldoria_renderer_tests PRIVATE Eldoria::Renderer eldoria_glad OpenGL::GL Catch2::Catch2WithMain)
+target_link_libraries(eldoria_renderer_tests PRIVATE
+    Eldoria::Platform Eldoria::Renderer eldoria_glad OpenGL::GL Catch2::Catch2WithMain
+)
 add_test(NAME renderer_lifetime COMMAND eldoria_renderer_tests)
 set_tests_properties(renderer_lifetime PROPERTIES
     LABELS "visual;render;opengl"

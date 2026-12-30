@@ -1,33 +1,51 @@
 #include "Options.h"
 
+#include <charconv>
 #include <stdexcept>
 #include <string>
-#include <string_view>
+#include <system_error>
 
 namespace eld::app::editor
 {
+    std::string_view usage()
+    {
+        return "Usage: eldoria-editor [--width PIXELS] [--height PIXELS] [--help]\n";
+    }
+
     Options parseOptions(int argc, char** argv)
     {
         Options options;
-        bool cacheSpecified = false;
+
         for (int i = 1; i < argc; ++i)
         {
             const std::string_view argument = argv[i];
+
             if (argument == "--help" || argument == "-h")
             {
                 options.help = true;
                 continue;
             }
-            if (argument != "--cache")
-                throw std::invalid_argument("Unknown option: " + std::string(argument));
-            if (cacheSpecified)
-                throw std::invalid_argument("--cache was specified twice");
-            if (++i >= argc || argv[i][0] == '\0' || std::string_view(argv[i]).starts_with("-"))
-                throw std::invalid_argument("--cache requires a directory");
 
-            options.cache = argv[i];
-            cacheSpecified = true;
+            if (argument != "--width" && argument != "--height")
+                throw std::invalid_argument("Unknown option: " + std::string(argument));
+
+            if (++i == argc)
+                throw std::invalid_argument(std::string(argument) + " requires a value");
+
+            const std::string_view value = argv[i];
+            const auto end = value.data() + value.size();
+            int pixels = 0;
+            const auto result = std::from_chars(value.data(), end, pixels);
+
+            if (result.ec != std::errc{} || result.ptr != end || pixels <= 0)
+                throw std::invalid_argument(std::string(argument) + " requires a positive integer");
+
+            if (argument == "--width")
+                options.width = pixels;
+            else
+                options.height = pixels;
         }
+
         return options;
     }
 }

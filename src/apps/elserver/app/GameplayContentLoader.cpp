@@ -1,7 +1,7 @@
 #include "app/GameplayContentLoader.h"
 
-#include "apps/content/ContentJson.h"
-#include "apps/content/NpcContent.h"
+#include "manifest/ContentJson.h"
+#include "manifest/NpcContent.h"
 #include "app/LiveGameplayTiming.h"
 #include "world/World.h"
 
@@ -12,6 +12,7 @@ namespace eld::elserver {
 namespace {
 
 using namespace app::content;
+using namespace manifest;
 using namespace game;
 
 ItemId item(const Json& row, std::string_view name = "item") {

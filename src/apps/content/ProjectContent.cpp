@@ -1,7 +1,7 @@
 #include "apps/content/ProjectContent.h"
 
-#include "apps/content/ContentJson.h"
-#include "apps/content/NpcContent.h"
+#include "manifest/ContentJson.h"
+#include "manifest/NpcContent.h"
 #include "apps/content/animation/AnimationPresentationCatalog.h"
 #include "assets/Assets.h"
 #include "world/World.h"
@@ -13,6 +13,8 @@
 
 namespace eld::app::content {
 namespace {
+
+using namespace manifest;
 
 std::filesystem::path contentFile(const std::filesystem::path& root, const Json& value) {
     const std::filesystem::path relative = value.get<std::string>();

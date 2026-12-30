@@ -1,10 +1,10 @@
 #pragma once
 
-#include "apps/content/ContentJson.h"
-#include "apps/content/ProjectContent.h"
-#include "game/Npc.h"
+#include "ContentJson.h"
+#include "NpcAppearance.h"
+#include "rules/NpcRules.h"
 
-namespace eld::app::content {
+namespace eld::manifest {
 
 inline game::NpcDefinition readNpcRule(const Json& n) {
     game::NpcDefinition result;

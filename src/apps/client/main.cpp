@@ -4,6 +4,7 @@
 #include "runtime/Runtime.h"
 #include "runtime/session/NetworkSession.h"
 #include "assets/Assets.h"
+#include "platform/Window.h"
 #include "render/Renderer.h"
 
 #include <cstdlib>
@@ -17,7 +18,9 @@ int main(int argc, char** argv)
         const auto options =
             eld::app::client::parseOptions(argc, argv);
 
-        eld::render::Renderer renderer(options.title);
+        eld::platform::Window window(options.title, 1280, 720);
+        eld::render::Renderer renderer(window);
+        window.show();
 
         eld::asset::Assets assets(options.cache);
 
@@ -26,7 +29,7 @@ int main(int argc, char** argv)
 
         eld::runtime::Runtime runtime(assets, session, renderer);
 
-        return eld::app::client::run(renderer, runtime);
+        return eld::app::client::run(window, renderer, runtime);
     }
     catch (const std::exception& error)
     {

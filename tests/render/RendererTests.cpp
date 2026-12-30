@@ -4,6 +4,7 @@
 #include "render/Renderer.h"
 #include "render/target/RenderTarget.h"
 #include <stdexcept>
+#include <type_traits>
 #include "render/scene/Scene.h"
 
 #include <glad/gl.h>
@@ -16,19 +17,30 @@ namespace
     template<class T>
     concept ExposesContext = requires(T& value) { value.context(); };
 
+    template<class T>
+    concept ExposesWindow = requires(T& value) { value.window(); };
+
+    static_assert(std::is_constructible_v<eld::render::Renderer, eld::platform::Window&>);
+    static_assert(!std::is_constructible_v<eld::render::Renderer, const char*, int, int>);
+    static_assert(!ExposesWindow<eld::render::Renderer>);
     static_assert(!ExposesBackend<eld::render::Renderer>);
     static_assert(!ExposesContext<eld::render::Renderer>);
 }
 
-TEST_CASE("A desktop renderer can draw and reopen its window", "[render][opengl]")
+TEST_CASE("Two successive renderers can use one application window", "[render][opengl]")
 {
     using namespace eld::render;
 
+    eld::platform::Window window("Renderer lifetime", 64, 64);
+    auto* native = window.native();
+    const auto id = SDL_GetWindowID(native);
+    REQUIRE(id != 0);
+
     for (int attempt = 0; attempt < 2; ++attempt)
     {
-        Renderer renderer("Renderer lifetime", 64, 64);
+        Renderer renderer(window);
         REQUIRE(SDL_GL_GetCurrentContext() != nullptr);
-        REQUIRE(renderer.window().native() == SDL_GL_GetCurrentWindow());
+        REQUIRE(native == SDL_GL_GetCurrentWindow());
 
         eld::render::Scene scene;
         scene.camera.viewportWidth = 64;
@@ -44,12 +56,14 @@ TEST_CASE("A desktop renderer can draw and reopen its window", "[render][opengl]
         CHECK(pixel[2] == 0);
         renderer.present();
     }
+    CHECK(SDL_GetWindowFromID(id) == native);
 }
 
 TEST_CASE("An offscreen target can resize and nest without a UI", "[render][opengl][target]")
 {
     using namespace eld::render;
-    Renderer renderer("Render target", 64, 64);
+    eld::platform::Window window("Render target", 64, 64);
+    Renderer renderer(window);
     RenderTarget outer(renderer);
     RenderTarget inner(renderer);
     REQUIRE_THROWS_AS(outer.resize(0, 10), std::invalid_argument);

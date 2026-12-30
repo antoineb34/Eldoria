@@ -1,7 +1,6 @@
 #pragma once
 
 #include <memory>
-#include <string>
 
 #include "render/scene/Raycast.h"
 
@@ -14,13 +13,13 @@ namespace eld::render
     class Renderer
     {
     public:
-        explicit Renderer(const std::string& title, int width = 1280, int height = 720);
+        // The application owns the window and keeps it alive through teardown.
+        explicit Renderer(platform::Window& window);
         ~Renderer();
 
         Renderer(const Renderer&) = delete;
         Renderer& operator=(const Renderer&) = delete;
 
-        platform::Window& window() const;
         void draw(const Scene& scene);
         void draw(const Scene& scene, RenderTarget& target);
         [[nodiscard]] std::optional<RaycastHit> raycast(

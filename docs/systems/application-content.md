@@ -13,10 +13,16 @@ content/
   animation_bindings.csv
   animation_binding_provenance.csv
 
+src/rules/
+  ItemRules.h
+  NpcRules.h
+src/manifest/
+  ContentJson.h
+  NpcAppearance.h
+  NpcContent.h
 src/apps/
   content/
     ProjectContent.h/.cpp
-    ContentJson.h
     animation/
   elclient/
     app/ClientOptions.h/.cpp
@@ -35,6 +41,18 @@ src/apps/
     views/
     viewport/
 ```
+
+## Shared NPC and item definitions
+
+The header-only `rules` layer holds the gameplay value types, NPC defaults,
+validation and inventory limits shared by Forge and the game. Its C++ types
+remain in `eld::game`. Actors, mutable inventory slots and simulation state
+stay in `src/game`.
+
+The `manifest` headers read project JSON into these values. Forge uses those
+readers directly to validate drafts. The project loader reads appearance
+bindings, and the server loads authoritative rules and scales gameplay ticks.
+Forge never needs to construct a live inventory, NPC or application project.
 
 ## Select a project
 

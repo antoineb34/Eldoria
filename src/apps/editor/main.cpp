@@ -1,28 +1,26 @@
 #include "Application.h"
 #include "Options.h"
 
-#include "assets/Assets.h"
-#include "render/Renderer.h"
-
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+
+namespace editor = eld::app::editor;
 
 int main(int argc, char** argv)
 {
     try
     {
-        const auto options = eld::app::editor::parseOptions(argc, argv);
+        const auto options = editor::parseOptions(argc, argv);
+
         if (options.help)
         {
-            std::cout << "Usage: eldoria-editor [--cache DIR] [--help]\n";
+            std::cout << editor::usage();
             return EXIT_SUCCESS;
         }
 
-        eld::render::Renderer renderer("Eldoria Editor", 1280, 800);
-
-        eld::asset::Assets assets(options.cache);
-        return eld::app::editor::run(renderer, assets);
+        editor::Application application(options);
+        return application.run();
     }
     catch (const std::exception& error)
     {

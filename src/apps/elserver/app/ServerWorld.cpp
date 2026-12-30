@@ -2,7 +2,7 @@
 
 #include "InteractionPackets.h"
 #include "app/GameplayContentLoader.h"
-#include "apps/content/NpcContent.h"
+#include "manifest/NpcContent.h"
 #include "assets/Assets.h"
 #include "world/region/RegionLoader.h"
 
@@ -113,8 +113,8 @@ namespace eld::elserver
     {
         // Use the same immutable rules for region discovery and gameplay. The editor
         // can place NPCs and the player outside the shipped world's loading windows.
-        const auto data = app::content::readJson(project.gameplay);
-        app::content::version(data);
+        const auto data = manifest::readJson(project.gameplay);
+        manifest::version(data);
         auto pinned = project;
         const auto require = [&](world::TilePosition tile) {
             if (!validTile(tile)) throw std::invalid_argument("Invalid playtest tile " + describe(tile));
@@ -126,12 +126,12 @@ namespace eld::elserver
         }
         require(project.initialTile);
         for (const auto& placement : project.placements) require(placement.tile);
-        for (const auto& npc : app::content::array<game::NpcSpawn>(data, "npc_spawns", app::content::readNpcSpawn)) {
+        for (const auto& npc : manifest::array<game::NpcSpawn>(data, "npc_spawns", manifest::readNpcSpawn)) {
             require(npc.home);
             pinned.regionCenters.push_back(npc.home);
         }
         if (data.contains("player_death") && data.at("player_death").contains("respawn")) {
-            const auto respawn = app::content::tile(data.at("player_death").at("respawn"));
+            const auto respawn = manifest::tile(data.at("player_death").at("respawn"));
             require(respawn);
             pinned.regionCenters.push_back(respawn);
         }

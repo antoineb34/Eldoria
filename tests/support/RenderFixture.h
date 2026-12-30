@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/Window.h"
 #include "render/backend/opengl/Context.h"
 
 #include <glad/gl.h>
@@ -10,13 +11,15 @@ namespace eld::test {
 class OffscreenRenderFixture {
 public:
     explicit OffscreenRenderFixture(int width = 32, int height = 32)
-        : context_("Eldoria test fixture", width, height) {
+        : window_("Eldoria test fixture", width, height, platform::Window::Offscreen),
+          context_(window_) {
         if (!context_.native() || !GLAD_GL_VERSION_3_3) {
             throw std::runtime_error("Cannot initialize the offscreen OpenGL fixture");
         }
     }
 
 private:
+    platform::Window window_;
     render::opengl::Context context_;
 };
 

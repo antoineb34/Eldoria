@@ -1,18 +1,21 @@
 #pragma once
 
 #include "Viewport.h"
+#include "Workspace.h"
 #include "platform/Input.h"
 #include "runtime/Runtime.h"
 #include "runtime/session/OfflineSession.h"
 
 namespace eld::app::editor
 {
-    class Playtest
+    class PlaytestWorkspace final : public Workspace
     {
     public:
-        Playtest(asset::Assets& assets, render::Renderer& renderer, world::TilePosition spawn);
-        void draw(float deltaTime, const platform::Input& input);
-        void releaseInput();
+        PlaytestWorkspace(asset::Assets& assets, render::Renderer& renderer,
+                          world::TilePosition spawn, unsigned id);
+
+        void draw(float deltaTime, const platform::Input& input) override;
+        void releaseInput() override;
 
     private:
         runtime::OfflineSession session_;

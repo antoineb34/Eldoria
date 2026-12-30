@@ -1,32 +1,36 @@
 #include "Application.h"
-#include "Workspace.h"
+#include "Options.h"
 
-#include "platform/Input.h"
-#include "render/Renderer.h"
-#include "platform/Window.h"
-#include "render/ui/UI.h"
-
-#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <thread>
 
 namespace eld::app::editor
 {
-    int run(render::Renderer& renderer, asset::Assets& assets)
+    Application::Application(const Options& options)
+        : window_("Eldoria Editor", options.width, options.height),
+          renderer_(window_),
+          ui_(window_)
     {
-        auto& window = renderer.window();
-        render::UI ui(renderer);
-        Workspace workspace(assets, renderer);
-        platform::Input input;
+    }
 
-        while (window.processEvents(input, render::UI::processEvent))
+    int Application::run()
+    {
+        window_.show();
+
+        while (window_.processEvents(input_, ui::UI::processEvent))
         {
-            if (!ui.beginFrame())
+            if (!ui_.beginFrame())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(16));
                 continue;
+            }
 
-            workspace.draw(std::min(ui.deltaTime(), 0.1f), input);
-            renderer.clear(0.08f, 0.09f, 0.11f);
-            ui.render();
-            renderer.present();
+            renderer_.clear(0.08f, 0.09f, 0.11f);
+            ui_.render();
+            renderer_.present();
         }
-        return 0;
+
+        return EXIT_SUCCESS;
     }
 }

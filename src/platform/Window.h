@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Video.h"
+
 #include <SDL3/SDL.h>
 
 #include <string>
@@ -19,8 +21,12 @@ namespace eld::platform
 
         using EventHandler = void (*)(const SDL_Event&);
 
-        // A platform::Video instance must outlive the window.
-        Window(const std::string& title, int width, int height, SDL_WindowFlags flags = 0);
+        // Desktop windows start hidden. The application shows them when ready.
+        static constexpr SDL_WindowFlags Desktop = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN |
+                                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        static constexpr SDL_WindowFlags Offscreen = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN;
+
+        Window(const std::string& title, int width, int height, SDL_WindowFlags flags = Desktop);
         ~Window();
 
         Window(const Window&) = delete;
@@ -34,6 +40,8 @@ namespace eld::platform
         SDL_Window* native() const { return window_; }
 
     private:
-        SDL_Window* window_;
+        // Keep SDL video alive through SDL_DestroyWindow, including during unwinding.
+        Video video_;
+        SDL_Window* window_ = nullptr;
     };
 }

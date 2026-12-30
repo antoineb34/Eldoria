@@ -7,24 +7,19 @@
 
 namespace eld::render
 {
-    Renderer::Impl::Impl(const std::string& title, int width, int height)
-        : context(title, width, height),
+    Renderer::Impl::Impl(platform::Window& window)
+        : context(window),
           backend(std::make_unique<opengl::OpenGLRenderer>(
               opengl::OpenGLRenderer::Style::LitWorld))
     {
     }
 
-    Renderer::Renderer(const std::string& title, int width, int height)
-        : impl_(std::make_unique<Impl>(title, width, height))
+    Renderer::Renderer(platform::Window& window)
+        : impl_(std::make_unique<Impl>(window))
     {
     }
 
     Renderer::~Renderer() = default;
-
-    platform::Window& Renderer::window() const
-    {
-        return impl_->context.window();
-    }
 
     void Renderer::draw(const Scene& scene)
     {

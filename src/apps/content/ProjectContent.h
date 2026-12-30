@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "manifest/NpcAppearance.h"
 #include "world/Position.h"
 
 namespace eld::asset { class Assets; }
@@ -22,13 +23,7 @@ struct ItemAppearance {
     std::optional<std::uint16_t> attack;
 };
 
-struct NpcAppearance {
-    std::uint32_t npc;
-    std::uint16_t nativeNpc;
-    std::optional<std::uint16_t> attack;
-    std::optional<std::uint16_t> block;
-    std::optional<std::uint16_t> death;
-};
+using manifest::NpcAppearance;
 
 struct Placement {
     std::string key;

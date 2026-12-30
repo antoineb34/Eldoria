@@ -1,5 +1,7 @@
 #include "live/GameplayAuthoring.h"
-#include "apps/content/NpcContent.h"
+#include "manifest/NpcContent.h"
+#include "rules/ItemRules.h"
+#include "rules/NpcRules.h"
 #include "assets/model/ModelStore.h"
 #include "definition/npc/NpcStore.h"
 #include "definition/item/ItemStore.h"
@@ -11,7 +13,7 @@
 
 namespace eld::forge::live {
 namespace {
-using namespace app::content;
+using namespace manifest;
 namespace fs = std::filesystem;
 constexpr std::size_t HistoryLimit = 64;
 
@@ -157,7 +159,7 @@ ItemRules validateItems(const Json& rules, const Json& appearance, const cache::
         auto& total = totals[id];
         slots += item.stackLimit == 1 ? quantity : (total == 0 ? 1 : 0);
         total += quantity;
-        if (!quantity || (item.stackLimit > 1 && total > item.stackLimit) || slots > game::Inventory::SlotCount)
+        if (!quantity || (item.stackLimit > 1 && total > item.stackLimit) || slots > game::InventorySlotCount)
             reject(ErrorKind::Compilation, "Starting inventory exceeds a stack or the 28 available slots, or has zero quantity");
     }
     for (const auto& row : entries(rules, "axes"))
@@ -166,7 +168,7 @@ ItemRules validateItems(const Json& rules, const Json& appearance, const cache::
         for (const auto& row : entries(rules, key)) {
             const auto& product = row.at("product");
             const auto& item = requireItem(number<ItemId>(product, "item"), key);
-            if (!game::Inventory::canFitEmpty(item, number<std::uint32_t>(product, "quantity")))
+            if (!game::fitsEmptyInventory(item, number<std::uint32_t>(product, "quantity")))
                 reject(ErrorKind::Compilation, std::string(key) + " product does not fit in inventory");
         }
     if (rules.contains("pickaxe")) requireItem(number<ItemId>(rules.at("pickaxe"), "item"), "Pickaxe");
@@ -191,7 +193,7 @@ void validate(const Json& pair, const cache::Cache& cache) {
             reject(ErrorKind::Compilation,"Invalid or duplicate NPC rule " + std::to_string(id));
         if (npc.loot) {
             const auto it = items.find(static_cast<ItemId>(npc.loot->item));
-            if (it == items.end() || !game::Inventory::canFitEmpty(it->second,npc.loot->quantity) ||
+            if (it == items.end() || !game::fitsEmptyInventory(it->second,npc.loot->quantity) ||
                 (rules.contains("ground_items") && number<std::uint32_t>(rules.at("ground_items"),"maximum_piles",1)==0))
                 reject(ErrorKind::Compilation,"Invalid loot for NPC " + std::to_string(id));
         }

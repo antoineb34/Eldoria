@@ -58,8 +58,8 @@ add_library(eldoria_renderer STATIC
 )
 add_library(Eldoria::Renderer ALIAS eldoria_renderer)
 target_link_libraries(eldoria_renderer
-    PUBLIC Eldoria::RenderCore Eldoria::Platform
-    PRIVATE Eldoria::Render
+    PUBLIC Eldoria::RenderCore
+    PRIVATE Eldoria::Platform Eldoria::Render
 )
 
 if(TARGET Eldoria::PlatformUI)

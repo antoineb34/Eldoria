@@ -2,8 +2,8 @@ add_executable(eldoria-editor
     main.cpp
     Options.cpp
     Application.cpp
-    Workspace.cpp
-    Playtest.cpp
+    PlaytestLauncher.cpp
+    PlaytestWorkspace.cpp
     Viewport.cpp
 )
 

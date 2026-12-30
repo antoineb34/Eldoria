@@ -14,6 +14,7 @@
 #include "render/backend/opengl/OpenGLRenderer.h"
 #include "render/backend/software/SoftwareRenderer.h"
 #include "render/model/Pose.h"
+#include "platform/Window.h"
 #include "render/backend/opengl/Context.h"
 
 namespace {
@@ -121,7 +122,8 @@ TEST_CASE("Poses validate their binding and deform software and transparent rayc
 }
 
 TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "[pose][opengl]") {
-    const eld::render::opengl::Context context("OpenGL skinning", Size, Size);
+    eld::platform::Window window("OpenGL skinning", Size, Size, eld::platform::Window::Offscreen);
+    const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     const auto model = panel();
     auto scene = sceneFor();
@@ -190,7 +192,8 @@ TEST_CASE("OpenGL poses match CPU reference pixels and reuse shared geometry", "
 }
 
 TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the CPU reference", "[pose][opengl]") {
-    const eld::render::opengl::Context context("Posed shadow", Size, Size);
+    eld::platform::Window window("Posed shadow", Size, Size, eld::platform::Window::Offscreen);
+    const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     auto scene = sceneFor();
     scene.camera.position = {0, 12, 0};
@@ -219,7 +222,8 @@ TEST_CASE("OpenGL deforms offscreen shadow casters at the same positions as the 
 }
 
 TEST_CASE("Measure weighted OpenGL and CPU reference deformation", "[.benchmark][pose]") {
-    const eld::render::opengl::Context context("Pose benchmark", Size, Size);
+    eld::platform::Window window("Pose benchmark", Size, Size, eld::platform::Window::Offscreen);
+    const eld::render::opengl::Context context(window);
     REQUIRE(context.native() != nullptr);
     OpenGLRenderer renderer(OpenGLRenderer::Style::LitWorld);
     eld::render::Model source;

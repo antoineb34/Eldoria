@@ -1,14 +1,16 @@
 #pragma once
 
-#include <filesystem>
+#include <string_view>
 
 namespace eld::app::editor
 {
     struct Options
     {
-        std::filesystem::path cache = "cache";
+        int width = 1280;
+        int height = 800;
         bool help = false;
     };
 
     Options parseOptions(int argc, char** argv);
+    std::string_view usage();
 }

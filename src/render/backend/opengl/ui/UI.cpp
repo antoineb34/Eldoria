@@ -2,6 +2,7 @@
 
 #include "render/backend/opengl/RendererImpl.h"
 #include "render/backend/opengl/RenderTargetImpl.h"
+#include "platform/Window.h"
 #include "platform/ui/Theme.h"
 
 #include <imgui.h>
@@ -12,11 +13,13 @@
 
 namespace eld::render
 {
-    UI::UI(Renderer& renderer) : window_(renderer.window())
+    UI::UI(platform::Window& window, Renderer& renderer) : window_(window)
     {
         auto& context = renderer.impl_->context;
         if (!context.makeCurrent())
             throw std::runtime_error(SDL_GetError());
+        if (SDL_GL_GetCurrentWindow() != window_.native())
+            throw std::invalid_argument("UI and renderer must use the same window");
         context.setSwapInterval(1);
 
         IMGUI_CHECKVERSION();

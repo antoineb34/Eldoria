@@ -10,6 +10,25 @@ the window once after all views and UI have drawn. The renderer owns the
 context and the backend. The software renderer can draw to a CPU framebuffer
 without a window.
 
+## Desktop lifetime
+
+The client and editor create their own window before constructing the renderer.
+
+```cpp
+eld::platform::Window window(title, width, height);
+eld::render::Renderer renderer(window);
+window.show();
+```
+
+The application passes both references to its event loop. The runtime receives
+the renderer, input and viewport dimensions. Editor tabs use separate offscreen
+targets on the same renderer. Targets and UI are destroyed before the renderer.
+The backend releases GPU resources while its context is current. The context
+is destroyed before the application releases its window and SDL video.
+
+The OpenGL backend requests a 4.5 core context and retries 3.3 on the same
+window. The application decides when to show the window.
+
 ## Offscreen views
 
 Construct `render::RenderTarget target(renderer)` while its renderer is current.

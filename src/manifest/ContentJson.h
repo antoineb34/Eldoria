@@ -1,11 +1,12 @@
 #pragma once
 
-#include <charconv>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -15,7 +16,7 @@
 
 #include "world/Position.h"
 
-namespace eld::app::content {
+namespace eld::manifest {
 
 using Json = nlohmann::json;
 

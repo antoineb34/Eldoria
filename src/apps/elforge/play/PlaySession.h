@@ -11,6 +11,7 @@
 
 #include "apps/content/ProjectContent.h"
 #include "live/LiveConnection.h"
+#include "platform/Window.h"
 #include "render/backend/opengl/Context.h"
 #include "world/Position.h"
 
@@ -49,6 +50,7 @@ public:
 private:
     void prepareFrame(SDL_Renderer* renderer);
     std::optional<world::TilePosition> joinedSpawn_;
+    std::optional<platform::Window> window_;
     std::unique_ptr<render::opengl::Context> display_;
     std::unique_ptr<client::ClientSession> server_;
     std::unique_ptr<client::Client> client_;

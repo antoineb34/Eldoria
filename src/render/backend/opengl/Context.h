@@ -1,21 +1,22 @@
 #pragma once
 
-#include "platform/Video.h"
-#include "platform/Window.h"
+#include <SDL3/SDL_video.h>
 
 #include <memory>
-#include <string>
 #include <type_traits>
+
+namespace eld::platform { class Window; }
 
 namespace eld::render::opengl
 {
     class Context
     {
     public:
-        explicit Context(const std::string& title, int width = 1280, int height = 720,
-                         bool hidden = false);
+        explicit Context(platform::Window& window);
 
-        platform::Window& window() const { return *window_; }
+        Context(const Context&) = delete;
+        Context& operator=(const Context&) = delete;
+
         SDL_GLContext native() const { return handle_.get(); }
         bool makeCurrent() const;
         bool setSwapInterval(int interval) const;
@@ -29,12 +30,10 @@ namespace eld::render::opengl
         using Handle = std::unique_ptr<std::remove_pointer_t<SDL_GLContext>,
                                        decltype(&SDL_GL_DestroyContext)>;
 
-        void open(const std::string& title, int width, int height, SDL_WindowFlags flags,
-                  int major, int minor);
+        void open(int major, int minor);
+        static bool loadFunctions(bool newContext);
 
-        // Reverse destruction order releases the context before the window and SDL.
-        platform::Video video_;
-        std::unique_ptr<platform::Window> window_;
+        platform::Window& window_;
         Handle handle_{nullptr, &SDL_GL_DestroyContext};
     };
 }

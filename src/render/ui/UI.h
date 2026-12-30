@@ -13,7 +13,7 @@ namespace eld::render
     class UI
     {
     public:
-        explicit UI(Renderer& renderer);
+        UI(platform::Window& window, Renderer& renderer);
         ~UI();
 
         UI(const UI&) = delete;

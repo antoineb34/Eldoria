@@ -66,11 +66,11 @@ bool PlaySession::start(
         {
             ContextGuard guard;
 
-            display_ = std::make_unique<render::opengl::Context>(
-                "ElForge Play Surface",
-                client::ClassicLayout::Width,
-                client::ClassicLayout::Height,
-                true);
+            window_.emplace("ElForge Play Surface",
+                            client::ClassicLayout::Width,
+                            client::ClassicLayout::Height,
+                            platform::Window::Offscreen);
+            display_ = std::make_unique<render::opengl::Context>(*window_);
 
             if (!display_->makeCurrent()) {
                 throw std::runtime_error(
@@ -80,7 +80,7 @@ bool PlaySession::start(
             display_->setSwapInterval(0);
 
             SDL_GetWindowSizeInPixels(
-                display_->window().native(), &width_, &height_);
+                window_->native(), &width_, &height_);
 
             if (width_ <= 0 || height_ <= 0) {
                 throw std::runtime_error(
@@ -92,7 +92,7 @@ bool PlaySession::start(
 
             const auto requested = spawn.value_or(project.initialTile);
             client_ = std::make_unique<client::Client>(
-                display_->window(), *server_, port.has_value(),
+                *window_, *server_, port.has_value(),
                 "ElForge Play",
                 std::move(project),
                 client::GameplayInput{},
@@ -173,6 +173,7 @@ void PlaySession::stop() noexcept {
         client_.reset();
         server_.reset();
         display_.reset();
+        window_.reset();
     }
 
     if (texture_) {

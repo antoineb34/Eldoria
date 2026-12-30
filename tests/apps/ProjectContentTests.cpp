@@ -3,7 +3,8 @@
 
 #include "app/GameplayContentLoader.h"
 #include "apps/content/ProjectContent.h"
-#include "apps/content/ContentJson.h"
+#include "manifest/ContentJson.h"
+#include "manifest/NpcContent.h"
 #include "apps/content/animation/AnimationPresentationCatalog.h"
 #include "assets/Assets.h"
 #include "game/GameWorld.h"
@@ -24,6 +25,33 @@ world::World loadRequiredRegions(const ProjectContent& project, asset::Assets& a
     for (auto id : project.regions) world.insertRegion(loader.load(*assets.regions.read(id)));
     return world;
 }
+}
+
+TEST_CASE("Shared NPC and inventory rules agree with gameplay", "[unit]") {
+    using namespace eld;
+    const auto npc = manifest::readNpcRule(manifest::Json::parse(
+        R"({"id":2,"health":150,"max_hit":8,"attack_ticks":4,"wander_radius":4,"wander_ticks":2,"leash":8,"loot":{"item":6,"quantity":1}})"));
+    REQUIRE(game::validNpcRule(npc));
+    REQUIRE(npc.loot.has_value());
+    CHECK(npc.loot->item == game::ItemId{6});
+    CHECK(npc.maxHealth == 150);
+    CHECK(npc.respawnTicks == 35);
+    auto invalid = npc;
+    invalid.wanderRadius = 9;
+    CHECK_FALSE(game::validNpcRule(invalid));
+
+    const auto spawn = manifest::readNpcSpawn(manifest::Json::parse(R"({"npc":2,"tile":[2348,3302,0]})"));
+    CHECK(spawn.definition == npc.id);
+    CHECK(spawn.facing == world::FacingDirection::South);
+    CHECK_THROWS_AS(manifest::readNpcSpawn(manifest::Json::parse(
+        R"({"npc":2,"tile":[2348,3302,0],"facing":8})")), std::invalid_argument);
+
+    const game::Inventory empty;
+    for (auto limit : {0u, 1u, 10u, 100u}) {
+        const game::ItemDefinition item{game::ItemId{6}, limit};
+        for (auto count : {0u, 1u, 10u, 11u, 28u, 29u, 100u, 101u})
+            CHECK(game::fitsEmptyInventory(item, count) == empty.canAdd(item, count));
+    }
 }
 
 TEST_CASE("Project manifests reject bad schema, duplicate fields and out-of-range planes", "[unit]") {
@@ -105,7 +133,7 @@ TEST_CASE("Authored project selects a spawn, native appearance and an authoritat
         const eld::test::TemporaryDirectory dir;
         auto invalid = project;
         invalid.gameplay = dir.path() / "rules.json";
-        auto data = eld::app::content::readJson(project.gameplay);
+        auto data = eld::manifest::readJson(project.gameplay);
         auto bad = data;
         bad["npc_spawns"][0]["npc"] = 200;
         std::ofstream(invalid.gameplay) << bad;

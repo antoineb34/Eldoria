@@ -8,11 +8,10 @@
 
 namespace eld::app::client
 {
-    int run(render::Renderer& renderer, runtime::Runtime& runtime)
+    int run(platform::Window& window, render::Renderer& renderer, runtime::Runtime& runtime)
     {
         using Clock = std::chrono::steady_clock;
 
-        auto& window = renderer.window();
         platform::Input input;
         auto previousTime = Clock::now();
 

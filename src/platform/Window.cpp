@@ -6,8 +6,15 @@
 namespace eld::platform
 {
     Window::Window(const std::string& title, int width, int height, SDL_WindowFlags flags)
-        : window_(SDL_CreateWindow(title.c_str(), width, height, flags))
     {
+        // SDL chooses the native pixel format at window creation. Context
+        // creation, version negotiation and presentation belong to the renderer.
+        if ((flags & SDL_WINDOW_OPENGL) &&
+            (!SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24) ||
+             !SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1)))
+            throw std::runtime_error(SDL_GetError());
+
+        window_ = SDL_CreateWindow(title.c_str(), width, height, flags);
         if (!window_)
             throw std::runtime_error(SDL_GetError());
     }
