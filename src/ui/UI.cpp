@@ -10,7 +10,7 @@ namespace eld::ui
     {
         ImGuiContext* createContext()
         {
-            // All editor tabs share the ImGui context used by the event callback.
+            // All editor tabs share one ImGui context.
             if (ImGui::GetCurrentContext())
                 throw std::logic_error("An ImGui context is already active");
 
@@ -29,9 +29,9 @@ namespace eld::ui
         applyTheme();
     }
 
-    void UI::processEvent(const SDL_Event& event)
+    void UI::handleEvent(const SDL_Event& event)
     {
-        backend::SDL3::processEvent(event);
+        platform_.handleEvent(event);
     }
 
     bool UI::beginFrame()

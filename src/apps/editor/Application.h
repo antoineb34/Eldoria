@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Editor.h"
-
 #include "platform/Window.h"
 #include "platform/Input.h"
 #include "render/Renderer.h"
@@ -23,7 +21,5 @@ namespace eld::app::editor
         platform::Input input_;
         render::Renderer renderer_;
         ui::UI ui_;
-
-        Editor editor_;
     };
 }

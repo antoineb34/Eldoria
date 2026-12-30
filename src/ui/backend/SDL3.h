@@ -15,7 +15,7 @@ namespace eld::ui::backend
         SDL3(const SDL3&) = delete;
         SDL3& operator=(const SDL3&) = delete;
 
-        static void processEvent(const SDL_Event& event);
+        void handleEvent(const SDL_Event& event);
         bool minimized() const;
         void beginFrame();
 

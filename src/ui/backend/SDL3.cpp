@@ -22,7 +22,7 @@ namespace eld::ui::backend
         ImGui_ImplSDL3_Shutdown();
     }
 
-    void SDL3::processEvent(const SDL_Event& event)
+    void SDL3::handleEvent(const SDL_Event& event)
     {
         ImGui_ImplSDL3_ProcessEvent(&event);
     }

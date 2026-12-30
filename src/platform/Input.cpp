@@ -78,7 +78,7 @@ namespace eld::platform
         wheelY += scroll.deltaY;
     }
 
-    void Input::processEvent(const SDL_Event& event, std::uint32_t windowId)
+    void Input::handleEvent(const SDL_Event& event, std::uint32_t windowId)
     {
         switch (event.type)
         {

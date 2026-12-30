@@ -8,8 +8,6 @@
 
 namespace eld::platform
 {
-    struct Input;
-
     class Window
     {
     public:
@@ -18,8 +16,6 @@ namespace eld::platform
             int width;
             int height;
         };
-
-        using EventHandler = void (*)(const SDL_Event&);
 
         // Desktop windows start hidden. The application shows them when ready.
         static constexpr SDL_WindowFlags Desktop = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN |
@@ -32,7 +28,9 @@ namespace eld::platform
         Window(const Window&) = delete;
         Window& operator=(const Window&) = delete;
 
-        bool processEvents(Input& input, EventHandler onEvent = nullptr);
+        bool pollEvent(SDL_Event& event) const;
+        SDL_WindowID id() const;
+        bool hasKeyboardFocus() const;
         Size drawableSize() const;
         bool minimized() const;
         void show();

@@ -1,5 +1,4 @@
 #include "Window.h"
-#include "Input.h"
 
 #include <stdexcept>
 
@@ -30,29 +29,19 @@ namespace eld::platform
             throw std::runtime_error(SDL_GetError());
     }
 
-    bool Window::processEvents(Input& input, EventHandler onEvent)
+    bool Window::pollEvent(SDL_Event& event) const
     {
-        input.beginFrame();
-        const auto id = SDL_GetWindowID(native());
-        bool running = true;
-        SDL_Event event;
+        return SDL_PollEvent(&event);
+    }
 
-        while (SDL_PollEvent(&event))
-        {
-            if (onEvent)
-                onEvent(event);
+    SDL_WindowID Window::id() const
+    {
+        return SDL_GetWindowID(window_);
+    }
 
-            if (event.type == SDL_EVENT_QUIT ||
-                (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id))
-                running = false;
-
-            input.processEvent(event, id);
-        }
-
-        if (SDL_GetKeyboardFocus() != native() || minimized())
-            input.releaseAll();
-
-        return running;
+    bool Window::hasKeyboardFocus() const
+    {
+        return SDL_GetKeyboardFocus() == window_;
     }
 
     Window::Size Window::drawableSize() const

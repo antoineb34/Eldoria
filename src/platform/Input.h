@@ -64,7 +64,7 @@ namespace eld::platform
         std::string text;
 
         void beginFrame();
-        void processEvent(const SDL_Event& event, std::uint32_t windowId);
+        void handleEvent(const SDL_Event& event, std::uint32_t windowId);
         void addScroll(Scroll scroll);
         void releaseAll();
 

@@ -18,8 +18,30 @@ namespace eld::app::editor
     {
         window_.show();
 
-        while (window_.processEvents(input_, ui::UI::processEvent))
+        const auto windowId = window_.id();
+
+        while (true)
         {
+            input_.beginFrame();
+
+            bool closeRequested = false;
+            SDL_Event event;
+            while (window_.pollEvent(event))
+            {
+                input_.handleEvent(event, windowId);
+                ui_.handleEvent(event);
+
+                if (event.type == SDL_EVENT_QUIT ||
+                    (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == windowId))
+                    closeRequested = true;
+            }
+
+            if (!window_.hasKeyboardFocus() || window_.minimized())
+                input_.releaseAll();
+
+            if (closeRequested)
+                break;
+
             if (!ui_.beginFrame())
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(16));

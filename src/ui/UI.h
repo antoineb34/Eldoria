@@ -18,7 +18,7 @@ namespace eld::ui
         UI(const UI&) = delete;
         UI& operator=(const UI&) = delete;
 
-        static void processEvent(const SDL_Event& event);
+        void handleEvent(const SDL_Event& event);
         bool beginFrame();
         float deltaTime() const;
         void render();

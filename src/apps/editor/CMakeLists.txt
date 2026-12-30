@@ -1,20 +1,13 @@
 add_executable(eldoria-editor
     main.cpp
-    Options.cpp
+    Application.h
     Application.cpp
-    PlaytestLauncher.cpp
-    PlaytestWorkspace.cpp
-    Viewport.cpp
+    Options.h
+    Options.cpp
 )
 
 target_link_libraries(eldoria-editor PRIVATE
-    Eldoria::Runtime
-    Eldoria::RuntimeOffline
     Eldoria::Platform
-    Eldoria::RenderUI
-    Eldoria::PlatformUI
-    Eldoria::Assets
-    Eldoria::World
     Eldoria::Renderer
-    Eldoria::Forge
+    Eldoria::UI
 )
